@@ -63,10 +63,12 @@ Every check below runs before a profile starts. If any check fails, the runner e
 
 | Service | Image | Host port | Notes |
 | --- | --- | --- | --- |
-| MySQL | `mysql:8.0` | `127.0.0.1:13306` | Same major version as production; initialized from `server/db/schema.sql`, `reference-data.sql`, and `benchmark-marker.sql` |
-| Redis cache | `redis:7-alpine` | `127.0.0.1:16379` | Production memory and eviction settings |
-| Redis queue | `redis:7-alpine` | `127.0.0.1:16380` | Production memory and eviction settings |
-| Redis vector | `redis/redis-stack-server` | `127.0.0.1:16381` | Production memory and eviction settings |
+| MySQL | `mysql:8.0.46` | `127.0.0.1:13306` | Exactly the version the S1 launch tier's RDS instance runs; initialized from `server/db/schema.sql`, `reference-data.sql`, and `benchmark-marker.sql` |
+| Redis cache | `redis:7-alpine` | `127.0.0.1:16379` | S1 tier memory ceiling (256 MB) and eviction policy (`volatile-lru`) |
+| Redis queue | `redis:7-alpine` | `127.0.0.1:16380` | S1 tier memory ceiling (256 MB) and eviction policy (`noeviction`) |
+| Redis vector | `redis/redis-stack-server` | `127.0.0.1:16381` | S1 tier memory ceiling (4 GB) and eviction policy (`noeviction`); see [Vector memory ceiling](#vector-memory-ceiling) |
+
+The image tag and the memory ceilings are pinned so that a local smoke run and an AWS S1 run are comparable, and so that two runs weeks apart cannot sit on different server versions without a record of it. When the S1 tier changes, change these values with it.
 
 | Command | Effect |
 | --- | --- |
@@ -77,6 +79,25 @@ Every check below runs before a profile starts. If any check fails, the runner e
 The cache Redis does not persist data, so rerun `make benchmark-up` after its container restarts to restore the marker.
 
 `server/db/schema.sql` is a structure-only export of production (`mysqldump --no-data`), with `AUTO_INCREMENT` values, `DEFINER` clauses, `DROP TABLE` statements, and server version comments removed. `reference-data.sql` contains only the `categories` and `conditions` lookup tables.
+
+### Vector memory ceiling
+
+The vector Redis runs with `noeviction`. If a fixture does not fit, vector writes fail, post vectors go missing, and semantic feed recall silently degrades to its fallback while the run still looks successful. So before a fixture is generated into the data stores, the runner estimates what the dataset needs and refuses the load if it exceeds the ceiling.
+
+The estimate lives in `server/src/benchmark/fixture/vectorCapacity.ts` and is derived from the dataset counts:
+
+All sizes below are binary (1 MB = 1024², as `INFO memory` and `maxmemory` report it).
+
+| Term | Value | Basis |
+| --- | --- | --- |
+| Vector size | 6,144 B | 1536 dimensions × 4 B (`FLOAT32`, the `DIM` in `createPostVectorIndex`) |
+| Per post vector | 13,056 B | Two copies of the vector — the `post:{id}` hash and the copy HNSW keeps in the graph — plus 256 B of hash key/fields and 512 B for the HNSW links (`M=16`) and the `post_id` NUMERIC / `status` TAG index entries |
+| Per user vector | 6,400 B | One hash copy plus 256 B; `user:{id}:vector` is not in the index |
+| Headroom | 20% | Fragmentation, transient allocations during index build, and RDB fork |
+
+The largest dataset the benchmark plan calls for — 50,000 posts with roughly 8,000 user interest vectors — needs 50,000 × 13,056 + 8,000 × 6,400 B, about 671 MB, which fits the 4 GB S1 ceiling several times over. (No profile loads 50k yet; the largest registered one is `fixture-10k`, at about 134 MB.) Re-derive the ceiling with these terms if the embedding dimension, the index schema, or the largest dataset changes.
+
+The ceiling is read with `CONFIG GET maxmemory`, so a `maxmemory` of `0` (no limit) passes and an unreadable one refuses the load rather than attempting it. The estimate covers the fixture only: the extra posts `queue-burst-*` injects during a burst are not counted, so leave the usable fraction's headroom alone.
 
 ## Deployment metadata
 
@@ -140,6 +161,8 @@ The `fixture-*` profiles reset the benchmark data stores, load a deterministic d
 - `feed:trending` and `posts.hot_score` use the production `calculatePostHotScore`
 - `posts.comment_count` is maintained by the production MySQL triggers
 - the vector index is created with the same function the API uses at boot
+
+**Capacity** is checked before the fixture writes anything: a dataset whose vectors would not fit the vector Redis `maxmemory` fails the run instead of loading with missing vectors. See [Vector memory ceiling](#vector-memory-ceiling).
 
 **Validation** after every load compares expected and actual counts: every table, active and deleted posts, embeddings with 1536 dimensions, Redis vector documents, user vectors, trending members, and per-post `likes_count` and `comment_count` consistency. Any mismatch fails the run.
 

@@ -5,8 +5,8 @@ import { createClient } from "@redis/client";
 import dotenv from "dotenv";
 import { readFileSync } from "fs";
 import { createPool, Pool, RowDataPacket } from "mysql2/promise";
-import { resolve } from "path";
 import type { AppRedisClient } from "../../utils/redis";
+import { resolveBenchmarkEnvironmentFile } from "../environmentFile";
 import { BenchmarkSafetyError } from "../errors";
 import { BENCHMARK_REDIS_MARKER_KEY, FixtureStores } from "./dataStoreGuard";
 import { DEFAULT_FIXTURE_SEED, FixtureDataset, generateFixture } from "./generateFixture";
@@ -15,7 +15,10 @@ import { validateFixture } from "./validateFixture";
 
 const describeIntegration =
   process.env.BENCHMARK_INTEGRATION === "1" ? describe : describe.skip;
-const benchmarkEnv = dotenv.parse(readFileSync(resolve(__dirname, "../../../benchmark.env")));
+// 與 npm run benchmark 選到同一份環境檔，讓整合測試跟著 BENCHMARK_ENV_FILE 走
+const benchmarkEnv = dotenv.parse(
+  readFileSync(resolveBenchmarkEnvironmentFile().path),
+);
 
 // 每次載入需重置並寫入整個資料集，遠超過 Jest 預設的 5 秒
 jest.setTimeout(120_000);

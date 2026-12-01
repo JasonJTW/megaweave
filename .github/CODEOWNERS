@@ -1,0 +1,14 @@
+# Rules that every contributor agent follows. A change to them needs the maintainer's review,
+# so an agent cannot relax its own rules in a PR (docs/agents/contributing.md).
+/AGENTS.md          @JasonJTW
+/CLAUDE.md          @JasonJTW
+/client/AGENTS.md   @JasonJTW
+/CONTEXT.md         @JasonJTW
+/CONTRIBUTING.md    @JasonJTW
+/docs/agents/       @JasonJTW
+/docs/adr/          @JasonJTW
+/.agents/           @JasonJTW
+/.claude/           @JasonJTW
+/.github/           @JasonJTW
+/scripts/agent-models.json  @JasonJTW
+/scripts/main-ruleset.json  @JasonJTW

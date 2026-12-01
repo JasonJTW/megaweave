@@ -155,7 +155,8 @@ build-dev:
 test:
 	@echo "🧪 執行 server 測試..."
 	cd server && npm test -- --forceExit
-	@echo "🧪 執行 server DB 測試（需要 MySQL：make dev-services）..."
+	@echo "🧪 執行 server DB 測試（自動啟動 dev MySQL；CI 用 TEST_DB_* 指定自己的）..."
+	@sh scripts/ensure-test-db.sh
 	cd server && npm run test:db
 	@echo "🧪 執行 client 單元測試..."
 	cd client && npm test

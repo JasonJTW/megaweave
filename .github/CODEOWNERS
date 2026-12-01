@@ -1,5 +1,8 @@
-# Rules that every contributor agent follows. A change to them needs the maintainer's review,
-# so an agent cannot relax its own rules in a PR (docs/agents/contributing.md).
+# Rules that every contributor agent follows (docs/agents/contributing.md). GitHub requests the
+# maintainer's review on PRs that touch them. Requiring that review before merge
+# (`require_code_owner_review` in scripts/main-ruleset.json) changes the main merge policy and
+# is the maintainer's call: it would stall auto-merge on these paths, the maintainer's own PRs
+# included, since an author cannot approve their own PR.
 /AGENTS.md          @JasonJTW
 /CLAUDE.md          @JasonJTW
 /client/AGENTS.md   @JasonJTW

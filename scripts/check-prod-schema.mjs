@@ -8,7 +8,8 @@
 // 1. dumps the target's schema with `mysqldump --no-data --single-transaction` (one
 //    consistent read; no LOCK TABLES, no FLUSH; reads only, so a read-only user works);
 // 2. loads server/db/schema.sql (the working tree) into a throwaway mysql:8.0 container;
-// 3. normalises both dumps (AUTO_INCREMENT counters, definers, index order) and diffs them.
+// 3. normalises both dumps (AUTO_INCREMENT counters, definers, index order, a column's
+//    redundant CHARACTER SET) and diffs them.
 // Exit 0 only when they are equal; 1 when they differ; 2 on an error.
 //
 // mysqldump runs in a mysql:8.0 container with host.docker.internal mapped to the host,
@@ -54,7 +55,17 @@ export function normalizeIndexOrder(dump) {
   return out.join("\n");
 }
 
-const normalize = (dump) => normalizeIndexOrder(normalizeDump(dump));
+/**
+ * Drops a column's `CHARACTER SET x` when its `COLLATE x_…` follows. A collation names its
+ * character set, so both spellings define the same column; SHOW CREATE TABLE prints the
+ * longer one for a column declared with an explicit character set and the shorter one
+ * otherwise, so production and schema.sql can differ only in how a column was written.
+ */
+export function normalizeColumnCharset(dump) {
+  return dump.replace(/ CHARACTER SET (\w+) COLLATE (\1_\w+)/g, " COLLATE $2");
+}
+
+const normalize = (dump) => normalizeIndexOrder(normalizeColumnCharset(normalizeDump(dump)));
 
 /** Connection settings from env; throws when one is missing. */
 export function targetFromEnv(env = process.env) {

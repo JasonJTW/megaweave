@@ -25,7 +25,7 @@ First learn two facts: the **harness** (`claude` for Claude Code, `codex` for Co
    cp server/cert/localhost.crt client/certificates/localhost.pem
    ```
 
-8. **E2E stack**: `make e2e-up` ends healthy, then `E2E_BUILD=1 make e2e` passes (the pre-push hook runs exactly this; expect 10+ minutes). A failure here would block every push, so fix it before scheduling.
+8. **Tests and E2E stack**: `make test` passes (the pre-commit hook runs it; its first run starts the dev MySQL from `docker-compose.dev.yml` and imports the schema, so expect a minute). Then `make e2e-up` ends healthy, then `E2E_BUILD=1 make e2e` passes (the pre-push hook runs exactly this; expect 10+ minutes). A failure here would block every push, so fix it before scheduling.
 9. **GitHub**: `gh auth status` is logged in; `gh api repos/JasonJTW/megaweave --jq .permissions.push` prints `true` (otherwise they ask the maintainer for a collaborator invite with Write and accept it); `gh auth setup-git` so `git push` uses the same login.
 10. **Git identity**: `git config --global user.name` and `user.email` are set and belong to their GitHub account (`gh api user --jq '.login, .id'`). Suggest the noreply address `<id>+<login>@users.noreply.github.com`.
 11. **Skills**: Codex reads this repo's `.agents/skills/`, so nothing to install. Claude Code: `claude plugin marketplace add mattpocock/skills && claude plugin install mattpocock-skills@mattpocock` (the interactive engineering skills; scheduled runs read the repo copies directly).

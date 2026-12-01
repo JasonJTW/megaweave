@@ -1,7 +1,7 @@
 // node --test scripts/
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { clientContainer, normalizeIndexOrder, targetFromEnv } from "./check-prod-schema.mjs";
+import { clientContainer, normalizeColumnCharset, normalizeIndexOrder, targetFromEnv } from "./check-prod-schema.mjs";
 
 describe("normalizeIndexOrder", () => {
   it("sorts index lines inside a table and keeps the commas valid", () => {
@@ -51,5 +51,25 @@ describe("targetFromEnv / clientContainer", () => {
     assert.ok(!args.some((arg) => arg.includes("s3cret")));
     assert.deepEqual(args.slice(args.indexOf("-e"), args.indexOf("-e") + 2), ["-e", "MYSQL_PWD"]);
     assert.equal(childEnv.MYSQL_PWD, "s3cret");
+  });
+});
+
+describe("normalizeColumnCharset", () => {
+  it("treats a column with and without its implied CHARACTER SET as the same", () => {
+    const declared = "  `a` varchar(10) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,";
+    const implied = "  `a` varchar(10) COLLATE utf8mb4_unicode_ci NOT NULL,";
+    assert.equal(normalizeColumnCharset(declared), implied);
+  });
+
+  it("still tells different collations apart", () => {
+    assert.notEqual(
+      normalizeColumnCharset("  `a` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,"),
+      normalizeColumnCharset("  `a` text COLLATE utf8mb4_0900_ai_ci,"),
+    );
+  });
+
+  it("keeps a CHARACTER SET that its COLLATE does not name", () => {
+    const line = "  `a` text CHARACTER SET latin1 COLLATE utf8mb4_bin,";
+    assert.equal(normalizeColumnCharset(line), line);
   });
 });

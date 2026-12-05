@@ -45,16 +45,21 @@ OpenAI recommends this auth only for trusted private infrastructure. This repo i
 
 ## Onboarding a contributor's credential
 
-**子毅 (Claude)**
+Contributors store their own credential during setup (`.agents/skills/contribute/SETUP.md`, check 12). On a repository owned by a personal account every collaborator can set Actions secrets, and `gh secret set` encrypts the value locally with the repo's public key, so the token never reaches the maintainer or a chat. The maintainer checks the result with `gh secret list`.
 
-1. 子毅 runs `claude setup-token` and sends the token to the maintainer over a private channel.
-2. The maintainer runs `gh secret set CLAUDE_CODE_OAUTH_TOKEN_ZIYI` and pastes it.
+**子毅 (Claude)**: in their own terminal, `claude setup-token`, then `gh secret set CLAUDE_CODE_OAUTH_TOKEN_ZIYI -R JasonJTW/megaweave` and paste the token at the hidden prompt.
 
-**Cyrus (Codex)**
+**Cyrus (Codex)**: CI gets its own ChatGPT login, kept apart from their local Codex because CI rotates its refresh token:
 
-1. Cyrus sets file storage in `~/.codex/config.toml`: `cli_auth_credentials_store = "file"`, then runs `codex login` (ChatGPT sign-in).
-2. He checks it: `jq '{auth_mode, last_refresh, refresh: (.tokens.refresh_token | length > 0)}' ~/.codex/auth.json` must show `"auth_mode": "chatgpt"` and `refresh: true`.
-3. With repo write access, he stores it: `gh secret set CODEX_AUTH_JSON -R JasonJTW/megaweave < ~/.codex/auth.json`. After this, CI owns that login: he should not keep using the same `auth.json` locally (the refresh token rotates); run `codex logout && codex login` to get a separate local session.
+```bash
+ci_home="$(mktemp -d)"
+printf 'cli_auth_credentials_store = "file"\n' > "$ci_home/config.toml"
+CODEX_HOME="$ci_home" codex login
+jq '{auth_mode, refresh: (.tokens.refresh_token | length > 0)}' "$ci_home/auth.json"   # "chatgpt", true
+gh secret set CODEX_AUTH_JSON -R JasonJTW/megaweave < "$ci_home/auth.json" && rm -rf "$ci_home"
+```
+
+The flip side: any collaborator can overwrite any secret, the maintainer's included. ADR 0008 already trusts everyone with write access with the secrets.
 
 **Maintainer (write-back PAT)**
 
@@ -62,7 +67,7 @@ OpenAI recommends this auth only for trusted private infrastructure. This repo i
 2. `gh secret set CODEX_AUTH_WRITEBACK_TOKEN` and paste it.
 3. After a PR shows a passing `Codex Review` that actually ran Codex (not the "not configured" notice), make it required: add `{ "context": "Codex Review" }` to `required_status_checks` in `scripts/main-ruleset.json`, open a PR, and once merged run `npm run setup:repo`.
 
-**Reseeding** (persistent 401s, revoked token, a failed write-back): repeat Cyrus's steps 1-3.
+**Reseeding** (persistent 401s, revoked token, a failed write-back): Cyrus repeats his commands above.
 
 ## Changing a review
 

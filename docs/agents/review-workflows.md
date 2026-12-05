@@ -67,7 +67,7 @@ The flip side: any collaborator can overwrite any secret, the maintainer's inclu
 2. `gh secret set CODEX_AUTH_WRITEBACK_TOKEN` and paste it.
 3. After a PR shows a passing `Codex Review` that actually ran Codex (not the "not configured" notice), make it required: add `{ "context": "Codex Review" }` to `required_status_checks` in `scripts/main-ruleset.json`, open a PR, and once merged run `npm run setup:repo`.
 
-**Reseeding** (persistent 401s, revoked token, a failed write-back): Cyrus repeats his commands above.
+**Reseeding** (persistent 401s, revoked token, a failed write-back): Cyrus reruns the commands above.
 
 ## Changing a review
 

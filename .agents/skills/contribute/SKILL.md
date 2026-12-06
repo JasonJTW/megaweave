@@ -11,7 +11,7 @@ A contributor lends their Claude Code or Codex subscription, run in T3 Code, to 
 Pick the mode from the prompt:
 
 - **run**: the prompt says it is a scheduled contribute run and names a `Model:`, or it is a T3 Code PR-watch wake ("Update on pull request …", "… was merged …") about a PR on an `agent/` branch. Read [RUN.md](RUN.md) and follow it.
-- **setup**: anything else, typically a person typing `/contribute` or `$contribute` in a fresh clone (in a terminal, then again in T3 Code), or asking to turn the schedule on or off. Read [SETUP.md](SETUP.md) and follow it with them.
+- **setup**: anything else, typically a person typing `/contribute` or `$contribute` in a fresh clone (in a terminal, then again in T3 Code), or asking to turn the schedule on or off. Read [SETUP.md](SETUP.md) and follow it with them. On a machine without the clone, [BOOTSTRAP.md](BOOTSTRAP.md) clones it first.
 
 Files:
 

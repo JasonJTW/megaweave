@@ -74,6 +74,16 @@ In the browser, `client/e2e/fixtures/base.ts` blocks ads, analytics, Google Maps
 
 Give created data a unique name (for example the project name plus `Date.now()`), because the three browser projects run in parallel against the same database.
 
+## Mobile Safari times out on macOS
+
+When WebKit's GPU process starts, it waits on a synchronous call to `coreaudiod`. If `coreaudiod` is stuck (it shows 100–200% CPU in `ps -Ao pcpu,comm -r | head`), WebKit pages render no frames, so every click times out "waiting for element to be visible, enabled and stable" and different Mobile Safari tests fail on every run. Chromium is unaffected, and so is CI (Linux). The `webkit preflight` project catches this before the Mobile Safari specs run and fails with the fix:
+
+```bash
+sudo killall coreaudiod   # launchd restarts it at once; audio drops for a second
+```
+
+Retrying does not help: each retry starts a new WebKit GPU process, which adds to the load on `coreaudiod`. Third-party audio drivers in `/Library/Audio/Plug-Ins/HAL/` make every new audio client more expensive for `coreaudiod`; remove the ones you do not use. Background: issue #148.
+
 ## CI
 
 `.github/workflows/e2e.yml` runs the full suite on every pull request to `main`, on GitHub-hosted runners: it generates a throwaway localhost certificate, runs `make e2e-up`, then `npx playwright test`. The HTML report and failure traces are uploaded as the `playwright-report` artifact for 7 days.

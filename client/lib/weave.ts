@@ -1,4 +1,4 @@
-//* Weave（CONTEXT.md「交換」）在 client 的唯一入口：型別、下命令、建立請求、哪些 SWR key 要跟著更新。
+//* Weave（GLOSSARY.md「交換」）在 client 的唯一入口：型別、下命令、建立請求、哪些 SWR key 要跟著更新。
 //* 誰能做什麼由 server 的轉移表決定，透過 `weave.viewer` 回傳；client 不自己推導角色
 //* 例外：還沒有 Weave 紀錄的草稿只能從 Post 類型推導（draftRole）
 import type { ScopedMutator } from "swr";

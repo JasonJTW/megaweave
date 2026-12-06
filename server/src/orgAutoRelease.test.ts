@@ -1,5 +1,5 @@
 /**
- * Auto Release 自動升級（#139，PRD 0001 §5.1 E2-3；ADR 0003；CONTEXT.md「Auto Release」）
+ * Auto Release 自動升級（#139，PRD 0001 §5.1 E2-3；ADR 0003；GLOSSARY.md「Auto Release」）
  *
  * - 排程（runAutoRelease）：Internal 物品在目前層級「無人申請」達設定天數 → 系統升到 Members，寫入層級紀錄
  *   - 計時從進入目前層級起算（最新一筆層級紀錄，沒有就是上架時間）

@@ -18,7 +18,7 @@
 - **Database**: Parameterized raw SQL queries via `mysql2/promise` with transactions for multi-step mutations. Never interpolate untrusted values directly into SQL strings.
 
 ## Architecture Decisions
-- **ADRs** (`docs/adr/`, vocabulary in `CONTEXT.md`) record deliberate choices that look like bugs. Before changing or reviewing code that touches a decision's subject (weave giver/receiver, locale routing, org membership and audience tier, the `main` merge policy, contributor agents and issue claims, the review workflows, DB migrations), read the matching ADR. Changing an accepted ADR's decision is the maintainer's call, never a subagent's or an implementation choice.
+- **ADRs** (`docs/adr/`, vocabulary in `GLOSSARY.md`) record deliberate choices that look like bugs. Before changing or reviewing code that touches a decision's subject (weave giver/receiver, locale routing, org membership and audience tier, the `main` merge policy, contributor agents and issue claims, the review workflows, DB migrations), read the matching ADR. Changing an accepted ADR's decision is the maintainer's call, never a subagent's or an implementation choice.
 - **Contributor agents**: agents run unattended on a contributor's subscription follow `docs/agents/contributing.md`.
 
 ## Review Standards
@@ -103,4 +103,4 @@ Default canonical triage roles (`needs-triage`, `needs-info`, `ready-for-agent`,
 
 ### Domain docs
 
-Single-context layout (`CONTEXT.md` + `docs/adr/`). See `docs/agents/domain.md`.
+Single-context layout (`GLOSSARY.md` + `docs/adr/`). See `docs/agents/domain.md`.

@@ -89,7 +89,7 @@ Full setup (database, environment, local HTTPS): [`docs/development.md`](docs/de
 
 ## Further reading
 
-- [`CONTEXT.md`](CONTEXT.md) — domain vocabulary: Share, Wish, Weave, Giver/Receiver
+- [`GLOSSARY.md`](GLOSSARY.md) — domain vocabulary: Share, Wish, Weave, Giver/Receiver
 - [`docs/adr/`](docs/adr/) — architecture decision records
 - [`docs/development.md`](docs/development.md) — local setup, API surface, project layout
 - [`docs/deployment.md`](docs/deployment.md) — CI/CD and production stack

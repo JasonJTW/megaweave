@@ -1,5 +1,5 @@
 /**
- * Weave module 對真的 MySQL：狀態機（CONTEXT.md「Weave 狀態」）、角色（ADR 0001/0003）、
+ * Weave module 對真的 MySQL：狀態機（GLOSSARY.md「Weave 狀態」）、角色（ADR 0001/0003）、
  * 庫存、組織流轉紀錄、系統婉拒，以及讀取模型附上的 viewer。
  * 只 mock 出站的副作用（站內通知、Email 佇列、統計重算）
  */

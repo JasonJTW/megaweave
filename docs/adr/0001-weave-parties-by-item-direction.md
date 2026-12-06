@@ -4,7 +4,7 @@
 
 因此 Giver 在 Wish 貼文上**不是** Post Author：小美發 Wish 徵求嬰兒床、阿明回應，物品從阿明流向小美，所以 `giver_id` 是阿明（Initiator），`receiver_id` 才是小美。Share 貼文則相反。這看起來像 bug，但是刻意的 —— 請不要「修正」它。
 
-流程角色另有一組詞：Initiator（送出 Weave 請求的一方）與 Post Author（審核的一方），這組**不會**隨貼文類型翻轉。兩組詞互相垂直，定義見 `CONTEXT.md`。
+流程角色另有一組詞：Initiator（送出 Weave 請求的一方）與 Post Author（審核的一方），這組**不會**隨貼文類型翻轉。兩組詞互相垂直，定義見 `GLOSSARY.md`。
 
 ## Considered Options
 

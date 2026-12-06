@@ -1,4 +1,4 @@
-//* Weave module：一次物品交換的完整關係（CONTEXT.md「交換」「Weave 狀態」）。
+//* Weave module：一次物品交換的完整關係（GLOSSARY.md「交換」「Weave 狀態」）。
 //* 呼叫端只透過這裡：建立請求、下命令、系統婉拒、讀取（附上看的人能做什麼）
 export { WeaveError, type WeaveRole, type WeaveStatus } from "./types";
 export {

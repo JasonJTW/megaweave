@@ -82,7 +82,7 @@
 
 - 稽核紀錄表 `org_audit_logs`（E8-2）
 - 新錯誤碼加入 `errorCodes.ts`，並補 client 兩種語系翻譯
-- 新名詞（Organization、Org Unit、Tier、Release）寫入 `CONTEXT.md`
+- 新名詞（Organization、Org Unit、Tier、Release）寫入 `GLOSSARY.md`
 - 「全站單一帳號＋可見範圍」決策見 `docs/adr/0003-org-membership-and-audience-tier.md`
 
 ## 不需要改的

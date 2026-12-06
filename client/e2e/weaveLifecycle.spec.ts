@@ -8,7 +8,7 @@ import { test, expect } from "./fixtures/base";
 import { API_URL } from "./fixtures/auth";
 import zhTW from "../messages/zh-TW.json";
 
-// A personal Weave through the WeavingCard in the chat (CONTEXT.md「Weave 狀態」):
+// A personal Weave through the WeavingCard in the chat (GLOSSARY.md「Weave 狀態」):
 // the buttons come from the server's `viewer.commands`, and a change made by the other
 // party reaches an open card through the one weave_status_updated listener (lib/weave).
 const card = zhTW.WeaveCard;

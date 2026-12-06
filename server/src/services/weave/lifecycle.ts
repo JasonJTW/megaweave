@@ -397,7 +397,7 @@ async function confirmSide(
 }
 
 /**
- * 系統代 Reviewer 婉拒（CONTEXT.md Declined）：請求者失去資格的 Requested Weave。
+ * 系統代 Reviewer 婉拒（GLOSSARY.md Declined）：請求者失去資格的 Requested Weave。
  * 在呼叫端的交易裡執行，只改仍是 Requested 的；commit 之後把回傳值交給 announceAutoDeclined
  */
 export async function declineAsSystem(

@@ -1,4 +1,4 @@
-//* 某人在一筆 Weave 的身分（CONTEXT.md）：Giver／Receiver 看兩造欄位（ADR 0001），
+//* 某人在一筆 Weave 的身分（GLOSSARY.md）：Giver／Receiver 看兩造欄位（ADR 0001），
 //* Initiator 是兩造中不是 Post Author 的那一方，Reviewer 只在 Requested 有意義
 import type { SqlExecutor } from "../postVisibility";
 import { canReviewOrgRequest } from "../orgWeaveService";

@@ -190,27 +190,32 @@ jobs:
         run: node scripts/review-pool.mjs scrub
 
       # The refreshed file, not the seed, goes back (OpenAI's ephemeral-runner round trip).
+      # It goes back as one line: GitHub masks each line of a multi-line secret, so a
+      # pretty-printed seed masks `{` and `}` in every log. A seed that is not compact yet
+      # is rewritten compact even when Codex did not refresh it.
       - name: Write refreshed auth back
         if: always() && steps.auth.outcome == 'success'
         env:
           GH_TOKEN: ${{ secrets.CODEX_AUTH_WRITEBACK_TOKEN }}
         run: |
           auth="$CODEX_HOME/auth.json"
-          if [ "$(sha256sum "$auth" | cut -d' ' -f1)" = "$(cat "$RUNNER_TEMP/auth.sha256")" ]; then
-            echo "auth.json unchanged; nothing to write back."
+          compact="$RUNNER_TEMP/auth.compact.json"
+          ( umask 077 && jq -cj . "$auth" > "$compact" )
+          if [ "$(sha256sum "$compact" | cut -d' ' -f1)" = "$(cat "$RUNNER_TEMP/auth.sha256")" ]; then
+            echo "auth.json unchanged and compact; nothing to write back."
           elif [ -z "$GH_TOKEN" ]; then
             echo "::warning::CODEX_AUTH_WRITEBACK_TOKEN is not set; the refreshed auth.json was not saved, so the next Codex run will need a reseed."
-          elif ! jq -e '.auth_mode == "chatgpt" and ((.tokens.refresh_token // "") | length > 0)' "$auth" >/dev/null; then
+          elif ! jq -e '.auth_mode == "chatgpt" and ((.tokens.refresh_token // "") | length > 0)' "$compact" >/dev/null; then
             echo "::warning::Refreshed auth.json is not valid; kept the stored secret."
-          elif gh secret set CODEX_AUTH_JSON --repo "$GITHUB_REPOSITORY" < "$auth"; then
-            echo "Wrote the refreshed auth.json back to CODEX_AUTH_JSON."
+          elif gh secret set CODEX_AUTH_JSON --repo "$GITHUB_REPOSITORY" < "$compact"; then
+            echo "Wrote auth.json back to CODEX_AUTH_JSON as one line."
           else
             echo "::warning::Could not write auth.json back to CODEX_AUTH_JSON; check CODEX_AUTH_WRITEBACK_TOKEN (Secrets: write on this repo)."
           fi
 
       - name: Remove Codex auth
         if: always()
-        run: rm -rf "$RUNNER_TEMP/codex-home"
+        run: rm -rf "$RUNNER_TEMP/codex-home" "$RUNNER_TEMP/auth.compact.json"
 
   review:
     name: Codex Review
@@ -256,7 +261,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
-          VERDICT: ${{ needs.codex.outputs.verdict }}
+          VERDICT: ${{ steps.mode.outputs.verdict }}
         run: |
           marker='<!-- codex-review -->'
           jq -r --arg marker "$marker" \
@@ -292,7 +297,7 @@ jobs:
         if: contains(fromJSON('["codex","stand-in","cached"]'), steps.mode.outputs.mode)
         env:
           LABEL: Codex Review
-          VERDICT: ${{ steps.mode.outputs.mode == 'codex' && needs.codex.outputs.verdict || steps.standin.outputs.verdict }}
+          VERDICT: ${{ steps.mode.outputs.mode == 'codex' && steps.mode.outputs.verdict || steps.standin.outputs.verdict }}
           CACHE_HIT: ${{ steps.mode.outputs.mode == 'cached' }}
         run: node scripts/review-pool.mjs enforce
 

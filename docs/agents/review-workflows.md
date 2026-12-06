@@ -32,8 +32,8 @@ Bump `PROMPT_VERSION` in a workflow when you change its prompt. Actions caches a
 Codex signs in with Cyrus's ChatGPT account, following OpenAI's [Maintain Codex account auth in CI/CD](https://developers.openai.com/codex/auth/ci-cd-auth) for ephemeral runners:
 
 1. The `Codex run` job writes `CODEX_AUTH_JSON` to `$CODEX_HOME/auth.json` (dir 700, file 600), masks its tokens, and runs a pinned `@openai/codex` with `codex exec --sandbox read-only` (model `CODEX_MODEL`, reasoning effort high, output schema `{blocking, summary, comment}`).
-2. Codex refreshes the tokens itself when they are older than about 8 days. Afterwards the job writes the refreshed file back with `gh secret set CODEX_AUTH_JSON`, authenticated by `CODEX_AUTH_WRITEBACK_TOKEN`.
-3. The job is in the `codex-auth` concurrency group, so only one run uses the auth at a time. Codex output is printed only after the refreshed tokens are masked, and a verdict that quotes a token is discarded.
+2. Codex refreshes the tokens itself when they are older than about 8 days. Afterwards the job writes the refreshed file back with `gh secret set CODEX_AUTH_JSON`, authenticated by `CODEX_AUTH_WRITEBACK_TOKEN`. The file goes back as one line of JSON, and a seed that is not one line yet is rewritten on the next run: GitHub masks every line of a multi-line secret on its own, so a pretty-printed seed masks `{` and `}` in the logs.
+3. The job is in the `codex-auth` concurrency group, so only one run uses the auth at a time. Codex output is printed only after the refreshed tokens are masked, and a verdict that quotes a token is discarded. The verdict leaves the job base64-encoded, because GitHub drops a job output that contains any masked value.
 4. The `Codex Review` job posts the findings as one sticky PR comment (`<!-- codex-review -->`) and enforces the verdict.
 
 Fallbacks:
@@ -56,7 +56,7 @@ ci_home="$(mktemp -d)"
 printf 'cli_auth_credentials_store = "file"\n' > "$ci_home/config.toml"
 CODEX_HOME="$ci_home" codex login
 jq '{auth_mode, refresh: (.tokens.refresh_token | length > 0)}' "$ci_home/auth.json"   # "chatgpt", true
-gh secret set CODEX_AUTH_JSON -R JasonJTW/megaweave < "$ci_home/auth.json" && rm -rf "$ci_home"
+jq -cj . "$ci_home/auth.json" | gh secret set CODEX_AUTH_JSON -R JasonJTW/megaweave && rm -rf "$ci_home"
 ```
 
 The flip side: any collaborator can overwrite any secret, the maintainer's included. ADR 0008 already trusts everyone with write access with the secrets.

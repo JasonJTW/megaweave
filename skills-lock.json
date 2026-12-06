@@ -70,6 +70,13 @@
       "source": "mattpocock/skills",
       "sourceType": "github"
     },
+    "implement-spec": {
+      "commit": "c31e1691f9d22911b0819d8bf8e4624fdf190a9f",
+      "computedHash": "e7c9931a6b11f437d035be6138870be99e924ff717b5c568e80b4252cf316a2e",
+      "skillPath": "skills/engineering/implement-spec/SKILL.md",
+      "source": "mattpocock/skills",
+      "sourceType": "github"
+    },
     "improve-codebase-architecture": {
       "commit": "c31e1691f9d22911b0819d8bf8e4624fdf190a9f",
       "computedHash": "5d69191136d3a0d622ff3a4a07dfa96ec286326380946b8a5e335d5cb6f6b8bc",
@@ -98,6 +105,13 @@
       "source": "mattpocock/skills",
       "sourceType": "github"
     },
+    "retro": {
+      "commit": "c31e1691f9d22911b0819d8bf8e4624fdf190a9f",
+      "computedHash": "b8a9784599cae6ee8fcb214ae02ed857a1b36503ea1bc82bbe9fd8c149a87aaf",
+      "skillPath": "skills/engineering/retro/SKILL.md",
+      "source": "mattpocock/skills",
+      "sourceType": "github"
+    },
     "setup-matt-pocock-skills": {
       "commit": "c31e1691f9d22911b0819d8bf8e4624fdf190a9f",
       "computedHash": "0d2b7c2a7568994b4243ed68a3c00e21997fe961907830a8a3a22e6dfa7b1a23",
@@ -119,6 +133,13 @@
       "source": "mattpocock/skills",
       "sourceType": "github"
     },
+    "to-questionnaire": {
+      "commit": "c31e1691f9d22911b0819d8bf8e4624fdf190a9f",
+      "computedHash": "0bcb2b31a45a3d176daa07c16d6532ee7819b802de081090c3fa856702767b13",
+      "skillPath": "skills/productivity/to-questionnaire/SKILL.md",
+      "source": "mattpocock/skills",
+      "sourceType": "github"
+    },
     "to-spec": {
       "commit": "c31e1691f9d22911b0819d8bf8e4624fdf190a9f",
       "computedHash": "eb934b5eda9523c7853a2741544bd4721ee1bea471f5a04f8397827f67bdbdda",
@@ -137,6 +158,13 @@
       "commit": "c31e1691f9d22911b0819d8bf8e4624fdf190a9f",
       "computedHash": "4342a07c9ebe0696713ec93a883c46e56503a587a34d824fabab5ca61e3bdfbb",
       "skillPath": "skills/engineering/triage/SKILL.md",
+      "source": "mattpocock/skills",
+      "sourceType": "github"
+    },
+    "wait-what": {
+      "commit": "c31e1691f9d22911b0819d8bf8e4624fdf190a9f",
+      "computedHash": "70c9bf9f5a84b6849760f9492f569d5aa12307a0310323fde5f583144730c26c",
+      "skillPath": "skills/productivity/wait-what/SKILL.md",
       "source": "mattpocock/skills",
       "sourceType": "github"
     },

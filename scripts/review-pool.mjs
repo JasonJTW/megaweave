@@ -15,6 +15,7 @@
 //   node scripts/review-pool.mjs codex-mode  RELEVANT, CACHE_HIT, HAS_AUTH, CODEX_VERDICT (base64),
 //                                         [CODEX_RESULT] -> mode, verdict (JSON)
 //   node scripts/review-pool.mjs enforce  LABEL, VERDICT, CACHE_HIT, [VERDICT_DIR] -> cacheable
+//   node scripts/review-pool.mjs auth-writeback  AUTH_FILE, SEED_AUTH_JSON, OUT_FILE -> write
 //
 // Tokens are only ever named here ("maintainer", "ziyi"); their values stay in the
 // workflow's `with:` inputs.
@@ -154,6 +155,28 @@ export function encodeCodexVerdict(json) {
 export function decodeCodexVerdict(encoded) {
   if (typeof encoded !== "string" || encoded.trim() === "") return "";
   return Buffer.from(encoded.trim(), "base64").toString("utf8");
+}
+
+/**
+ * Whether the Codex run writes auth.json back to CODEX_AUTH_JSON, and as what. The body is
+ * one line of JSON: GitHub masks each line of a multi-line secret on its own, so a
+ * pretty-printed secret masks `{` and `}`. A seed that is not compact yet is rewritten even
+ * when Codex did not refresh its tokens. A file without a ChatGPT refresh token is never
+ * written, so a broken run cannot overwrite a working secret.
+ */
+export function authWriteback({ seed, current }) {
+  let auth;
+  try {
+    auth = JSON.parse(current);
+  } catch {
+    return { write: false, invalid: true };
+  }
+  const refresh = auth?.tokens?.refresh_token;
+  if (auth?.auth_mode !== "chatgpt" || typeof refresh !== "string" || refresh === "") {
+    return { write: false, invalid: true };
+  }
+  const body = JSON.stringify(auth);
+  return body === seed ? { write: false, invalid: false } : { write: true, invalid: false, body };
 }
 
 /**
@@ -343,7 +366,31 @@ function enforce() {
   return 0;
 }
 
-const COMMANDS = { plan, retry, result, scrub, "codex-mode": mode, enforce };
+function writeback() {
+  const decision = authWriteback({
+    seed: process.env.SEED_AUTH_JSON ?? "",
+    current: readFileSync(env("AUTH_FILE"), "utf8"),
+  });
+  if (decision.invalid) {
+    console.log("::warning::Refreshed auth.json is not valid; kept the stored secret.");
+  } else if (!decision.write) {
+    console.log("auth.json unchanged and compact; nothing to write back.");
+  } else {
+    writeFileSync(env("OUT_FILE"), decision.body, { mode: 0o600 });
+  }
+  setOutput("write", String(decision.write));
+  return 0;
+}
+
+const COMMANDS = {
+  plan,
+  retry,
+  result,
+  scrub,
+  "codex-mode": mode,
+  enforce,
+  "auth-writeback": writeback,
+};
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const command = COMMANDS[process.argv[2]];

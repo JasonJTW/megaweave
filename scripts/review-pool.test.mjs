@@ -6,6 +6,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  authWriteback,
   cacheKey,
   codexMode,
   containsSecret,
@@ -194,6 +195,34 @@ describe("codexMode", () => {
   it("enforces Codex's verdict, and stands in with Claude when there is none", () => {
     assert.equal(codexMode({ relevant: "true", cacheHit: "", hasAuth: "true", codexVerdict: verdict }), "codex");
     assert.equal(codexMode({ relevant: "true", cacheHit: "", hasAuth: "true", codexVerdict: "" }), "stand-in");
+  });
+});
+
+describe("authWriteback", () => {
+  const auth = { auth_mode: "chatgpt", tokens: { refresh_token: "rt_abc" } };
+  const compact = JSON.stringify(auth);
+  const pretty = JSON.stringify(auth, null, 2);
+
+  it("rewrites an unchanged pretty-printed seed as one line", () => {
+    assert.deepEqual(authWriteback({ seed: pretty, current: pretty }), { write: true, invalid: false, body: compact });
+  });
+
+  it("skips an unchanged compact seed", () => {
+    assert.deepEqual(authWriteback({ seed: compact, current: compact }), { write: false, invalid: false });
+  });
+
+  it("writes refreshed tokens back as one line", () => {
+    const refreshed = JSON.stringify({ ...auth, tokens: { refresh_token: "rt_new" } }, null, 2);
+    const decision = authWriteback({ seed: compact, current: refreshed });
+    assert.equal(decision.write, true);
+    assert.equal(decision.body, JSON.stringify(JSON.parse(refreshed)));
+    assert.doesNotMatch(decision.body, /\n/);
+  });
+
+  it("never writes a file without a ChatGPT refresh token", () => {
+    for (const current of ["not json", JSON.stringify({ auth_mode: "apikey" }), JSON.stringify({ auth_mode: "chatgpt", tokens: {} })]) {
+      assert.deepEqual(authWriteback({ seed: pretty, current }), { write: false, invalid: true });
+    }
   });
 });
 
@@ -386,6 +415,28 @@ describe("CLI", () => {
     const raw = run("codex-mode", { RELEVANT: "true", CACHE_HIT: "", HAS_AUTH: "true", CODEX_VERDICT: JSON.stringify(verdict) });
     assert.equal(raw.outputs.mode, "stand-in");
     assert.equal(raw.outputs.verdict, "");
+  });
+
+  it("auth-writeback writes a pretty seed compact to OUT_FILE and skips a compact one", () => {
+    const dir = mkdtempSync(join(tmpdir(), "review-pool-auth-"));
+    const authFile = join(dir, "auth.json");
+    const outFile = join(dir, "out.json");
+    const pretty = JSON.stringify({ auth_mode: "chatgpt", tokens: { refresh_token: "rt_abc" } }, null, 2);
+    writeFileSync(authFile, pretty);
+
+    const write = run("auth-writeback", { AUTH_FILE: authFile, SEED_AUTH_JSON: pretty, OUT_FILE: outFile });
+    assert.equal(write.outputs.write, "true");
+    assert.equal(readFileSync(outFile, "utf8"), JSON.stringify(JSON.parse(pretty)));
+    assert.doesNotMatch(write.stdout, /rt_abc/);
+
+    writeFileSync(authFile, readFileSync(outFile, "utf8"));
+    const skip = run("auth-writeback", {
+      AUTH_FILE: authFile,
+      SEED_AUTH_JSON: readFileSync(outFile, "utf8"),
+      OUT_FILE: join(dir, "unused.json"),
+    });
+    assert.equal(skip.outputs.write, "false");
+    assert.match(skip.stdout, /nothing to write back/);
   });
 
   it("codex-mode passes with a notice when Codex is not configured and warns on a stand-in", () => {

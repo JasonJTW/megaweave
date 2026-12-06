@@ -141,12 +141,6 @@ export function containsSecret(text, secrets) {
 }
 
 /**
- * What the `Codex Review` check does: 'irrelevant' / 'cached' / 'not-configured' pass
- * without a model call (no stand-in when CODEX_AUTH_JSON is unset, to save the Claude
- * quota until the contributor is onboarded); 'codex' enforces Codex's verdict;
- * 'stand-in' runs the Claude pool because Codex failed or returned no verdict.
- */
-/**
  * The Codex verdict crosses jobs as base64. GitHub drops a job output that contains any
  * masked value, and it masks every line of a multi-line secret on its own, so a
  * pretty-printed CODEX_AUTH_JSON masks `{` and `}` and would drop every JSON verdict.
@@ -162,6 +156,12 @@ export function decodeCodexVerdict(encoded) {
   return Buffer.from(encoded.trim(), "base64").toString("utf8");
 }
 
+/**
+ * What the `Codex Review` check does: 'irrelevant' / 'cached' / 'not-configured' pass
+ * without a model call (no stand-in when CODEX_AUTH_JSON is unset, to save the Claude
+ * quota until the contributor is onboarded); 'codex' enforces Codex's verdict;
+ * 'stand-in' runs the Claude pool because Codex failed or returned no verdict.
+ */
 export function codexMode({ relevant, cacheHit, hasAuth, codexVerdict }) {
   if (relevant !== "true") return "irrelevant";
   if (cacheHit === "true") return "cached";

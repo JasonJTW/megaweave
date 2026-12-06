@@ -37,6 +37,11 @@ pre-push:
           echo "main is protected: push a branch and open a PR (gh pr create --fill)."
           exit 1
         fi
+    - name: agent-branches-leave-github-alone
+      # docs/agents/contributing.md: a workflow pushed on any branch already runs, so an
+      # agent/ branch that changes .github/ is stopped before it reaches GitHub.
+      use_stdin: true
+      run: node scripts/check-agent-pr.mjs --pre-push
     - name: e2e
       # The E2E stack (docker-compose.e2e.yml) must be up; `make e2e-up` is idempotent.
       # E2E_BUILD tests the production build, as CI does (see client/playwright.config.ts).

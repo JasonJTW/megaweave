@@ -17,6 +17,7 @@ Rules for agents that contributors run on their own Claude or ChatGPT subscripti
 - Each run starts on the latest `origin/main` (`prepare.sh`), so a change to these rules or the skill reaches every contributor on their next run.
 - Develop and verify against the E2E stack (`make e2e-up`, `server/e2e.env`). Contributors get no real secrets; never ask for `.env.development` or `.env.production`.
 - An issue that can only be verified against a real third-party service goes to `ready-for-human`.
+- Never create or change anything under `.github/`. A workflow pushed on any branch runs at once, with the CI secrets and on the maintainer's self-hosted production runner. An issue that needs a workflow change is a Decision point. The pre-push hook and the `Lint, typecheck, test` check reject an `agent/` branch that changes `.github/` (`scripts/check-agent-pr.mjs`).
 - After changing `server/db/`, run `make e2e-reset` before `make e2e`: `e2e-up` keeps the old MySQL volume.
 
 ## Model floor

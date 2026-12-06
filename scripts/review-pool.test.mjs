@@ -9,6 +9,8 @@ import {
   cacheKey,
   codexMode,
   containsSecret,
+  decodeCodexVerdict,
+  encodeCodexVerdict,
   isRelevant,
   needsRetry,
   parseVerdict,
@@ -350,7 +352,12 @@ describe("CLI", () => {
 
     writeFileSync(verdictFile, '{"blocking":false,"summary":"ok","comment":"No findings."}');
     const clean = run("scrub", { VERDICT_FILE: verdictFile, AUTH_FILE: authFile, SEED_AUTH_JSON: seed });
-    assert.deepEqual(JSON.parse(clean.outputs.verdict), { blocking: false, summary: "ok", comment: "No findings." });
+    assert.match(clean.outputs.verdict, /^[A-Za-z0-9+/=]+$/);
+    assert.deepEqual(JSON.parse(decodeCodexVerdict(clean.outputs.verdict)), {
+      blocking: false,
+      summary: "ok",
+      comment: "No findings.",
+    });
 
     for (const leaked of ["rt_new-refresh-token-1234", "rt_old-refresh-token-1234"]) {
       writeFileSync(verdictFile, JSON.stringify({ blocking: false, summary: "ok", comment: leaked }));
@@ -362,6 +369,23 @@ describe("CLI", () => {
 
     const none = run("scrub", { VERDICT_FILE: join(dir, "missing.json"), AUTH_FILE: authFile });
     assert.equal(none.outputs.verdict, "");
+  });
+
+  it("codex-mode decodes Codex's base64 verdict and hands it on as JSON", () => {
+    const verdict = { blocking: true, summary: "x", comment: "- `a.ts:1` — **blocking**: y" };
+    const res = run("codex-mode", {
+      RELEVANT: "true",
+      CACHE_HIT: "",
+      HAS_AUTH: "true",
+      CODEX_VERDICT: encodeCodexVerdict(JSON.stringify(verdict)),
+    });
+    assert.equal(res.outputs.mode, "codex");
+    assert.deepEqual(JSON.parse(res.outputs.verdict), verdict);
+
+    // A raw JSON verdict is not what the Codex run sends; it must not be mistaken for one.
+    const raw = run("codex-mode", { RELEVANT: "true", CACHE_HIT: "", HAS_AUTH: "true", CODEX_VERDICT: JSON.stringify(verdict) });
+    assert.equal(raw.outputs.mode, "stand-in");
+    assert.equal(raw.outputs.verdict, "");
   });
 
   it("codex-mode passes with a notice when Codex is not configured and warns on a stand-in", () => {

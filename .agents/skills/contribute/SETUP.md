@@ -51,7 +51,7 @@ For each check: run it, and when it fails, explain the fix, run it yourself when
       jq '{auth_mode, refresh: (.tokens.refresh_token | length > 0)}' "$ci_home/auth.json"
       ```
 
-      The `jq` output must be `"auth_mode": "chatgpt"` and `"refresh": true`. Then `gh secret set CODEX_AUTH_JSON -R JasonJTW/megaweave < "$ci_home/auth.json" && rm -rf "$ci_home"`.
+      The `jq` output must be `"auth_mode": "chatgpt"` and `"refresh": true`. Then `jq -cj . "$ci_home/auth.json" | gh secret set CODEX_AUTH_JSON -R JasonJTW/megaweave && rm -rf "$ci_home"`.
 
     Done when `gh secret list -R JasonJTW/megaweave` lists the secret, updated today. Tell them the maintainer sees it there too, and that a Claude token lasts a year.
 13. **T3 Code**: every contributor runs the same T3 Code as the maintainer (ADR 0012): the stable release from `pingdotgg/t3code` (not nightly), version at least **0.1.13**, auto-update on. Install it if missing: macOS `brew install --cask t3-code`; Linux the `.deb` or AppImage from https://github.com/pingdotgg/t3code/releases. Version on macOS: `defaults read "$(ls -d /Applications/T3\ Code*.app | head -1)/Contents/Info" CFBundleShortVersionString`; elsewhere T3 Code's About screen. They turn on T3 Code at login (macOS: System Settings → General → Login Items; Linux: their desktop's autostart): the schedule runs only while it is open and the computer is awake.

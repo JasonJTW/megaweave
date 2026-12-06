@@ -11,9 +11,9 @@
 //   node scripts/review-pool.mjs retry    OUTCOME, VERDICT, FALLBACK -> retry
 //   node scripts/review-pool.mjs result   PRIMARY, FALLBACK, PRIMARY_VERDICT, FALLBACK_VERDICT,
 //                                         FALLBACK_RAN, LABEL -> verdict, token
-//   node scripts/review-pool.mjs scrub    VERDICT_FILE, AUTH_FILE, [SEED_AUTH_JSON] -> verdict
-//   node scripts/review-pool.mjs codex-mode  RELEVANT, CACHE_HIT, HAS_AUTH, CODEX_VERDICT,
-//                                         [CODEX_RESULT] -> mode
+//   node scripts/review-pool.mjs scrub    VERDICT_FILE, AUTH_FILE, [SEED_AUTH_JSON] -> verdict (base64)
+//   node scripts/review-pool.mjs codex-mode  RELEVANT, CACHE_HIT, HAS_AUTH, CODEX_VERDICT (base64),
+//                                         [CODEX_RESULT] -> mode, verdict (JSON)
 //   node scripts/review-pool.mjs enforce  LABEL, VERDICT, CACHE_HIT, [VERDICT_DIR] -> cacheable
 //
 // Tokens are only ever named here ("maintainer", "ziyi"); their values stay in the
@@ -146,6 +146,22 @@ export function containsSecret(text, secrets) {
  * quota until the contributor is onboarded); 'codex' enforces Codex's verdict;
  * 'stand-in' runs the Claude pool because Codex failed or returned no verdict.
  */
+/**
+ * The Codex verdict crosses jobs as base64. GitHub drops a job output that contains any
+ * masked value, and it masks every line of a multi-line secret on its own, so a
+ * pretty-printed CODEX_AUTH_JSON masks `{` and `}` and would drop every JSON verdict.
+ * Base64 has no characters that can match a line of a JSON file.
+ */
+export function encodeCodexVerdict(json) {
+  return Buffer.from(json, "utf8").toString("base64");
+}
+
+/** The JSON verdict from `encodeCodexVerdict`, or "" when there is none. */
+export function decodeCodexVerdict(encoded) {
+  if (typeof encoded !== "string" || encoded.trim() === "") return "";
+  return Buffer.from(encoded.trim(), "base64").toString("utf8");
+}
+
 export function codexMode({ relevant, cacheHit, hasAuth, codexVerdict }) {
   if (relevant !== "true") return "irrelevant";
   if (cacheHit === "true") return "cached";
@@ -272,16 +288,17 @@ function scrub() {
     setOutput("verdict", "");
     return 0;
   }
-  setOutput("verdict", serialized);
+  setOutput("verdict", encodeCodexVerdict(serialized));
   return 0;
 }
 
 function mode() {
+  const verdict = parseVerdict(decodeCodexVerdict(process.env.CODEX_VERDICT));
   const value = codexMode({
     relevant: process.env.RELEVANT,
     cacheHit: process.env.CACHE_HIT,
     hasAuth: process.env.HAS_AUTH,
-    codexVerdict: process.env.CODEX_VERDICT,
+    codexVerdict: verdict ? JSON.stringify(verdict) : "",
   });
   if (value === "not-configured") {
     console.log(
@@ -294,6 +311,7 @@ function mode() {
     );
   }
   setOutput("mode", value);
+  setOutput("verdict", value === "codex" ? JSON.stringify(verdict) : "");
   return 0;
 }
 

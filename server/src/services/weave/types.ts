@@ -25,5 +25,5 @@ export type WeaveStatus =
   | "withdrawn"
   | "completed";
 
-/** 物品流向：Giver 流出、Receiver 流入（CONTEXT.md、ADR 0001） */
+/** 物品流向：Giver 流出、Receiver 流入（GLOSSARY.md、ADR 0001） */
 export type WeaveRole = "giver" | "receiver";

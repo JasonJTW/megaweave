@@ -81,7 +81,7 @@ async function declineRows(
     giverId: Number(row.giver_id),
     receiverId: Number(row.receiver_id),
   }));
-  //* 系統代 Reviewer 婉拒（CONTEXT.md Declined）
+  //* 系統代 Reviewer 婉拒（GLOSSARY.md Declined）
   return declineAsSystem(db, orgId, declined);
 }
 

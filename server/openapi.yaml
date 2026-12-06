@@ -3256,7 +3256,7 @@ components:
         name: { type: string }
     Weave:
       type: object
-      description: Item handover between giver and receiver (CONTEXT.md). Org givers show as the organisation (ADR 0004).
+      description: Item handover between giver and receiver (GLOSSARY.md). Org givers show as the organisation (ADR 0004).
       required: [id, post_id, items, giver_id, receiver_id, status, giver_confirmed, receiver_confirmed, post]
       properties:
         id: { type: integer }

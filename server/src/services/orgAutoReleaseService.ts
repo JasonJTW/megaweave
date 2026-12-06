@@ -1,4 +1,4 @@
-//* Auto Release 自動升級（#139，PRD 0001 §5.1 E2-3；ADR 0003；CONTEXT.md「Auto Release」）
+//* Auto Release 自動升級（#139，PRD 0001 §5.1 E2-3；ADR 0003；GLOSSARY.md「Auto Release」）
 //* - Internal 物品在目前層級「無人申請」累計達設定天數 → 系統升到 Members（changePostTier，actor = system）
 //* - 只會 Internal → Members；Public 一律由 Org Admin 手動（#140）
 //* - 計時起點：最新一筆 org_post_tier_events.created_at，沒有就是 posts.created_at（上架不算事件，見 #138）

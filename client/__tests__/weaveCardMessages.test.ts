@@ -38,7 +38,7 @@ describe("Weave card messages", () => {
     });
   }
 
-  it("uses the CONTEXT.md names for Weave states and roles", () => {
+  it("uses the GLOSSARY.md names for Weave states and roles", () => {
     const expected = {
       "status.weaving": ["交織中", "Weaving"],
       "status.weaved": ["交織成功", "Weaved"],

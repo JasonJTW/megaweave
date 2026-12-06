@@ -125,7 +125,7 @@ export async function changePostTier(
       receiverId: Number(weave.receiver_id),
     });
   }
-  //* 系統代 Reviewer 婉拒（CONTEXT.md Declined）；層級變更本身另有紀錄與操作者
+  //* 系統代 Reviewer 婉拒（GLOSSARY.md Declined）；層級變更本身另有紀錄與操作者
   await declineAsSystem(
     connection,
     orgId,

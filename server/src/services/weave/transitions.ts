@@ -1,4 +1,4 @@
-//* Weave 狀態機（CONTEXT.md「Weave 狀態」）：（目前狀態 × 命令 × 動作者的角色）→ 下一個狀態。
+//* Weave 狀態機（GLOSSARY.md「Weave 狀態」）：（目前狀態 × 命令 × 動作者的角色）→ 下一個狀態。
 //* 只有這裡決定誰能把 Weave 推到哪裡；寫入、庫存與通知由 lifecycle 照這張表做
 import { WeaveError, type WeaveStatus } from "./types";
 
@@ -36,7 +36,7 @@ export const WEAVE_TRANSITIONS: readonly WeaveTransition[] = [
 ];
 
 /**
- * 系統代 Reviewer 婉拒（CONTEXT.md Declined）：請求者失去資格時，Requested → Declined，沒有動作者
+ * 系統代 Reviewer 婉拒（GLOSSARY.md Declined）：請求者失去資格時，Requested → Declined，沒有動作者
  */
 export const SYSTEM_DECLINE = { from: "requested", to: "declined" } as const;
 

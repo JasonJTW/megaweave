@@ -25,7 +25,7 @@ Run `A next` and act on `action`. Before picking, it releases each of your claim
 
 - `A show <issue>`; on `resume` with a `pr`, also `A show <pr>`, `gh pr checks <pr>`, and `gh run view <run-id> --log-failed` for each failed check.
 - Your earlier progress comments (marker `<!-- contribute-progress -->`) say where the last run stopped.
-- `CONTEXT.md`, and every ADR whose subject the issue touches (`AGENTS.md`, Architecture Decisions).
+- `GLOSSARY.md`, and every ADR whose subject the issue touches (`AGENTS.md`, Architecture Decisions).
 
 The step is done when you can state the acceptance criteria as tests you will write, or have found a Decision point.
 
@@ -66,28 +66,26 @@ Work test-first, following `AGENTS.md` and `.agents/skills/tdd/SKILL.md`: each a
 
   Push and comment again whenever you finish a criterion, so a run cut off by quota loses little. Hooks are the gate: when one fails, fix the cause and commit again.
 
-On `resume` with a PR: fix each failed check and each blocking review finding (the review bots' comments in `A show <pr>`), resolve conflicts with `origin/main` (`.agents/skills/resolving-merge-conflicts/SKILL.md`), push, mark a draft ready (`gh pr ready <pr>`), enable auto-merge if it is off, and make sure you watch it (step 7, item 5). Then end the run.
+On `resume` with a PR: fix each failed check and each blocking review finding (the review bots' comments in `A show <pr>`), resolve conflicts with `origin/main` (merge it, keep both sides' intent, rerun the tests), push, mark a draft ready (`gh pr ready <pr>`), enable auto-merge if it is off, and make sure you watch it (step 7, item 5). Then end the run.
 
 The step is done when every acceptance criterion has a passing test, and `make lint`, `make typecheck` and `make test` pass.
 
 ## 7. Ship
 
-1. Write the PR body to a file:
+1. Write the PR body to a file with the `pr` skill (`.agents/skills/pr/SKILL.md`): its Summary, Evidence and Merge Danger sections, wrapped like this:
 
    ```
    Closes #<issue>
 
-   ## Summary
-   …
+   <the pr skill's sections>
+
    ## Implementation choices
-   …
-   ## Verification
    …
 
    Model: <id>
    ```
 
-   Exactly one `Model:` line. Add the PR's ending line from your harness's attribution, if it has one.
+   Evidence is the acceptance criteria's tests failing before the fix and passing after. Exactly one `Model:` line. Add the PR's ending line from your harness's attribution, if it has one.
 2. Check it: `HEAD_REF=<branch> PR_BODY="$(cat <file>)" node scripts/check-agent-pr.mjs` must pass.
 3. Push, then `gh pr create --base main --head <branch> --title "<conventional commit title>" --body-file <file>`, adding `--label needs-migration` for a schema change.
 4. `gh pr merge --auto --merge <pr>`.

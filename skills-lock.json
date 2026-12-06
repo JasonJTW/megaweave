@@ -175,13 +175,6 @@
       "source": "mattpocock/skills",
       "sourceType": "github"
     },
-    "wizard": {
-      "commit": "c31e1691f9d22911b0819d8bf8e4624fdf190a9f",
-      "computedHash": "08ebb4c1058bfc03cf75cce43c11291868d73c2b2371eaebed219d8ce45acd57",
-      "skillPath": "skills/engineering/wizard/SKILL.md",
-      "source": "mattpocock/skills",
-      "sourceType": "github"
-    },
     "writing-for-agents": {
       "commit": "c31e1691f9d22911b0819d8bf8e4624fdf190a9f",
       "computedHash": "e79a2476b2417b228922453478d9505a6b9af19f3a412e560728ce62ed3555ca",

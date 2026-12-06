@@ -1,12 +1,17 @@
 // node --test scripts/
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   bodyModels,
   checkAgentPr,
+  forbiddenChanges,
   isAgentBranch,
   parseAllowlist,
+  prePushErrors,
   trailerModels,
 } from "./check-agent-pr.mjs";
 
@@ -110,5 +115,64 @@ describe("checkAgentPr", () => {
     assert.equal(errors.length, 2);
     assert.match(errors[0], /^Commit 222222222222 \("feat: no trailer"\).*found: none/);
     assert.match(errors[1], /^Commit 333333333333 .*found: claude-opus-5-5/);
+  });
+});
+
+describe("agent branches leave .github/ alone", () => {
+  it("flags any path under .github/ and nothing else", () => {
+    assert.deepEqual(forbiddenChanges(["server/src/a.ts", "docs/github.md", "x/.github/y"]), []);
+    const [error] = forbiddenChanges(["server/src/a.ts", ".github/workflows/evil.yml"]);
+    assert.match(error, /\.github\/workflows\/evil\.yml/);
+  });
+
+  it("fails an agent PR that changes a workflow, even with a valid model", () => {
+    const errors = checkAgentPr({
+      headRef: "agent/ziyi/121-zero-items",
+      body: body("claude-opus-5-5"),
+      commits: [commit(signed("claude-opus-5-5"))],
+      allowlist,
+      files: ["server/src/a.ts", ".github/workflows/ci.yml"],
+    });
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /never change \.github\//);
+  });
+
+  it("lets other branches change .github/", () => {
+    assert.deepEqual(
+      checkAgentPr({ headRef: "ci/deploy", body: "", commits: [], allowlist, files: [".github/workflows/ci.yml"] }),
+      [],
+    );
+  });
+
+  it("pre-push stops an agent/ branch whose own commits change .github/, ignoring main's", () => {
+    const repo = mkdtempSync(join(tmpdir(), "agent-pre-push-"));
+    const git = (...args) => execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();
+    git("init", "-q", "-b", "main");
+    git("config", "user.email", "t@example.com");
+    git("config", "user.name", "t");
+    const commitFile = (path, message) => {
+      mkdirSync(join(repo, path, ".."), { recursive: true });
+      writeFileSync(join(repo, path), `${message}\n`);
+      git("add", ".");
+      git("commit", "-qm", message);
+      return git("rev-parse", "HEAD");
+    };
+    commitFile("README.md", "init");
+    git("switch", "-qc", "agent/ziyi/1-x");
+    const clean = commitFile("server/a.ts", "work");
+    git("switch", "-q", "main");
+    commitFile(".github/workflows/ci.yml", "main changes a workflow");
+    git("switch", "-q", "agent/ziyi/1-x");
+    git("merge", "-q", "--no-edit", "main");
+    const merged = git("rev-parse", "HEAD");
+    const dirty = commitFile(".github/workflows/evil.yml", "agent adds a workflow");
+    const zero = "0".repeat(40);
+    const push = (sha, ref = "refs/heads/agent/ziyi/1-x") => `refs/heads/x ${sha} ${ref} ${zero}\n`;
+
+    assert.deepEqual(prePushErrors(push(clean), { base: "main", cwd: repo }), []);
+    assert.deepEqual(prePushErrors(push(merged), { base: "main", cwd: repo }), []);
+    assert.equal(prePushErrors(push(dirty), { base: "main", cwd: repo }).length, 1);
+    assert.deepEqual(prePushErrors(push(dirty, "refs/heads/ci/x"), { base: "main", cwd: repo }), []);
+    assert.deepEqual(prePushErrors(`(delete) ${zero} refs/heads/agent/ziyi/1-x ${dirty}\n`, { base: "main", cwd: repo }), []);
   });
 });

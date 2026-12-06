@@ -9,8 +9,14 @@
 //      scripts/agent-models.json (read from the base commit in CI, so a PR cannot
 //      allow its own model);
 //   2. every non-merge commit on the branch carries the trailer `Model: <id>` with the
-//      same id.
+//      same id;
+//   3. the PR changes nothing under `.github/`: workflows run on the maintainer's
+//      self-hosted production runner and hold the CI secrets, so agents never touch them.
 // Other branches pass.
+//
+// `--pre-push` runs rule 3 from the lefthook pre-push hook (stdin: the refs being pushed),
+// so an agent/ branch that changes `.github/` never reaches GitHub, where a pushed
+// workflow would already run.
 //
 // Environment:
 //   HEAD_REF        PR head branch (required; empty passes)
@@ -25,6 +31,7 @@ import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 export const AGENT_BRANCH_PREFIX = "agent/";
+export const FORBIDDEN_PREFIX = ".github/";
 const MODELS_FILE = "scripts/agent-models.json";
 const MODEL_LINE = /^Model:[ \t]*(\S*)[ \t]*$/;
 
@@ -65,13 +72,22 @@ export function trailerModels(message) {
     .map((m) => m[1]);
 }
 
+/** Errors for changed paths an agent branch may not touch (rule 3). */
+export function forbiddenChanges(files) {
+  const hits = files.filter((f) => f.startsWith(FORBIDDEN_PREFIX));
+  if (!hits.length) return [];
+  return [
+    `Agent branches never change ${FORBIDDEN_PREFIX} (found: ${hits.join(", ")}). Revert them; if the issue needs a workflow change, it is a Decision point for the maintainer.`,
+  ];
+}
+
 /**
- * Checks an agent PR. `commits` are `{ sha, message, parents }` (parents = parent count).
- * Returns a list of error strings; empty means pass.
+ * Checks an agent PR. `commits` are `{ sha, message, parents }` (parents = parent count);
+ * `files` are the paths the PR changes. Returns a list of error strings; empty means pass.
  */
-export function checkAgentPr({ headRef, body, commits, allowlist }) {
+export function checkAgentPr({ headRef, body, commits, allowlist, files = [] }) {
   if (!isAgentBranch(headRef)) return [];
-  const errors = [];
+  const errors = forbiddenChanges(files);
   const declared = bodyModels(body);
   if (declared.length !== 1) {
     errors.push(
@@ -136,6 +152,38 @@ async function apiAllowlist(repo, baseSha) {
   return parseAllowlist(await res.text());
 }
 
+async function apiFiles(repo, pr) {
+  const files = [];
+  for (let page = 1; ; page++) {
+    const res = await github(`repos/${repo}/pulls/${pr}/files?per_page=100&page=${page}`);
+    if (!res.ok) throw new Error(`Listing PR files failed: HTTP ${res.status}`);
+    const batch = await res.json();
+    for (const f of batch) files.push(f.filename, ...(f.previous_filename ? [f.previous_filename] : []));
+    if (batch.length < 100) return files;
+  }
+}
+
+/** Paths changed on `head` since it left `base` (main's own changes excluded). */
+export function gitFiles(base, head = "HEAD", cwd = undefined) {
+  const out = spawnSync("git", ["diff", "--name-only", "--no-renames", `${base}...${head}`], { encoding: "utf8", cwd });
+  if (out.status !== 0) throw new Error(`git diff ${base}...${head} failed: ${out.stderr}`);
+  return out.stdout.split("\n").filter(Boolean);
+}
+
+/**
+ * Pre-push: for each pushed `refs/heads/agent/...` ref (stdin lines
+ * `<local ref> <local sha> <remote ref> <remote sha>`), the forbidden-path errors.
+ */
+export function prePushErrors(stdin, { base = "origin/main", cwd } = {}) {
+  const errors = [];
+  for (const line of stdin.split("\n")) {
+    const [, sha, remoteRef] = line.trim().split(/\s+/);
+    if (!remoteRef?.startsWith(`refs/heads/${AGENT_BRANCH_PREFIX}`) || /^0+$/.test(sha)) continue;
+    errors.push(...forbiddenChanges(gitFiles(base, sha, cwd)));
+  }
+  return errors;
+}
+
 function gitCommits(base) {
   const out = spawnSync("git", ["log", "--format=%H%x00%P%x00%B%x1e", `${base}..HEAD`], {
     encoding: "utf8",
@@ -152,6 +200,12 @@ function gitCommits(base) {
 }
 
 async function main() {
+  if (process.argv.includes("--pre-push")) {
+    const errors = prePushErrors(readFileSync(0, "utf8"));
+    for (const e of errors) console.log(e);
+    if (errors.length) process.exitCode = 1;
+    return;
+  }
   const { HEAD_REF, PR_BODY, PR_NUMBER, GITHUB_REPOSITORY, GITHUB_TOKEN, BASE_SHA } = process.env;
   if (!isAgentBranch(HEAD_REF)) {
     console.log(`Not an agent branch (${HEAD_REF || "none"}): nothing to check.`);
@@ -164,14 +218,17 @@ async function main() {
   const commits = inActions
     ? await apiCommits(GITHUB_REPOSITORY, PR_NUMBER)
     : gitCommits(BASE_SHA || "origin/main");
-  const errors = checkAgentPr({ headRef: HEAD_REF, body: PR_BODY, commits, allowlist });
+  const files = inActions ? await apiFiles(GITHUB_REPOSITORY, PR_NUMBER) : gitFiles(BASE_SHA || "origin/main");
+  const errors = checkAgentPr({ headRef: HEAD_REF, body: PR_BODY, commits, allowlist, files });
   if (errors.length) {
     for (const e of errors) console.log(process.env.GITHUB_ACTIONS ? `::error::${e}` : e);
     console.log("See docs/agents/contributing.md (Ship).");
     process.exitCode = 1;
     return;
   }
-  console.log(`Agent PR declares an allowed model on the body and on ${commits.length} commit(s).`);
+  console.log(
+    `Agent PR declares an allowed model on the body and on ${commits.length} commit(s), and leaves ${FORBIDDEN_PREFIX} alone.`,
+  );
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

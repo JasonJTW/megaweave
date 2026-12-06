@@ -31,7 +31,7 @@ The step is done when you can state the acceptance criteria as tests you will wr
 
 ## 4. Decision points
 
-A question about product behaviour, or one an ADR settles, is a Decision point; implementation choices are yours (note them in the PR body). Also stop here when the issue can only be verified against a real third-party service (ECPay, Lalamove, Google, AWS) or needs secrets you do not have.
+A question about product behaviour, or one an ADR settles, is a Decision point; implementation choices are yours (note them in the PR body). Also stop here when the issue can only be verified against a real third-party service (ECPay, Lalamove, Google, AWS), needs secrets you do not have, or needs a change under `.github/` (agents never touch it: `docs/agents/contributing.md`, Environment).
 
 1. Comment on the issue: numbered questions, each with your recommended answer, ending with `@JasonJTW`.
 2. `A release <issue> needs-info` (a question for the reporter) or `A release <issue> ready-for-human` (a maintainer decision).

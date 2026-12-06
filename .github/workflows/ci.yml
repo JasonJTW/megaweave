@@ -13,7 +13,7 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# pull-requests: read lists an agent PR's commits (scripts/check-agent-pr.mjs)
+# pull-requests: read lists an agent PR's commits and files (scripts/check-agent-pr.mjs)
 permissions:
   contents: read
   pull-requests: read
@@ -80,8 +80,8 @@ jobs:
         run: node --test .agents/skills/contribute/scripts/*.test.mjs
 
       # Agent PRs (head branch agent/...) must declare an allowed model in the body and
-      # in every commit's trailer (scripts/check-agent-pr.mjs). The body travels through
-      # env, never interpolated into the script.
+      # in every commit's trailer, and change nothing under .github/ (scripts/check-agent-pr.mjs).
+      # The body travels through env, never interpolated into the script.
       - name: Agent PR model declaration
         if: github.event_name == 'pull_request'
         env:

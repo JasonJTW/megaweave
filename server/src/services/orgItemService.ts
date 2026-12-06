@@ -8,6 +8,7 @@ import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { randomUUID } from "crypto";
 import dbPool from "../utils/db";
 import { HttpError } from "../utils/httpError";
+import { reportFailure } from "../utils/failureReporter";
 import { withTransaction } from "../utils/transaction";
 import { enqueuePostEmbedding, enqueuePostUploadImages } from "../queue/queues";
 import { orgNotFound, OrgRole } from "./orgService";
@@ -711,7 +712,9 @@ export const orgItemService = {
     });
 
     if (fileJobs.length > 0) {
-      await enqueuePostUploadImages({ postId, files: fileJobs });
+      await enqueuePostUploadImages({ postId, files: fileJobs }).catch((error: unknown) => {
+        reportFailure("QUEUE_ENQUEUE_FAILED", error, { queue: "post-image", postId });
+      });
     }
     await enqueuePostEmbedding({
       postId,
@@ -723,6 +726,8 @@ export const orgItemService = {
         conditionLevel: input.conditionLevel,
         items: [{ title: input.title, quantity: input.quantity }],
       },
+    }).catch((error: unknown) => {
+      reportFailure("QUEUE_ENQUEUE_FAILED", error, { queue: "post-embedding", postId });
     });
 
     const [item] = await queryItems(access.orgId, { publicId });

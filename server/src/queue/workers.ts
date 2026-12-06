@@ -33,7 +33,16 @@ import {
   DeliveryDispatchCheckJobData,
 } from "./queues";
 import { WORKER_CONCURRENCY } from "./concurrency";
+import { reportFailure } from "../utils/failureReporter";
 
+function reportExhaustedJob(queue: string, job: Job | undefined, error: Error): void {
+  if (job && job.attemptsMade < (job.opts.attempts ?? 1)) return;
+  reportFailure("QUEUE_JOB_FAILED", error, {
+    queue,
+    jobId: job?.id,
+    jobName: job?.name,
+  });
+}
 
 /**
  * 格式化時間為 YYYY-MM-DD HH:mm:ss
@@ -108,6 +117,7 @@ export async function startWorkers(): Promise<void> {
   });
 
   postImageWorker.on("failed", (job, err) => {
+    reportExhaustedJob(postImageWorker.name, job, err);
     console.error(
       `❌ [post-image] Job ${formatJobId(job?.id)} (${job?.name}) failed:`,
       err.message,
@@ -131,6 +141,7 @@ export async function startWorkers(): Promise<void> {
   });
 
   emailWorker.on("failed", (job, err) => {
+    reportExhaustedJob(emailWorker.name, job, err);
     console.error(
       `❌ [email-worker] Job ${formatJobId(job?.id)} (${job?.name}) failed: ${err.message}`,
     );
@@ -154,6 +165,7 @@ export async function startWorkers(): Promise<void> {
   });
 
   embeddingWorker.on("failed", (job, err) => {
+    reportExhaustedJob(embeddingWorker.name, job, err);
     console.error(
       `❌ [embedding-worker] Job ${formatJobId(job?.id)} (${job?.name}) failed: ${err.message}`,
     );
@@ -177,6 +189,7 @@ export async function startWorkers(): Promise<void> {
   });
 
   userVectorWorker.on("failed", (job, err) => {
+    reportExhaustedJob(userVectorWorker.name, job, err);
     console.error(
       `❌ [user-vector-worker] Job ${formatJobId(job?.id)} (${job?.name}) failed: ${err.message}`,
     );
@@ -206,6 +219,7 @@ export async function startWorkers(): Promise<void> {
   });
 
   hotScoreWorker.on("failed", (job, err) => {
+    reportExhaustedJob(hotScoreWorker.name, job, err);
     const timeStr = formatDateTime();
     console.error(
       `❌ [hot-score-worker] Job ${formatJobId(job?.id)} (${job?.name}) failed at ${timeStr}: ${err.message}`,
@@ -238,6 +252,7 @@ export async function startWorkers(): Promise<void> {
   });
 
   userVectorFlushWorker.on("failed", (job, err) => {
+    reportExhaustedJob(userVectorFlushWorker.name, job, err);
     const timeStr = formatDateTime();
     console.error(
       `❌ [vector-flush-worker] Job ${formatJobId(job?.id)} (${job?.name}) failed at ${timeStr}: ${err.message}`,
@@ -271,6 +286,7 @@ export async function startWorkers(): Promise<void> {
   });
 
   deliveryReconcileWorker.on("failed", (job, err) => {
+    reportExhaustedJob(deliveryReconcileWorker.name, job, err);
     const timeStr = formatDateTime();
     console.error(
       `❌ [delivery-reconcile] Job ${formatJobId(job?.id)} failed at ${timeStr}: ${err.message}`,
@@ -301,6 +317,7 @@ export async function startWorkers(): Promise<void> {
   });
 
   deliveryRefundWorker.on("failed", (job, err) => {
+    reportExhaustedJob(deliveryRefundWorker.name, job, err);
     console.error(
       `❌ [delivery-refund] Job ${formatJobId(job?.id)} failed: ${err.message}`,
     );
@@ -330,6 +347,7 @@ export async function startWorkers(): Promise<void> {
   });
 
   deliveryDispatchCheckWorker.on("failed", (job, err) => {
+    reportExhaustedJob(deliveryDispatchCheckWorker.name, job, err);
     console.error(
       `❌ [delivery-dispatch-check] Job ${formatJobId(job?.id)} failed: ${err.message}`,
     );
@@ -356,6 +374,7 @@ export async function startWorkers(): Promise<void> {
   });
 
   orgAutoReleaseWorker.on("failed", (job, err) => {
+    reportExhaustedJob(orgAutoReleaseWorker.name, job, err);
     console.error(
       `❌ [org-auto-release] Job ${formatJobId(job?.id)} failed at ${formatDateTime()}: ${err.message}`,
     );
@@ -384,6 +403,7 @@ export async function startWorkers(): Promise<void> {
   });
 
   orgPendingPublicWorker.on("failed", (job, err) => {
+    reportExhaustedJob(orgPendingPublicWorker.name, job, err);
     console.error(
       `❌ [org-pending-public] Job ${formatJobId(job?.id)} failed at ${formatDateTime()}: ${err.message}`,
     );

@@ -153,7 +153,6 @@ jobs:
             exit 1
           fi
           printf 'cli_auth_credentials_store = "file"\n' > "$codex_home/config.toml"
-          sha256sum "$codex_home/auth.json" | cut -d' ' -f1 > "$RUNNER_TEMP/auth.sha256"
 
       # Codex output goes to a file and is printed only after the refreshed tokens are
       # masked too, so a prompt-injected `cat auth.json` cannot reach the public log.
@@ -189,25 +188,25 @@ jobs:
           SEED_AUTH_JSON: ${{ secrets.CODEX_AUTH_JSON }}
         run: node scripts/review-pool.mjs scrub
 
-      # The refreshed file, not the seed, goes back (OpenAI's ephemeral-runner round trip).
-      # It goes back as one line: GitHub masks each line of a multi-line secret, so a
-      # pretty-printed seed masks `{` and `}` in every log. A seed that is not compact yet
-      # is rewritten compact even when Codex did not refresh it.
-      - name: Write refreshed auth back
+      # The refreshed file, not the seed, goes back (OpenAI's ephemeral-runner round trip),
+      # as one line of JSON; `auth-writeback` decides (scripts/review-pool.mjs).
+      - name: Plan auth write-back
+        id: writeback
         if: always() && steps.auth.outcome == 'success'
+        env:
+          AUTH_FILE: ${{ runner.temp }}/codex-home/auth.json
+          SEED_AUTH_JSON: ${{ secrets.CODEX_AUTH_JSON }}
+          OUT_FILE: ${{ runner.temp }}/auth.compact.json
+        run: node scripts/review-pool.mjs auth-writeback
+
+      - name: Write auth back
+        if: always() && steps.writeback.outputs.write == 'true'
         env:
           GH_TOKEN: ${{ secrets.CODEX_AUTH_WRITEBACK_TOKEN }}
         run: |
-          auth="$CODEX_HOME/auth.json"
-          compact="$RUNNER_TEMP/auth.compact.json"
-          ( umask 077 && jq -cj . "$auth" > "$compact" )
-          if [ "$(sha256sum "$compact" | cut -d' ' -f1)" = "$(cat "$RUNNER_TEMP/auth.sha256")" ]; then
-            echo "auth.json unchanged and compact; nothing to write back."
-          elif [ -z "$GH_TOKEN" ]; then
+          if [ -z "$GH_TOKEN" ]; then
             echo "::warning::CODEX_AUTH_WRITEBACK_TOKEN is not set; the refreshed auth.json was not saved, so the next Codex run will need a reseed."
-          elif ! jq -e '.auth_mode == "chatgpt" and ((.tokens.refresh_token // "") | length > 0)' "$compact" >/dev/null; then
-            echo "::warning::Refreshed auth.json is not valid; kept the stored secret."
-          elif gh secret set CODEX_AUTH_JSON --repo "$GITHUB_REPOSITORY" < "$compact"; then
+          elif gh secret set CODEX_AUTH_JSON --repo "$GITHUB_REPOSITORY" < "$RUNNER_TEMP/auth.compact.json"; then
             echo "Wrote auth.json back to CODEX_AUTH_JSON as one line."
           else
             echo "::warning::Could not write auth.json back to CODEX_AUTH_JSON; check CODEX_AUTH_WRITEBACK_TOKEN (Secrets: write on this repo)."

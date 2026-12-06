@@ -59,6 +59,9 @@
           },
           {
             "context": "ADR decisions"
+          },
+          {
+            "context": "Codex Review"
           }
         ]
       }

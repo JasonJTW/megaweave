@@ -65,7 +65,7 @@ The flip side: any collaborator can overwrite any secret, the maintainer's inclu
 
 1. Create a fine-grained PAT: resource owner `JasonJTW`, only the `megaweave` repository, permission **Secrets: Read and write**, nothing else; one-year expiry.
 2. `gh secret set CODEX_AUTH_WRITEBACK_TOKEN` and paste it.
-3. After a PR shows a passing `Codex Review` that actually ran Codex (not the "not configured" notice), make it required: add `{ "context": "Codex Review" }` to `required_status_checks` in `scripts/main-ruleset.json`, open a PR, and once merged run `npm run setup:repo`.
+3. `Codex Review` is a required check in `scripts/main-ruleset.json` since #209 delivered Codex's own verdict; after changing that file, run `npm run setup:repo`.
 
 **Reseeding** (persistent 401s, revoked token, a failed write-back): Cyrus reruns the commands above.
 

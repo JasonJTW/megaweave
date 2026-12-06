@@ -5,6 +5,7 @@ import { randomUUID } from "crypto";
 import dbPool from "../utils/db";
 import { buildPostKeywordSearchCondition } from "./postKeywordSearch";
 import { HttpError } from "../utils/httpError";
+import { reportFailure } from "../utils/failureReporter";
 import { shouldIncrementView } from "../utils/viewCounter";
 import {
   enqueuePostUploadImages,
@@ -200,6 +201,8 @@ export class PostService {
         await enqueuePostUploadImages({
           postId,
           files: fileJobs,
+        }).catch((error: unknown) => {
+          reportFailure("QUEUE_ENQUEUE_FAILED", error, { queue: "post-image", postId });
         });
       }
 
@@ -217,6 +220,8 @@ export class PostService {
           city: input.city,
           province: input.province,
         },
+      }).catch((error: unknown) => {
+        reportFailure("QUEUE_ENQUEUE_FAILED", error, { queue: "post-embedding", postId });
       });
 
       // 🌟 即時將新貼文寫入 Redis feed:trending (熱門推薦榜) 與更新 hot_score
@@ -744,7 +749,8 @@ export class PostService {
         );
       }
 
-      // 刪除指定圖片（DB 刪除 + S3 清理解耦給 Queue）
+      // 先刪 DB 關聯，commit 成功後才能排入 S3 清理工作。
+      let keysToDelete: string[] = [];
       if (incoming.deleteImageIds?.length) {
         const ph = incoming.deleteImageIds.map(() => "?").join(", ");
         const args = [...incoming.deleteImageIds, postId];
@@ -758,13 +764,9 @@ export class PostService {
           args,
         );
 
-        const keysToDelete = imgRows
+        keysToDelete = imgRows
           .map((img: RowDataPacket) => img.s3_key as string)
           .filter(Boolean);
-
-        if (keysToDelete.length > 0) {
-          await enqueuePostDeleteImages({ s3Keys: keysToDelete });
-        }
       }
 
       // 上傳新圖片：先在 DB 事務中預先插入 s3_key
@@ -795,17 +797,27 @@ export class PostService {
 
       await connection.commit();
 
+      if (keysToDelete.length > 0) {
+        await enqueuePostDeleteImages({ s3Keys: keysToDelete }).catch((error: unknown) => {
+          reportFailure("QUEUE_ENQUEUE_FAILED", error, { queue: "post-image", postId });
+        });
+      }
+
       // 排入 BullMQ queue 處理 S3 上傳
       if (fileJobs.length > 0) {
         await enqueuePostUploadImages({
           postId,
           files: fileJobs,
+        }).catch((error: unknown) => {
+          reportFailure("QUEUE_ENQUEUE_FAILED", error, { queue: "post-image", postId });
         });
       }
 
       // 標題、內文、分類、狀況、物品與地點都會影響語意搜尋；編輯後必須重建向量。
       // 從已提交的資料讀回完整貼文，避免 partial edit 漏掉既有 items 或 location。
-      await this.enqueueEmbeddingForPost(postId);
+      await this.enqueueEmbeddingForPost(postId).catch((error: unknown) => {
+        reportFailure("QUEUE_ENQUEUE_FAILED", error, { queue: "post-embedding", postId });
+      });
 
       return await this.getPostDetailsQuery(postId);
     } catch (error) {

@@ -68,10 +68,16 @@ export default defineConfig({
       use: { ...devices["Pixel 7"] },
       dependencies: ["setup"],
     },
+    // Fails fast when WebKit cannot render on this Mac (issue #148)
+    {
+      name: "webkit preflight",
+      testMatch: "**/webkit.preflight.ts",
+      use: { ...devices["iPhone 14"] },
+    },
     {
       name: "Mobile Safari",
       use: { ...devices["iPhone 14"] },
-      dependencies: ["setup"],
+      dependencies: ["setup", "webkit preflight"],
     },
   ],
   // Requires `make e2e-up` (MySQL, Redis, S3 mock). Reuses servers that are already running locally.

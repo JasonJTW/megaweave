@@ -11,6 +11,12 @@ The backend deploy also backs up the database and applies new migrations first w
 
 Third-party actions are pinned to commit SHAs and every job declares explicit `GITHUB_TOKEN` permissions.
 
+## Secrets
+
+The deploy secrets (`CLIENT_ENV_PRODUCTION`, `WORKBENCH_ENV_PRODUCTION`, `REDIS_PASSWORD`, `SENTRY_AUTH_TOKEN`) are secrets of the `production` environment, not of the repository. The environment's deployment branches are limited to `main`, and only the jobs that need them (`build-frontend`, `deploy-server`, `deploy-client`) name it, so a workflow pushed on any other branch, a contributor agent's included, cannot read them. On a personal-account repository only the owner can change environment secrets; collaborators can set repository secrets (the review credentials, `docs/agents/review-workflows.md`).
+
+Set or rotate one with `gh secret set <NAME> --env production`. Never add a production secret at repository level.
+
 Production runs from [`docker-compose.yml`](../docker-compose.yml): three Redis instances, `backend-api`, `backend-worker`, and `frontend`. API and worker share one image and differ only by `APP_ROLE`.
 
 ```bash

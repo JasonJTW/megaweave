@@ -207,6 +207,9 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       needs.detect-changes.outputs.client-changed == 'true'
     runs-on: ubuntu-latest
+    # Production secrets live in the `production` environment, readable only from main
+    # (docs/deployment.md, Secrets); a workflow on another branch never sees them.
+    environment: production
     permissions:
       contents: read
       packages: write
@@ -252,6 +255,7 @@ jobs:
     needs: [detect-changes, pre-deploy-cleanup, build-backend]
     if: needs.build-backend.result == 'success'
     runs-on: self-hosted
+    environment: production
     # Never two backend deploys (and so two migration runs) at once; never cancel one midway
     concurrency:
       group: deploy-server
@@ -359,6 +363,7 @@ jobs:
     needs: [detect-changes, pre-deploy-cleanup, build-frontend]
     if: needs.build-frontend.result == 'success'
     runs-on: self-hosted
+    environment: production
     permissions:
       contents: read
       packages: read

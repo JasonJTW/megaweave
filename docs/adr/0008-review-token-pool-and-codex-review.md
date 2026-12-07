@@ -1,4 +1,4 @@
-# PR review 由三個訂閱分擔：Claude 雙 token 輪替，加一個用 ChatGPT 登入的 Codex Review 必要檢查
+# PR review 由三個訂閱分擔：Claude review 用維護者的 token，加一個在兩個 ChatGPT 帳號間輪替的 Codex Review 必要檢查
 
 原本 `Claude Code Review` 與 `Claude Security Review` 都只用維護者的 `CLAUDE_CODE_OAUTH_TOKEN`。貢獻者加入後 PR 量變多，review 的額度改由三個訂閱分擔。Claude 的兩個 review 改用 token 池：PR 編號的奇偶決定主要 token（維護者／子毅），同一個 PR 的 code review 與 security review 錯開使用不同 token；主要 token 的 run 失敗或沒有回傳判定時，用另一個 token 重跑一次。判定（`blocking`）與 run 本身成敗是分開的步驟，所以「有 blocking finding」不會觸發換 token。
 

@@ -11,14 +11,14 @@ For each check: run it, and when it fails, explain the fix, run it yourself when
 
 ## Contributors
 
-| Who | Harness | Review credential (check 12) |
-| --- | --- | --- |
-| 子毅 | Claude Code | `CLAUDE_CODE_OAUTH_TOKEN_ZIYI` |
-| Cyrus | Codex | `CODEX_AUTH_JSON` |
+| Who | Harness | Review credential (check 12) | Schedule (local) |
+| --- | --- | --- | --- |
+| 子毅 | Codex | `CODEX_AUTH_JSON_ZIYI` | 10:00, 15:00, 21:00 |
+| Cyrus | Codex | `CODEX_AUTH_JSON` | 11:00, 16:00, 22:00 |
 
 ## Checks
 
-1. **Who**: ask who they are, as a choice: 子毅 (Claude Code), Cyrus (Codex), or someone else. Their harness must match the table; otherwise stop and tell them to start the other CLI. Someone else skips check 12; tell them to ask the maintainer whether their subscription should join the review pool.
+1. **Who**: ask who they are, as a choice: 子毅 (Codex), Cyrus (Codex), or someone else. Their harness must match the table; otherwise stop and tell them to start the other CLI. Someone else skips check 12; tell them to ask the maintainer whether their subscription should join the review pool.
 2. **Clone**: `git remote get-url origin` points at `JasonJTW/megaweave`; `git submodule update --init` succeeds. Tell them scheduled runs switch branches in this clone, so their own manual work belongs in another clone (`scripts/prepare.sh` skips a run that finds uncommitted changes outside an `agent/` branch).
 3. **GitHub**: `gh --version` works (macOS `brew install gh`; Linux cli.github.com). `gh auth status` is logged in (they run `gh auth login`: GitHub.com, HTTPS, browser). `gh api repos/JasonJTW/megaweave --jq .permissions.push` prints `true`; otherwise accept their pending invite yourself: `gh api user/repository_invitations --jq '.[] | select(.repository.full_name == "JasonJTW/megaweave") | .id'`, then `gh api -X PATCH user/repository_invitations/<id>`. No invite: stop and tell them to send their GitHub login (`gh api user --jq .login`) to the maintainer for one with Write. Then `gh auth setup-git`, so `git push` uses the same login.
 4. **Git identity**: `git config --global user.name` and `user.email` are set and belong to their GitHub account (`gh api user --jq '.login, .id'`). Suggest the noreply address `<id>+<login>@users.noreply.github.com`.
@@ -41,19 +41,18 @@ For each check: run it, and when it fails, explain the fix, run it yourself when
 11. **Skills**: Codex reads this repo's `.agents/skills/`, so nothing to install. Claude Code: `claude plugin marketplace add mattpocock/skills && claude plugin install mattpocock-skills@mattpocock` (the interactive engineering skills; scheduled runs read the repo copies directly).
 12. **Review credential**: the CI reviews also run on their subscription (`docs/agents/review-workflows.md`). They store it as a repo secret themselves: `gh secret set` encrypts it on their machine, so it never passes through you, the chat or the maintainer. Never run a command that prints a token, and never ask them to paste one into the chat.
 
-    - **子毅**: in a separate terminal window (not through you), they run `claude setup-token`, sign in, copy the token, then run `gh secret set CLAUDE_CODE_OAUTH_TOKEN_ZIYI -R JasonJTW/megaweave` and paste it at its hidden prompt.
-    - **Cyrus**: CI gets a login of its own, separate from their local Codex, because CI rotates its refresh token. Run this yourself; they finish the sign-in in the browser it opens:
+    Their ChatGPT login for CI is separate from their local Codex, because CI rotates its refresh token. `<SECRET>` is their row's credential in the table. Run this yourself; they finish the sign-in in the browser it opens:
 
-      ```bash
-      ci_home="$(mktemp -d)"
-      printf 'cli_auth_credentials_store = "file"\n' > "$ci_home/config.toml"
-      CODEX_HOME="$ci_home" codex login
-      jq '{auth_mode, refresh: (.tokens.refresh_token | length > 0)}' "$ci_home/auth.json"
-      ```
+    ```bash
+    ci_home="$(mktemp -d)"
+    printf 'cli_auth_credentials_store = "file"\n' > "$ci_home/config.toml"
+    CODEX_HOME="$ci_home" codex login
+    jq '{auth_mode, refresh: (.tokens.refresh_token | length > 0)}' "$ci_home/auth.json"
+    ```
 
-      The `jq` output must be `"auth_mode": "chatgpt"` and `"refresh": true`. Then `jq -cj . "$ci_home/auth.json" | gh secret set CODEX_AUTH_JSON -R JasonJTW/megaweave && rm -rf "$ci_home"`.
+    The `jq` output must be `"auth_mode": "chatgpt"` and `"refresh": true`. Then `jq -cj . "$ci_home/auth.json" | gh secret set <SECRET> -R JasonJTW/megaweave && rm -rf "$ci_home"`.
 
-    Done when `gh secret list -R JasonJTW/megaweave` lists the secret, updated today. Tell them the maintainer sees it there too, and that a Claude token lasts a year.
+    Done when `gh secret list -R JasonJTW/megaweave` lists the secret, updated today. Tell them the maintainer sees it there too, and that CI refreshes the login itself; they only redo this step when the maintainer asks for a reseed.
 13. **T3 Code**: every contributor runs the same T3 Code as the maintainer (ADR 0012): the stable release from `pingdotgg/t3code` (not nightly), version at least **0.1.13**, auto-update on. Install it if missing: macOS `brew install --cask t3-code`; Linux the `.deb` or AppImage from https://github.com/pingdotgg/t3code/releases. Version on macOS: `defaults read "$(ls -d /Applications/T3\ Code*.app | head -1)/Contents/Info" CFBundleShortVersionString`; elsewhere T3 Code's About screen. They turn on T3 Code at login (macOS: System Settings → General → Login Items; Linux: their desktop's autostart): the schedule runs only while it is open and the computer is awake.
 
     In the terminal, this is the hand-over: tell them to open T3 Code, add this clone as a project, start a new thread with the same harness, and type `/contribute` (Claude Code) or `$contribute` (Codex) there. Then end the session.
@@ -71,7 +70,7 @@ The rest runs only in T3 Code.
 
 The schedule is T3 Code scheduled tasks bound to this thread. Binding them here makes T3 run the scheduled runs and the PR-watch wakes in one thread, one turn at a time, so two runs never share the clone at once. It starts paused: the first run is a trial the maintainer reads before the schedule turns on.
 
-1. Preview the tasks. Default times (local): Claude Code 09:00, 14:00, 20:00; Codex 11:00, 16:00, 22:00. Each task's prompt is exactly (the model id from check 15):
+1. Preview the tasks. Default times are their row's Schedule in the Contributors table (someone else: 09:00, 14:00, 20:00), staggered so two contributors' runs do not claim at the same minute. Each task's prompt is exactly (the model id from check 15):
 
    ```
    Scheduled contribute run. First run `bash .agents/skills/contribute/scripts/prepare.sh`; if it exits 3, print its reason and end the run. Then read .agents/skills/contribute/SKILL.md and follow its run mode exactly. Model: <id>

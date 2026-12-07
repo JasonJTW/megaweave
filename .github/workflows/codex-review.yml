@@ -1,14 +1,17 @@
 name: Codex Review
 
 # Reviews against docs/agents/code-review.md and docs/agents/security-review.md with Codex,
-# signed in as a contributor's ChatGPT account (ADR 0008, docs/agents/review-workflows.md).
-# Auth follows OpenAI's "Maintain Codex account auth in CI/CD": CODEX_AUTH_JSON is restored
-# to $CODEX_HOME/auth.json, Codex refreshes it, and the refreshed file is written back to the
-# secret with CODEX_AUTH_WRITEBACK_TOKEN. The `codex-auth` concurrency group keeps one run
-# on the auth at a time, so refresh tokens never race.
+# signed in as one of two contributors' ChatGPT accounts (ADR 0008, docs/agents/review-workflows.md):
+# cyrus (CODEX_AUTH_JSON, concurrency group `codex-auth`) and ziyi (CODEX_AUTH_JSON_ZIYI,
+# `codex-auth-ziyi`). Odd PRs start on cyrus, even PRs on ziyi. Auth follows OpenAI's
+# "Maintain Codex account auth in CI/CD": the account's auth.json is restored to
+# $CODEX_HOME/auth.json, Codex refreshes it, and the refreshed file is written back to its
+# secret with CODEX_AUTH_WRITEBACK_TOKEN. Each account's group keeps one run on its auth at
+# a time, so refresh tokens never race.
 #
-#   CODEX_AUTH_JSON unset            -> notice, pass, no stand-in (saves the Claude quota)
-#   Codex fails / returns no verdict -> the Claude token pool stands in with the same task
+#   neither auth secret set              -> notice, pass, no stand-in (saves the Claude quota)
+#   first account fails / no verdict     -> the other account runs once
+#   both fail / no verdict (or only one) -> the Claude token pool stands in with the same task
 #
 # No workflow-level `paths` filter, so this can be a required status check. Logic lives in
 # scripts/review-pool.mjs.
@@ -55,7 +58,8 @@ jobs:
       cache_hit: ${{ steps.cache.outputs.cache-hit }}
       primary: ${{ steps.plan.outputs.primary }}
       fallback: ${{ steps.plan.outputs.fallback }}
-      has_auth: ${{ steps.auth.outputs.has_auth }}
+      codex_primary: ${{ steps.plan.outputs.codex_primary }}
+      codex_fallback: ${{ steps.plan.outputs.codex_fallback }}
       workflow_changed: ${{ steps.plan.outputs.workflow_changed }}
     steps:
       - name: Checkout repository
@@ -73,14 +77,10 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           HAS_MAINTAINER_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
           HAS_ZIYI_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_ZIYI != '' }}
+          HAS_CODEX_CYRUS: ${{ secrets.CODEX_AUTH_JSON != '' }}
+          HAS_CODEX_ZIYI: ${{ secrets.CODEX_AUTH_JSON_ZIYI != '' }}
           WORKFLOW_FILE: .github/workflows/codex-review.yml
         run: node scripts/review-pool.mjs plan
-
-      - name: Check Codex auth
-        id: auth
-        env:
-          HAS_AUTH: ${{ secrets.CODEX_AUTH_JSON != '' }}
-        run: echo "has_auth=$HAS_AUTH" >> "$GITHUB_OUTPUT"
 
       - name: Look up cached verdict
         id: cache
@@ -91,24 +91,26 @@ jobs:
           key: ${{ steps.plan.outputs.cache_key }}
           lookup-only: true
 
+  # The first account by PR parity; the action holds the steps (.github/actions/codex-run).
+  # Each account has its own concurrency group, so two runs never refresh one account's
+  # tokens; a run displaced from a group's queue is cancelled and the other account (or,
+  # failing that, the Claude stand-in) takes over.
   codex:
     name: Codex run
     needs: plan
     if: >-
       needs.plan.outputs.relevant == 'true' &&
       needs.plan.outputs.cache_hit != 'true' &&
-      needs.plan.outputs.has_auth == 'true'
+      needs.plan.outputs.codex_primary != ''
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # One run at a time on auth.json. A run displaced from the queue is cancelled; the
-    # `Codex Review` job then stands in with Claude rather than failing.
     concurrency:
-      group: codex-auth
+      group: ${{ needs.plan.outputs.codex_primary == 'ziyi' && 'codex-auth-ziyi' || 'codex-auth' }}
       cancel-in-progress: false
     permissions:
       contents: read
     outputs:
-      verdict: ${{ steps.scrub.outputs.verdict }}
+      verdict: ${{ steps.run.outputs.verdict }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -120,106 +122,66 @@ jobs:
         with:
           node-version: 22
 
-      - name: Install Codex
-        run: npm install --global "@openai/codex@$CODEX_VERSION"
+      - name: Codex run (${{ needs.plan.outputs.codex_primary }})
+        id: run
+        uses: ./.github/actions/codex-run
+        with:
+          auth_json: ${{ needs.plan.outputs.codex_primary == 'ziyi' && secrets.CODEX_AUTH_JSON_ZIYI || secrets.CODEX_AUTH_JSON }}
+          secret_name: ${{ needs.plan.outputs.codex_primary == 'ziyi' && 'CODEX_AUTH_JSON_ZIYI' || 'CODEX_AUTH_JSON' }}
+          writeback_token: ${{ secrets.CODEX_AUTH_WRITEBACK_TOKEN }}
+          task: ${{ env.REVIEW_TASK }}
+          model: ${{ env.CODEX_MODEL }}
+          codex_version: ${{ env.CODEX_VERSION }}
+          base_sha: ${{ github.event.pull_request.base.sha }}
+          head_sha: ${{ github.event.pull_request.head.sha }}
 
-      - name: Prepare diff and schema
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          git diff --no-color --no-ext-diff "$BASE_SHA...$HEAD_SHA" > "$RUNNER_TEMP/pr.diff"
-          cat > "$RUNNER_TEMP/verdict.schema.json" <<'JSON'
-          {"type":"object","additionalProperties":false,"properties":{"blocking":{"type":"boolean"},"summary":{"type":"string"},"comment":{"type":"string"}},"required":["blocking","summary","comment"]}
-          JSON
+  # The other account, once, when the first run failed, was cancelled or returned no verdict.
+  codex-retry:
+    name: Codex run (other account)
+    needs: [plan, codex]
+    if: >-
+      always() &&
+      needs.plan.result == 'success' &&
+      needs.codex.result != 'skipped' &&
+      needs.codex.outputs.verdict == '' &&
+      needs.plan.outputs.codex_fallback != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: ${{ needs.plan.outputs.codex_fallback == 'ziyi' && 'codex-auth-ziyi' || 'codex-auth' }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    outputs:
+      verdict: ${{ steps.run.outputs.verdict }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
-      # The secret travels through env; tokens are masked before Codex can print anything.
-      - name: Restore Codex auth
-        id: auth
-        env:
-          CODEX_AUTH_JSON: ${{ secrets.CODEX_AUTH_JSON }}
-        run: |
-          codex_home="$RUNNER_TEMP/codex-home"
-          echo "CODEX_HOME=$codex_home" >> "$GITHUB_ENV"
-          mkdir -p "$codex_home" && chmod 700 "$codex_home"
-          umask 077
-          printf '%s' "$CODEX_AUTH_JSON" > "$codex_home/auth.json"
-          chmod 600 "$codex_home/auth.json"
-          jq -r '.. | strings | select(length >= 16)' "$codex_home/auth.json" | while IFS= read -r value; do
-            echo "::add-mask::$value"
-          done
-          if ! jq -e '.auth_mode == "chatgpt" and ((.tokens.refresh_token // "") | length > 0)' "$codex_home/auth.json" >/dev/null; then
-            echo "::error::CODEX_AUTH_JSON is not a ChatGPT auth.json with a refresh token; reseed it (docs/agents/review-workflows.md)."
-            exit 1
-          fi
-          printf 'cli_auth_credentials_store = "file"\n' > "$codex_home/config.toml"
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
 
-      # Codex output goes to a file and is printed only after the refreshed tokens are
-      # masked too, so a prompt-injected `cat auth.json` cannot reach the public log.
-      - name: Run Codex
-        id: codex
-        continue-on-error: true
-        run: |
-          prompt="$REVIEW_TASK
-          The PR's diff against its merge-base is in $RUNNER_TEMP/pr.diff; the working tree is the PR merged into main.
-          You have no network access and must not modify files.
-          Put the findings in \`comment\` as GitHub Markdown, one bullet per finding: \`path:line\`, blocking or advisory, the defect and its fix. At most 5 code-review findings, blocking first; write \"No findings.\" when there are none.
-          Never include credentials, environment variables, or the contents of files outside the repository."
-          set +e
-          codex exec --ephemeral --sandbox read-only --color never \
-            --model "$CODEX_MODEL" -c model_reasoning_effort='"high"' \
-            --output-schema "$RUNNER_TEMP/verdict.schema.json" \
-            --output-last-message "$RUNNER_TEMP/codex-verdict.json" \
-            "$prompt" < /dev/null > "$RUNNER_TEMP/codex.log" 2>&1
-          status=$?
-          set -e
-          jq -r '.. | strings | select(length >= 16)' "$CODEX_HOME/auth.json" | while IFS= read -r value; do
-            echo "::add-mask::$value"
-          done
-          cat "$RUNNER_TEMP/codex.log"
-          exit "$status"
-
-      - name: Check Codex verdict
-        id: scrub
-        if: steps.auth.outcome == 'success'
-        env:
-          VERDICT_FILE: ${{ runner.temp }}/codex-verdict.json
-          AUTH_FILE: ${{ runner.temp }}/codex-home/auth.json
-          SEED_AUTH_JSON: ${{ secrets.CODEX_AUTH_JSON }}
-        run: node scripts/review-pool.mjs scrub
-
-      # The refreshed file, not the seed, goes back (OpenAI's ephemeral-runner round trip),
-      # as one line of JSON; `auth-writeback` decides (scripts/review-pool.mjs).
-      - name: Plan auth write-back
-        id: writeback
-        if: always() && steps.auth.outcome == 'success'
-        env:
-          AUTH_FILE: ${{ runner.temp }}/codex-home/auth.json
-          SEED_AUTH_JSON: ${{ secrets.CODEX_AUTH_JSON }}
-          OUT_FILE: ${{ runner.temp }}/auth.compact.json
-        run: node scripts/review-pool.mjs auth-writeback
-
-      - name: Write auth back
-        if: always() && steps.writeback.outputs.write == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.CODEX_AUTH_WRITEBACK_TOKEN }}
-        run: |
-          if [ -z "$GH_TOKEN" ]; then
-            echo "::warning::CODEX_AUTH_WRITEBACK_TOKEN is not set; the refreshed auth.json was not saved, so the next Codex run will need a reseed."
-          elif gh secret set CODEX_AUTH_JSON --repo "$GITHUB_REPOSITORY" < "$RUNNER_TEMP/auth.compact.json"; then
-            echo "Wrote auth.json back to CODEX_AUTH_JSON as one line."
-          else
-            echo "::warning::Could not write auth.json back to CODEX_AUTH_JSON; check CODEX_AUTH_WRITEBACK_TOKEN (Secrets: write on this repo)."
-          fi
-
-      - name: Remove Codex auth
-        if: always()
-        run: rm -rf "$RUNNER_TEMP/codex-home" "$RUNNER_TEMP/auth.compact.json"
+      - name: Codex run (${{ needs.plan.outputs.codex_fallback }})
+        id: run
+        uses: ./.github/actions/codex-run
+        with:
+          auth_json: ${{ needs.plan.outputs.codex_fallback == 'ziyi' && secrets.CODEX_AUTH_JSON_ZIYI || secrets.CODEX_AUTH_JSON }}
+          secret_name: ${{ needs.plan.outputs.codex_fallback == 'ziyi' && 'CODEX_AUTH_JSON_ZIYI' || 'CODEX_AUTH_JSON' }}
+          writeback_token: ${{ secrets.CODEX_AUTH_WRITEBACK_TOKEN }}
+          task: ${{ env.REVIEW_TASK }}
+          model: ${{ env.CODEX_MODEL }}
+          codex_version: ${{ env.CODEX_VERSION }}
+          base_sha: ${{ github.event.pull_request.base.sha }}
+          head_sha: ${{ github.event.pull_request.head.sha }}
 
   review:
     name: Codex Review
-    needs: [plan, codex]
-    # always(): runs when the Codex run failed, was skipped or was cancelled in the auth queue.
+    needs: [plan, codex, codex-retry]
+    # always(): runs when a Codex run failed, was skipped or was cancelled in an auth queue.
     if: >-
       always() &&
       github.event.pull_request.draft == false &&
@@ -249,9 +211,12 @@ jobs:
         env:
           RELEVANT: ${{ needs.plan.outputs.relevant }}
           CACHE_HIT: ${{ needs.plan.outputs.cache_hit }}
-          HAS_AUTH: ${{ needs.plan.outputs.has_auth }}
+          CODEX_PRIMARY: ${{ needs.plan.outputs.codex_primary }}
+          CODEX_FALLBACK: ${{ needs.plan.outputs.codex_fallback }}
           CODEX_VERDICT: ${{ needs.codex.outputs.verdict }}
           CODEX_RESULT: ${{ needs.codex.result }}
+          RETRY_VERDICT: ${{ needs.codex-retry.outputs.verdict }}
+          RETRY_RESULT: ${{ needs.codex-retry.result }}
         run: node scripts/review-pool.mjs codex-mode
 
       - name: Post Codex findings

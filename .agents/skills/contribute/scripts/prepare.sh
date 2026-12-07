@@ -6,7 +6,8 @@
 #   bash .agents/skills/contribute/scripts/prepare.sh --e2e    # after switching branches or editing server/db/
 #
 # Exit 0: the clone is on the latest origin/main (detached), dependencies and the E2E
-# database match it, Docker is up. Exit 3: skip this run (the reason is printed).
+# database match it, Docker is up, and worktrees of merged claims are gone. Exit 3: skip
+# this run (the reason is printed).
 #
 # Runs on origin/main so the skill, scripts and hooks that drive the run are always the
 # ones on main, never a stale copy left on the last agent/ branch. T3 runs the thread's
@@ -68,5 +69,8 @@ fi
 sh scripts/ensure-docker.sh || skip "Docker is not running"
 
 e2e_schema || exit 1
+
+# Worktrees of claims whose PR merged (worktree.sh); a cut-off run's worktree stays.
+bash .agents/skills/contribute/scripts/worktree.sh prune || exit 1
 
 note "ready"

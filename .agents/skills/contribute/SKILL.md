@@ -17,6 +17,8 @@ Files:
 
 | Path | What it does |
 | --- | --- |
-| `scripts/agent.mjs` | `next` (resume, releasing claims whose PR merged, capacity, pick, claim with the race check), `show <n>` (an issue or PR with collaborator comments only), `release <n> <label>` (Decision points) |
-| `scripts/prepare.sh` | Step 0 of every run and wake: stash an interrupted run, detach onto the latest `origin/main`, `npm ci` when lockfiles changed, Docker, E2E reset when the schema changed (`--e2e`: only the reset check) |
+| [IMPLEMENTER.md](IMPLEMENTER.md) | What each implementer subagent of a run does in its worktree (RUN.md, step 3) |
+| `scripts/agent.mjs` | `next` (the claims a run works on: resumes, releasing claims whose PR merged, capacity, pick, claim with the race check), `show <n>` (an issue or PR with collaborator comments only), `release <n> <label>` (Decision points) |
+| `scripts/worktree.sh` | `<branch>`: create or reuse a claim's worktree beside the clone and install its dependencies; `prune`: remove worktrees whose PR merged |
+| `scripts/prepare.sh` | Step 0 of every run and wake: stash an interrupted run, detach onto the latest `origin/main`, `npm ci` when lockfiles changed, Docker, E2E reset when the schema changed, prune merged worktrees (`--e2e`: only the reset check) |
 | `scripts/*.test.mjs` | `node --test .agents/skills/contribute/scripts/*.test.mjs` (CI runs them) |

@@ -1,0 +1,18 @@
+# 一次 contribute run 最多同時處理 5 張認領，每張一個 worktree，只有 orchestrator 寫 GitHub
+
+ADR 0007／0012 的 Agent run 一次只解一張 issue，一天排程 3 次，每位貢獻者最多 3 個未合併的 agent PR。一張 issue 的 run 大部分時間在讀 issue、跑 TDD、等 hook，模型在等待時閒著；可接的 issue 堆著，產出被 run 的次數卡住，而不是被模型的速度卡住。Matt Pocock 的 `implement-spec` skill 用一個 orchestrator 對 task graph 的 frontier 平行開 implementer subagent，每個在自己的 worktree 裡跑 TDD。維護者決定（2026-12）在 contribute 採用同樣的做法，但每張 issue 仍然各開一個 PR（不像 `implement-spec` 合進一條 integration branch），沿用 ADR 0007 的認領與 review：
+
+- **容量從 3 提高到 5。** 每位貢獻者最多 5 個未合併的 `agent/<login>/` PR；一次 run 的認領數（續做的加新認領的）也以此為上限，還沒有 PR 的認領要算在內，因為它出貨時會開一個（`agent.mjs` 的 `MAX_OPEN_PRS`）。
+- **run 的 thread 是 orchestrator。** 它依序認領（ADR 0007 的 timeline 比對不變）、為每張認領建立 worktree（`worktree.sh`，放在 clone 旁邊的 `<clone>-worktrees/`，不放進 clone，免得 Jest、ESLint、tsc 掃到其他 worktree），同時對每張開一個 implementer subagent，等全部回報後逐張出貨。clone 本身一直停在 `origin/main`，ADR 0012「同一個 clone 不會有兩個 run 同時切分支」仍然成立：平行的是 worktree，不是 clone。
+- **只有 orchestrator 寫 GitHub。** implementer 只讀 issue、只 commit，不 push、不留言、不改 label、不開 PR。讀 issue 內文的 subagent 拿不到寫入動作，prompt injection 能碰到的範圍就只有它自己的 worktree。
+- **共用資源的隔離。** 每個 linked worktree 的 DB 測試用自己的資料庫（`megaweave_wt_<hash>_test`，見 `server/src/testUtils/db/connection.ts`），因為 `globalSetup` 每次都 DROP 再重建，而所有 worktree 共用同一個 dev MySQL。E2E stack 只有一套，所以 implementer 不跑 E2E，orchestrator 逐張 push，由 pre-push hook 依序跑（`scripts/e2e-lock.sh`）。
+
+曾考慮照搬 `implement-spec` 的 integration branch（一個 spec 一個 PR，只跑一次 E2E 和 review），但那要讓 `agent.mjs` 一次認領一整組 issue，PR 也變大；先做每張一個 PR，等 issue 普遍用 `/to-tickets` 切成有 blocking edge 的 tickets 再評估。
+
+## Consequences
+
+- **額度消耗變快。** 平行只縮短等待時間，不省 token；5 個 implementer 會在一次 run 裡用掉約 5 倍額度。額度不夠時 run 會被切斷，所以 implementer 綠燈就 commit，worktree 留在磁碟上，下一次 run 的 `worktree.sh` 會重用它（含未 commit 的改動）。
+- **本機資源。** 5 個 worktree 各有自己的 `node_modules`，同時跑 typecheck 和 Jest；Docker 的 MySQL 也同時服務 5 個測試庫。機器吃不消時應降低 `MAX_OPEN_PRS`，而不是讓 implementer 共用 worktree。
+- **出貨是序列的。** 每次 push 跑 E2E 十分鐘以上，5 張就是將近一小時；這段時間 orchestrator 在等，不再呼叫模型。
+- **worktree 在 PR 合併後才刪。** `prepare.sh` 每次 run 開頭呼叫 `worktree.sh prune`，刪掉分支已併入 `origin/main`、遠端分支已刪、而且沒有未 commit 改動的 worktree。PR 被關掉沒合併的 worktree 會留著，等人手動清。
+- PR wake 仍由 orchestrator 自己在該 PR 的 worktree 裡處理，一次一個，不開 subagent。

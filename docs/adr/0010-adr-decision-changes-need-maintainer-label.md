@@ -11,3 +11,7 @@
 - 要推翻一個決策，就改它的 H1，讓檢查擋下來等維護者加 label；不要只改內文、保留舊標題來繞過檢查，review 會把它當 blocking。
 - 改名或刪除 ADR 也需要 label，因為其他檔案用編號和檔名引用 ADR。
 - 這個檢查是必要檢查，要列在 `scripts/main-ruleset.json`，並在 merge 後執行 `npm run setup:repo` 套用。
+
+## 修訂（2026-12）：review 認 `adr-approved`
+
+維護者加了 `adr-approved` 的 PR，review（`docs/agents/code-review.md`）不再把「改寫既有 ADR 的決策」列為 blocking，否則維護者自己決定的改動也會一直被 review 擋住（#264）。review 只看得到 label、看不到是誰加的，所以 `ADR decisions` 檢查在 PR 帶有這個 label 時一律驗證它：即使沒有改 H1，非 admin 加的 label 也會讓檢查失敗。

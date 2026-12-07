@@ -1,7 +1,7 @@
 // node --test scripts/
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { adrTitle, findReversals, LABEL_ADR_APPROVED } from "./check-adr-decisions.mjs";
+import { adrTitle, findReversals, LABEL_ADR_APPROVED, needsApproval } from "./check-adr-decisions.mjs";
 import { verifyApproval } from "./check-db-migrations.mjs";
 
 const ADR = "docs/adr/0009-migrations-applied-on-deploy.md";
@@ -40,6 +40,19 @@ describe("findReversals", () => {
 
   it("ignores files that are not numbered ADRs", () => {
     assert.deepEqual(findReversals("D\tdocs/adr/README.md", titles("x", "y")), []);
+  });
+});
+
+describe("needsApproval", () => {
+  const reversal = [{ file: ADR, reason: "decision changed" }];
+
+  it("needs approval for a reversal, or whenever the label is present", () => {
+    assert.equal(needsApproval(reversal, []), true);
+    assert.equal(needsApproval([], [LABEL_ADR_APPROVED]), true);
+  });
+
+  it("passes a PR with neither", () => {
+    assert.equal(needsApproval([], ["migration-approved"]), false);
   });
 });
 

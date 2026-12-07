@@ -8,6 +8,8 @@
 // the `adr-approved` label, counted only when a repository admin added it (verifyApproval, the
 // same rule as `migration-approved`). Adding an ADR or editing an existing one's body passes
 // here; the review (docs/agents/code-review.md) judges whether a body edit changes the decision.
+// The review trusts a present `adr-approved` label, so a present label is verified even when
+// no H1 changed: a label a non-admin added fails this check.
 //
 // Environment (all optional):
 //   BASE_SHA   base commit or ref (default origin/main)
@@ -54,6 +56,11 @@ export function findReversals(nameStatus, titleAt) {
   return reversals;
 }
 
+/** Whether the PR needs a verified `adr-approved`: it reverses a decision, or carries the label. */
+export function needsApproval(reversals, labels) {
+  return reversals.length > 0 || labels.includes(LABEL_ADR_APPROVED);
+}
+
 function git(...args) {
   return run("git", args).stdout;
 }
@@ -69,7 +76,7 @@ async function main() {
     head: show(headRef),
   });
 
-  if (reversals.length === 0) {
+  if (!needsApproval(reversals, labels)) {
     console.log("No existing ADR decision changed.");
     return 0;
   }
@@ -82,6 +89,13 @@ async function main() {
   if (approval.approved) {
     console.log(`Approval verified: ${approval.reason}`);
     return 0;
+  }
+  if (reversals.length === 0) {
+    console.log(
+      `${inActions ? "::error::" : "ERROR: "}The \`${LABEL_ADR_APPROVED}\` label is present but does not count (${approval.reason}); ` +
+        "the review trusts it, so only a repository admin may add it. Remove it, or ask the maintainer to add it.",
+    );
+    return 1;
   }
   console.log(
     `Changing an accepted ADR's decision is the maintainer's call: stop and ask them (a Decision point, docs/agents/contributing.md). ` +

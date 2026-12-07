@@ -14,7 +14,7 @@ set -euo pipefail
 
 repo="$(cd "$(dirname "$0")/../../../.." && pwd)"
 cd "$repo"
-main="$(git worktree list --porcelain | awk 'NR == 1 { print $2 }')"
+main="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"
 base="$main-worktrees"
 note() { echo "[worktree] $*" >&2; }
 

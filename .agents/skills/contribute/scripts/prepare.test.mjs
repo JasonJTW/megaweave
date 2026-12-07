@@ -14,7 +14,7 @@ const ENSURE_DOCKER = new URL("../../../../scripts/ensure-docker.sh", import.met
 const SCRIPT = ".agents/skills/contribute/scripts/prepare.sh";
 
 function sandbox({ dockerUp = true } = {}) {
-  const root = mkdtempSync(join(tmpdir(), "contribute-prepare-"));
+  const root = mkdtempSync(join(tmpdir(), "contribute prepare-"));
   const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" });
   const origin = join(root, "origin.git");
   const repo = join(root, "repo");
@@ -37,6 +37,7 @@ function sandbox({ dockerUp = true } = {}) {
   for (const lock of ["package-lock.json", "client/package-lock.json", "server/package-lock.json"]) writeFileSync(join(repo, lock), "{}\n");
   writeFileSync(join(repo, "server/db/schema.sql"), "CREATE TABLE a (id INT);\n");
   writeFileSync(join(repo, "README.md"), "x\n");
+  writeFileSync(join(repo, ".gitignore"), ".env*\n");
   git(repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", sub, "vendor/sub");
   git(repo, "add", ".");
   git(repo, "commit", "-q", "-m", "init");
@@ -160,9 +161,11 @@ describe("worktree.sh", () => {
     s.gitIn(dir, "commit", "-qm", `add ${file}`);
   };
 
+  // The sandbox path has a space in it, like a clone under "~/My Projects".
   it("creates a worktree beside the clone off origin/main, then reuses it without reinstalling", () => {
     const s = sandbox();
     s.run();
+    writeFileSync(join(s.repo, "server/.env.development"), "SECRET=local\n");
     s.clearCalls();
     const r = s.worktree("agent/ziyi/7-fix-x");
     assert.equal(r.status, 0, r.stderr);
@@ -171,6 +174,7 @@ describe("worktree.sh", () => {
     assert.equal(s.gitIn(path, "branch", "--show-current").trim(), "agent/ziyi/7-fix-x");
     assert.equal(s.gitIn(path, "rev-parse", "HEAD"), s.git("rev-parse", "origin/main"));
     assert.match(s.called(), /npm ci\nnpm ci --prefix client\nnpm ci --prefix server\n/);
+    assert.equal(readFileSync(join(path, "server/.env.development"), "utf8"), "SECRET=local\n");
 
     writeFileSync(join(path, "wip.txt"), "uncommitted\n");
     s.clearCalls();

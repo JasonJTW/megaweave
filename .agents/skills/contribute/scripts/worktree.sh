@@ -35,7 +35,9 @@ if [ "${1:-}" = prune ]; then
       [ -z "$(git -C "$path" status --porcelain)" ] || continue
       git merge-base --is-ancestor "$branch" origin/main || continue
       git rev-parse --verify --quiet "refs/remotes/origin/$branch" >/dev/null && continue
-      git worktree remove "$path"
+      # --force: git refuses to remove a worktree with an initialized submodule (ECPay's),
+      # and the checks above already showed nothing in it is unsaved.
+      git worktree remove --force "$path"
       git branch -D "$branch" >/dev/null
       note "removed $path ($branch merged)"
     done
@@ -60,6 +62,19 @@ if [ -z "$path" ]; then
     git worktree add --quiet --no-track -b "$branch" "$path" origin/main
   fi
   note "created $path"
+fi
+
+# A run before ADR 0013 worked in the clone itself, and prepare.sh stashed its unfinished
+# work there as `contribute-wip <branch>`: move it into the worktree.
+stash="$(git stash list --format='%gd%x09%gs' | awk -F '\t' -v want="contribute-wip $branch" '
+  { sub(/^On [^:]*: /, "", $2) } $2 == want { print $1; exit }')"
+if [ -n "$stash" ]; then
+  sha="$(git rev-parse "$stash")"
+  git -C "$path" stash apply --quiet "$sha" >&2
+  # Other sessions share the stash stack: drop the entry by its commit, wherever it is now.
+  ref="$(git stash list --format='%gd %H' | awk -v sha="$sha" '$2 == sha { print $1; exit }')"
+  [ -n "$ref" ] && git stash drop --quiet "$ref"
+  note "restored the stashed work of $branch into $path"
 fi
 
 cd "$path"

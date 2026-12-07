@@ -20,6 +20,13 @@ function sandbox({ dockerUp = true } = {}) {
   const repo = join(root, "repo");
   git(root, "init", "--bare", "-q", "-b", "main", origin);
   git(root, "init", "-q", "-b", "main", repo);
+  // Like the ECPay skill: a submodule that every checkout initializes (file:// needs allowing).
+  writeFileSync(join(root, ".gitconfig"), "[protocol \"file\"]\n\tallow = always\n");
+  const sub = join(root, "sub");
+  git(root, "init", "-q", "-b", "main", sub);
+  writeFileSync(join(sub, "guide.md"), "x\n");
+  git(sub, "add", ".");
+  git(sub, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "sub");
   git(repo, "config", "user.email", "t@example.com");
   git(repo, "config", "user.name", "t");
   for (const dir of [".agents/skills/contribute/scripts", "scripts", "client", "server/db"]) mkdirSync(join(repo, dir), { recursive: true });
@@ -30,6 +37,7 @@ function sandbox({ dockerUp = true } = {}) {
   for (const lock of ["package-lock.json", "client/package-lock.json", "server/package-lock.json"]) writeFileSync(join(repo, lock), "{}\n");
   writeFileSync(join(repo, "server/db/schema.sql"), "CREATE TABLE a (id INT);\n");
   writeFileSync(join(repo, "README.md"), "x\n");
+  git(repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", sub, "vendor/sub");
   git(repo, "add", ".");
   git(repo, "commit", "-q", "-m", "init");
   git(repo, "remote", "add", "origin", origin);
@@ -181,6 +189,20 @@ describe("worktree.sh", () => {
     s.git("branch", "-q", "-D", "agent/ziyi/8-y");
     const path = s.worktree("agent/ziyi/8-y").stdout.trim();
     assert.ok(existsSync(join(path, "pushed.txt")));
+  });
+
+  it("moves an interrupted pre-worktree run's stash into the branch's worktree", () => {
+    const s = sandbox();
+    s.git("switch", "-q", "-c", "agent/ziyi/9-old");
+    writeFileSync(join(s.repo, "half.txt"), "half done\n");
+    assert.equal(s.run().status, 0);
+    assert.match(s.git("stash", "list"), /contribute-wip agent\/ziyi\/9-old/);
+
+    const r = s.worktree("agent/ziyi/9-old");
+    assert.equal(r.status, 0, r.stderr);
+    const path = r.stdout.trim();
+    assert.equal(readFileSync(join(path, "half.txt"), "utf8"), "half done\n");
+    assert.equal(s.git("stash", "list"), "");
   });
 
   it("refuses a branch outside agent/", () => {

@@ -15,3 +15,7 @@ ADR 0007 的貢獻者 agent 原本由系統的 launchd／cron 呼叫 `run.sh`，
 - **main 上的改動會直接在貢獻者的電腦上、以他們的權限執行。** `.agents/skills/` 或 `AGENTS.md` 的改動合併後，下一次 run 就照新規則做事。agent 開的 PR 若改到這些檔案，目前只有 review 把關；要不要強制 code-owner review 是另一個決定。
 - **PR wake 會多花額度。** 每次 wake 都是一輪新的模型呼叫。T3 在連續 10 次都只有留言更新時會停止追蹤。
 - 不再支援 launchd／cron 和 ChatGPT desktop app 的 Scheduled task。
+
+## 修訂（2026-12）
+
+一次 run 不再只解一張 issue：run 的 thread 當 orchestrator，最多同時處理 5 張認領，每張一個 worktree 與 implementer subagent，見 ADR 0013。clone 本身仍只由這個 thread 依序操作。

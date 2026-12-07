@@ -6,7 +6,7 @@
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
-main=$(git worktree list --porcelain | awk 'NR==1 {print $2}')
+main=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
 
 # Link one path from the main checkout, unless this worktree already has its own copy.
 link() {

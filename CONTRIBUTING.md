@@ -9,21 +9,19 @@
 
 ## 唯一的手動步驟：安裝 agent CLI 並登入
 
-擇一，看你的訂閱：
+子毅與 Cyrus 都用 ChatGPT Plus / Pro → Codex：
 
-- 子毅（Claude Pro / Max）→ Claude Code：
+```bash
+npm i -g @openai/codex   # 需要 Node.js；macOS 也可以 brew install codex
+codex login              # 選 Sign in with ChatGPT
+```
 
-  ```bash
-  curl -fsSL https://claude.ai/install.sh | bash
-  claude   # 第一次啟動時用你的 Claude 帳號登入
-  ```
+其他用 Claude Pro / Max 的貢獻者 → Claude Code：
 
-- Cyrus（ChatGPT Plus / Pro）→ Codex：
-
-  ```bash
-  npm i -g @openai/codex   # 需要 Node.js；macOS 也可以 brew install codex
-  codex login              # 選 Sign in with ChatGPT
-  ```
+```bash
+curl -fsSL https://claude.ai/install.sh | bash
+claude   # 第一次啟動時用你的 Claude 帳號登入
+```
 
 ## 交給 agent
 

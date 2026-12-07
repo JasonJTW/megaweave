@@ -6,19 +6,21 @@
 //
 //   node scripts/review-pool.mjs plan     KIND, PR_NUMBER, BASE_SHA, HEAD_SHA, PROMPT_VERSION,
 //                                         HAS_MAINTAINER_TOKEN, HAS_ZIYI_TOKEN, [WORKFLOW_FILE],
-//                                         [DIFF_FILE]
-//        -> relevant, cache_key, primary, fallback, workflow_changed
+//                                         [DIFF_FILE], [HAS_CODEX_CYRUS, HAS_CODEX_ZIYI]
+//        -> relevant, cache_key, primary, fallback, workflow_changed,
+//           codex_primary, codex_fallback (KIND=codex)
 //   node scripts/review-pool.mjs retry    OUTCOME, VERDICT, FALLBACK -> retry
 //   node scripts/review-pool.mjs result   PRIMARY, FALLBACK, PRIMARY_VERDICT, FALLBACK_VERDICT,
 //                                         FALLBACK_RAN, LABEL -> verdict, token
 //   node scripts/review-pool.mjs scrub    VERDICT_FILE, AUTH_FILE, [SEED_AUTH_JSON] -> verdict (base64)
-//   node scripts/review-pool.mjs codex-mode  RELEVANT, CACHE_HIT, HAS_AUTH, CODEX_VERDICT (base64),
-//                                         [CODEX_RESULT] -> mode, verdict (JSON)
+//   node scripts/review-pool.mjs codex-mode  RELEVANT, CACHE_HIT, CODEX_PRIMARY, CODEX_VERDICT,
+//                                         RETRY_VERDICT (base64), [CODEX_FALLBACK, CODEX_RESULT,
+//                                         RETRY_RESULT] -> mode, verdict (JSON)
 //   node scripts/review-pool.mjs enforce  LABEL, VERDICT, CACHE_HIT, [VERDICT_DIR] -> cacheable
 //   node scripts/review-pool.mjs auth-writeback  AUTH_FILE, SEED_AUTH_JSON, OUT_FILE -> write
 //
-// Tokens are only ever named here ("maintainer", "ziyi"); their values stay in the
-// workflow's `with:` inputs.
+// Tokens and Codex accounts are only ever named here (Claude "maintainer", "ziyi"; Codex
+// "cyrus", "ziyi"); their values stay in the workflows' `with:` inputs.
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -44,6 +46,19 @@ export const KINDS = {
 
 export const TOKENS = ["maintainer", "ziyi"];
 
+// The ChatGPT accounts behind Codex Review. Each has its own auth.json secret and its own
+// concurrency group in codex-review.yml (cyrus: CODEX_AUTH_JSON, ziyi: CODEX_AUTH_JSON_ZIYI).
+export const CODEX_ACCOUNTS = ["cyrus", "ziyi"];
+
+/** Odd PRs take the first name of `pair` first, even PRs the second; unset names drop out. */
+function pickPair(prNumber, pair, available) {
+  const pr = Number(prNumber);
+  if (!Number.isInteger(pr) || pr <= 0) throw new Error(`Invalid PR number: ${prNumber}`);
+  const order = pr % 2 === 1 ? pair : [...pair].reverse();
+  const usable = order.filter((name) => available[name]);
+  return { primary: usable[0] ?? "", fallback: usable[1] ?? "", preferred: order[0] };
+}
+
 function assertKind(kind) {
   if (!Object.hasOwn(KINDS, kind)) throw new Error(`Unknown review kind: ${kind}`);
 }
@@ -66,13 +81,16 @@ export function isRelevant(kind, files) {
  */
 export function pickTokens(prNumber, kind, available) {
   assertKind(kind);
-  const pr = Number(prNumber);
-  if (!Number.isInteger(pr) || pr <= 0) throw new Error(`Invalid PR number: ${prNumber}`);
-  let order = pr % 2 === 1 ? ["maintainer", "ziyi"] : ["ziyi", "maintainer"];
-  if (kind === "security") order = [...order].reverse();
-  const preferred = order[0];
-  const usable = order.filter((name) => available[name]);
-  return { primary: usable[0] ?? "", fallback: usable[1] ?? "", preferred };
+  const pair = kind === "security" ? [...TOKENS].reverse() : TOKENS;
+  return pickPair(prNumber, pair, available);
+}
+
+/**
+ * Primary and fallback Codex accounts: odd PRs start on cyrus, even PRs on ziyi, so the
+ * Codex reviews draw on both ChatGPT subscriptions. Unset accounts are dropped; '' means none.
+ */
+export function pickCodexAccounts(prNumber, available) {
+  return pickPair(prNumber, CODEX_ACCOUNTS, available);
 }
 
 /** `{ blocking, summary }` from a review's structured output, or null when it is not a verdict. */
@@ -181,9 +199,9 @@ export function authWriteback({ seed, current }) {
 
 /**
  * What the `Codex Review` check does: 'irrelevant' / 'cached' / 'not-configured' pass
- * without a model call (no stand-in when CODEX_AUTH_JSON is unset, to save the Claude
- * quota until the contributor is onboarded); 'codex' enforces Codex's verdict;
- * 'stand-in' runs the Claude pool because Codex failed or returned no verdict.
+ * without a model call (no stand-in while no Codex auth is set, to save the Claude quota
+ * until a contributor is onboarded); 'codex' enforces Codex's verdict (from either
+ * account); 'stand-in' runs the Claude pool because no Codex run returned a verdict.
  */
 export function codexMode({ relevant, cacheHit, hasAuth, codexVerdict }) {
   if (relevant !== "true") return "irrelevant";
@@ -262,6 +280,18 @@ function plan() {
   setOutput("cache_key", key);
   setOutput("primary", primary);
   setOutput("fallback", fallback);
+  if (kind === "codex") {
+    const accounts = pickCodexAccounts(env("PR_NUMBER"), {
+      cyrus: process.env.HAS_CODEX_CYRUS === "true",
+      ziyi: process.env.HAS_CODEX_ZIYI === "true",
+    });
+    if (accounts.primary && accounts.primary !== accounts.preferred) {
+      console.log(`::notice::The ${accounts.preferred} Codex auth is not set; using ${accounts.primary} only.`);
+    }
+    console.log(`Codex accounts: primary=${accounts.primary || "none"} fallback=${accounts.fallback || "none"}`);
+    setOutput("codex_primary", accounts.primary);
+    setOutput("codex_fallback", accounts.fallback);
+  }
   return 0;
 }
 
@@ -316,21 +346,33 @@ function scrub() {
 }
 
 function mode() {
-  const verdict = parseVerdict(decodeCodexVerdict(process.env.CODEX_VERDICT));
+  const primary = process.env.CODEX_PRIMARY ?? "";
+  const fallback = process.env.CODEX_FALLBACK ?? "";
+  const retried = Boolean(process.env.RETRY_RESULT) && process.env.RETRY_RESULT !== "skipped";
+  const verdict =
+    parseVerdict(decodeCodexVerdict(process.env.CODEX_VERDICT)) ??
+    parseVerdict(decodeCodexVerdict(process.env.RETRY_VERDICT));
   const value = codexMode({
     relevant: process.env.RELEVANT,
     cacheHit: process.env.CACHE_HIT,
-    hasAuth: process.env.HAS_AUTH,
+    hasAuth: String(primary !== ""),
     codexVerdict: verdict ? JSON.stringify(verdict) : "",
   });
   if (value === "not-configured") {
     console.log(
-      "::notice::Codex Review is not configured (CODEX_AUTH_JSON is unset); passing without a review. See docs/agents/review-workflows.md.",
+      "::notice::Codex Review is not configured (no Codex auth secret is set); passing without a review. See docs/agents/review-workflows.md.",
     );
-  } else if (value === "stand-in") {
+  } else if (retried) {
     const result = oneLine(process.env.CODEX_RESULT || "unknown");
     console.log(
-      `::warning::Claude stood in for Codex: the Codex run ended '${result}' without a verdict. Check CODEX_AUTH_JSON and CODEX_AUTH_WRITEBACK_TOKEN.`,
+      `::warning::Codex Review: the ${primary} Codex run ended '${result}' without a verdict; reran with the ${fallback} account. Check the ${primary} auth and CODEX_AUTH_WRITEBACK_TOKEN.`,
+    );
+  }
+  if (value === "stand-in") {
+    const result = oneLine((retried ? process.env.RETRY_RESULT : process.env.CODEX_RESULT) || "unknown");
+    const accounts = [primary, fallback].filter(Boolean).join(" and ");
+    console.log(
+      `::warning::Claude stood in for Codex: the Codex run on ${accounts} ended '${result}' without a verdict. Check their auth secrets and CODEX_AUTH_WRITEBACK_TOKEN.`,
     );
   }
   setOutput("mode", value);

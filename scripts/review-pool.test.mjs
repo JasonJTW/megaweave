@@ -15,6 +15,7 @@ import {
   isRelevant,
   needsRetry,
   parseVerdict,
+  pickCodexAccounts,
   pickTokens,
   secretValues,
 } from "./review-pool.mjs";
@@ -65,6 +66,28 @@ describe("pickTokens", () => {
   it("rejects a bad PR number or kind", () => {
     assert.throws(() => pickTokens("abc", "code", both));
     assert.throws(() => pickTokens(1, "lint", both));
+  });
+});
+
+describe("pickCodexAccounts", () => {
+  const bothAccounts = { cyrus: true, ziyi: true };
+
+  it("starts odd PRs on cyrus and even PRs on ziyi, falling back to the other", () => {
+    assert.deepEqual(pickCodexAccounts(171, bothAccounts), { primary: "cyrus", fallback: "ziyi", preferred: "cyrus" });
+    assert.deepEqual(pickCodexAccounts(172, bothAccounts), { primary: "ziyi", fallback: "cyrus", preferred: "ziyi" });
+  });
+
+  it("skips an unset account, and returns none when neither is set", () => {
+    assert.deepEqual(pickCodexAccounts(172, { cyrus: true, ziyi: false }), {
+      primary: "cyrus",
+      fallback: "",
+      preferred: "ziyi",
+    });
+    assert.deepEqual(pickCodexAccounts(3, {}), { primary: "", fallback: "", preferred: "cyrus" });
+  });
+
+  it("rejects an invalid PR number", () => {
+    assert.throws(() => pickCodexAccounts("abc", bothAccounts));
   });
 });
 
@@ -256,6 +279,7 @@ describe("CLI", () => {
     git("init", "-q", "-b", "main");
     spawnSync("mkdir", ["-p", join(repo, "docs/agents"), join(repo, "server")]);
     write("docs/agents/code-review.md", "# Code review\n");
+    write("docs/agents/security-review.md", "# Security review\n");
     write("AGENTS.md", "# Agents\n");
     write("server/a.ts", "a\n");
     write("README.md", "r\n");
@@ -306,6 +330,13 @@ describe("CLI", () => {
     assert.equal(plan(main2, head2).cache_key, first.cache_key);
     assert.notEqual(plan(base, head1, { PROMPT_VERSION: "2" }).cache_key, first.cache_key);
     assert.equal(first.workflow_changed, "false");
+    assert.equal(first.codex_primary, undefined);
+    const codex = plan(base, head1, { KIND: "codex", PR_NUMBER: "172", HAS_CODEX_CYRUS: "true", HAS_CODEX_ZIYI: "true" });
+    assert.equal(codex.codex_primary, "ziyi");
+    assert.equal(codex.codex_fallback, "cyrus");
+    const codexNone = plan(base, head1, { KIND: "codex" });
+    assert.equal(codexNone.codex_primary, "");
+    assert.equal(codexNone.codex_fallback, "");
     assert.equal(plan(main2, head2, { WORKFLOW_FILE: "README.md" }).workflow_changed, "false");
     git("checkout", "-q", head1);
     assert.equal(plan(base, head1, { WORKFLOW_FILE: "server/a.ts" }).workflow_changed, "true");
@@ -405,14 +436,14 @@ describe("CLI", () => {
     const res = run("codex-mode", {
       RELEVANT: "true",
       CACHE_HIT: "",
-      HAS_AUTH: "true",
+      CODEX_PRIMARY: "cyrus",
       CODEX_VERDICT: encodeCodexVerdict(JSON.stringify(verdict)),
     });
     assert.equal(res.outputs.mode, "codex");
     assert.deepEqual(JSON.parse(res.outputs.verdict), verdict);
 
     // A raw JSON verdict is not what the Codex run sends; it must not be mistaken for one.
-    const raw = run("codex-mode", { RELEVANT: "true", CACHE_HIT: "", HAS_AUTH: "true", CODEX_VERDICT: JSON.stringify(verdict) });
+    const raw = run("codex-mode", { RELEVANT: "true", CACHE_HIT: "", CODEX_PRIMARY: "cyrus", CODEX_VERDICT: JSON.stringify(verdict) });
     assert.equal(raw.outputs.mode, "stand-in");
     assert.equal(raw.outputs.verdict, "");
   });
@@ -440,12 +471,48 @@ describe("CLI", () => {
   });
 
   it("codex-mode passes with a notice when Codex is not configured and warns on a stand-in", () => {
-    const off = run("codex-mode", { RELEVANT: "true", CACHE_HIT: "", HAS_AUTH: "false" });
+    const off = run("codex-mode", { RELEVANT: "true", CACHE_HIT: "", CODEX_PRIMARY: "" });
     assert.equal(off.outputs.mode, "not-configured");
     assert.match(off.stdout, /::notice::Codex Review is not configured/);
 
-    const standIn = run("codex-mode", { RELEVANT: "true", CACHE_HIT: "", HAS_AUTH: "true", CODEX_RESULT: "cancelled" });
+    const standIn = run("codex-mode", {
+      RELEVANT: "true",
+      CACHE_HIT: "",
+      CODEX_PRIMARY: "cyrus",
+      CODEX_RESULT: "cancelled",
+      RETRY_RESULT: "skipped",
+    });
     assert.equal(standIn.outputs.mode, "stand-in");
-    assert.match(standIn.stdout, /::warning::Claude stood in for Codex: the Codex run ended 'cancelled'/);
+    assert.match(standIn.stdout, /::warning::Claude stood in for Codex: the Codex run on cyrus ended 'cancelled'/);
+    assert.doesNotMatch(standIn.stdout, /reran/);
+  });
+
+  it("codex-mode takes the fallback account's verdict and warns about the primary", () => {
+    const verdict = { blocking: false, summary: "ok", comment: "No findings." };
+    const res = run("codex-mode", {
+      RELEVANT: "true",
+      CACHE_HIT: "",
+      CODEX_PRIMARY: "ziyi",
+      CODEX_FALLBACK: "cyrus",
+      CODEX_RESULT: "failure",
+      CODEX_VERDICT: "",
+      RETRY_RESULT: "success",
+      RETRY_VERDICT: encodeCodexVerdict(JSON.stringify(verdict)),
+    });
+    assert.equal(res.outputs.mode, "codex");
+    assert.deepEqual(JSON.parse(res.outputs.verdict), verdict);
+    assert.match(res.stdout, /::warning::Codex Review: the ziyi Codex run ended 'failure' without a verdict; reran with the cyrus account/);
+    assert.doesNotMatch(res.stdout, /stood in/);
+
+    const neither = run("codex-mode", {
+      RELEVANT: "true",
+      CACHE_HIT: "",
+      CODEX_PRIMARY: "ziyi",
+      CODEX_FALLBACK: "cyrus",
+      CODEX_RESULT: "failure",
+      RETRY_RESULT: "cancelled",
+    });
+    assert.equal(neither.outputs.mode, "stand-in");
+    assert.match(neither.stdout, /Claude stood in for Codex: the Codex run on ziyi and cyrus ended 'cancelled'/);
   });
 });

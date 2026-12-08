@@ -35,8 +35,9 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
   // Locally the suite waits on the servers and the async worker, not the CPU: 3 workers
-  // finish as fast as the default (half the cores) while the browsers use a third less CPU
-  workers: process.env.CI ? 1 : 3,
+  // finish as fast as the default (half the cores) while the browsers use a third less CPU.
+  // CI runners have 4 vCPUs (public repo); 2 workers leave room for the API, worker and client
+  workers: process.env.CI ? 2 : 3,
   reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : "html",
   use: {
     baseURL,

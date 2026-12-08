@@ -3,7 +3,6 @@
 import dotenv from "dotenv";
 dotenv.config();
 
-import { createApp } from "./app";
 import { assertEnvAtBoot } from "./utils/env";
 import https from "https";
 import http from "http";
@@ -14,29 +13,37 @@ import fs from "fs";
 // detect aborted requests. With concurrent traffic the default limit of 10
 // listeners is quickly exceeded. Raise it here before any middleware is wired.
 http.ServerResponse.prototype.setMaxListeners(50);
-import { connectRedis, disconnectRedis, getCacheRedisClient } from "./utils/redis";
-import { closeDatabase } from "./utils/db";
-import { Server as SocketIOServer } from "socket.io";
-import { createAdapter } from "@socket.io/redis-adapter";
-import { startWorkers, stopWorkers } from "./queue/workers";
-import { initHotScoreCron } from "./queue/queues";
-import { ensureVectorIndexExists } from "./services/vectorIndexService";
-import { setSocketIO } from "./utils/socket";
-import { createShutdown } from "./utils/gracefulShutdown";
-import { registerSocketHandlers } from "./socketHandlers";
-
-const CORS_ORIGINS = process.env.CORS_ORIGINS
-  ? process.env.CORS_ORIGINS.split(",").map((origin) => origin.trim())
-  : ["https://localhost:3000"];
-const PORT = parseInt(process.env.PORT || "8443");
-const ENABLE_HTTPS = process.env.ENABLE_HTTPS === "true";
-
-console.log("Cors Origins:", CORS_ORIGINS);
-const app = createApp({ corsOrigins: CORS_ORIGINS, enableHttps: ENABLE_HTTPS });
 
 async function startServer() {
   assertEnvAtBoot("api");
   try {
+    // These modules construct configured clients and routers during import.
+    const { createApp } = await import("./app");
+    const { connectRedis, disconnectRedis, getCacheRedisClient } =
+      await import("./utils/redis");
+    const { closeDatabase } = await import("./utils/db");
+    const { Server: SocketIOServer } = await import("socket.io");
+    const { createAdapter } = await import("@socket.io/redis-adapter");
+    const { startWorkers, stopWorkers } = await import("./queue/workers");
+    const { initHotScoreCron } = await import("./queue/queues");
+    const { ensureVectorIndexExists } =
+      await import("./services/vectorIndexService");
+    const { setSocketIO } = await import("./utils/socket");
+    const { createShutdown } = await import("./utils/gracefulShutdown");
+    const { registerSocketHandlers } = await import("./socketHandlers");
+
+    const CORS_ORIGINS = process.env.CORS_ORIGINS
+      ? process.env.CORS_ORIGINS.split(",").map((origin) => origin.trim())
+      : ["https://localhost:3000"];
+    const PORT = parseInt(process.env.PORT || "8443");
+    const ENABLE_HTTPS = process.env.ENABLE_HTTPS === "true";
+
+    console.log("Cors Origins:", CORS_ORIGINS);
+    const app = createApp({
+      corsOrigins: CORS_ORIGINS,
+      enableHttps: ENABLE_HTTPS,
+    });
+
     await connectRedis();
     await ensureVectorIndexExists();
 
@@ -117,7 +124,9 @@ async function startServer() {
         console.log("\n=== Starting graceful shutdown sequence ===");
 
         //* Step 0: Disconnect subClient for Socket.IO adapter
-        console.log("\n📍 Step 0/2: Disconnecting Socket.IO Redis subscriber...");
+        console.log(
+          "\n📍 Step 0/2: Disconnecting Socket.IO Redis subscriber...",
+        );
         await subClient.quit();
 
         if (process.env.RUN_WORKERS_INLINE === "true") {

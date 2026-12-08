@@ -4,6 +4,7 @@ import dotenv from "dotenv";
 dotenv.config();
 
 import { createApp } from "./app";
+import { assertEnvAtBoot } from "./utils/env";
 import https from "https";
 import http from "http";
 import path from "path";
@@ -34,6 +35,7 @@ console.log("Cors Origins:", CORS_ORIGINS);
 const app = createApp({ corsOrigins: CORS_ORIGINS, enableHttps: ENABLE_HTTPS });
 
 async function startServer() {
+  assertEnvAtBoot("api");
   try {
     await connectRedis();
     await ensureVectorIndexExists();

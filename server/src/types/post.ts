@@ -75,15 +75,12 @@ export interface PostDetail {
   likes_count: number;
   comment_count?: number;
   hot_score?: number;
-  embedding?: string | null;
   created_at: string | Date;
   updated_at: string | Date;
-  deleted_at?: string | Date | null;
   // 關聯 User 欄位
   username?: string;
   author_public_id?: string;
   author_user_id?: number;
-  email?: string;
   avatar_url?: string | null;
   // 關聯 Category / Condition 欄位
   category_name_en?: string;

@@ -16,8 +16,8 @@ const OG_LOCALES: Record<Locale, string> = {
 };
 
 /**
- * Public routes that need an id in the URL. The sitemap cannot enumerate them;
- * crawlers reach them through links, and each one ships its own metadata.
+ * Public routes that need an id in the URL. Posts and team members are
+ * enumerated by the sitemap; profiles are discovered through links only.
  */
 export const DYNAMIC_PUBLIC_PATHS = ["/item", "/profile", "/members"] as const;
 

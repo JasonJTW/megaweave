@@ -401,6 +401,37 @@ paths:
                   post: { $ref: "#/components/schemas/Post" }
         "4XX": { $ref: "#/components/responses/ClientError" }
         "5XX": { $ref: "#/components/responses/ServerError" }
+  /api/posts/sitemap:
+    get:
+      operationId: listSitemapPosts
+      tags: [posts]
+      summary: Lean public post URLs and update times for sitemap generation
+      description: Only active, undeleted personal or Public organization posts. UUID keyset pagination; no numeric database ids.
+      parameters:
+        - { name: cursor, in: query, schema: { type: string, format: uuid } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 10000, default: 10000 } }
+      responses:
+        "200":
+          description: One page, ordered by public_id ascending
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [posts, nextCursor]
+                properties:
+                  posts:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [public_id, updated_at]
+                      properties:
+                        public_id: { type: string, format: uuid }
+                        updated_at: { type: string, format: date-time }
+                  nextCursor: { type: [string, "null"], format: uuid }
+        "4XX": { $ref: "#/components/responses/ClientError" }
+        "5XX": { $ref: "#/components/responses/ServerError" }
+
   /api/posts/feed:
     get:
       tags: [posts]

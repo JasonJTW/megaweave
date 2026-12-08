@@ -1,3 +1,4 @@
+import { asyncHandler } from "./utils/asyncHandler";
 import { RowDataPacket } from "mysql2";
 import { memoryUpload, updateAvatar } from "./upload";
 import { defaultImageStorage } from "./storage/ImageStorage";
@@ -18,7 +19,7 @@ router.post(
   "/",
   requireAuth,
   memoryUpload.single("avatar"),
-  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  asyncHandler(async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     let connection;
     try {
       // * start transaction
@@ -81,13 +82,13 @@ router.post(
         connection.release();
       }
     }
-  },
+  }),
 );
 
 router.delete(
   "/",
   requireAuth,
-  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  asyncHandler(async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     let connection;
     try {
       const userId = req.user!.userId;
@@ -143,7 +144,7 @@ router.delete(
         connection.release();
       }
     }
-  },
+  }),
 );
 
 export default router;

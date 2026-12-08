@@ -1,3 +1,4 @@
+import { asyncHandler } from "./utils/asyncHandler";
 import { Router, Request, Response, NextFunction } from "express";
 import z from "zod";
 import type { SendEmailJobData } from "./queue/jobs/email";
@@ -51,21 +52,17 @@ const SendEmailSchema = z.discriminatedUnion("template", [
   }),
 ]);
 
-router.post("/", async (req: Request, res: Response, next: NextFunction) => {
+router.post("/", asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
   const parsed = SendEmailSchema.safeParse(req.body.props);
   if (!parsed.success) {
     return next(new HttpError(400, "INVALID_REQUEST", "Invalid email job payload"));
   }
   const props: SendEmailJobData = parsed.data;
 
-  try {
-    await enqueueSendEmail(props);
-    return res.status(202).json({
-      message: "Email job enqueued successfully",
-    });
-  } catch (error) {
-    return next(error);
-  }
-});
+  await enqueueSendEmail(props);
+  return res.status(202).json({
+    message: "Email job enqueued successfully",
+  });
+}));
 
 export default router;

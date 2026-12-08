@@ -1,3 +1,4 @@
+import { asyncHandler } from "../utils/asyncHandler";
 import express from "express";
 import net from "node:net";
 import type { AddressInfo } from "node:net";
@@ -15,11 +16,11 @@ function squat(port: number): Promise<NodeJS.ErrnoException | null> {
 describe("testApi request()", () => {
   it("binds 127.0.0.1, so another program cannot bind the same port there and take the request", async () => {
     const app = express();
-    app.get("/where", async (req, res) => {
+    app.get("/where", asyncHandler(async (req, res) => {
       const { port } = req.socket.address() as AddressInfo;
       const squatError = await squat(port);
       res.json({ port, squatCode: squatError?.code ?? null });
-    });
+    }));
 
     const res = await request(app).get("/where");
 

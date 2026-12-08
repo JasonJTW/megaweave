@@ -48,21 +48,23 @@ export function createRecoveryScheduler(
       return;
     }
     console.warn(`⏳ [${name}] Redis recovery scheduled in ${delayMs}ms`);
-    timer = setTimeout(async () => {
-      timer = null;
-      if (isShuttingDown() || client.isOpen) {
-        return;
-      }
-      try {
-        console.log(`🔄 [${name}] Redis recovery: reconnecting...`);
-        await client.connect();
-      } catch (err) {
-        // reconnectStrategy already scheduled the next attempt on give-up.
-        console.error(
-          `❌ [${name}] Redis recovery attempt failed:`,
-          err instanceof Error ? err.message : err,
-        );
-      }
+    timer = setTimeout(() => {
+      void (async () => {
+        timer = null;
+        if (isShuttingDown() || client.isOpen) {
+          return;
+        }
+        try {
+          console.log(`🔄 [${name}] Redis recovery: reconnecting...`);
+          await client.connect();
+        } catch (err) {
+          // reconnectStrategy already scheduled the next attempt on give-up.
+          console.error(
+            `❌ [${name}] Redis recovery attempt failed:`,
+            err instanceof Error ? err.message : err,
+          );
+        }
+      })();
     }, delayMs);
     // Don't keep the process alive just to reconnect.
     timer.unref();

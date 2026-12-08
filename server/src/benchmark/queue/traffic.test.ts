@@ -13,36 +13,38 @@ interface Recorded {
 async function startTarget(): Promise<{ server: Server; url: string; requests: Recorded[] }> {
   const requests: Recorded[] = [];
   let nextPostId = 500;
-  const server = createServer(async (req: IncomingMessage, res) => {
-    const body = (await readBody(req)).toString();
-    const url = new URL(req.url!, "http://target");
-    requests.push({ method: req.method!, path: url.pathname, cookie: req.headers.cookie, body });
-    res.setHeader("content-type", "application/json");
-    if (url.pathname === "/api/posts/feed") {
-      res.end(JSON.stringify({ posts: [] }));
-    } else if (url.pathname === "/api/posts/presigned-urls" && req.headers.cookie === "session-id=expired") {
-      res.statusCode = 401;
-      res.end(JSON.stringify({ errorMessage: "Unauthorized" }));
-    } else if (url.pathname === "/api/posts/presigned-urls") {
-      const { files } = JSON.parse(body) as { files: unknown[] };
-      const { port } = server.address() as AddressInfo;
-      res.end(
-        JSON.stringify({
-          urls: files.map((_, i) => ({
-            stagingKey: `staging/posts/${nextPostId}-${i}.jpg`,
-            presignedUrl: `http://127.0.0.1:${port}/staging-bucket/staging/posts/${nextPostId}-${i}.jpg?X-Amz-Signature=x`,
-          })),
-        }),
-      );
-    } else if (url.pathname.startsWith("/staging-bucket/")) {
-      res.end();
-    } else if (url.pathname === "/api/posts" && req.method === "POST") {
-      res.statusCode = 201;
-      res.end(JSON.stringify({ post: { id: nextPostId++ } }));
-    } else {
-      res.statusCode = 404;
-      res.end("{}");
-    }
+  const server = createServer((req: IncomingMessage, res) => {
+    void (async () => {
+      const body = (await readBody(req)).toString();
+      const url = new URL(req.url!, "http://target");
+      requests.push({ method: req.method!, path: url.pathname, cookie: req.headers.cookie, body });
+      res.setHeader("content-type", "application/json");
+      if (url.pathname === "/api/posts/feed") {
+        res.end(JSON.stringify({ posts: [] }));
+      } else if (url.pathname === "/api/posts/presigned-urls" && req.headers.cookie === "session-id=expired") {
+        res.statusCode = 401;
+        res.end(JSON.stringify({ errorMessage: "Unauthorized" }));
+      } else if (url.pathname === "/api/posts/presigned-urls") {
+        const { files } = JSON.parse(body) as { files: unknown[] };
+        const { port } = server.address() as AddressInfo;
+        res.end(
+          JSON.stringify({
+            urls: files.map((_, i) => ({
+              stagingKey: `staging/posts/${nextPostId}-${i}.jpg`,
+              presignedUrl: `http://127.0.0.1:${port}/staging-bucket/staging/posts/${nextPostId}-${i}.jpg?X-Amz-Signature=x`,
+            })),
+          }),
+        );
+      } else if (url.pathname.startsWith("/staging-bucket/")) {
+        res.end();
+      } else if (url.pathname === "/api/posts" && req.method === "POST") {
+        res.statusCode = 201;
+        res.end(JSON.stringify({ post: { id: nextPostId++ } }));
+      } else {
+        res.statusCode = 404;
+        res.end("{}");
+      }
+    })();
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;

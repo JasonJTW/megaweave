@@ -96,13 +96,13 @@ export async function handleJoinDelivery(
 export function registerSocketHandlers(io: Server): void {
   //* 讓 handshake request 也能用 req.cookies 讀 session cookie
   io.engine.use(cookieParser());
-  io.use(authenticateSocket);
+  io.use((socket, next) => { void authenticateSocket(socket, next); });
 
   io.on("connection", (socket) => {
     const user = socket.data.user as UserSession;
 
     //* 個人 room 只依 session 身分自動加入，client 無法指定別人的 userId
-    socket.join(userRoom(user.userId));
+    void socket.join(userRoom(user.userId));
 
     //* 加入特定訂單的配送即時追蹤 Room（需為該訂單買方、賣方或管理員）
     socket.on("join_delivery", (orderId: unknown, ack?: JoinDeliveryAck) => {
@@ -111,7 +111,7 @@ export function registerSocketHandlers(io: Server): void {
     socket.on("leave_delivery", (orderId: unknown) => {
       const parsed = orderIdSchema.safeParse(orderId);
       if (!parsed.success) return;
-      socket.leave(deliveryRoom(parsed.data));
+      void socket.leave(deliveryRoom(parsed.data));
       console.log(`📦 Socket ${socket.id} left delivery room: ${deliveryRoom(parsed.data)}`);
     });
     socket.on("disconnect", () => {

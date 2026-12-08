@@ -3,11 +3,12 @@ import "./git-test-env.mjs";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const LOCK_SH = new URL("./e2e-lock.sh", import.meta.url).pathname;
+const ROOT = new URL("..", import.meta.url).pathname;
 
 // A throwaway clone: the lock lives in its git common dir, away from this repo's real one
 function repo() {
@@ -83,5 +84,24 @@ describe("e2e-lock.sh", () => {
     const result = await locked(cwd, "echo ran");
     assert.equal(result.code, 0);
     assert.match(result.out, /ran/);
+  });
+});
+
+describe("Makefile E2E stack targets", () => {
+  // GNU Make runs a recipe line that contains $(MAKE) even under -n, so a dry run of
+  // e2e-reset once really ran `docker compose down -v` and deleted the E2E database
+  it("leave docker alone under make -n", () => {
+    const bin = mkdtempSync(join(tmpdir(), "fake-docker-"));
+    const calls = join(bin, "calls.log");
+    writeFileSync(join(bin, "docker"), `#!/bin/sh\necho "$@" >> ${calls}\n`);
+    chmodSync(join(bin, "docker"), 0o755);
+
+    const out = execFileSync("make", ["-n", "e2e-up", "e2e-down", "e2e-reset"], {
+      cwd: ROOT,
+      encoding: "utf8",
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+    });
+    assert.match(out, /down -v/);
+    assert.equal(existsSync(calls), false, `docker ran under make -n: ${existsSync(calls) && readFileSync(calls, "utf8")}`);
   });
 });

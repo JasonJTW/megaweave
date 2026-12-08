@@ -1,3 +1,4 @@
+import { asyncHandler } from "./utils/asyncHandler";
 // currentUser.ts
 import { Request, Response, NextFunction } from "express";
 import {
@@ -31,7 +32,7 @@ function toSessionHttpError(error: unknown) {
 router.get(
   "/",
   requireAuth,
-  async (req: Request, res: Response, next: NextFunction) => {
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     console.log("Received Request for /api/currentUser");
     try {
       if (!req.user) {
@@ -45,13 +46,13 @@ router.get(
     } catch (error) {
       return next(toSessionHttpError(error));
     }
-  },
+  }),
 );
 
 router.post(
   "/update",
   requireAuth,
-  async (req: Request, res: Response, next: NextFunction) => {
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     try {
       if (!req.user) {
         return next(
@@ -102,7 +103,7 @@ router.post(
     } catch (error) {
       return next(toSessionHttpError(error));
     }
-  },
+  }),
 );
 
 export default router;

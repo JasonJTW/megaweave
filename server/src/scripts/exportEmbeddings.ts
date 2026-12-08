@@ -171,4 +171,7 @@ async function exportEmbeddings() {
   }
 }
 
-exportEmbeddings();
+exportEmbeddings().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

@@ -28,4 +28,7 @@ async function main() {
   process.exit(exitCode);
 }
 
-main();
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

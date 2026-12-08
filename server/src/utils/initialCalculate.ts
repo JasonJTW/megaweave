@@ -37,8 +37,11 @@ async function runInitialCalculation() {
     if (connection) {
       connection.release();
     }
-    dbPool.end(); // 關閉連線池
+    await dbPool.end(); // 關閉連線池
   }
 }
 
-runInitialCalculation();
+runInitialCalculation().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

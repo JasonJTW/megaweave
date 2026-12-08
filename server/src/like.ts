@@ -1,3 +1,4 @@
+import { asyncHandler } from "./utils/asyncHandler";
 import { Request, Response, Router, NextFunction } from "express";
 import type { PoolConnection } from "mysql2/promise";
 import { z } from "zod";
@@ -126,7 +127,7 @@ const afterLike = (
 };
 
 //* check user's like status
-router.get("/", requireAuth, async (req: Request, res: Response, next: NextFunction) => {
+router.get("/", requireAuth, asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
   const publicId = req.params.publicId || req.params.postId || req.params.id;
   const userId = req.user?.userId;
 
@@ -137,26 +138,22 @@ router.get("/", requireAuth, async (req: Request, res: Response, next: NextFunct
   if (!userId)
     return next(new HttpError(401, "UNAUTHENTICATED", "Please signin first"));
 
-  try {
-    const visibility = await viewerVisibility(dbPool, userId);
-    const [rows] = await dbPool.execute<RowDataPacket[]>(
-      `SELECT EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.user_id = ?) AS liked
+  const visibility = await viewerVisibility(dbPool, userId);
+  const [rows] = await dbPool.execute<RowDataPacket[]>(
+    `SELECT EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.user_id = ?) AS liked
        FROM posts p
        WHERE p.public_id = ? AND p.deleted_at IS NULL AND ${visibility.sql}`,
-      [userId, publicId, ...visibility.params]
-    );
-    if (rows.length === 0) {
-      return next(new HttpError(404, "POST_NOT_FOUND", "Post not found"));
-    }
-    const liked = Boolean(Number(rows[0].liked));
-    return res.status(200).json({ liked: liked });
-  } catch (error) {
-    return next(error);
+    [userId, publicId, ...visibility.params]
+  );
+  if (rows.length === 0) {
+    return next(new HttpError(404, "POST_NOT_FOUND", "Post not found"));
   }
-});
+  const liked = Boolean(Number(rows[0].liked));
+  return res.status(200).json({ liked: liked });
+}));
 
 //* declarative: set like state to body.liked (idempotent, safe to retry)
-router.put("/", requireAuth, async (req: Request, res: Response, next: NextFunction) => {
+router.put("/", requireAuth, asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
   const publicId = req.params.publicId || req.params.postId || req.params.id;
   const userId = req.user?.userId;
   const username = req.user?.username;
@@ -174,12 +171,7 @@ router.put("/", requireAuth, async (req: Request, res: Response, next: NextFunct
     return next(new HttpError(400, "INVALID_REQUEST", "Invalid like payload"));
   }
 
-  let connection: PoolConnection;
-  try {
-    connection = await dbPool.getConnection();
-  } catch (error) {
-    return next(error);
-  }
+  const connection = await dbPool.getConnection();
 
   try {
     await connection.beginTransaction();
@@ -203,10 +195,10 @@ router.put("/", requireAuth, async (req: Request, res: Response, next: NextFunct
   } finally {
     connection.release();
   }
-});
+}));
 
 //* legacy toggle (kept for old clients; prefer PUT)
-router.post("/", requireAuth, async (req: Request, res: Response, next: NextFunction) => {
+router.post("/", requireAuth, asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
   const publicId = req.params.publicId || req.params.postId || req.params.id;
   const userId = req.user?.userId;
   const username = req.user?.username;
@@ -219,12 +211,7 @@ router.post("/", requireAuth, async (req: Request, res: Response, next: NextFunc
     return next(new HttpError(401, "UNAUTHENTICATED", "Please signin first"));
   }
 
-  let connection: PoolConnection;
-  try {
-    connection = await dbPool.getConnection();
-  } catch (error) {
-    return next(error);
-  }
+  const connection = await dbPool.getConnection();
 
   try {
     await connection.beginTransaction();
@@ -248,6 +235,6 @@ router.post("/", requireAuth, async (req: Request, res: Response, next: NextFunc
   } finally {
     connection.release();
   }
-});
+}));
 
 export default router;

@@ -10,8 +10,11 @@ async function main() {
   const { runWorkerService } = await import("./workerRunner");
   const service = await runWorkerService();
 
-  process.on("SIGTERM", () => service.shutdown("SIGTERM"));
-  process.on("SIGINT", () => service.shutdown("SIGINT"));
+  process.on("SIGTERM", () => void service.shutdown("SIGTERM"));
+  process.on("SIGINT", () => void service.shutdown("SIGINT"));
 }
 
-main();
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

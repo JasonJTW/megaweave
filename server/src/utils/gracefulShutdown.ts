@@ -46,17 +46,19 @@ export function createShutdown({
     log.log(`\n${signal} received, shutting down gracefully...`);
 
     //* 停止接受新請求；server.close 要等每條連線都結束才會回呼
-    server.close(async () => {
-      log.log("✅ server closed");
-      try {
-        await cleanup();
-        log.log("\n✅ All connections closed successfully");
-        log.log("=== Server Shutdown complete ===\n");
-        exit(0);
-      } catch (error) {
-        log.error("\n❌ Error during server shutdown:", error);
-        exit(1);
-      }
+    server.close(() => {
+      void (async () => {
+        log.log("✅ server closed");
+        try {
+          await cleanup();
+          log.log("\n✅ All connections closed successfully");
+          log.log("=== Server Shutdown complete ===\n");
+          exit(0);
+        } catch (error) {
+          log.error("\n❌ Error during server shutdown:", error);
+          exit(1);
+        }
+      })();
     });
 
     //* 瀏覽器的 keep-alive 連線與 Socket.IO 的 WebSocket 不會自己斷，server.close 會一直等到逾時：

@@ -1,5 +1,6 @@
 //* middleware/auth.ts
-import { Request, Response, NextFunction } from "express";
+import { Request, RequestHandler } from "express";
+import { asyncHandler } from "../utils/asyncHandler";
 import { UserRole, UserSession } from "../schema";
 import { authenticateRequest, RedisConnectionError } from "../session";
 import dotenv from "dotenv";
@@ -32,11 +33,7 @@ declare global {
  * 驗證用戶身份的中間件
  * 如果驗證失敗，直接返回 401 錯誤
  */
-export async function requireAuth(
-  req: Request,
-  res: Response,
-  next: NextFunction,
-) {
+export const requireAuth: RequestHandler = asyncHandler(async (req, res, next) => {
   try {
     const user = await authenticateRequest(req, res);
 
@@ -61,17 +58,13 @@ export async function requireAuth(
   } catch (error) {
     return next(sessionStoreError(error));
   }
-}
+});
 
 /**
  * 可選的身份驗證中間件
  * 如果有 session 則附加用戶信息，沒有也不會阻擋請求
  */
-export async function optionalAuth(
-  req: Request,
-  res: Response,
-  next: NextFunction,
-) {
+export const optionalAuth: RequestHandler = asyncHandler(async (req, res, next) => {
   try {
     const user = await authenticateRequest(req, res);
     if (user) {
@@ -84,15 +77,15 @@ export async function optionalAuth(
     // 對於可選驗證，錯誤不應該阻擋請求
     next();
   }
-}
+});
 
 /**
  * 角色驗證中間件工廠函數
  * 檢查用戶是否具有指定的角色 (限定 UserRole: "user" | "admin" | "contributor")
  * 權威角色來源：始終以 Redis session 中的 req.user.role 為準，完全忽略客戶端可能偽造的 user-role cookie
  */
-export function requireRole(...allowedRoles: UserRole[]) {
-  return async (req: Request, res: Response, next: NextFunction) => {
+export function requireRole(...allowedRoles: UserRole[]): RequestHandler {
+  return asyncHandler(async (req, res, next) => {
     // 若尚未經由 requireAuth 注入 req.user，嘗試從權威 session 載入
     if (!req.user) {
       try {
@@ -121,7 +114,7 @@ export function requireRole(...allowedRoles: UserRole[]) {
     }
 
     next();
-  };
+  });
 }
 
 // 擴展 Request 接口

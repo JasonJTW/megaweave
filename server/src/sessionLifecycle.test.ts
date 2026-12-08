@@ -1,3 +1,4 @@
+import { asyncHandler } from "./utils/asyncHandler";
 // Session 生命週期（HTTP seam）：真的 requireAuth / optionalAuth + 真的 session.ts，
 // 只把 Redis 換成 in-memory fake，時間用 Date.now spy 控制。
 // 瀏覽器用一個會依 Max-Age 過期的 cookie jar 模擬。
@@ -111,30 +112,30 @@ function makeApp() {
   app.use(cookieParser());
   app.use("/api/currentUser", currentUserRouter);
   app.use("/api/userprofile", userprofileRouter);
-  app.post("/login", async (req: Request, res: Response, next: NextFunction) => {
+  app.post("/login", asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     try {
       await createUserSession(alice, req, res);
       return res.sendStatus(204);
     } catch (error) {
       return next(error);
     }
-  });
-  app.post("/logout", async (req: Request, res: Response, next: NextFunction) => {
+  }));
+  app.post("/logout", asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     try {
       await removeUserSession(req, res);
       return res.sendStatus(204);
     } catch (error) {
       return next(error);
     }
-  });
-  app.post("/rename", requireAuth, async (req: Request, res: Response, next: NextFunction) => {
+  }));
+  app.post("/rename", requireAuth, asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     try {
       await updateUserSession(req, { username: "alice-renamed" });
       return res.sendStatus(204);
     } catch (error) {
       return next(error);
     }
-  });
+  }));
   app.get("/me", requireAuth, (req: Request, res: Response) => {
     res.json({ user: req.user });
   });

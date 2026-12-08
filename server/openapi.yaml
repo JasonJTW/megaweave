@@ -168,7 +168,11 @@ paths:
       tags: [auth]
       operationId: signinFacebook
       summary: Sign in or sign up with a Facebook access token
-      description: Rate limited (auth limiter). Sets the session and `user-role` cookies.
+      description: >-
+        Rate limited (auth limiter). Verifies that the token was issued to this Facebook app
+        before setting the session and `user-role` cookies. Returns 401 INVALID_SOCIAL_TOKEN
+        for an invalid token or missing email, and 503 SERVICE_UNAVAILABLE when server
+        credentials are missing or Facebook cannot be reached.
       requestBody:
         required: true
         content:

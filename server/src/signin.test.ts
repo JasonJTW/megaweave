@@ -5,6 +5,11 @@ import dbPool from "./utils/db";
 import { createUserSession } from "./session";
 import { generateSalt, hashPassword } from "./passwordHasher";
 import { errorMiddleware } from "./utils/errorHandler";
+import { verifyFacebookToken } from "./services/facebookAuth";
+
+jest.mock("./services/facebookAuth", () => ({
+  verifyFacebookToken: jest.fn(),
+}));
 
 jest.mock("./utils/db", () => ({
   __esModule: true,
@@ -166,6 +171,95 @@ describe("POST /signin/google", () => {
 
     expect(res.status).toBe(401);
     expect(res.body.code).toBe("INVALID_SOCIAL_TOKEN");
+    expect(createUserSession).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /signin/facebook", () => {
+  let app: express.Express;
+
+  beforeAll(async () => {
+    process.env.GOOGLE_CLIENT_ID =
+      process.env.GOOGLE_CLIENT_ID ?? "test-client-id";
+    const { default: signinRouter } = await import("./signin");
+    app = express();
+    app.use(express.json());
+    app.use("/signin", signinRouter);
+    app.use(errorMiddleware);
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest
+      .spyOn(global, "fetch")
+      .mockRejectedValue(new Error("Unexpected direct Graph call"));
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it("creates a Facebook session only after the verifier accepts the user", async () => {
+    jest.mocked(verifyFacebookToken).mockResolvedValue({
+      ok: true,
+      user: { id: "facebook-id", name: "Facebook User", email: EMAIL },
+    });
+    mockUserRow({ providers: JSON.stringify(["facebook"]) });
+    (dbPool.execute as jest.Mock)
+      .mockResolvedValueOnce([[{ id: 1 }], []])
+      .mockResolvedValueOnce([{}, []]);
+    mockUserRow({ providers: JSON.stringify(["facebook"]) });
+
+    const res = await request(app)
+      .post("/signin/facebook")
+      .send({ accessToken: "user-token" });
+
+    expect(res.status).toBe(200);
+    expect(verifyFacebookToken).toHaveBeenCalledWith("user-token");
+    expect(createUserSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 1,
+        email: EMAIL,
+        provider: "facebook",
+      }),
+      expect.anything(),
+      expect.anything(),
+    );
+  });
+
+  it.each([
+    [{ ok: false, reason: "invalid" }, 401, "INVALID_SOCIAL_TOKEN"],
+    [{ ok: false, reason: "unavailable" }, 503, "SERVICE_UNAVAILABLE"],
+    [
+      { ok: true, user: { id: "facebook-id", name: "Facebook User" } },
+      401,
+      "INVALID_SOCIAL_TOKEN",
+    ],
+  ] as const)(
+    "maps verifier result %j to HTTP %i %s",
+    async (result, status, code) => {
+      jest.mocked(verifyFacebookToken).mockResolvedValue(result);
+
+      const res = await request(app)
+        .post("/signin/facebook")
+        .send({ accessToken: "user-token" });
+
+      expect(res.status).toBe(status);
+      expect(res.body.code).toBe(code);
+      expect(createUserSession).not.toHaveBeenCalled();
+      expect(dbPool.execute).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    {},
+    { accessToken: "" },
+    { accessToken: 123 },
+    { accessToken: ["user-token"] },
+  ])("rejects a missing or malformed access token (%j)", async (body) => {
+    const res = await request(app).post("/signin/facebook").send(body);
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("INVALID_REQUEST");
+    expect(verifyFacebookToken).not.toHaveBeenCalled();
     expect(createUserSession).not.toHaveBeenCalled();
   });
 });

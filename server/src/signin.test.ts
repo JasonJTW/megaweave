@@ -197,33 +197,37 @@ describe("POST /signin/facebook", () => {
 
   afterEach(() => jest.restoreAllMocks());
 
-  it("creates a Facebook session only after the verifier accepts the user", async () => {
-    jest.mocked(verifyFacebookToken).mockResolvedValue({
-      ok: true,
-      user: { id: "facebook-id", name: "Facebook User", email: EMAIL },
-    });
-    mockUserRow({ providers: JSON.stringify(["facebook"]) });
-    (dbPool.execute as jest.Mock)
-      .mockResolvedValueOnce([[{ id: 1 }], []])
-      .mockResolvedValueOnce([{}, []]);
-    mockUserRow({ providers: JSON.stringify(["facebook"]) });
+  it.each([
+    { accessToken: "user-token" },
+    { accessToken: "user-token", extra: "ignored" },
+  ])(
+    "creates a verified Facebook session for contract-valid body %j",
+    async (body) => {
+      jest.mocked(verifyFacebookToken).mockResolvedValue({
+        ok: true,
+        user: { id: "facebook-id", name: "Facebook User", email: EMAIL },
+      });
+      mockUserRow({ providers: JSON.stringify(["facebook"]) });
+      (dbPool.execute as jest.Mock)
+        .mockResolvedValueOnce([[{ id: 1 }], []])
+        .mockResolvedValueOnce([{}, []]);
+      mockUserRow({ providers: JSON.stringify(["facebook"]) });
 
-    const res = await request(app)
-      .post("/signin/facebook")
-      .send({ accessToken: "user-token" });
+      const res = await request(app).post("/signin/facebook").send(body);
 
-    expect(res.status).toBe(200);
-    expect(verifyFacebookToken).toHaveBeenCalledWith("user-token");
-    expect(createUserSession).toHaveBeenCalledWith(
-      expect.objectContaining({
-        userId: 1,
-        email: EMAIL,
-        provider: "facebook",
-      }),
-      expect.anything(),
-      expect.anything(),
-    );
-  });
+      expect(res.status).toBe(200);
+      expect(verifyFacebookToken).toHaveBeenCalledWith("user-token");
+      expect(createUserSession).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: 1,
+          email: EMAIL,
+          provider: "facebook",
+        }),
+        expect.anything(),
+        expect.anything(),
+      );
+    },
+  );
 
   it.each([
     [{ ok: false, reason: "invalid" }, 401, "INVALID_SOCIAL_TOKEN"],

@@ -398,9 +398,7 @@ router.post(
 );
 
 // Facebook sign in
-const facebookSigninSchema = z
-  .object({ accessToken: z.string().min(1) })
-  .strict();
+const facebookSigninSchema = z.object({ accessToken: z.string().min(1) });
 
 router.post(
   "/facebook",

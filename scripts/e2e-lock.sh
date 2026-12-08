@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Runs a command (the Playwright suite, or a change to the stack's containers) while
-# holding the E2E lock, waiting for any other run to finish first. Every worktree shares one E2E stack (fixed ports, one
-# database): a second run's seed wipes the first run's data mid-test, another worktree's
-# `make e2e-up` recreates MySQL (its mounts point at that worktree) under a running suite,
-# and two runs at once double the CPU load. The lock lives in the git common dir, which all worktrees
-# of this clone share.
+# holding the E2E lock, waiting for any other run to finish first. Every worktree shares
+# one E2E stack (fixed ports, one database): a second run's seed wipes the first run's
+# data mid-test, another worktree's `make e2e-up` recreates MySQL (its mounts point at
+# that worktree) under a running suite, and two runs at once double the CPU load. The
+# lock lives in the git common dir, which all worktrees of this clone share.
+# Tests: scripts/e2e-lock.test.mjs
 set -euo pipefail
 
 common_dir=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || echo "${TMPDIR:-/tmp}")

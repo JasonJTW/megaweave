@@ -49,3 +49,23 @@ describe("Translation catalogs", () => {
     }
   });
 });
+
+describe("Image gallery labels", () => {
+  it("formats the image and thumbnail numbers in both locales", () => {
+    const expected = {
+      "zh-TW": { imageAlt: "圖片 3", thumbnailAlt: "縮圖 3" },
+      en: { imageAlt: "Image 3", thumbnailAlt: "Thumbnail 3" },
+    };
+    for (const [locale, labels] of Object.entries(expected)) {
+      const messages = flatten(catalogs[locale]);
+      for (const [key, label] of Object.entries(labels)) {
+        const message = messages.get(`ImageGallery.${key}`);
+        assert.ok(message, `Missing ${locale}:ImageGallery.${key}`);
+        assert.equal(
+          new IntlMessageFormat(message, locale).format({ index: 3 }),
+          label,
+        );
+      }
+    }
+  });
+});

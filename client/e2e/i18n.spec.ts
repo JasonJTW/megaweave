@@ -179,12 +179,38 @@ test.describe("localized metadata", () => {
     );
   });
 
-  test("the sitemap lists both languages of every public page", async ({
+  test("the sitemap index links legal shards with bilingual public pages", async ({
     request,
   }) => {
     const response = await request.get("/sitemap.xml");
-    expect(response.ok()).toBeTruthy();
-    const xml = await response.text();
+    expect(response.status()).toBe(200);
+    const index = await response.text();
+    expect(index).toContain(
+      '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+    );
+    const urls = [...index.matchAll(/<loc>([^<]+)<\/loc>/g)].map(
+      (match) => match[1],
+    );
+    expect(urls.length).toBeGreaterThan(0);
+    const shards: string[] = [];
+    for (const url of urls) {
+      const shard = await request.get(url);
+      expect(shard.status()).toBe(200);
+      const xml = await shard.text();
+      expect(xml).toMatch(
+        /<urlset[^>]+xmlns="http:\/\/www.sitemaps.org\/schemas\/sitemap\/0.9"/,
+      );
+      expect(xml).toContain("</urlset>");
+      expect((xml.match(/<url>/g) ?? []).length).toBeLessThanOrEqual(20000);
+      expect(xml).not.toContain("/messages");
+      expect(xml).not.toContain("/Card");
+      expect(xml).not.toContain("/profile/");
+      shards.push(xml);
+    }
+    const staticShard = shards.find((xml) =>
+      xml.includes("<loc>https://localhost:3100</loc>"),
+    );
+    expect(staticShard).toBeDefined();
     for (const path of [
       "",
       "/en",
@@ -193,11 +219,9 @@ test.describe("localized metadata", () => {
       "/tinder",
       "/en/tinder",
     ]) {
-      expect(xml).toContain(`<loc>https://localhost:3100${path}</loc>`);
+      expect(staticShard).toContain(`<loc>https://localhost:3100${path}</loc>`);
     }
-    expect(xml).toContain('hreflang="x-default"');
-    expect(xml).not.toContain("/messages");
-    expect(xml).not.toContain("/Card");
+    expect(staticShard).toContain('hreflang="x-default"');
   });
 });
 

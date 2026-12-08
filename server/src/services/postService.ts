@@ -85,6 +85,23 @@ export interface ListPostsParams {
 }
 
 export class PostService {
+  /** Lean keyset pagination for sitemap generation; never exposes database ids. */
+  async listSitemapPosts({ cursor, limit = 10000 }: { cursor?: string; limit?: number } = {}) {
+    const [rows] = await dbPool.query<RowDataPacket[]>(
+      `SELECT p.public_id, p.updated_at FROM posts p
+       WHERE p.status = 'active' AND p.deleted_at IS NULL
+         AND ${publicSurfaceCondition("p")}
+         ${cursor ? "AND p.public_id > ?" : ""}
+       ORDER BY p.public_id ASC LIMIT ?`,
+      [...(cursor ? [cursor] : []), limit + 1],
+    );
+    const posts = rows.slice(0, limit).map((row) => ({
+      public_id: row.public_id as string,
+      updated_at: row.updated_at as Date,
+    }));
+    return { posts, nextCursor: rows.length > limit ? posts[posts.length - 1].public_id : null };
+  }
+
   /** 驗證分類是否存在與 active */
   async validateCategory(categoryId: number): Promise<boolean> {
     const query =

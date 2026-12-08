@@ -1,23 +1,19 @@
-import { MetadataRoute } from "next";
-import { routing, localizePath } from "@/i18n/routing";
-import { INDEXABLE_PATHS, absoluteUrl, localeAlternates } from "@/lib/seo";
+import type { MetadataRoute } from "next";
+import { buildSitemapShards, loadSitemapShards } from "@/lib/sitemap";
 
-/**
- * Every public page in both languages, each entry carrying the full set of
- * hreflang alternates so search engines can pair the language versions up.
- */
-export default function sitemap(): MetadataRoute.Sitemap {
-  const lastModified = new Date();
+export const revalidate = 3600;
 
-  return INDEXABLE_PATHS.flatMap((path) => {
-    const isHome = path === "/";
+export async function generateSitemaps() {
+  const shards = await loadSitemapShards();
+  return shards.map((_, id) => ({ id }));
+}
 
-    return routing.locales.map((locale) => ({
-      url: absoluteUrl(localizePath(locale, path)),
-      lastModified,
-      changeFrequency: isHome ? ("daily" as const) : ("weekly" as const),
-      priority: isHome ? 1 : 0.7,
-      alternates: { languages: localeAlternates(locale, path).languages },
-    }));
-  });
+export default async function sitemap({
+  id,
+}: {
+  id: Promise<string>;
+}): Promise<MetadataRoute.Sitemap> {
+  const shards = await loadSitemapShards();
+  // The data can change between Next checking this id and rendering the shard.
+  return shards[Number(await id)] ?? buildSitemapShards([], [])[0];
 }

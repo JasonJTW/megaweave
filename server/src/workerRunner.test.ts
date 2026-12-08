@@ -1,5 +1,8 @@
 // server/src/workerRunner.test.ts
 import { runWorkerService } from "./workerRunner";
+import fs from "fs";
+import path from "path";
+import dotenv from "dotenv";
 
 describe("Worker Runner Lifecycle (Slice 3)", () => {
   let mockConnectRedis: jest.Mock;
@@ -10,7 +13,17 @@ describe("Worker Runner Lifecycle (Slice 3)", () => {
   let mockInitHotScoreCron: jest.Mock;
   let mockExitProcess: jest.Mock;
 
+  const originalEnv = process.env;
+
+  afterEach(() => {
+    process.env = originalEnv;
+    jest.restoreAllMocks();
+  });
+
   beforeEach(() => {
+    process.env = dotenv.parse(
+      fs.readFileSync(path.resolve(__dirname, "../.env.example")),
+    );
     mockConnectRedis = jest.fn().mockResolvedValue(undefined);
     mockDisconnectRedis = jest.fn().mockResolvedValue(undefined);
     mockCloseDatabase = jest.fn().mockResolvedValue(undefined);
@@ -62,13 +75,19 @@ describe("Worker Runner Lifecycle (Slice 3)", () => {
 
     await service.shutdown("SIGTERM");
 
-    expect(executionOrder).toEqual(["stopWorkers", "disconnectRedis", "closeDatabase"]);
+    expect(executionOrder).toEqual([
+      "stopWorkers",
+      "disconnectRedis",
+      "closeDatabase",
+    ]);
     expect(mockExitProcess).toHaveBeenCalledWith(0);
     expect(service.isRunning).toBe(false);
   });
 
   it("should exit with code 1 if startup encounters an error", async () => {
-    mockConnectRedis.mockRejectedValueOnce(new Error("Redis connection refused"));
+    mockConnectRedis.mockRejectedValueOnce(
+      new Error("Redis connection refused"),
+    );
 
     await runWorkerService({
       connectRedis: mockConnectRedis,
@@ -81,5 +100,23 @@ describe("Worker Runner Lifecycle (Slice 3)", () => {
     });
 
     expect(mockExitProcess).toHaveBeenCalledWith(1);
+  });
+  it("exits before connecting Redis or starting workers when configuration is invalid", async () => {
+    delete process.env.DB_HOST;
+    const log = jest.spyOn(console, "error").mockImplementation(() => {});
+    const service = await runWorkerService({
+      connectRedis: mockConnectRedis,
+      startWorkers: mockStartWorkers,
+      initHotScoreCron: mockInitHotScoreCron,
+      exitProcess: mockExitProcess,
+    });
+
+    expect(mockExitProcess).toHaveBeenCalledWith(1);
+    expect(mockConnectRedis).not.toHaveBeenCalled();
+    expect(mockStartWorkers).not.toHaveBeenCalled();
+    expect(mockInitHotScoreCron).not.toHaveBeenCalled();
+    expect(service.isRunning).toBe(false);
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("DB_HOST"));
   });
 });

@@ -1,4 +1,8 @@
 {
+  "ImageGallery": {
+    "imageAlt": "圖片 {index}",
+    "thumbnailAlt": "縮圖 {index}"
+  },
   "Navbar": {
     "tinder": "滑卡探索",
     "tinderFeed": "滑卡探索",

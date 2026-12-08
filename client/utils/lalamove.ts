@@ -48,3 +48,16 @@ export function buildDriverRemarks(
   );
   return parts.length > 0 ? parts.join("，") : undefined;
 }
+
+/** Normalizes Google street addresses for Lalamove, removing floor details and duplicate house-number markers. */
+export function sanitizeTwAddress(address: string): string {
+  return address
+    .replace(
+      /[\s,，]*[Bb]?\d*[Bb]?[Ff1lL]?[\s]*(?:樓|F|f|FL|fl)(?:之\d+)?/g,
+      "",
+    )
+    .replace(/號號/g, "號")
+    .replace(/(號)\s*號/g, "$1")
+    .replace(/[,，\s]+$/g, "")
+    .trim();
+}

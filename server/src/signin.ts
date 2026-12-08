@@ -13,6 +13,8 @@ import { userRoles } from "./schema";
 import { randomUUID } from "crypto";
 import { authRateLimiter } from "./middleware/rateLimiter";
 import { HttpError } from "./utils/httpError";
+import { verifyFacebookToken } from "./services/facebookAuth";
+import { z } from "zod";
 dotenv.config();
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID;
 const router = Router();
@@ -396,61 +398,32 @@ router.post(
 );
 
 // Facebook sign in
-interface FacebookUser {
-  id: string;
-  name: string;
-  email?: string;
-  picture?: {
-    data: {
-      url: string;
-    };
-  };
-}
-
-async function verifyFacebookToken(
-  accessToken: string,
-): Promise<FacebookUser | null> {
-  try {
-    const response = await fetch(
-      `https://graph.facebook.com/me?access_token=${accessToken}&fields=id,name,email,picture.width(800).height(800)`,
-    );
-
-    if (!response.ok) {
-      console.error("Facebook API response not OK:", response.status);
-      return null;
-    }
-
-    const userData = await response.json();
-
-    if (userData.error) {
-      console.error("Facebook API error:", userData.error);
-      return null;
-    }
-
-    return userData;
-  } catch (error) {
-    console.error("Error verifying Facebook token:", error);
-    return null;
-  }
-}
+const facebookSigninSchema = z.object({ accessToken: z.string().min(1) });
 
 router.post(
   "/facebook",
   async (req: Request, res: Response, next: NextFunction) => {
-    console.log("API signin with Facebook called");
-    const { accessToken } = req.body;
+    const payload = facebookSigninSchema.safeParse(req.body);
 
-    if (!accessToken) {
+    if (!payload.success) {
       return next(
         new HttpError(400, "INVALID_REQUEST", "Access token is required"),
       );
     }
 
     try {
-      const facebookUser = await verifyFacebookToken(accessToken);
-      console.log("facebookUser:", facebookUser);
+      const verification = await verifyFacebookToken(payload.data.accessToken);
+      if (!verification.ok && verification.reason === "unavailable") {
+        return next(
+          new HttpError(
+            503,
+            "SERVICE_UNAVAILABLE",
+            "Facebook sign in is unavailable",
+          ),
+        );
+      }
 
-      if (!facebookUser || !facebookUser.email) {
+      if (!verification.ok || !verification.user.email) {
         return next(
           new HttpError(
             401,
@@ -460,15 +433,10 @@ router.post(
         );
       }
 
-      // 檢查必要的 Facebook 用戶資料
-      if (!facebookUser.id) {
-        return next(
-          new HttpError(400, "INVALID_REQUEST", "Invalid Facebook user ID"),
-        );
-      }
+      const facebookUser = verification.user;
 
       // 使用統一函數處理用戶
-      const user = await findOrCreateUser(facebookUser.email, "facebook", {
+      const user = await findOrCreateUser(verification.user.email, "facebook", {
         username: facebookUser.name,
         facebookId: facebookUser.id,
       });

@@ -37,6 +37,7 @@ import {
   VehicleType,
   isVehicleType,
   LALAMOVE_LANGUAGE,
+  sanitizeTwAddress,
 } from "@/utils/lalamove";
 import {
   parseGooglePlace,
@@ -47,33 +48,6 @@ import { signinUrlForCurrentPage } from "@/lib/returnTo";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 import { ApiError } from "@/lib/apiError";
 import { api } from "@/lib/api";
-
-/**
- * Strip floor/unit info and fix the duplicate-號 bug from Google Geocoding API
- * before sending to Lalamove. Lalamove requires a clean street-level address.
- *
- * Examples cleaned:
- *   「大智街23巷2弄9號三樓號」 → 「大智街23巷2弄9號」
- *   「信義路五段7號5F」        → 「信義路五段7號」
- *   「忠孝東路四段1號B1」      → 「忠孝東路四段1號」
- */
-function sanitizeTwAddress(address: string): string {
-  return (
-    address
-      // Remove floor info: 數字樓, 數字F, BF, B1, B2, 地下室, etc.
-      .replace(
-        /[\s,，]*[Bb]?\d*[Bb]?[Ff1lL]?[\s]*(?:樓|F|f|FL|fl)(?:之\d+)?/g,
-        "",
-      )
-      // Remove duplicate 號 that Geocoding API sometimes appends after floor removal
-      .replace(/號號/g, "號")
-      // Remove trailing 號 if it appears after a non-numeric/non-巷弄 character context
-      .replace(/(號)\s*號/g, "$1")
-      // Clean up any trailing commas, spaces, or orphan punctuation
-      .replace(/[,，\s]+$/g, "")
-      .trim()
-  );
-}
 
 export interface LalamoveQuotationProps {
   post: Post;

@@ -1,4 +1,8 @@
 {
+  "ImageGallery": {
+    "imageAlt": "Image {index}",
+    "thumbnailAlt": "Thumbnail {index}"
+  },
   "Navbar": {
     "tinder": "Tinder",
     "tinderFeed": "Tinder Feed",

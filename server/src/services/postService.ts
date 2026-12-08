@@ -31,6 +31,14 @@ import { loadPostVectorScope } from "./postVectorScope";
 export type { PostType, PostItemData, PostTextInput, PostTextRendered, PostDetail, PostImage };
 export type LocationData = LocationInputData;
 
+/** Post response columns (posts alias p): embeddings and deletion markers stay internal. */
+export const POST_COLUMNS_SQL = `
+  p.id, p.public_id, p.user_id, p.org_id, p.org_unit_id, p.audience_tier,
+  p.title, p.content, p.location_id, p.type, p.status, p.tags,
+  p.category_id, p.condition_level, p.expires_at, p.view_count, p.likes_count,
+  p.created_at, p.updated_at, p.comment_count, p.hot_score
+`;
+
 export interface CreatePostInput {
   title: string;
   content: string;
@@ -277,11 +285,10 @@ export class PostService {
     const visibility = await viewerVisibility(dbPool, options?.currentUserId);
     const postQuery = `
       SELECT 
-        p.*,
+        ${POST_COLUMNS_SQL},
         COALESCE(NULLIF(TRIM(up.custom_name), ''), u.username) AS username,
         u.public_id as author_public_id,
         u.id as author_user_id,
-        u.email,
         u.avatar_url,
         c.name_en as category_name_en,
         cond.name as condition_name,
@@ -313,11 +320,10 @@ export class PostService {
   ): Promise<PostDetail | null> {
     const postQuery = `
       SELECT 
-        p.*,
+        ${POST_COLUMNS_SQL},
         COALESCE(NULLIF(TRIM(up.custom_name), ''), u.username) AS username,
         u.public_id as author_public_id,
         u.id as author_user_id,
-        u.email,
         u.avatar_url,
         c.name_en as category_name_en,
         cond.name as condition_name,
@@ -475,7 +481,7 @@ export class PostService {
 
     const postsQuery = `
       SELECT 
-        p.*,
+        ${POST_COLUMNS_SQL},
         COALESCE(NULLIF(TRIM(up.custom_name), ''), u.username) AS username,
         u.public_id as author_public_id,
         u.id as author_user_id,
@@ -529,37 +535,6 @@ export class PostService {
     };
   }
 
-  /** 取得特定使用者的貼文（公開介面：只含個人貼文；組織物品屬於組織，列出來會曝光窗口，#140） */
-  async getUserPosts(userId: number): Promise<RowDataPacket[]> {
-    const postsQuery = `
-      SELECT 
-        p.*,
-        COALESCE(NULLIF(TRIM(up.custom_name), ''), u.username) AS username,
-        u.public_id as author_public_id,
-        u.id as author_user_id,
-        u.avatar_url,
-        c.name_en as category_name_en,
-        cond.name as condition_name,
-        l.place_id, l.name as location_name, l.url as location_url, l.full_address, l.route, l.province, l.city, l.lat, l.lng, l.zip_code,
-        GROUP_CONCAT(i.s3_key ORDER BY i.id ASC) as s3_keys
-      FROM posts p
-      LEFT JOIN users u ON p.user_id = u.id
-      LEFT JOIN user_profiles up ON u.id = up.user_id
-      LEFT JOIN categories c ON p.category_id = c.id
-      LEFT JOIN conditions cond ON p.condition_level = cond.level
-      LEFT JOIN locations l ON p.location_id = l.id
-      LEFT JOIN images i ON p.id = i.post_id
-      WHERE p.user_id = ? AND p.org_id IS NULL AND p.deleted_at IS NULL AND ${publicSurfaceCondition("p")}
-      GROUP BY p.id
-      ORDER BY p.created_at DESC
-    `;
-
-    const [userPosts] = await dbPool.execute<RowDataPacket[]>(postsQuery, [
-      userId,
-    ]);
-    return userPosts;
-  }
-
   /** 取得使用者瀏覽過的貼文紀錄 */
   async getViewedPosts(
     userId: number,
@@ -592,7 +567,7 @@ export class PostService {
 
     const postsQuery = `
       SELECT 
-        p.*,
+        ${POST_COLUMNS_SQL},
         COALESCE(NULLIF(TRIM(up.custom_name), ''), u.username) AS username,
         u.public_id as author_public_id,
         u.id as author_user_id,
@@ -954,7 +929,7 @@ export class PostService {
   private async getPostDetailsQuery(postId: number): Promise<RowDataPacket> {
     const getPostQuery = `
       SELECT 
-        p.*,
+        ${POST_COLUMNS_SQL},
         COALESCE(NULLIF(TRIM(up.custom_name), ''), u.username) AS username,
         c.name_en as category_name_en,
         cond.name as condition_name,

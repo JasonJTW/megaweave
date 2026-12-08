@@ -2,7 +2,7 @@
 // 職責：建立所有 Queue 實例，提供 enqueue helpers 給 route handlers 使用
 //* producer
 
-import { Job, Queue } from "bullmq";
+import { Job, Queue, type JobsOptions } from "bullmq";
 import { bullmqConnection } from "./connection";
 import {
   PostUploadImageJobData,
@@ -87,8 +87,9 @@ export const embeddingQueue = new Queue<PostEmbeddingJobData>(
 
 export async function enqueuePostEmbedding(
   data: PostEmbeddingJobData,
+  options: Pick<JobsOptions, "jobId"> = {},
 ): Promise<Job<PostEmbeddingJobData>> {
-  const job = await embeddingQueue.add("generate-embedding", data, { delay: 500 });
+  const job = await embeddingQueue.add("generate-embedding", data, { delay: 500, ...options });
   console.log(`🧠 Enqueued embedding job for post #${data.postId}`);
   return job;
 }
@@ -297,6 +298,26 @@ export async function initDeliveryReconcileCron(): Promise<void> {
   console.log("⏱️ Delivery Reconcile Cron Scheduler initialized (runs every 5 mins)");
 }
 
+/** Periodic repair for missed embedding jobs and missing vector hashes. */
+export const postReconcileQueue = new Queue("post-reconcile", {
+  connection: bullmqConnection,
+  defaultJobOptions: {
+    attempts: 2,
+    backoff: { type: "exponential", delay: 5000 },
+    removeOnComplete: { count: 50 },
+    removeOnFail: { count: 50 },
+  },
+});
+
+export async function initPostReconcileCron(): Promise<void> {
+  await postReconcileQueue.upsertJobScheduler(
+    "cron-post-reconcile",
+    { pattern: "*/15 * * * *" },
+    { name: "reconcile-posts" },
+  );
+  console.log("⏱️ Post Reconcile Cron Scheduler initialized (runs every 15 mins)");
+}
+
 //* ─── Delivery Refund Queue ──────────────────────────────────────────────────
 
 export const deliveryRefundQueue = new Queue<DeliveryRefundJobData>(
@@ -421,6 +442,7 @@ export async function closeQueues(): Promise<void> {
       userVectorFlushQueue,
       hotScoreQueue,
       deliveryReconcileQueue,
+      postReconcileQueue,
       deliveryRefundQueue,
       deliveryDispatchCheckQueue,
       orgAutoReleaseQueue,

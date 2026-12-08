@@ -17,6 +17,7 @@ import {
 } from "./jobs/userVector";
 import { processUserVectorFlush } from "./jobs/userVectorFlush";
 import { processCalculateHotScore } from "./jobs/hotScore";
+import { processPostReconciliation } from "./jobs/postReconcile";
 import { processDeliveryReconciliation } from "./jobs/deliveryReconcile";
 import {
   processDeliveryRefund,
@@ -28,6 +29,7 @@ import { processOrgPendingPublic } from "./jobs/orgPendingPublic";
 import {
   initUserVectorFlushCron,
   initDeliveryReconcileCron,
+  initPostReconcileCron,
   initOrgAutoReleaseCron,
   initOrgPendingPublicCron,
   DeliveryDispatchCheckJobData,
@@ -296,6 +298,21 @@ export async function startWorkers(): Promise<void> {
   // 啟動外送訂單對帳排程 (每 5 分鐘一次)
   await initDeliveryReconcileCron();
 
+  const postReconcileWorker = new Worker(
+    "post-reconcile",
+    async (job: Job) => {
+      if (job.name === "reconcile-posts") return await processPostReconciliation();
+    },
+    { connection: bullmqConnection, concurrency: WORKER_CONCURRENCY["post-reconcile"] },
+  );
+  postReconcileWorker.on("failed", (job, err) => {
+    reportExhaustedJob(postReconcileWorker.name, job, err);
+    console.error(
+      `❌ [post-reconcile] Job ${formatJobId(job?.id)} failed: ${err.message}`,
+    );
+  });
+  await initPostReconcileCron();
+
   // ─── Delivery Refund Worker (Lalamove 終止外送單後自動退款) ─────────────
   const deliveryRefundWorker = new Worker<DeliveryRefundJobData>(
     "delivery-refund",
@@ -419,6 +436,7 @@ export async function startWorkers(): Promise<void> {
     hotScoreWorker,
     userVectorFlushWorker,
     deliveryReconcileWorker,
+    postReconcileWorker,
     deliveryRefundWorker,
     deliveryDispatchCheckWorker,
     orgAutoReleaseWorker,

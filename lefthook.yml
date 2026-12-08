@@ -22,10 +22,22 @@ pre-commit:
       glob: "*.{js,mjs,ts,mts}"
       run: npx eslint --fix {staged_files}
       stage_fixed: true
+    # client/ imports server/ code and its tests read server files, so a change under either
+    # (or to what `make test` runs on) checks both packages. Commits that only touch docs,
+    # workflows or agent files skip them; CI still runs everything on the PR.
     typecheck:
+      glob: &app "{client/**,server/**,Makefile,package.json,package-lock.json,docker-compose.dev.yml,scripts/ensure-*.sh}"
       run: make typecheck
     test:
+      glob: *app
       run: make test
+    # The scripts' own node:test suites, which CI runs in db-migrations.yml and ci.yml
+    test-scripts:
+      glob: "scripts/**"
+      run: node --test scripts/*.test.mjs
+    test-contribute-scripts:
+      glob: ".agents/skills/contribute/scripts/**"
+      run: node --test .agents/skills/contribute/scripts/*.test.mjs
 
 pre-push:
   piped: true # stop at the first failure, in order
@@ -45,4 +57,12 @@ pre-push:
     - name: e2e
       # The E2E stack (docker-compose.e2e.yml) must be up; `make e2e-up` is idempotent.
       # E2E_BUILD tests the production build, as CI does (see client/playwright.config.ts).
-      run: make e2e-up && E2E_BUILD=1 make e2e
+      # Skipped when the branch changes nothing the stack loads (scripts/e2e-scope.mjs);
+      # anything but "skip" from it runs the suite. E2E_FORCE=1 git push always runs it.
+      use_stdin: true
+      run: |
+        scope=$(node scripts/e2e-scope.mjs)
+        case "$scope" in
+          skip*) echo "E2E $scope" ;;
+          *) make e2e-up && E2E_BUILD=1 make e2e ;;
+        esac

@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { useTranslations } from "next-intl";
 import Image from "next/image";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -30,6 +31,7 @@ const ImageGallery: React.FC<ImageGalleryProps> = ({
   fullImages,
   mainOverlay,
 }) => {
+  const t = useTranslations("ImageGallery");
   const [currentIndex, setCurrentIndex] = useState(0);
   const [direction, setDirection] = useState(0);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -85,7 +87,7 @@ const ImageGallery: React.FC<ImageGalleryProps> = ({
               >
                 <Image
                   src={images[currentIndex]}
-                  alt={`image ${currentIndex + 1}`}
+                  alt={t("imageAlt", { index: currentIndex + 1 })}
                   fill
                   className="object-contain"
                 />
@@ -149,7 +151,7 @@ const ImageGallery: React.FC<ImageGalleryProps> = ({
                 <div className="relative h-full w-full">
                   <Image
                     src={image}
-                    alt={`縮圖 ${index + 1}`}
+                    alt={t("thumbnailAlt", { index: index + 1 })}
                     fill
                     className="object-cover"
                   />
@@ -198,7 +200,7 @@ const ImageGallery: React.FC<ImageGalleryProps> = ({
                   >
                     <Image
                       src={fullImages?.[currentIndex] ?? images[currentIndex]}
-                      alt={`圖片 ${currentIndex + 1}`}
+                      alt={t("imageAlt", { index: currentIndex + 1 })}
                       width={1200}
                       height={800}
                       className="max-h-full max-w-full object-contain"

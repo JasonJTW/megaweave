@@ -55,3 +55,19 @@ describe("GET /api/me weaves", () => {
     expect(weave.viewer).toMatchObject({ role: "receiver", isInitiator: true, commands: ["withdraw"] });
   });
 });
+
+it("returns the viewer's posts without embeddings or deletion markers", async () => {
+  viewer = await createUser("author");
+  const post = await createPost(viewer);
+  await dbPool.execute("UPDATE posts SET embedding = ?, hot_score = 42.5 WHERE id = ?", [
+    JSON.stringify([0.1, 0.2, 0.3]), post.id,
+  ]);
+
+  const res = await request(makeApp()).get("/api/me");
+
+  expect(res.status).toBe(200);
+  expect(res.body.posts).toHaveLength(1);
+  expect(res.body.posts[0]).toMatchObject({ public_id: post.publicId, title: "share post", hot_score: 42.5 });
+  expect(res.body.posts[0]).not.toHaveProperty("embedding");
+  expect(res.body.posts[0]).not.toHaveProperty("deleted_at");
+});

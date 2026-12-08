@@ -49,8 +49,19 @@ async function startTarget(): Promise<{ server: Server; url: string; requests: R
   return { server, url: `http://127.0.0.1:${port}`, requests };
 }
 
+// Stops traffic once the target has seen what a test needs, not after a fixed delay: on a busy
+// machine (the pre-commit tests next to an E2E run) 200ms did not always fit five feed requests.
+async function until(condition: () => boolean, timeoutMs = 4_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!condition()) {
+    if (Date.now() > deadline) throw new Error("the target did not see the expected traffic in time");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
 describe("queue burst user traffic", () => {
   let target: Awaited<ReturnType<typeof startTarget>>;
+  const seen = (path: string, from = 0) => target.requests.slice(from).filter((r) => r.path === path).length;
 
   beforeEach(async () => {
     target = await startTarget();
@@ -83,7 +94,9 @@ describe("queue burst user traffic", () => {
       images: [[{ buffer: Buffer.from("jpeg-bytes"), contentType: "image/jpeg", extension: "jpg" }, 1]],
       signal: stop.signal,
     });
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    // A user sends its next request after the previous response: 7 feed requests from 2 users
+    // means at least 5 answered, and a second create means the first one was answered
+    await until(() => seen("/api/posts/feed") >= 7 && seen("/api/posts") >= 2);
     stop.abort();
     const result = await running;
 
@@ -128,7 +141,10 @@ describe("queue burst user traffic", () => {
       ],
       signal: stop.signal,
     });
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await until(() => {
+      const uploaded = new Set(target.requests.filter((r) => r.method === "PUT").map((r) => r.body));
+      return uploaded.has("webp-bytes") && uploaded.has("jpeg-bytes");
+    });
     stop.abort();
     await running;
 
@@ -159,7 +175,7 @@ describe("queue burst user traffic", () => {
       images: [[{ buffer: Buffer.from("x"), contentType: "image/jpeg", extension: "jpg" }, 1]],
       signal: stop.signal,
     });
-    await new Promise((resolve) => setTimeout(resolve, 60));
+    await until(() => seen("/api/posts/presigned-urls") >= 2);
     stop.abort();
     const result = await running;
 
@@ -185,7 +201,7 @@ describe("queue burst user traffic", () => {
         images: [[{ buffer: Buffer.from("x"), contentType: "image/jpeg", extension: "jpg" }, 1]],
         signal: stop.signal,
       });
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await until(() => seen("/api/posts", before) >= 3);
       stop.abort();
       await running;
       payloads.push(

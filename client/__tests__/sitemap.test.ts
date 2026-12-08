@@ -20,6 +20,7 @@ import {
 } from "../lib/sitemap";
 import { localeAlternates } from "../lib/seo";
 import robots from "../app/robots";
+import { GET as getSitemapShard } from "../app/sitemap/[id]/route";
 const sitemap = () => buildSitemapShards([], []).flat();
 import {
   DYNAMIC_PUBLIC_PATHS,
@@ -256,5 +257,26 @@ describe("sitemap XML", () => {
     for (const locale of ["zh-TW", "en", "x-default"])
       assert.ok(xml.includes(`hreflang="${locale}"`));
     assert.equal((xml.match(/<url>/g) ?? []).length, 1);
+  });
+});
+
+describe("sitemap shard HTTP response", () => {
+  it("returns 404 for a shard that is not in the sitemap index", async () => {
+    const fetchMock = mock.method(globalThis, "fetch", async (input: unknown) =>
+      Response.json(
+        String(input).includes("/api/member/all")
+          ? []
+          : { posts: [], nextCursor: null },
+      ),
+    );
+    try {
+      const response = await getSitemapShard(
+        new Request(`${SITE_URL}/sitemap/999.xml`),
+        { params: Promise.resolve({ id: "999.xml" }) },
+      );
+      assert.equal(response.status, 404);
+    } finally {
+      fetchMock.mock.restore();
+    }
   });
 });

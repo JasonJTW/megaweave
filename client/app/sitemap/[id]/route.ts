@@ -1,9 +1,5 @@
 import { z } from "zod";
-import {
-  buildSitemapShards,
-  buildSitemapXml,
-  loadSitemapShards,
-} from "@/lib/sitemap";
+import { buildSitemapXml, loadSitemapShards } from "@/lib/sitemap";
 
 export const revalidate = 3600;
 export const dynamic = "force-static";
@@ -25,7 +21,8 @@ export async function GET(
   const id = shardIdSchema.safeParse((await params).id);
   if (!id.success) return new Response(null, { status: 404 });
   const shards = await loadSitemapShards();
-  const shard = shards[id.data] ?? buildSitemapShards([], [])[0];
+  const shard = shards[id.data];
+  if (!shard) return new Response(null, { status: 404 });
   return new Response(buildSitemapXml(shard), {
     headers: { "Content-Type": "application/xml; charset=utf-8" },
   });

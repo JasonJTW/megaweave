@@ -3085,7 +3085,8 @@ components:
       description: |
         Post row with joined author, category, location, items and images. The exact columns
         differ between list, feed and detail queries; org posts show the organisation as the
-        publisher (ADR 0004).
+        publisher (ADR 0004). Post responses omit embedding, deleted_at and the author's
+        login email; hot_score and author IDs remain available.
       properties:
         id: { type: integer }
         public_id: { type: string, format: uuid }

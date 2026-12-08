@@ -3,6 +3,8 @@ import {
   feedService,
   clearVectorMemoryCachesForTest,
   getCandidateVectorReadStats,
+  getFeedVectorCacheSizes,
+  resetFeedVectorCaches,
 } from "./feedService";
 import { getRedisClient, getCacheRedisClient, getVectorRedisClient } from "../utils/redis";
 import dbPool from "../utils/db";
@@ -441,6 +443,110 @@ describe("FeedService", () => {
       // Post 2 is ranked 1st due to geo boost
       expect(result.posts[0].id).toBe(2);
       expect(result.posts[1].id).toBe(1);
+    });
+  });
+
+  describe("post vector memory cache", () => {
+    let service: FeedService;
+    let vector: Buffer;
+
+    beforeEach(() => {
+      service = new FeedService();
+      const values = new Array(1536).fill(0);
+      values[0] = 1;
+      vector = createFloat32Buffer(values);
+      mockRedis.sendCommand.mockResolvedValue(vector);
+    });
+
+    async function readCandidates(ids: number[]): Promise<void> {
+      const posts = ids.map((id) => ({
+        id,
+        status: "active",
+        hot_score: 1,
+        expires_at: null,
+        lat: null,
+        lng: null,
+      }));
+      (dbPool.execute as jest.Mock)
+        .mockResolvedValueOnce([[{ total: posts.length }]])
+        .mockResolvedValueOnce([posts])
+        .mockResolvedValueOnce([posts]);
+      await service.getFilteredFeed({ limit: 50 }, vector);
+    }
+
+    async function fillCache(): Promise<void> {
+      const capacity = getFeedVectorCacheSizes().postVectorCapacity;
+      for (let start = 1; start <= capacity; start += 50) {
+        await readCandidates(
+          Array.from({ length: Math.min(50, capacity - start + 1) }, (_, i) => start + i),
+        );
+      }
+      expect(getFeedVectorCacheSizes().postVectors).toBe(capacity);
+    }
+
+    it("keeps the cache bounded while replacing multiple full sets of vectors", async () => {
+      const capacity = getFeedVectorCacheSizes().postVectorCapacity;
+      for (let start = 1; start <= capacity * 3; start += 50) {
+        await readCandidates(Array.from({ length: 50 }, (_, i) => start + i));
+        expect(getFeedVectorCacheSizes().postVectors).toBeLessThanOrEqual(capacity);
+      }
+      expect(getFeedVectorCacheSizes().postVectors).toBe(capacity);
+    });
+
+    it.each([
+      ["resetFeedVectorCaches", resetFeedVectorCaches],
+      ["clearVectorMemoryCachesForTest", clearVectorMemoryCachesForTest],
+    ] as const)("%s clears cached candidate vectors", async (_name, clearCache) => {
+      await readCandidates([1]);
+      expect(getFeedVectorCacheSizes().postVectors).toBe(1);
+
+      clearCache();
+      expect(getFeedVectorCacheSizes().postVectors).toBe(0);
+      mockRedis.sendCommand.mockClear();
+      await readCandidates([1]);
+
+      expect(mockRedis.sendCommand).toHaveBeenCalledTimes(1);
+      expect(mockRedis.sendCommand).toHaveBeenCalledWith(
+        ["HGET", "post:1", "v"],
+        expect.anything(),
+      );
+    });
+
+    it("evicts the least recently read candidate vector", async () => {
+      await fillCache();
+      await readCandidates([1]);
+      await readCandidates([getFeedVectorCacheSizes().postVectorCapacity + 1]);
+
+      mockRedis.sendCommand.mockClear();
+      const previousHits = getCandidateVectorReadStats().cacheHits;
+      await readCandidates([1]);
+      expect(mockRedis.sendCommand).not.toHaveBeenCalled();
+      expect(getCandidateVectorReadStats().cacheHits - previousHits).toBe(1);
+
+      await readCandidates([2]);
+      expect(mockRedis.sendCommand).toHaveBeenCalledTimes(1);
+      expect(mockRedis.sendCommand).toHaveBeenCalledWith(
+        ["HGET", "post:2", "v"],
+        expect.anything(),
+      );
+      expect(getFeedVectorCacheSizes().postVectors).toBe(
+        getFeedVectorCacheSizes().postVectorCapacity,
+      );
+    });
+
+    it("caches new candidate vectors after reaching capacity", async () => {
+      await fillCache();
+      const capacity = getFeedVectorCacheSizes().postVectorCapacity;
+      const newIds = [capacity + 1, capacity + 2];
+      await readCandidates(newIds);
+      expect(getFeedVectorCacheSizes().postVectors).toBe(capacity);
+
+      mockRedis.sendCommand.mockClear();
+      const previousHits = getCandidateVectorReadStats().cacheHits;
+      await readCandidates(newIds);
+
+      expect(mockRedis.sendCommand).not.toHaveBeenCalled();
+      expect(getCandidateVectorReadStats().cacheHits - previousHits).toBe(2);
     });
   });
 

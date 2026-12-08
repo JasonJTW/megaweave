@@ -50,16 +50,40 @@ export function buildSitemapShards(
   return shards;
 }
 
+function escapeXml(value: unknown): string {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&apos;");
+}
+
+/** Serialize the shard at its public XML route without a metadata-file collision. */
+export function buildSitemapXml(
+  entries: Readonly<MetadataRoute.Sitemap>,
+): string {
+  const urls = entries.map((entry) => {
+    const modified =
+      entry.lastModified instanceof Date
+        ? entry.lastModified.toISOString()
+        : entry.lastModified;
+    const alternates = Object.entries(entry.alternates?.languages ?? {})
+      .map(
+        ([locale, url]) =>
+          `<xhtml:link rel="alternate" hreflang="${escapeXml(locale)}" href="${escapeXml(url)}"/>`,
+      )
+      .join("");
+    return `<url><loc>${escapeXml(entry.url)}</loc>${modified === undefined ? "" : `<lastmod>${escapeXml(modified)}</lastmod>`}${entry.changeFrequency === undefined ? "" : `<changefreq>${escapeXml(entry.changeFrequency)}</changefreq>`}${entry.priority === undefined ? "" : `<priority>${escapeXml(entry.priority)}</priority>`}${alternates}</url>`;
+  });
+  return `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">${urls.join("")}</urlset>`;
+}
+
 export function buildSitemapIndex(
   shards: readonly MetadataRoute.Sitemap[],
 ): string {
   const maps = shards.map((_, id) => {
-    const url = absoluteUrl(`/sitemap/${id}.xml`)
-      .replaceAll("&", "&amp;")
-      .replaceAll("<", "&lt;")
-      .replaceAll(">", "&gt;")
-      .replaceAll('"', "&quot;")
-      .replaceAll("'", "&apos;");
+    const url = escapeXml(absoluteUrl(`/sitemap/${id}.xml`));
     return `<sitemap><loc>${url}</loc></sitemap>`;
   });
   return `<?xml version="1.0" encoding="UTF-8"?><sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${maps.join("")}</sitemapindex>`;

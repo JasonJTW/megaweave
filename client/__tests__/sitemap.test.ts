@@ -15,6 +15,7 @@ process.env.NEXT_PUBLIC_SITE_URL = SITE_URL;
 import {
   buildSitemapShards,
   buildSitemapIndex,
+  buildSitemapXml,
   loadSitemapShards,
 } from "../lib/sitemap";
 import { localeAlternates } from "../lib/seo";
@@ -223,4 +224,37 @@ describe("sitemap API loading", () => {
       });
     }
   }
+});
+
+describe("sitemap XML", () => {
+  it("serializes escaped URLs, update dates and bilingual alternate links", () => {
+    const xml = buildSitemapXml([
+      {
+        url: `${SITE_URL}/item/example?x=1&y=2`,
+        lastModified: new Date("2026-01-02T03:04:05.000Z"),
+        changeFrequency: "daily",
+        priority: 0,
+        alternates: {
+          languages: {
+            "zh-TW": `${SITE_URL}/item/example`,
+            en: `${SITE_URL}/en/item/example`,
+            "x-default": `${SITE_URL}/item/example`,
+          },
+        },
+      },
+    ]);
+    assert.ok(
+      xml.includes(
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">',
+      ),
+    );
+    assert.ok(xml.includes(`<loc>${SITE_URL}/item/example?x=1&amp;y=2</loc>`));
+    assert.ok(xml.includes("<lastmod>2026-01-02T03:04:05.000Z</lastmod>"));
+    assert.ok(
+      xml.includes("<changefreq>daily</changefreq><priority>0</priority>"),
+    );
+    for (const locale of ["zh-TW", "en", "x-default"])
+      assert.ok(xml.includes(`hreflang="${locale}"`));
+    assert.equal((xml.match(/<url>/g) ?? []).length, 1);
+  });
 });

@@ -3,9 +3,11 @@
 import dotenv from "dotenv";
 dotenv.config();
 
-import { runWorkerService } from "./workerRunner";
+import { assertEnvAtBoot } from "./utils/env";
 
 async function main() {
+  if (!assertEnvAtBoot("worker")) return;
+  const { runWorkerService } = await import("./workerRunner");
   const service = await runWorkerService();
 
   process.on("SIGTERM", () => service.shutdown("SIGTERM"));

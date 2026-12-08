@@ -37,6 +37,7 @@ import {
   isVehicleType,
   buildDriverRemarks,
   LALAMOVE_LANGUAGE,
+  sanitizeTwAddress,
 } from "@/utils/lalamove";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 import { ApiError } from "@/lib/apiError";
@@ -101,18 +102,6 @@ interface OrderPlacementModalProps {
     username?: string;
     email?: string;
   } | null;
-}
-
-function sanitizeTwAddress(address: string): string {
-  return address
-    .replace(
-      /[\s,，]*[Bb]?\d*[Bb]?[Ff1lL]?[\s]*(?:樓|F|f|FL|fl)(?:之\d+)?/g,
-      "",
-    )
-    .replace(/號號/g, "號")
-    .replace(/(號)\s*號/g, "$1")
-    .replace(/[,，\s]+$/g, "")
-    .trim();
 }
 
 /**

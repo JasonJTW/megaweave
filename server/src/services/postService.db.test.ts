@@ -1,4 +1,6 @@
+import type { RowDataPacket } from "mysql2";
 import dbPool from "../utils/db";
+import { getCacheRedisClient, getVectorRedisClient } from "../utils/redis";
 import { postService } from "./postService";
 import { closeDatabase, resetDb } from "../testUtils/db/reset";
 import { createPost, createUser } from "../testUtils/db/fixtures";
@@ -77,4 +79,91 @@ it("returns created and updated posts without internal columns", async () => {
   expect(updated).toMatchObject({ title: "Updated chair", user_id: author.id });
   expect(updated).not.toHaveProperty("embedding");
   expect(updated).not.toHaveProperty("deleted_at");
+});
+
+describe("deletePost Redis cleanup", () => {
+  const zRem = jest.fn();
+  const del = jest.fn();
+  let warn: jest.SpyInstance;
+
+  beforeEach(() => {
+    zRem.mockReset().mockResolvedValue(1);
+    del.mockReset().mockResolvedValue(1);
+    jest.mocked(getCacheRedisClient).mockReset().mockReturnValue(
+      { zRem } as unknown as ReturnType<typeof getCacheRedisClient>,
+    );
+    jest.mocked(getVectorRedisClient).mockReset().mockReturnValue(
+      { del } as unknown as ReturnType<typeof getVectorRedisClient>,
+    );
+    warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+  });
+
+  afterEach(() => warn.mockRestore());
+
+  it("soft deletes the post and warns when its vector cannot be removed", async () => {
+    const author = await createUser("author");
+    const post = await createPost(author);
+    const error = new Error("READONLY");
+    del.mockRejectedValueOnce(error);
+
+    await expect(postService.deletePost(post.publicId, author.id)).resolves.toBeUndefined();
+
+    const [rows] = await dbPool.execute<RowDataPacket[]>(
+      "SELECT deleted_at FROM posts WHERE id = ?", [post.id],
+    );
+    expect(rows[0].deleted_at).toBeInstanceOf(Date);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(`post:${post.id} del`), error);
+  });
+
+  it("warns when the deleted post cannot be removed from trending", async () => {
+    const author = await createUser("author");
+    const post = await createPost(author);
+    const error = new Error("Connection closed");
+    zRem.mockRejectedValueOnce(error);
+
+    await expect(postService.deletePost(post.publicId, author.id)).resolves.toBeUndefined();
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("feed:trending zRem"), error);
+  });
+
+  it("warns separately for each failed Redis cleanup operation", async () => {
+    const author = await createUser("author");
+    const post = await createPost(author);
+    const cacheError = new Error("Cache unavailable");
+    const vectorError = new Error("Vector unavailable");
+    zRem.mockRejectedValueOnce(cacheError);
+    del.mockRejectedValueOnce(vectorError);
+
+    await expect(postService.deletePost(post.publicId, author.id)).resolves.toBeUndefined();
+
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("feed:trending zRem"), cacheError);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(`post:${post.id} del`), vectorError);
+  });
+
+  it("removes the deleted post from both Redis stores without warnings on success", async () => {
+    const author = await createUser("author");
+    const post = await createPost(author);
+
+    await expect(postService.deletePost(post.publicId, author.id)).resolves.toBeUndefined();
+
+    expect(zRem).toHaveBeenCalledWith("feed:trending", String(post.id));
+    expect(del).toHaveBeenCalledWith(`post:${post.id}`);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("keeps deletion successful and warns when getting the vector client throws", async () => {
+    const author = await createUser("author");
+    const post = await createPost(author);
+    const error = new Error("Vector client not initialized");
+    jest.mocked(getVectorRedisClient).mockImplementationOnce(() => { throw error; });
+
+    await expect(postService.deletePost(post.publicId, author.id)).resolves.toBeUndefined();
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("Redis"), error);
+  });
+
 });

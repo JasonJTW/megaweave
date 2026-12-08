@@ -844,10 +844,19 @@ export class PostService {
     try {
       const cacheRedis = getCacheRedisClient();
       const vectorRedis = getVectorRedisClient();
-      await Promise.allSettled([
+      const results = await Promise.allSettled([
         cacheRedis.zRem("feed:trending", String(postId)),
         vectorRedis.del(`post:${postId}`),
       ]);
+      const operations = ["feed:trending zRem", `post:${postId} del`];
+      results.forEach((result, index) => {
+        if (result.status === "rejected") {
+          console.warn(
+            `⚠️ Failed to remove deleted post from Redis (${operations[index]}):`,
+            result.reason,
+          );
+        }
+      });
     } catch (redisErr) {
       console.warn("⚠️ Failed to remove deleted post from Redis:", redisErr);
     }

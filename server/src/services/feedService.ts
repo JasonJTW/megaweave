@@ -265,7 +265,7 @@ async function pickHydratedPosts(
 
 // ─── 核心 Feed 服務類別 ────────────────────────────────────────────────────────
 
-// Post Vector 本地記憶體快取（貼文向量生成後即不變，快取於 Node 記憶體避免反覆向 Redis 請求）
+// Post Vector 本地 LRU 快取（Map 尾端為最近讀取或寫入的向量，避免反覆向 Redis 請求）
 const POST_VECTOR_CACHE_MAX = 2000;
 const postVectorMemoryCache = new Map<number, Float32Array>();
 
@@ -577,6 +577,8 @@ export class FeedService {
       for (const id of candPostIds) {
         const cached = postVectorMemoryCache.get(id);
         if (cached) {
+          postVectorMemoryCache.delete(id);
+          postVectorMemoryCache.set(id, cached);
           embeddingMap.set(id, cached);
           candidateVectorReadStats.cacheHits++;
         } else {
@@ -611,9 +613,12 @@ export class FeedService {
             if (buf && Buffer.isBuffer(buf) && buf.length === 1536 * 4) {
               const vec = bufferToFloat32Array(buf);
               embeddingMap.set(missingIds[i], vec);
-              if (postVectorMemoryCache.size < POST_VECTOR_CACHE_MAX) {
-                postVectorMemoryCache.set(missingIds[i], vec);
+              postVectorMemoryCache.delete(missingIds[i]);
+              if (postVectorMemoryCache.size >= POST_VECTOR_CACHE_MAX) {
+                const oldest = postVectorMemoryCache.keys().next().value;
+                if (oldest !== undefined) postVectorMemoryCache.delete(oldest);
               }
+              postVectorMemoryCache.set(missingIds[i], vec);
               validVectors++;
             }
           }

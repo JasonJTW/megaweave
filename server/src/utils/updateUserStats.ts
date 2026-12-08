@@ -82,18 +82,20 @@ export async function updateUserStats(userId: string): Promise<UpdateResult> {
         GROUP BY p.user_id
       ) AS i ON u.uid = i.user_id
       
-      -- 3. 聚合給予數據 (Weave Giver)
+      -- 3. 聚合給予數據 (Weave Giver)：數量記在 weave_items，weaves 沒有 quantity 欄位
       LEFT JOIN (
-        SELECT giver_id, COUNT(*) AS weave_as_giver, SUM(quantity) AS total_quantity_given
-        FROM weaves WHERE giver_id = ? AND status = 'completed'
-        GROUP BY giver_id
+        SELECT w.giver_id, COUNT(DISTINCT w.id) AS weave_as_giver, SUM(wi.quantity) AS total_quantity_given
+        FROM weaves w LEFT JOIN weave_items wi ON wi.weave_id = w.id
+        WHERE w.giver_id = ? AND w.status = 'completed'
+        GROUP BY w.giver_id
       ) AS wg ON u.uid = wg.giver_id
       
       -- 4. 聚合接收數據 (Weave Receiver)
       LEFT JOIN (
-        SELECT receiver_id, COUNT(*) AS weave_as_receiver, SUM(quantity) AS total_quantity_received
-        FROM weaves WHERE receiver_id = ? AND status = 'completed'
-        GROUP BY receiver_id
+        SELECT w.receiver_id, COUNT(DISTINCT w.id) AS weave_as_receiver, SUM(wi.quantity) AS total_quantity_received
+        FROM weaves w LEFT JOIN weave_items wi ON wi.weave_id = w.id
+        WHERE w.receiver_id = ? AND w.status = 'completed'
+        GROUP BY w.receiver_id
       ) AS wr ON u.uid = wr.receiver_id;
     `;
 

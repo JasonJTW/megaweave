@@ -65,5 +65,7 @@ pre-push:
         scope=$(node scripts/e2e-scope.mjs)
         case "$scope" in
           skip*) echo "E2E $scope" ;;
-          *) make e2e-up && E2E_BUILD=1 make e2e ;;
+          # One hold of the E2E lock across both: another worktree's `make e2e-up` cannot
+          # recreate the stack between them or under the running suite
+          *) bash scripts/e2e-lock.sh sh -c 'make e2e-up && E2E_BUILD=1 make e2e' ;;
         esac

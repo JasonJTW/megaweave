@@ -117,17 +117,19 @@ benchmark-reset:
 # -----------------------------------------------------------------------------
 # E2E 隔離環境（詳見 docs/e2e.md）
 # -----------------------------------------------------------------------------
+# 所有 worktree 共用這套環境：重建容器（mount 指向另一個 worktree）或刪 volume 會讓正在跑的
+# E2E 中途失敗，所以這幾個指令和 make e2e 一樣先等 E2E 鎖（scripts/e2e-lock.sh）
 e2e-up:
 	@sh scripts/ensure-docker.sh
-	docker compose -f docker-compose.e2e.yml up -d --wait mysql redis-cache redis-queue redis-vector s3
-	docker compose -f docker-compose.e2e.yml run --rm e2e-marker
+	@bash scripts/e2e-lock.sh sh -c '\
+	  docker compose -f docker-compose.e2e.yml up -d --wait mysql redis-cache redis-queue redis-vector s3 && \
+	  docker compose -f docker-compose.e2e.yml run --rm e2e-marker'
 
 e2e-down:
-	docker compose -f docker-compose.e2e.yml down
+	@bash scripts/e2e-lock.sh docker compose -f docker-compose.e2e.yml down
 
 e2e-reset:
-	docker compose -f docker-compose.e2e.yml down -v
-	$(MAKE) e2e-up
+	@bash scripts/e2e-lock.sh sh -c 'docker compose -f docker-compose.e2e.yml down -v && $(MAKE) --no-print-directory e2e-up'
 
 e2e-seed:
 	cd server && npm run e2e:seed

@@ -6,6 +6,7 @@
 import Router, { NextFunction, Request, Response } from "express";
 import { RowDataPacket } from "mysql2";
 import dbPool from "./utils/db";
+import { POST_COLUMNS_SQL } from "./services/postService";
 import { requireAuth } from "./middleware/auth";
 import { WEAVE_QUERY_BASE, type WeaveOutput, processWeaveRows } from "./services/weave";
 import { UpdateLocaleSchema } from "./validations";
@@ -44,7 +45,7 @@ router.get(
 
           // 3. user's posts (with images)
           dbPool.execute<RowDataPacket[]>(
-            `SELECT p.*, GROUP_CONCAT(i.s3_key ORDER BY i.id ASC) AS s3_keys
+            `SELECT ${POST_COLUMNS_SQL}, GROUP_CONCAT(i.s3_key ORDER BY i.id ASC) AS s3_keys
          FROM posts p
          LEFT JOIN images i ON p.id = i.post_id
          WHERE p.user_id = ? AND p.deleted_at IS NULL

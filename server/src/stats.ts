@@ -2,6 +2,7 @@
 import Router, { Request, Response, NextFunction } from "express";
 import { RowDataPacket } from "mysql2";
 import dbPool from "./utils/db";
+import { POST_COLUMNS_SQL } from "./services/postService";
 import { requireAuth } from "./middleware/auth";
 import { updateUserStats } from "./utils/updateUserStats";
 import { HttpError } from "./utils/httpError";
@@ -57,7 +58,7 @@ router.get(
       // **修正: 參考 posts.ts，使用 GROUP_CONCAT 獲取 URL 字串，避免 JSON 解析錯誤**
       const postsQuery = `
       SELECT 
-        p.*, 
+        ${POST_COLUMNS_SQL},
         GROUP_CONCAT(i.s3_key ORDER BY i.id ASC) as s3_keys
       FROM posts p
       LEFT JOIN images i ON p.id = i.post_id

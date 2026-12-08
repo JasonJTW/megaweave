@@ -23,10 +23,11 @@ pre-commit:
       run: npx eslint --fix {staged_files}
       stage_fixed: true
     # client/ imports server/ code and its tests read server files, so a change under either
-    # (or to what `make test` runs on) checks both packages. Commits that only touch docs,
+    # (or to what `make test` runs on) checks both packages. The avoided-emissions tests also
+    # validate the source snapshots in docs/notes/data/. Commits that only touch other docs,
     # workflows or agent files skip them; CI still runs everything on the PR.
     typecheck:
-      glob: &app "{client/**,server/**,Makefile,package.json,package-lock.json,docker-compose.dev.yml,scripts/ensure-*.sh}"
+      glob: &app "{client/**,server/**,docs/notes/data/**,Makefile,package.json,package-lock.json,docker-compose.dev.yml,scripts/ensure-*.sh}"
       run: make typecheck
     test:
       glob: *app

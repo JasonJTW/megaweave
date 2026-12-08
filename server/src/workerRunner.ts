@@ -1,6 +1,7 @@
 import { connectRedis, disconnectRedis, getCacheRedisClient } from "./utils/redis";
 import { initSocketEmitter } from "./utils/socket";
 import { closeDatabase } from "./utils/db";
+import { assertEnvAtBoot } from "./utils/env";
 import { startWorkers, stopWorkers } from "./queue/workers";
 import { initHotScoreCron } from "./queue/queues";
 
@@ -63,6 +64,8 @@ export async function runWorkerService(
       doExitProcess(1);
     }
   };
+
+  if (!assertEnvAtBoot("worker", process.env, doExitProcess)) return state;
 
   try {
     console.log("👷 Starting standalone BullMQ Worker service...");

@@ -8,6 +8,7 @@ jest.mock("../queues", () => ({ enqueuePostEmbedding: jest.fn() }));
 const getEmbeddingJob = jest.fn().mockResolvedValue(undefined);
 const enqueueEmbedding = jest.fn().mockResolvedValue(undefined);
 const redis = {
+  sendCommand: jest.fn().mockResolvedValue(1),
   exists: jest.fn().mockResolvedValue(1),
   hSet: jest.fn().mockResolvedValue(1),
   del: jest.fn().mockResolvedValue(1),
@@ -17,6 +18,7 @@ beforeEach(async () => {
   await resetDb();
   jest.clearAllMocks();
   enqueueEmbedding.mockReset().mockResolvedValue(undefined);
+  redis.sendCommand.mockReset().mockResolvedValue(1);
   redis.exists.mockResolvedValue(1);
   redis.hSet.mockReset().mockResolvedValue(1);
   redis.del.mockReset().mockResolvedValue(1);
@@ -90,15 +92,17 @@ it("restores only missing, undeleted vector hashes with the stored vector and sc
 
   const counts = await processPostReconciliation({ enqueueEmbedding, getEmbeddingJob, redis });
 
-  expect(redis.hSet).toHaveBeenCalledTimes(2);
-  expect(redis.hSet).toHaveBeenCalledWith(`post:${personal.id}`, {
-    v: expect.any(Buffer), post_id: personal.id, status: "wish", scope: "public",
-  });
-  expect(redis.hSet).toHaveBeenCalledWith(`post:${internal.id}`, {
-    v: expect.any(Buffer), post_id: internal.id, status: "share", scope: `org:${org.id}:internal`,
-  });
-  for (const [, fields] of redis.hSet.mock.calls) {
-    const vector = fields.v as Buffer;
+  expect(redis.sendCommand).toHaveBeenCalledTimes(2);
+  expect(redis.sendCommand).toHaveBeenCalledWith([
+    "EVAL", expect.any(String), "1", `post:${personal.id}`,
+    "v", expect.any(Buffer), "post_id", String(personal.id), "status", "wish", "scope", "public",
+  ]);
+  expect(redis.sendCommand).toHaveBeenCalledWith([
+    "EVAL", expect.any(String), "1", `post:${internal.id}`,
+    "v", expect.any(Buffer), "post_id", String(internal.id), "status", "share", "scope", `org:${org.id}:internal`,
+  ]);
+  for (const [args] of redis.sendCommand.mock.calls) {
+    const vector = args[5] as Buffer;
     expect([vector.readFloatLE(0), vector.readFloatLE(4), vector.readFloatLE(8)]).toEqual([0.25, -0.5, 1]);
   }
   expect(redis.exists).not.toHaveBeenCalledWith(`post:${deleted.id}`);
@@ -118,10 +122,11 @@ it("continues restoring vectors beyond the first 500 posts", async () => {
   const counts = await processPostReconciliation({ enqueueEmbedding, getEmbeddingJob, redis });
 
   expect(redis.exists).toHaveBeenCalledTimes(501);
-  expect(redis.hSet).toHaveBeenCalledTimes(1);
-  expect(redis.hSet).toHaveBeenCalledWith(`post:${ids[500]}`, {
-    v: expect.any(Buffer), post_id: ids[500], status: "share", scope: "public",
-  });
+  expect(redis.sendCommand).toHaveBeenCalledTimes(1);
+  expect(redis.sendCommand).toHaveBeenCalledWith([
+    "EVAL", expect.any(String), "1", `post:${ids[500]}`,
+    "v", expect.any(Buffer), "post_id", String(ids[500]), "status", "share", "scope", "public",
+  ]);
   expect(counts).toEqual({ embeddingsRequeued: 0, vectorsRestored: 1 });
 });
 
@@ -185,13 +190,15 @@ it.each(["delete", "change tier"])("revalidates a vector when another writer com
   await dbPool.execute("UPDATE posts SET embedding = '[0.25, -0.5, 1]' WHERE id = ?", [post.id]);
   const hashes = new Map<string, { scope?: string; v?: Buffer }>();
   redis.exists.mockImplementation(async (key: string) => hashes.has(key) ? 1 : 0);
+  redis.sendCommand.mockImplementation(async (args: (string | Buffer)[]) => {
+    // A competing writer commits MySQL while the missing hash is being restored.
+    await dbPool.execute(change === "delete"
+      ? "UPDATE posts SET deleted_at = NOW() WHERE id = ?"
+      : "UPDATE posts SET audience_tier = 'internal' WHERE id = ?", [post.id]);
+    hashes.set(String(args[3]), { v: args[5] as Buffer, scope: String(args[11]) });
+    return 1;
+  });
   redis.hSet.mockImplementation(async (key: string, fields: { scope?: string; v?: Buffer }) => {
-    // Both competing writers commit MySQL first. With no hash yet, their Redis step does nothing.
-    if (fields.v) {
-      await dbPool.execute(change === "delete"
-        ? "UPDATE posts SET deleted_at = NOW() WHERE id = ?"
-        : "UPDATE posts SET audience_tier = 'internal' WHERE id = ?", [post.id]);
-    }
     hashes.set(key, { ...hashes.get(key), ...fields });
     return 1;
   });
@@ -223,4 +230,30 @@ it("retries a retained failure on a later pass only after its 24-hour cooldown",
     .toEqual({ embeddingsRequeued: 1, vectorsRestored: 0 });
   expect(remove).toHaveBeenCalledTimes(1);
   expect(enqueueEmbedding).toHaveBeenCalledTimes(1);
+});
+
+
+it("does not overwrite a newer vector written after the missing-hash check", async () => {
+  const author = await createUser("author");
+  const post = await createPost(author);
+  await dbPool.execute("UPDATE posts SET embedding = '[0.25, -0.5, 1]' WHERE id = ?", [post.id]);
+  const fresh = Buffer.from(new Float32Array([1, 0, 0]).buffer);
+  const hashes = new Map<string, { v?: Buffer }>();
+  redis.exists.mockImplementation(async (key: string) => {
+    // The embedding worker wins after EXISTS observed the missing hash.
+    hashes.set(key, { v: fresh });
+    return 0;
+  });
+  redis.hSet.mockImplementation(async (key: string, fields: { v?: Buffer }) => {
+    hashes.set(key, fields);
+    return 1;
+  });
+  // Atomic create-if-absent observes the embedding worker's existing hash.
+  redis.sendCommand.mockResolvedValue(0);
+
+  const counts = await processPostReconciliation({ enqueueEmbedding, getEmbeddingJob, redis });
+
+  expect(hashes.get(`post:${post.id}`)?.v).toEqual(fresh);
+  expect(counts.vectorsRestored).toBe(0);
+  expect(redis.hSet).not.toHaveBeenCalled();
 });

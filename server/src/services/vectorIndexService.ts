@@ -98,26 +98,22 @@ export interface StoredPostVector extends RowDataPacket {
   embedding: unknown;
 }
 
-/** Write the stored embedding and its search metadata; malformed embeddings are skipped. */
-export async function writePostVector(
-  redis: Pick<AppRedisClient, "hSet">,
-  row: StoredPostVector,
-): Promise<boolean> {
+function postVectorFields(row: StoredPostVector) {
   let vector: unknown = row.embedding;
   if (typeof vector === "string") {
     try {
       vector = JSON.parse(vector);
     } catch {
-      return false;
+      return null;
     }
   }
-  if (!Array.isArray(vector) || vector.length === 0) return false;
+  if (!Array.isArray(vector) || vector.length === 0) return null;
 
   const buffer = Buffer.alloc(vector.length * 4);
   for (let idx = 0; idx < vector.length; idx++) {
     buffer.writeFloatLE(vector[idx], idx * 4);
   }
-  await redis.hSet(`post:${row.id}`, {
+  return {
     v: buffer,
     post_id: row.id,
     status: row.type || "active",
@@ -125,8 +121,39 @@ export async function writePostVector(
       orgId: row.org_id === null ? null : Number(row.org_id),
       audienceTier: row.audience_tier,
     }),
-  });
+  };
+}
+
+/** Write the stored embedding and its search metadata; malformed embeddings are skipped. */
+export async function writePostVector(
+  redis: Pick<AppRedisClient, "hSet">,
+  row: StoredPostVector,
+): Promise<boolean> {
+  const fields = postVectorFields(row);
+  if (!fields) return false;
+  await redis.hSet(`post:${row.id}`, fields);
   return true;
+}
+
+const RESTORE_POST_VECTOR = `
+if redis.call('EXISTS', KEYS[1]) == 1 then return 0 end
+redis.call('HSET', KEYS[1], unpack(ARGV))
+return 1
+`;
+
+/** Restore a missing hash atomically, preserving any newer embedding writer's hash. */
+export async function restorePostVector(
+  redis: Pick<AppRedisClient, "sendCommand">,
+  row: StoredPostVector,
+): Promise<boolean> {
+  const fields = postVectorFields(row);
+  if (!fields) return false;
+  const args = Object.entries(fields).flatMap(([key, value]) => [
+    key, Buffer.isBuffer(value) ? value : String(value),
+  ]);
+  return Number(await redis.sendCommand([
+    "EVAL", RESTORE_POST_VECTOR, "1", `post:${row.id}`, ...args,
+  ])) === 1;
 }
 
 /**

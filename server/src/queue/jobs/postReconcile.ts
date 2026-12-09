@@ -5,12 +5,12 @@ import { getVectorRedisClient, type AppRedisClient } from "../../utils/redis";
 import type { PostItemData, PostType } from "../../types/post";
 import { embeddingQueue, enqueuePostEmbedding } from "../queues";
 import { loadPostVectorScope, vectorScopeOf } from "../../services/postVectorScope";
-import { writePostVector, type StoredPostVector } from "../../services/vectorIndexService";
+import { restorePostVector, type StoredPostVector } from "../../services/vectorIndexService";
 
 interface PostReconciliationDeps {
   enqueueEmbedding?: typeof enqueuePostEmbedding;
   getEmbeddingJob?: (jobId: string) => Promise<Pick<Job, "getState" | "finishedOn" | "remove"> | undefined>;
-  redis?: Pick<AppRedisClient, "exists" | "hSet" | "del">;
+  redis?: Pick<AppRedisClient, "exists" | "hSet" | "del" | "sendCommand">;
 }
 
 interface MissingEmbeddingRow extends RowDataPacket {
@@ -104,7 +104,7 @@ async function requeueMissingEmbeddings(
 }
 
 async function restoreMissingVectors(
-  redis: Pick<AppRedisClient, "exists" | "hSet" | "del">,
+  redis: Pick<AppRedisClient, "exists" | "hSet" | "del" | "sendCommand">,
 ): Promise<number> {
   let cursor = 0;
   let restored = 0;
@@ -117,7 +117,7 @@ async function restoreMissingVectors(
     );
     if (posts.length === 0) return restored;
     for (const post of posts) {
-      if (!(await redis.exists(`post:${post.id}`)) && await writePostVector(redis, post)) {
+      if (!(await redis.exists(`post:${post.id}`)) && await restorePostVector(redis, post)) {
         restored++;
         // Tier changes and deletes commit MySQL before Redis. Re-read after creating the
         // hash so a writer that skipped the previously missing key cannot leave stale scope.

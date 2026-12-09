@@ -1,5 +1,6 @@
 "use client";
 import React, { useRef } from "react";
+import { useFormatter } from "next-intl";
 import { Post, Condition, Category } from "@/app/types/schema";
 import { getImageUrl, parseS3Keys } from "@/utils/imageUtils";
 import { User as UserIcon } from "lucide-react";
@@ -35,6 +36,7 @@ const CardV2 = ({
   targetScale,
 }: PostCardProps) => {
   const container = useRef(null);
+  const formatter = useFormatter();
   const categoryName = useCategoryName();
   const conditionText = useConditionText();
   const displayName = useDisplayName();
@@ -147,7 +149,7 @@ const CardV2 = ({
             {post.created_at && (
               <div className="flex items-center gap-2 text-[16px] leading-[18px]">
                 <ClockIcon className="text-primary" />
-                {new Date(post.created_at).toLocaleDateString()}
+                {formatter.dateTime(new Date(post.created_at))}
               </div>
             )}
           </div>

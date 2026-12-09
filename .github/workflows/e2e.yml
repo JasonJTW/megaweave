@@ -15,8 +15,42 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A PR that changes nothing the E2E stack loads (only docs, workflows, agent or repo scripts)
+  # skips the suite: the app code under test is main's, which passed E2E when it merged
+  # (ADR 0006, amendment 2026-12; rules in scripts/e2e-scope.mjs). Manual runs always test.
+  scope:
+    name: E2E scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.scope.outputs.run }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: github.event_name == 'pull_request'
+        with:
+          # The PR merge commit and its parents: HEAD^1 is the main it merges into
+          fetch-depth: 2
+
+      - name: Decide
+        id: scope
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            decision=run
+          else
+            decision=$(node scripts/e2e-scope.mjs --ci) || decision=run
+          fi
+          echo "$decision"
+          case "$decision" in
+            skip*) echo "run=false" >> "$GITHUB_OUTPUT"; echo "::notice::E2E $decision" ;;
+            *) echo "run=true" >> "$GITHUB_OUTPUT" ;;
+          esac
+
   e2e:
     name: E2E (Playwright)
+    needs: scope
+    # "E2E (Playwright)" is a required check, and a job skipped by `if` reports success.
+    # Only an explicit "false" skips it: a failed or crashed scope job still runs the suite.
+    if: ${{ !cancelled() && needs.scope.outputs.run != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

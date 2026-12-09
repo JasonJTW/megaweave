@@ -610,6 +610,22 @@ describe("next", () => {
     ]);
   });
 
+  it("leaves an answered parked PR waiting while 5 counted PRs fill capacity", () => {
+    const back = issue({ number: 13 });
+    const pulls = [openPr(266, 13), ...[91, 92, 93, 94, 95].map((n) => openPr(n, n - 40))];
+    const { gh, writes } = fakeGh({
+      routes: {
+        [`paginate:repos/${REPO}/pulls?state=open`]: pulls,
+        [`api repos/${REPO}/issues/13`]: back,
+        ...heldByMaintainer([51, 52, 53, 54, 55]),
+      },
+    });
+    assert.deepEqual(next({ gh, now: NOW }), {
+      items: [], reason: "capacity", openPrs: [91, 92, 93, 94, 95], parked: [266],
+    });
+    assert.deepEqual(writes, []);
+  });
+
   it("never picks an issue that has another contributor's open agent PR", () => {
     const { routes, onWrite } = claimable([41]);
     const { gh } = fakeGh({

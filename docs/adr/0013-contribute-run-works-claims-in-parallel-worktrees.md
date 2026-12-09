@@ -1,8 +1,8 @@
-# 一次 contribute run 最多同時處理 5 張認領，每張一個 worktree，只有 orchestrator 寫 GitHub
+# 一次 contribute run 最多同時處理 5 張認領（停在決策點的 PR 不計），每張一個 worktree，只有 orchestrator 寫 GitHub
 
 ADR 0007／0012 的 Agent run 一次只解一張 issue，一天排程 3 次，每位貢獻者最多 3 個未合併的 agent PR。一張 issue 的 run 大部分時間在讀 issue、跑 TDD、等 hook，模型在等待時閒著；可接的 issue 堆著，產出被 run 的次數卡住，而不是被模型的速度卡住。Matt Pocock 的 `implement-spec` skill 用一個 orchestrator 對 task graph 的 frontier 平行開 implementer subagent，每個在自己的 worktree 裡跑 TDD。維護者決定（2026-12）在 contribute 採用同樣的做法，但每張 issue 仍然各開一個 PR（不像 `implement-spec` 合進一條 integration branch），沿用 ADR 0007 的認領與 review：
 
-- **容量從 3 提高到 5。** 每位貢獻者最多 5 個未合併的 `agent/<login>/` PR；一次 run 的認領數（續做的加新認領的）也以此為上限，還沒有 PR 的認領要算在內，因為它出貨時會開一個（`agent.mjs` 的 `MAX_OPEN_PRS`）。
+- **容量從 3 提高到 5。** 每位貢獻者最多 5 個未合併的 `agent/<login>/` PR；一次 run 的認領數（續做的加新認領的）也以此為上限，還沒有 PR 的認領要算在內，因為它出貨時會開一個（`agent.mjs` 的 `MAX_OPEN_PRS`）。停在決策點的 PR（對應 issue 標了 `needs-info` 或 `ready-for-human`，見 ADR 0014）不算：它在等維護者，不佔 run 的工作量；算進去的話，幾個待決問題就會讓貢獻者整個停工（維護者決定，2026-12，PR #279）。
 - **run 的 thread 是 orchestrator。** 它依序認領（ADR 0007 的 timeline 比對不變）、為每張認領建立 worktree（`worktree.sh`，放在 clone 旁邊的 `<clone>-worktrees/`，不放進 clone，免得 Jest、ESLint、tsc 掃到其他 worktree），同時對每張開一個 implementer subagent，等全部回報後逐張出貨。clone 本身一直停在 `origin/main`，ADR 0012「同一個 clone 不會有兩個 run 同時切分支」仍然成立：平行的是 worktree，不是 clone。
 - **只有 orchestrator 寫 GitHub。** implementer 只讀 issue、只 commit，不 push、不留言、不改 label、不開 PR。讀 issue 內文的 subagent 拿不到寫入動作，prompt injection 能碰到的範圍就只有它自己的 worktree。
 - **共用資源的隔離。** 每個 linked worktree 的 DB 測試用自己的資料庫（`megaweave_wt_<hash>_test`，見 `server/src/testUtils/db/connection.ts`），因為 `globalSetup` 每次都 DROP 再重建，而所有 worktree 共用同一個 dev MySQL。E2E stack 只有一套，所以 implementer 不跑 E2E，orchestrator 逐張 push，由 pre-push hook 依序跑（`scripts/e2e-lock.sh`）。

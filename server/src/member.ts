@@ -1,3 +1,4 @@
+import { asyncHandler } from "./utils/asyncHandler";
 import dbPool from "./utils/db";
 import { RowDataPacket } from "mysql2";
 import Router, { Request, Response, NextFunction } from "express";
@@ -39,7 +40,7 @@ export interface TeamMember {
 }
 //RWD userProfile for contributor, displaying on about page
 
-router.get(`/all`, async (req: Request, res: Response, next: NextFunction) => {
+router.get(`/all`, asyncHandler(async (req: Request, res: Response) => {
   const { userId } = req.query;
 
   let query: string;
@@ -52,23 +53,19 @@ router.get(`/all`, async (req: Request, res: Response, next: NextFunction) => {
     query = `SELECT * FROM members ORDER BY sort_order ASC`;
   }
 
-  try {
-    const [row] = await dbPool.query<RowDataPacket[]>(query, queryParams);
-    // console.log(
-    //   userId ? `Member data for userId ${userId}: ` : "All members data: ",
-    //   row
-    // );
-    return res.status(200).json(row);
-  } catch (error) {
-    return next(error);
-  }
-});
+  const [row] = await dbPool.query<RowDataPacket[]>(query, queryParams);
+  // console.log(
+  //   userId ? `Member data for userId ${userId}: ` : "All members data: ",
+  //   row
+  // );
+  return res.status(200).json(row);
+}));
 
 router.post(
   `/`,
   requireAuth,
   requireRole(userRoles[1], userRoles[2]),
-  async (req: Request, res: Response, next: NextFunction) => {
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     const userId = req.user!.userId;
     const { updates } = req.body;
     const allowedFields = [
@@ -110,21 +107,17 @@ router.post(
 
     const values = [...Object.values(filteredUpdates), userId];
 
-    try {
-      const query = `
+    const query = `
       UPDATE members SET ${setClause} WHERE user_id = ?
     `;
 
-      const [result] = await dbPool.query(query, values);
+    const [result] = await dbPool.query(query, values);
 
-      console.log("Member profile upsert result: ", result);
-      res.status(200).json({
-        message: "Member profile updated successfully",
-      });
-    } catch (error) {
-      return next(error);
-    }
-  },
+    console.log("Member profile upsert result: ", result);
+    res.status(200).json({
+      message: "Member profile updated successfully",
+    });
+  }),
 );
 
 export default router;

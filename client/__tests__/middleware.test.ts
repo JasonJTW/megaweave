@@ -476,6 +476,8 @@ describe("middleware matcher", () => {
       "/favicon-32x32.png",
       "/manifest.json",
       "/robots.txt",
+      "/sitemap.xml",
+      "/sitemap/0.xml",
     ]) {
       assert.equal(matcher.test(path), false, path);
     }

@@ -1,3 +1,4 @@
+import { invokeHandler } from "./testUtils/invokeHandler";
 import { Request, Response, RequestHandler } from "express";
 import { requireAuth, requireRole } from "./middleware/auth";
 import commentsRouter from "./comments";
@@ -83,9 +84,9 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
         status: jest.fn().mockReturnThis(),
         json: jest.fn(),
       } as unknown as Response;
-      const next = nextThroughErrorMiddleware(res);
+      const next = jest.fn();
 
-      await requireAuth(req, res, next);
+      await invokeHandler(requireAuth, req, res, next);
       expect(res.status).toHaveBeenCalledWith(401);
       expect(res.json).toHaveBeenCalledWith({ code: "UNAUTHENTICATED", errorMessage: "Please login first" });
       expect(next).not.toHaveBeenCalledWith();
@@ -102,9 +103,9 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
         status: jest.fn().mockReturnThis(),
         json: jest.fn(),
       } as unknown as Response;
-      const next = nextThroughErrorMiddleware(res);
+      const next = jest.fn();
 
-      await requireAuth(req, res, next);
+      await invokeHandler(requireAuth, req, res, next);
       expect(res.status).toHaveBeenCalledWith(401);
       expect(res.json).toHaveBeenCalledWith({
         code: "UNAUTHENTICATED",
@@ -136,10 +137,10 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
         status: jest.fn().mockReturnThis(),
         json: jest.fn(),
       } as unknown as Response;
-      const next = nextThroughErrorMiddleware(res);
+      const next = jest.fn();
 
       const adminGuard = requireRole("admin");
-      await adminGuard(req, res, next);
+      await invokeHandler(adminGuard, req, res, next);
 
       // Must be rejected with 403 Forbidden based on authoritative Redis role
       expect(res.status).toHaveBeenCalledWith(403);
@@ -166,10 +167,10 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
         status: jest.fn().mockReturnThis(),
         json: jest.fn(),
       } as unknown as Response;
-      const next = nextThroughErrorMiddleware(res);
+      const next = jest.fn();
 
       const adminGuard = requireRole("admin");
-      await adminGuard(req, res, next);
+      await invokeHandler(adminGuard, req, res, next);
 
       expect(next).toHaveBeenCalled();
       expect(res.status).not.toHaveBeenCalled();
@@ -238,9 +239,9 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
         status: jest.fn().mockReturnThis(),
         json: jest.fn(),
       } as unknown as Response;
-      const next = nextThroughErrorMiddleware(res);
+      const next = jest.fn();
 
-      await roleMiddleware(req, res, next);
+      await invokeHandler(roleMiddleware, req, res, next);
       expect(res.status).toHaveBeenCalledWith(403);
       expect(res.json).toHaveBeenCalledWith({
         code: "FORBIDDEN",
@@ -587,7 +588,7 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
         json: jest.fn(),
       } as unknown as Response;
 
-      await handler(req, res, nextThroughErrorMiddleware(res));
+      await invokeHandler(handler, req, res);
       expect(res.status).toHaveBeenCalledWith(403);
       expect(res.json).toHaveBeenCalledWith({
         code: "FORBIDDEN",
@@ -613,7 +614,7 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
         json: jest.fn(),
       } as unknown as Response;
 
-      await handler(req, res, nextThroughErrorMiddleware(res));
+      await invokeHandler(handler, req, res);
       expect(res.status).toHaveBeenCalledWith(403);
       expect(res.json).toHaveBeenCalledWith({
         code: "FORBIDDEN",

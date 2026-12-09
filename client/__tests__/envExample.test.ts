@@ -100,6 +100,20 @@ describe("client/.env.example", () => {
     assert.deepEqual(unused, []);
   });
 
+  it("never exposes a secret through a public client environment variable", () => {
+    const names = [
+      ...read,
+      ...documented,
+      ...templateKeys(path.join(CLIENT_ROOT, "e2e.env")),
+    ];
+    assert.deepEqual(
+      [
+        ...new Set(names.filter((name) => /^NEXT_PUBLIC_.*SECRET/.test(name))),
+      ].sort(),
+      [],
+    );
+  });
+
   it("lists each variable once", () => {
     const duplicates = documented.filter(
       (name, i) => documented.indexOf(name) !== i,

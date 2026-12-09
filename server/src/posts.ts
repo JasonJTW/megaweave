@@ -96,6 +96,22 @@ const PresignedUrlsSchema = z.object({
     ),
 });
 
+// Public sitemap data is separate from the full feed/detail read model.
+router.get("/sitemap", async (req: Request, res: Response, next: NextFunction) => {
+  const input = z.object({
+    cursor: z.string().uuid().optional(),
+    limit: z.string().regex(/^[1-9]\d*$/).transform(Number).pipe(z.number().int().max(10000)).optional(),
+  }).strict().safeParse(req.query);
+  if (!input.success) {
+    return next(new HttpError(400, "INVALID_REQUEST", "Invalid sitemap pagination"));
+  }
+  try {
+    res.json(await postService.listSitemapPosts(input.data));
+  } catch (error) {
+    return next(error);
+  }
+});
+
 //* Presigned URLs API for client-direct S3 staging upload
 router.post(
   "/presigned-urls",

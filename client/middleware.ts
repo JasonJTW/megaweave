@@ -144,6 +144,6 @@ export const config = {
      *   `.ico` matters: without it /favicon2.ico is treated as a page, gets a locale
      *   rewrite and returns 404
      */
-    "/((?!api|monitoring|_next/static|_next/image|favicon.ico|manifest.json|sitemap.xml|robots.txt|.*\\.(?:svg|png|ico|jpg|jpeg|gif|webp|woff|woff2|json|txt)$).*)",
+    "/((?!api|monitoring|_next/static|_next/image|favicon.ico|manifest.json|sitemap(?:/|\\.xml)|robots.txt|.*\\.(?:svg|png|ico|jpg|jpeg|gif|webp|woff|woff2|json|txt)$).*)",
   ],
 };

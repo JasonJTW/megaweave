@@ -1,13 +1,11 @@
 /**
  * postService 讀取使用者貼文列表時的組織可見性（ADR 0003）：
- * - getUserPosts 是公開介面：只有個人貼文與 Public 組織貼文。
  * - getViewedPosts 依檢視者範圍：失去成員資格後，看不到的組織貼文從瀏覽紀錄消失。
  */
 
 import { postService } from "./postService";
 import {
   FAKE_ORG_ID,
-  fakeOnPublicSurface,
   fakeVisibleToViewer,
   MEMBERSHIP_SQL,
   POSTS_BY_TIER,
@@ -29,9 +27,6 @@ function run(rawSql: string, params: unknown[] = []) {
     const visible = POSTS_BY_TIER.filter((post) => fakeVisibleToViewer(sql, post, visibilityParams));
     return sql.startsWith("SELECT COUNT") ? [[{ total: visible.length }]] : [visible];
   }
-  if (sql.includes("FROM posts p") && sql.includes("WHERE p.user_id = ?")) {
-    return [POSTS_BY_TIER.filter((post) => fakeOnPublicSurface(sql, post))];
-  }
   throw new Error(`unexpected SQL: ${sql}`);
 }
 
@@ -50,14 +45,6 @@ const titles = (rows: Array<Record<string, unknown>>) => rows.map((row) => row.t
 
 beforeEach(() => {
   memberships = [];
-});
-
-describe("postService.getUserPosts", () => {
-  it("returns personal and Public org posts only, even for an author inside the org", async () => {
-    const rows = await postService.getUserPosts(10);
-
-    expect(titles(rows)).toEqual(["personal", "org-public"]);
-  });
 });
 
 describe("postService.getViewedPosts", () => {

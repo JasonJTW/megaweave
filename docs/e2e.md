@@ -27,7 +27,7 @@ npm run dev:e2e          # client on https://localhost:3100 (build dir .next-e2e
 npm run build:e2e && npm run start:e2e  # production build, served over HTTPS by e2e/serve-https.mjs
 ```
 
-Every worktree uses this same stack (fixed ports, one database), so `make e2e` and `npm run test:e2e` hold a lock (`scripts/e2e-lock.sh`, in the git common dir): a second run waits for the first instead of wiping its data with its own seed. Running `npx playwright test` directly skips the lock. Locally Playwright uses 3 workers; more do not finish sooner, because the suite waits on the servers and the queue worker, and they only add browser CPU load. The E2E server processes run `ts-node --transpile-only`: `make typecheck` and CI check the types, so each of the four processes skips its own type check (about 3 times faster to start, half the memory).
+Every worktree uses this same stack (fixed ports, one database), so `make e2e` and `npm run test:e2e` hold a lock (`scripts/e2e-lock.sh`, in the git common dir): a second run waits for the first instead of wiping its data with its own seed. `make e2e-up`, `e2e-down` and `e2e-reset` wait for it too: from another worktree, `e2e-up` recreates MySQL (its mounts point at that worktree) and would stop a running suite mid-test. Running `npx playwright test` directly skips the lock. Locally Playwright uses 3 workers; more do not finish sooner, because the suite waits on the servers and the queue worker, and they only add browser CPU load. The E2E server processes run `ts-node --transpile-only`: `make typecheck` and CI check the types, so each of the four processes skips its own type check (about 3 times faster to start, half the memory).
 
 Locally the client runs `next dev`. With `CI` set, Playwright builds and serves the production build instead (`CI=1 npx playwright test` reproduces the CI run).
 
@@ -88,7 +88,9 @@ Retrying does not help: each retry starts a new WebKit GPU process, which adds t
 
 `.github/workflows/e2e.yml` runs the full suite on every pull request to `main`, on GitHub-hosted runners: it generates a throwaway localhost certificate, runs `make e2e-up`, then `npx playwright test`. The HTML report and failure traces are uploaded as the `playwright-report` artifact for 7 days.
 
-To block merging on failures, add the `E2E (Playwright)` check as required in the branch protection rule for `main`.
+A pull request that changes only files the E2E stack never loads (docs, workflows, agent skills, the repo's own scripts) skips the suite: the `E2E scope` job runs `node scripts/e2e-scope.mjs --ci` on the PR's merge commit, and `E2E (Playwright)` shows as skipped, which counts as passing (ADR 0006, amendment 2026-12). A change to `e2e.yml` or `e2e-scope.mjs` itself always runs it. To run the suite anyway, start the workflow by hand (Actions → E2E → Run workflow).
+
+`E2E (Playwright)` is a required check (`scripts/main-ruleset.json`).
 
 ## Remote targets
 

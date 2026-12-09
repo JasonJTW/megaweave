@@ -1,5 +1,6 @@
 // node --test .agents/skills/contribute/scripts/*.test.mjs
 // Runs prepare.sh in a throwaway clone with fake `docker`, `npm`, `make` and `open` on PATH.
+import "../../../../scripts/git-test-env.mjs";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";

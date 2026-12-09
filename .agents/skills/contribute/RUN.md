@@ -18,12 +18,12 @@ Your model must be the floor model: listed in `scripts/agent-models.json` and, o
 
 ## 2. Get the work
 
-Run `A next`. It returns `items` (at most five claims to work on), `reason` (why it claimed no more) and `finished`. Before picking, it releases each of your claims whose PR merged while the issue stayed open: it closes the issue when the PR is on the claim's `agent/` branch or has a closing keyword (`Closes #n`), and otherwise hands it to `ready-for-human` with a comment asking the maintainer to confirm. Print `finished`. When `items` is empty, print `reason` and end the run.
+Run `A next`. It returns `items` (at most five claims to work on), `reason` (why it claimed no more), `finished` and `parked` (your PRs waiting on a Decision point; they do not count toward the five). Before picking, it releases each of your claims whose PR merged while the issue stayed open: it closes the issue when the PR is on the claim's `agent/` branch or has a closing keyword (`Closes #n`), and otherwise hands it to `ready-for-human` with a comment asking the maintainer to confirm. Print `finished`. When `items` is empty, print `reason` and end the run.
 
 Each item is one of:
 
 - `closed-pr`: a maintainer closed your PR without merging (its branch may be gone: `branchExists`). Read `A show <pr>` yourself and handle it as a Decision point (below) with `ready-for-human`, linking the PR. No implementer.
-- `resume`: your claim still needs work (`reasons` says why; `pr` is its PR or null).
+- `resume`: your claim still needs work (`reasons` says why; `pr` is its PR or null). `reasons` starting with `decision answered` means `A next` claimed back the issue of a PR you parked: the maintainer's answer is on the issue, and the work continues on that PR.
 - `work`: you now hold a new claim. When `takeover` is non-empty, comment on the issue that you took over a stale claim from those logins.
 
 For each `resume` and `work` item, run `W <branch>` (the branch from `A next`, unchanged: the `Model:` check keys on `agent/`). It prints the worktree's path, creating it (dependencies included) or reusing the one a cut-off run left.
@@ -71,7 +71,7 @@ A question about product behaviour, or one an ADR settles, is a Decision point; 
 
 1. Push any useful work first (step 4, items 1 and 2).
 2. Comment on the issue: numbered questions, each with your recommended answer, linking the branch if pushed, ending with `@JasonJTW`.
-3. `A release <issue> needs-info` (a question for the reporter) or `A release <issue> ready-for-human` (a maintainer decision).
+3. `A release <issue> needs-info` (a question for the reporter) or `A release <issue> ready-for-human` (a maintainer decision). It also parks your open PR for the issue: a draft with the same label, a review request for the maintainer and a comment pointing to the issue.
 4. If you watch a PR for this issue, `unwatch_pull_request` it.
 
 ## Wake

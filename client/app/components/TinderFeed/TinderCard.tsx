@@ -8,7 +8,7 @@ import {
   PanInfo,
   MotionValue,
 } from "framer-motion";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import { useCategoryName, useConditionText } from "@/i18n/referenceNames";
 import Image from "next/image";
 import type { Post } from "../../types/schema";
@@ -48,6 +48,7 @@ export default function TinderCard({
   forcedDirection,
 }: TinderCardProps) {
   const t = useTranslations("Tinder.card");
+  const formatter = useFormatter();
   const displayName = useDisplayName();
   const categoryName = useCategoryName();
   const conditionText = useConditionText();
@@ -558,7 +559,7 @@ export default function TinderCard({
                 <div className="flex items-center gap-1 text-stone-400">
                   <span>•</span>
                   <span>
-                    {new Date(post.created_at).toLocaleDateString(undefined, {
+                    {formatter.dateTime(new Date(post.created_at), {
                       month: "short",
                       day: "numeric",
                     })}

@@ -21,11 +21,13 @@ it("schedules post repair every 15 minutes", async () => {
   );
 });
 
-it("preserves the deterministic reconciliation job id when enqueueing an embedding", async () => {
+it("preserves the reconciliation job id and backoff when enqueueing an embedding", async () => {
   const data = { postId: 7, post: { title: "Desk", content: "", type: "share" as const, categoryId: 1, conditionLevel: 3 } };
-  await enqueuePostEmbedding(data, { jobId: "reconcile-embedding-7" });
+  await enqueuePostEmbedding(data, {
+    jobId: "reconcile-embedding-7", backoff: { type: "exponential", delay: 60_000 },
+  });
   expect(embeddingQueue.add).toHaveBeenCalledWith("generate-embedding", data, {
-    delay: 500, jobId: "reconcile-embedding-7",
+    delay: 500, jobId: "reconcile-embedding-7", backoff: { type: "exponential", delay: 60_000 },
   });
 });
 

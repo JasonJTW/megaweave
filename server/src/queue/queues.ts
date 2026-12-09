@@ -87,7 +87,7 @@ export const embeddingQueue = new Queue<PostEmbeddingJobData>(
 
 export async function enqueuePostEmbedding(
   data: PostEmbeddingJobData,
-  options: Pick<JobsOptions, "jobId"> = {},
+  options: Pick<JobsOptions, "jobId" | "backoff"> = {},
 ): Promise<Job<PostEmbeddingJobData>> {
   const job = await embeddingQueue.add("generate-embedding", data, { delay: 500, ...options });
   console.log(`🧠 Enqueued embedding job for post #${data.postId}`);

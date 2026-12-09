@@ -50,7 +50,7 @@ test.describe("Taipei post dates outside Taiwan", () => {
 
       await page.goto(`${prefix}/item/${publicId}`);
       await expect(
-        page.getByRole("heading", { name: title, exact: true }),
+        page.getByRole("heading", { name: title, exact: true, level: 1 }),
       ).toBeVisible();
       await expect(page.getByText(expectedDate, { exact: true })).toBeVisible();
       await page.waitForLoadState("networkidle");

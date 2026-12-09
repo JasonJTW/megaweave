@@ -17,6 +17,7 @@ import {
   issuesWithOthersPrs,
   next,
   oldestFirst,
+  parseGhOutput,
   ownOpenAgentPrs,
   prWork,
   release,
@@ -79,6 +80,17 @@ function fakeGh({ login = "imcyrusss", routes = {}, onWrite = () => {} }) {
   };
   return { gh, writes };
 }
+
+describe("parseGhOutput", () => {
+  it("ignores what writes print (a URL) and parses reads as JSON", () => {
+    const url = "https://github.com/JasonJTW/megaweave/pull/279\n";
+    for (const args of [["issue", "edit", "13"], ["issue", "comment", "13"], ["pr", "edit", "279"], ["pr", "comment", "279"], ["pr", "ready", "279", "--undo"]]) {
+      assert.equal(parseGhOutput(args, url), null);
+    }
+    assert.deepEqual(parseGhOutput(["api", "user"], '{"login":"x"}\n'), { login: "x" });
+    assert.equal(parseGhOutput(["pr", "list"], ""), null);
+  });
+});
 
 describe("hasAcceptanceCriteria", () => {
   it("accepts the heading in English or Chinese, any level, bold too", () => {
@@ -608,6 +620,18 @@ describe("next", () => {
       ["edit", "13", "--add-assignee", "@me", "--add-label", "agent:claimed"],
       ["pr", "edit", "266", "--remove-label", "ready-for-human"],
     ]);
+  });
+
+  it("does not take back an answered PR while another contributor has an open PR for the issue", () => {
+    const { gh, writes } = fakeGh({
+      routes: {
+        [`paginate:repos/${REPO}/pulls?state=open`]: [openPr(266, 13), openPr(300, 13, [], "coldsheeptw")],
+        [`api repos/${REPO}/issues/13`]: issue({ number: 13 }),
+        [issuesPath]: [issue({ number: 13 })],
+      },
+    });
+    assert.deepEqual(next({ gh, now: NOW }), { items: [], reason: "no-eligible-issue", parked: [266] });
+    assert.deepEqual(writes, []);
   });
 
   it("leaves an answered parked PR waiting while 5 counted PRs fill capacity", () => {

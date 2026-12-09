@@ -245,9 +245,19 @@ export function claimOutcome(number, prs, timeline, { login, repo }) {
 // ---------------------------------------------------------------------------
 
 /** Runs `gh` and parses JSON output (null for empty output). */
+// `gh` subcommands that change state and print a URL or a message, never JSON.
+const GH_WRITES = { issue: new Set(["edit", "close", "comment"]), pr: new Set(["edit", "comment", "ready"]) };
+
+/** A `gh` call's result: null for writes (their output is not JSON), parsed JSON otherwise. */
+export function parseGhOutput(args, out) {
+  if (GH_WRITES[args[0]]?.has(args[1])) return null;
+  return out.trim() ? JSON.parse(out) : null;
+}
+
+/** Runs `gh`; see parseGhOutput. */
 export function ghCli(args) {
   const out = execFileSync("gh", args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
-  return out.trim() ? JSON.parse(out) : null;
+  return parseGhOutput(args, out);
 }
 
 const pages = (gh, path) => gh(["api", "--paginate", "--slurp", path]).flat();
@@ -371,7 +381,7 @@ function sleep(ms) {
  * into `parked` (the issue still carries a release label: waiting on the maintainer) and
  * `answered` (the issue is eligible again and unclaimed: ready to take back).
  */
-function unheldPrs(gh, ctx, open, held) {
+function unheldPrs(gh, ctx, open, held, othersPrs) {
   const parked = [];
   const answered = [];
   for (const pull of open) {
@@ -383,7 +393,10 @@ function unheldPrs(gh, ctx, open, held) {
       continue;
     }
     const verdict = screen(issue);
-    if (verdict.eligible && !verdict.needsStaleCheck) answered.push({ pull, issue });
+    if (!verdict.eligible || verdict.needsStaleCheck) continue;
+    // Another contributor's open PR competes for the issue: wait until the maintainer closes one.
+    if (othersPrs.has(number)) parked.push(pull);
+    else answered.push({ pull, issue });
   }
   return { parked, answered };
 }
@@ -418,7 +431,8 @@ export function next({ gh = ghCli, now = Date.now() } = {}) {
 
   const pulls = pages(gh, `repos/${ctx.repo}/pulls?state=open&per_page=100`);
   const open = ownOpenAgentPrs(pulls, ctx.login, ctx.repo);
-  const { parked, answered } = unheldPrs(gh, ctx, open, held);
+  const othersPrs = issuesWithOthersPrs(pulls, ctx.login, ctx.repo);
+  const { parked, answered } = unheldPrs(gh, ctx, open, held, othersPrs);
   // A claim with no PR yet opens one when it ships, so it takes a slot too. A parked PR
   // waits on the maintainer, so it does not (ADR 0013); an answered one takes a slot only
   // once it is claimed back, and waits while there is none.
@@ -438,7 +452,6 @@ export function next({ gh = ghCli, now = Date.now() } = {}) {
   const stillParked = open.filter((p) => waiting.has(p.number)).map((p) => p.number);
   if (stillParked.length) done.parked = stillParked;
   if (free <= 0) return { items, reason: "capacity", openPrs: counted.map((p) => p.number), ...done };
-  const othersPrs = issuesWithOthersPrs(pulls, ctx.login, ctx.repo);
 
   const issues = oldestFirst(
     pages(gh, `repos/${ctx.repo}/issues?state=open&sort=created&direction=asc&per_page=100`),

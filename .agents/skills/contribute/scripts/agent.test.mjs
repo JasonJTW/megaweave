@@ -656,6 +656,28 @@ describe("next", () => {
     assert.equal(writes.filter((w) => w.includes("--add-assignee")).length, 1);
   });
 
+  it("on the run after a take-back, the parked sibling PR takes no slot of its own", () => {
+    const held13 = issue({ number: 13, labels: [{ name: "agent:claimed" }], assignees: [{ login: "imcyrusss" }] });
+    const [merged] = fixture("pr-list-merged.json");
+    const listed = { ...merged, number: 266, state: "OPEN", isDraft: true, headRefName: "agent/imcyrusss/13-x", isCrossRepository: false };
+    const sibling = { ...openPr(267, 13), head: { ref: "agent/imcyrusss/13-y", repo: { full_name: REPO } } };
+    const { routes, onWrite } = claimable([301]);
+    const { gh } = fakeGh({
+      routes: {
+        ...routes,
+        [claimsPath]: [held13],
+        [`paginate:repos/${REPO}/git/matching-refs/heads/agent/imcyrusss/13-`]: [{ ref: "refs/heads/agent/imcyrusss/13-x" }],
+        "pr-list": [listed],
+        [`paginate:repos/${REPO}/pulls?state=open`]: [openPr(266, 13), sibling, ...[91, 92, 93].map((n) => openPr(n, n - 40))],
+        ...heldByMaintainer([51, 52, 53]),
+        [issuesPath]: [held13, issue({ number: 301 })],
+      },
+      onWrite,
+    });
+    const result = next({ gh, now: NOW });
+    assert.deepEqual(result.items.map((i) => [i.action, i.issue]), [["resume", 13], ["work", 301]]);
+  });
+
   it("leaves an answered parked PR waiting while 5 counted PRs fill capacity", () => {
     const back = issue({ number: 13 });
     const pulls = [openPr(266, 13), ...[91, 92, 93, 94, 95].map((n) => openPr(n, n - 40))];

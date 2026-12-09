@@ -434,11 +434,13 @@ export function next({ gh = ghCli, now = Date.now() } = {}) {
   const { parked, answered } = unheldPrs(gh, ctx, open, held, othersPrs);
   // A claim with no PR yet opens one when it ships, so it takes a slot too. A parked PR
   // waits on the maintainer, so it does not (ADR 0013); an answered one takes a slot only
-  // once it is claimed back, and waits while there is none.
+  // once it is claimed back, and waits while there is none. Slots count issues, not PRs: a
+  // stray second PR for one issue takes no slot of its own.
   const waiting = new Set([...parked, ...answered.map((a) => a.pull)].map((p) => p.number));
   const counted = open.filter((p) => !waiting.has(p.number));
   const pending = items.filter((i) => i.action === "resume" && i.pr === null).length;
-  let free = MAX_OPEN_PRS - counted.length - pending;
+  const slots = new Set(counted.map((p) => agentBranchIssue(p.head.ref) ?? `pr:${p.number}`)).size;
+  let free = MAX_OPEN_PRS - slots - pending;
   let listed = null;
   const prs = () => (listed ??= ownPrs(gh, ctx.login, "open"));
   for (const back of answered) {

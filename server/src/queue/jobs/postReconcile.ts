@@ -103,6 +103,33 @@ async function requeueMissingEmbeddings(
   return requeued;
 }
 
+/** Hold the post row until Redis reflects the revalidated scope, so tier writes cannot overtake it. */
+async function revalidateRestoredVector(
+  redis: Pick<AppRedisClient, "hSet" | "del">,
+  post: StoredPostVector,
+): Promise<void> {
+  const connection = await dbPool.getConnection();
+  try {
+    await connection.beginTransaction();
+    await connection.execute("SELECT id FROM posts WHERE id = ? FOR UPDATE", [post.id]);
+    const scope = await loadPostVectorScope(connection, post.id);
+    if (scope === null) {
+      await redis.del(`post:${post.id}`);
+    } else if (scope !== vectorScopeOf({
+      orgId: post.org_id === null ? null : Number(post.org_id),
+      audienceTier: post.audience_tier,
+    })) {
+      await redis.hSet(`post:${post.id}`, { scope });
+    }
+    await connection.commit();
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+}
+
 async function restoreMissingVectors(
   redis: Pick<AppRedisClient, "exists" | "hSet" | "del" | "sendCommand">,
 ): Promise<number> {
@@ -119,17 +146,7 @@ async function restoreMissingVectors(
     for (const post of posts) {
       if (!(await redis.exists(`post:${post.id}`)) && await restorePostVector(redis, post)) {
         restored++;
-        // Tier changes and deletes commit MySQL before Redis. Re-read after creating the
-        // hash so a writer that skipped the previously missing key cannot leave stale scope.
-        const scope = await loadPostVectorScope(dbPool, post.id);
-        if (scope === null) {
-          await redis.del(`post:${post.id}`);
-        } else if (scope !== vectorScopeOf({
-          orgId: post.org_id === null ? null : Number(post.org_id),
-          audienceTier: post.audience_tier,
-        })) {
-          await redis.hSet(`post:${post.id}`, { scope });
-        }
+        await revalidateRestoredVector(redis, post);
       }
     }
     cursor = posts[posts.length - 1].id;

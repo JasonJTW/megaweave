@@ -257,3 +257,45 @@ it("does not overwrite a newer vector written after the missing-hash check", asy
   expect(counts.vectorsRestored).toBe(0);
   expect(redis.hSet).not.toHaveBeenCalled();
 });
+
+
+it("preserves a downgrade between scope revalidation and its Redis write", async () => {
+  const author = await createUser("author");
+  const org = await createOrg("School");
+  const unitId = await createUnit(org, "Library");
+  const post = await createPost(author, { org: { orgId: org.id, unitId }, audienceTier: "internal" });
+  await dbPool.execute("UPDATE posts SET embedding = '[0.25, -0.5, 1]' WHERE id = ?", [post.id]);
+  let scope = `org:${org.id}:internal`;
+  let blocked = false;
+  const updater = await dbPool.getConnection();
+  try {
+    // Bound the real lock wait; production's competing update resumes after commit.
+    await updater.execute("SET SESSION innodb_lock_wait_timeout = 1");
+    redis.exists.mockResolvedValue(0);
+    redis.sendCommand.mockImplementation(async () => {
+      await dbPool.execute("UPDATE posts SET audience_tier = 'public' WHERE id = ?", [post.id]);
+      return 1;
+    });
+    redis.hSet.mockImplementation(async (_key: string, fields: { scope: string }) => {
+      try {
+        await updater.execute("UPDATE posts SET audience_tier = 'internal' WHERE id = ?", [post.id]);
+        scope = `org:${org.id}:internal`;
+      } catch (error) {
+        if ((error as { code?: string }).code !== "ER_LOCK_WAIT_TIMEOUT") throw error;
+        blocked = true;
+      }
+      scope = fields.scope;
+      return 1;
+    });
+    await processPostReconciliation({ enqueueEmbedding, getEmbeddingJob, redis });
+    if (blocked) {
+      await updater.execute("UPDATE posts SET audience_tier = 'internal' WHERE id = ?", [post.id]);
+      scope = `org:${org.id}:internal`;
+    }
+    expect(scope).toBe(`org:${org.id}:internal`);
+    expect(blocked).toBe(true);
+  } finally {
+    await updater.execute("SET SESSION innodb_lock_wait_timeout = DEFAULT");
+    updater.release();
+  }
+});

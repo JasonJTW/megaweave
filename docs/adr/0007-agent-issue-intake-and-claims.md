@@ -17,5 +17,6 @@
 - **有 assignee 的 issue 不接**（除非是過期認領），**有未關閉 blocker 的也不接**。有人被 assign 代表有人在做，即使沒有 `agent:claimed`。
 - **接手過期認領時先移除原 assignee 再 assign 自己**，否則 timeline 比對永遠判原持有者勝。
 - **「完成」的認領**：PR 開著、不是 draft、已開 auto-merge、沒有失敗的 check、沒有衝突。不符合就算未完成，下一次 run 先續做；PR 被關掉沒合併時當作決策點（`ready-for-human`）。PR 已合併但 issue 還開著（沒寫 `Closes #n` 或 GitHub 沒自動關）時釋放認領：PR 在該 issue 的 `agent/` 分支上或內文有 closing keyword 就關 issue 並附 PR 連結，否則改標 `ready-for-human` 請維護者確認，免得每次 run 都卡在同一張。合併後分支通常已刪，所以 PR 用作者查，不靠遠端分支。
+- **決策點的 PR 停放（2026-12）**：釋放認領時，若該 issue 有自己的 open PR，就把它改回 draft、加上同一個標籤、request 維護者 review，並留言指向 issue 上的問題，讓 PR 列表看得出它在等誰。維護者回答並拿掉標籤後，原本的貢獻者下一次 run 先把 issue 認領回來、續做同一個 PR，不另開。停放中的 PR 不計入容量，免得幾個待決問題就讓貢獻者停工。**別的貢獻者的 `agent/` 分支上有 open PR 的 issue 不接**：否則釋放後被別人認領，會在另一條分支從頭重做；維護者要換人做，就關掉那個 PR。
 - **分支名 `agent/<login>/<issue>-<slug>`**，PR 內文一行 `Model: <id>`、每個 commit 帶 `Model: <id>` trailer。`Lint, typecheck, test` 對 `agent/` 分支檢查模型在 `scripts/agent-models.json`（從 base 讀）裡，不用改 ruleset。
 - **排程用系統的 launchd／cron 呼叫 `run.sh`**，模型、effort 與 permission mode 寫死在指令上；Claude Code 用 auto mode，Codex 用 `--approve-for-me`。ChatGPT desktop app 的 Scheduled task 可用，但模型沒有釘在指令裡。（2026-12 起此項部分由 ADR 0012 取代：改用 T3 Code 排程。）

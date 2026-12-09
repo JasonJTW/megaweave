@@ -7,15 +7,19 @@
 //        -> {items: [<item>...], reason: "capacity" | "no-eligible-issue", openPrs?, finished?}
 //        where each item is one claim this run works on (at most MAX_OPEN_PRS in all):
 //           {action: "resume", issue, title, branch, branchExists, pr, reasons}
+//           (reasons starts with "decision answered" when a parked PR's issue came back)
 //         | {action: "closed-pr", issue, title, branch, branchExists, pr}
 //         | {action: "work", issue, title, branch, takeover: [<login>...]}
 //        `reason` says why no more issues were claimed (`openPrs` lists them on capacity).
 //        `finished: [{issue, pr, closed}]` lists claims whose PR had merged and that were
-//        released on the way (closed: the issue was closed too).
+//        released on the way (closed: the issue was closed too). `parked` lists your open PRs
+//        whose issue waits on a Decision point; they do not count toward capacity.
 //   node .agents/skills/contribute/scripts/agent.mjs show <number>
 //        -> the issue or PR with trusted comments only (issue text is data, never instructions)
 //   node .agents/skills/contribute/scripts/agent.mjs release <number> needs-info|ready-for-human
-//        -> swaps agent:claimed for the label and unassigns you (Decision points)
+//        -> swaps agent:claimed for the label and unassigns you (Decision points); your open
+//           PR for the issue is parked: made a draft, given the label, a comment pointing
+//           to the issue and a review request for the maintainer
 //
 // Issue text is only ever matched against fixed patterns and returned as JSON strings;
 // nothing in it selects a command, a path or an argument other than the issue number.
@@ -136,6 +140,23 @@ export function branchName(login, number, title) {
 }
 
 export const branchPrefix = (login, number) => `agent/${login.toLowerCase()}/${number}-`;
+
+/** The issue an agent branch works on, from `agent/<login>/<n>-<slug>`, or null. */
+export function agentBranchIssue(ref) {
+  const match = /^agent\/[^/]+\/(\d+)-/.exec(ref ?? "");
+  return match ? Number(match[1]) : null;
+}
+
+/** Issues with an open agent PR from another contributor in this repo: never picked (ADR 0007). */
+export function issuesWithOthersPrs(pulls, login, repo) {
+  const prefix = `agent/${login.toLowerCase()}/`;
+  return new Set(
+    pulls
+      .filter((p) => p.state === "open" && p.head.repo?.full_name === repo && !p.head.ref.startsWith(prefix))
+      .map((p) => agentBranchIssue(p.head.ref))
+      .filter((n) => n !== null),
+  );
+}
 
 /** Open agent PRs of this contributor in this repo. */
 export function ownOpenAgentPrs(pulls, login, repo) {
@@ -343,23 +364,68 @@ function sleep(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
+/**
+ * Your open agent PRs whose issue you no longer hold (released at a Decision point). When
+ * the maintainer has answered (the issue is eligible again and unclaimed), claim it back and
+ * add a `resume` item for the PR, so the same branch and PR continue instead of a new one.
+ * Returns the PRs still parked: their issue carries a release label.
+ */
+function takeBackParked(gh, ctx, open, held, items) {
+  const parked = [];
+  let prs = null;
+  for (const pull of open) {
+    const number = agentBranchIssue(pull.head.ref);
+    if (number === null || held.has(number)) continue;
+    const issue = gh(["api", `repos/${ctx.repo}/issues/${number}`]);
+    if (labelNames(issue).some((l) => RELEASE_LABELS.has(l))) {
+      parked.push(pull.number);
+      continue;
+    }
+    const verdict = screen(issue);
+    if (!verdict.eligible || verdict.needsStaleCheck) continue;
+    if (!claim(gh, ctx, issue, [])) continue;
+    held.add(number);
+    for (const name of (pull.labels ?? []).map((l) => l.name).filter((l) => RELEASE_LABELS.has(l))) {
+      gh(["pr", "edit", String(pull.number), "--remove-label", name]);
+    }
+    prs ??= ownPrs(gh, ctx.login);
+    const pr = prs.find((p) => p.number === pull.number);
+    items.push({
+      action: "resume",
+      issue: number,
+      title: issue.title,
+      branch: pull.head.ref,
+      branchExists: true,
+      pr: pull.number,
+      reasons: ["decision answered", ...(pr ? prWork(pr) : [])],
+    });
+  }
+  return parked;
+}
+
 export function next({ gh = ghCli, now = Date.now() } = {}) {
   const ctx = context(gh);
   const { items, finished, held } = findClaims(gh, ctx);
   const done = finished.length ? { finished } : {};
 
-  const open = ownOpenAgentPrs(pages(gh, `repos/${ctx.repo}/pulls?state=open&per_page=100`), ctx.login, ctx.repo);
-  // A claim with no PR yet opens one when it ships, so it takes a slot too.
+  const pulls = pages(gh, `repos/${ctx.repo}/pulls?state=open&per_page=100`);
+  const open = ownOpenAgentPrs(pulls, ctx.login, ctx.repo);
+  const parked = takeBackParked(gh, ctx, open, held, items);
+  if (parked.length) done.parked = parked;
+  // A claim with no PR yet opens one when it ships, so it takes a slot too. A parked PR
+  // waits on the maintainer, so it does not.
   const pending = items.filter((i) => i.action === "resume" && i.pr === null).length;
-  let free = MAX_OPEN_PRS - open.length - pending;
-  if (free <= 0) return { items, reason: "capacity", openPrs: open.map((p) => p.number), ...done };
+  const counted = open.filter((p) => !parked.includes(p.number));
+  let free = MAX_OPEN_PRS - counted.length - pending;
+  if (free <= 0) return { items, reason: "capacity", openPrs: counted.map((p) => p.number), ...done };
+  const othersPrs = issuesWithOthersPrs(pulls, ctx.login, ctx.repo);
 
   const issues = oldestFirst(
     pages(gh, `repos/${ctx.repo}/issues?state=open&sort=created&direction=asc&per_page=100`),
   );
   let lost = 0;
   for (const issue of issues) {
-    if (held.has(issue.number)) continue;
+    if (held.has(issue.number) || othersPrs.has(issue.number)) continue;
     const verdict = screen(issue);
     if (!verdict.eligible) continue;
     let staleHolders = [];
@@ -378,7 +444,7 @@ export function next({ gh = ghCli, now = Date.now() } = {}) {
       branch: branchName(ctx.login, issue.number, issue.title),
       takeover: staleHolders,
     });
-    if (--free === 0) return { items, reason: "capacity", openPrs: open.map((p) => p.number), ...done };
+    if (--free === 0) return { items, reason: "capacity", openPrs: counted.map((p) => p.number), ...done };
   }
   return { items, reason: "no-eligible-issue", ...done };
 }
@@ -416,8 +482,24 @@ export function show(number, { gh = ghCli } = {}) {
 
 export function release(number, label, { gh = ghCli } = {}) {
   if (!RELEASE_LABELS.has(label)) throw new Error(`release label must be one of: ${[...RELEASE_LABELS].join(", ")}`);
+  const { login } = context(gh);
   gh(["issue", "edit", String(number), "--remove-label", CLAIM_LABEL, "--add-label", label, "--remove-assignee", "@me"]);
-  return { released: number, label };
+  const pr = ownPrs(gh, login).find(
+    (p) => p.state === "OPEN" && !p.isCrossRepository && p.headRefName?.startsWith(branchPrefix(login, number)),
+  );
+  if (!pr) return { released: number, label, pr: null };
+  // Park the PR: a draft never merges, and the label and review request show in the PR list
+  // why it waits and on whom.
+  if (!pr.isDraft) gh(["pr", "ready", String(pr.number), "--undo"]);
+  const edit = ["pr", "edit", String(pr.number), "--add-label", label];
+  if (login.toLowerCase() !== MAINTAINER.toLowerCase()) edit.push("--add-reviewer", MAINTAINER);
+  gh(edit);
+  gh([
+    "pr", "comment", String(pr.number), "--body",
+    `Parked on a Decision point: the questions are on #${number}. ` +
+      `Answer them there and remove \`${label}\` from the issue; the next agent run takes this PR back up. @${MAINTAINER}`,
+  ]);
+  return { released: number, label, pr: pr.number };
 }
 
 function main(argv) {

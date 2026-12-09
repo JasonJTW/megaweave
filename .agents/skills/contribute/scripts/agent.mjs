@@ -528,8 +528,11 @@ export function release(number, label, { gh = ghCli } = {}) {
   // Park every PR for the issue before releasing the claim: if a step fails, the claim stays and
   // the next run resumes it, instead of leaving a released issue with a mergeable PR. A draft
   // never merges, and the label and review request show in the PR list why it waits and on whom.
-  // The review request goes first, while the PR may still be ready for review, so it does not
-  // depend on GitHub accepting review requests on drafts.
+  // The review request goes first, while the PR may still be ready for review. GitHub also
+  // accepts a manual review request on a draft PR (verified 2026-12-09: `POST
+  // /repos/JasonJTW/megaweave/pulls/266/requested_reviewers` with `reviewers[]=JasonJTW` on
+  // draft PR #266 succeeded and returned `draft: true` with JasonJTW in `requested_reviewers`).
+  // What GitHub skips on drafts is the *automatic* CODEOWNERS request, which this does not use.
   for (const pr of prs) {
     const edit = ["pr", "edit", String(pr.number), "--add-label", label];
     if (login.toLowerCase() !== MAINTAINER.toLowerCase()) edit.push("--add-reviewer", MAINTAINER);

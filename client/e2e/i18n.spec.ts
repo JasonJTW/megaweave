@@ -326,6 +326,98 @@ signedInTest.describe("account pages", () => {
   );
 
   signedInTest(
+    "payment result without a trade number offers recovery without a status request",
+    async ({ page }) => {
+      await page.addInitScript(() => {
+        sessionStorage.removeItem("lastMerchantTradeNo");
+      });
+      const statusRequests: string[] = [];
+      page.on("request", (request) => {
+        if (request.url().includes("/api/payments/status/")) {
+          statusRequests.push(request.url());
+        }
+      });
+
+      await page.goto("/delivery/payment-result");
+      await expect(
+        page.getByRole("heading", { name: "結果確認中" }),
+      ).toBeVisible();
+      await expect(
+        page.getByText(
+          "尚未收到綠界的付款結果。若您已完成付款，結果會以站內通知與 Email 告知您；若付款失敗，您不會被扣款。",
+        ),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "返回重新下單" }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "回首頁", exact: true }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("heading", { name: "正在確認付款與媒合司機⋯" }),
+      ).not.toBeVisible();
+      expect(statusRequests).toEqual([]);
+    },
+  );
+
+  signedInTest(
+    "payment result without a trade number keeps recovery in English",
+    async ({ page }) => {
+      await page.addInitScript(() => {
+        sessionStorage.removeItem("lastMerchantTradeNo");
+      });
+      const statusRequests: string[] = [];
+      page.on("request", (request) => {
+        if (request.url().includes("/api/payments/status/")) {
+          statusRequests.push(request.url());
+        }
+      });
+
+      await page.goto("/en/delivery/payment-result");
+      await expect(
+        page.getByRole("heading", { name: "Still confirming" }),
+      ).toBeVisible();
+      await expect(
+        page.getByText(
+          "We haven't received the payment result from ECPay yet. If you completed the payment, we'll let you know by in-app notification and email. If the payment failed, you have not been charged.",
+        ),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Back to try again" }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("heading", {
+          name: "Confirming payment and finding a driver...",
+        }),
+      ).not.toBeVisible();
+      await page.getByRole("button", { name: "Back to home" }).click();
+      await expect(page).toHaveURL((url) => url.pathname === "/en");
+      expect(statusRequests).toEqual([]);
+    },
+  );
+
+  signedInTest(
+    "payment result recovers the trade number from session storage",
+    async ({ page }) => {
+      await page.addInitScript(() => {
+        sessionStorage.setItem("lastMerchantTradeNo", "E2E_UNKNOWN");
+      });
+      const statusRequest = page.waitForRequest(
+        (request) =>
+          request.method() === "GET" &&
+          new URL(request.url()).pathname ===
+            "/api/payments/status/E2E_UNKNOWN",
+      );
+
+      await page.goto("/delivery/payment-result");
+      await statusRequest;
+      await expect(
+        page.getByRole("heading", { name: "付款未完成" }),
+      ).toBeVisible();
+    },
+  );
+
+  signedInTest(
     "payment result renders in the page language",
     async ({ page }) => {
       // An unknown trade number has no payment record, so the page settles on the unpaid result

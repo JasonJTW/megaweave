@@ -244,7 +244,6 @@ export function claimOutcome(number, prs, timeline, { login, repo }) {
 // GitHub access (injectable for tests)
 // ---------------------------------------------------------------------------
 
-/** Runs `gh` and parses JSON output (null for empty output). */
 // `gh` subcommands that change state and print a URL or a message, never JSON.
 const GH_WRITES = { issue: new Set(["edit", "close", "comment"]), pr: new Set(["edit", "comment", "ready"]) };
 

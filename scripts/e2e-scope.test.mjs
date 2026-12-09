@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { e2eDecision, touchesE2E } from "./e2e-scope.mjs";
+import { ciDecision, e2eDecision, touchesE2E } from "./e2e-scope.mjs";
 
 describe("touchesE2E", () => {
   it("ignores docs, workflows, agent files and the repo's own scripts", () => {
@@ -36,6 +36,11 @@ describe("touchesE2E", () => {
       "scripts/ensure-docker.sh",
     ];
     assert.deepEqual(touchesE2E(app), app);
+  });
+
+  it("keeps the E2E workflow and this script, so changing them runs E2E", () => {
+    const own = [".github/workflows/e2e.yml", "scripts/e2e-scope.mjs"];
+    assert.deepEqual(touchesE2E(own), own);
   });
 });
 
@@ -85,5 +90,34 @@ describe("e2eDecision", () => {
     const cwd = repo();
     const sha = commit(cwd, "docs/notes.md");
     assert.throws(() => e2eDecision(push(sha), { base: "no-such-ref", cwd, env: {} }));
+  });
+
+  describe("ciDecision", () => {
+    // The pull_request checkout: a merge commit of the PR branch into main
+    const prMerge = (prFile, mainFile) => {
+      const cwd = repo();
+      commit(cwd, prFile);
+      git(cwd, "checkout", "-q", "main");
+      if (mainFile) commit(cwd, mainFile);
+      git(cwd, "-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "--no-ff", "-m", "merge", "feature");
+      return cwd;
+    };
+
+    it("skips a docs-only PR even when main moved app code since it branched", () => {
+      const cwd = prMerge("docs/notes.md", "server/src/server.ts");
+      assert.match(ciDecision({ cwd, env: {} }), /^skip: /);
+    });
+
+    it("runs a PR that changes app code", () => {
+      const cwd = prMerge("client/app/page.tsx");
+      assert.equal(ciDecision({ cwd, env: {} }), "run");
+    });
+
+    it("throws without the merge commit's parent, so the CLI runs E2E", () => {
+      const cwd = mkdtempSync(join(tmpdir(), "e2e-scope-"));
+      git(cwd, "init", "-q");
+      commit(cwd, "docs/notes.md");
+      assert.throws(() => ciDecision({ cwd, env: {} }));
+    });
   });
 });

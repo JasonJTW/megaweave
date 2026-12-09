@@ -88,7 +88,9 @@ Retrying does not help: each retry starts a new WebKit GPU process, which adds t
 
 `.github/workflows/e2e.yml` runs the full suite on every pull request to `main`, on GitHub-hosted runners: it generates a throwaway localhost certificate, runs `make e2e-up`, then `npx playwright test`. The HTML report and failure traces are uploaded as the `playwright-report` artifact for 7 days.
 
-To block merging on failures, add the `E2E (Playwright)` check as required in the branch protection rule for `main`.
+A pull request that changes only files the E2E stack never loads (docs, workflows, agent skills, the repo's own scripts) skips the suite: the `E2E scope` job runs `node scripts/e2e-scope.mjs --ci` on the PR's merge commit, and `E2E (Playwright)` shows as skipped, which counts as passing (ADR 0006, amendment 2026-12). A change to `e2e.yml` or `e2e-scope.mjs` itself always runs it. To run the suite anyway, start the workflow by hand (Actions → E2E → Run workflow).
+
+`E2E (Playwright)` is a required check (`scripts/main-ruleset.json`).
 
 ## Remote targets
 

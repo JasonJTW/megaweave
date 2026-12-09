@@ -57,8 +57,8 @@ function PaymentResultContent() {
   const apiErrorMessage = useApiErrorMessage();
   const searchParams = useSearchParams();
 
-  // 優先從 URL 讀取，若為 ClientBackURL 則從 sessionStorage 讀取
-  const [merchantTradeNo, setMerchantTradeNo] = useState<string>("");
+  // null 表示尚未讀取；優先從 URL 讀取，若為 ClientBackURL 則從 sessionStorage 讀取
+  const [merchantTradeNo, setMerchantTradeNo] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [statusData, setStatusData] = useState<PaymentStatusResponse | null>(
     null,
@@ -129,7 +129,7 @@ function PaymentResultContent() {
   }, [merchantTradeNo, router, t, apiErrorMessage]);
 
   useEffect(() => {
-    if (merchantTradeNo) {
+    if (merchantTradeNo !== null) {
       checkStatus();
     }
   }, [merchantTradeNo, checkStatus]);
@@ -276,8 +276,9 @@ function PaymentResultContent() {
       </>
     );
   } else {
-    // 付款失敗 / 未完成 / 查詢錯誤 / 付款結果長時間未回傳
-    const awaitingTooLong = !errorMessage && outcome === "AWAITING_PAYMENT";
+    // 付款失敗 / 未完成 / 查詢錯誤 / 付款結果長時間未回傳 / 缺少交易序號
+    const awaitingTooLong =
+      !errorMessage && (!merchantTradeNo || outcome === "AWAITING_PAYMENT");
     content = (
       <>
         <div className="mb-6 flex flex-col items-center gap-3 text-center">

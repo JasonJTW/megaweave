@@ -528,10 +528,12 @@ export function release(number, label, { gh = ghCli } = {}) {
   // Park the PR before releasing the claim: if a step fails, the claim stays and the next run
   // resumes it, instead of leaving a released issue with a mergeable PR. A draft never merges,
   // and the label and review request show in the PR list why it waits and on whom.
-  if (!pr.isDraft) gh(["pr", "ready", String(pr.number), "--undo"]);
+  // The review request goes first, while the PR may still be ready for review, so it does not
+  // depend on GitHub accepting review requests on drafts.
   const edit = ["pr", "edit", String(pr.number), "--add-label", label];
   if (login.toLowerCase() !== MAINTAINER.toLowerCase()) edit.push("--add-reviewer", MAINTAINER);
   gh(edit);
+  if (!pr.isDraft) gh(["pr", "ready", String(pr.number), "--undo"]);
   gh([
     "pr", "comment", String(pr.number), "--body",
     `Parked on a Decision point: the questions are on #${number}. ` +

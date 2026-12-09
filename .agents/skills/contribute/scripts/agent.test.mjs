@@ -731,8 +731,8 @@ describe("release", () => {
     // Only open PRs are listed, so 200 newer closed PRs cannot push an old open one out.
     assert.deepEqual(query.slice(query.indexOf("--state"), query.indexOf("--state") + 2), ["--state", "open"]);
     assert.deepEqual(writes.slice(0, 2), [
-      ["pr", "ready", "266", "--undo"],
       ["pr", "edit", "266", "--add-label", "needs-info", "--add-reviewer", "JasonJTW"],
+      ["pr", "ready", "266", "--undo"],
     ]);
     assert.deepEqual(writes[2].slice(0, 4), ["pr", "comment", "266", "--body"]);
     assert.match(writes[2][4], /#9[\s\S]*`needs-info`[\s\S]*@JasonJTW/);
@@ -743,10 +743,10 @@ describe("release", () => {
   it("keeps the claim when parking the PR fails", () => {
     const { gh: base, writes } = fakeGh({ routes: { "pr-list": [own()] } });
     const gh = (args) => {
-      if (args[0] === "pr" && args[1] === "ready") throw new Error("gh: HTTP 502");
+      if (args[0] === "pr" && args[1] === "edit") throw new Error("gh: HTTP 422 review request rejected");
       return base(args);
     };
-    assert.throws(() => release(9, "ready-for-human", { gh }), /502/);
+    assert.throws(() => release(9, "ready-for-human", { gh }), /422/);
     assert.deepEqual(writes, []);
   });
 

@@ -751,7 +751,7 @@ describe("release", () => {
 
   it("swaps the claim for the label and unassigns", () => {
     const { gh, writes } = fakeGh({});
-    assert.deepEqual(release(9, "ready-for-human", { gh }), { released: 9, label: "ready-for-human", pr: null });
+    assert.deepEqual(release(9, "ready-for-human", { gh }), { released: 9, label: "ready-for-human", prs: [] });
     assert.deepEqual(writes, [
       ["edit", "9", "--remove-label", "agent:claimed", "--add-label", "ready-for-human", "--remove-assignee", "@me"],
     ]);
@@ -768,7 +768,7 @@ describe("release", () => {
         },
       },
     });
-    assert.equal(release(9, "needs-info", { gh }).pr, 266);
+    assert.deepEqual(release(9, "needs-info", { gh }).prs, [266]);
     // Only open PRs are listed, so 200 newer closed PRs cannot push an old open one out.
     assert.deepEqual(query.slice(query.indexOf("--state"), query.indexOf("--state") + 2), ["--state", "open"]);
     assert.deepEqual(writes.slice(0, 2), [
@@ -779,6 +779,14 @@ describe("release", () => {
     assert.match(writes[2][4], /#9[\s\S]*`needs-info`[\s\S]*@JasonJTW/);
     assert.deepEqual(writes[3], ["edit", "9", "--remove-label", "agent:claimed", "--add-label", "needs-info", "--remove-assignee", "@me"]);
     assert.equal(writes.length, 4);
+  });
+
+  it("parks every open PR for the issue, then releases once", () => {
+    const { gh, writes } = fakeGh({ routes: { "pr-list": [own(), own({ number: 267, headRefName: "agent/imcyrusss/9-y" })] } });
+    assert.deepEqual(release(9, "ready-for-human", { gh }).prs, [266, 267]);
+    assert.deepEqual(writes.filter((w) => w[1] === "ready").map((w) => w[2]), ["266", "267"]);
+    assert.deepEqual(writes.at(-1)[0], "edit");
+    assert.equal(writes.filter((w) => w[0] === "edit").length, 1);
   });
 
   it("keeps the claim when parking the PR fails", () => {

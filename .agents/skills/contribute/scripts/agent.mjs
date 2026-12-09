@@ -269,10 +269,10 @@ function context(gh) {
 
 const timelineOf = (gh, repo, n) => pages(gh, `repos/${repo}/issues/${n}/timeline?per_page=100`);
 
-/** The contributor's recent PRs in this repo, any state (a merged PR's branch is usually deleted). */
-function ownPrs(gh, login) {
+/** The contributor's recent PRs in this repo (`state` "all" by default: a merged PR's branch is usually deleted). */
+function ownPrs(gh, login, state = "all") {
   return gh([
-    "pr", "list", "--author", login, "--state", "all", "--limit", "200",
+    "pr", "list", "--author", login, "--state", state, "--limit", "200",
     "--json", "number,url,state,isDraft,autoMergeRequest,mergeable,statusCheckRollup,headRefName,isCrossRepository,body",
   ]) ?? [];
 }
@@ -440,7 +440,7 @@ export function next({ gh = ghCli, now = Date.now() } = {}) {
   const pending = items.filter((i) => i.action === "resume" && i.pr === null).length;
   let free = MAX_OPEN_PRS - counted.length - pending;
   let listed = null;
-  const prs = () => (listed ??= ownPrs(gh, ctx.login));
+  const prs = () => (listed ??= ownPrs(gh, ctx.login, "open"));
   for (const back of answered) {
     if (free <= 0) break;
     if (!takeBack(gh, ctx, back, held, items, prs)) continue;
@@ -515,13 +515,19 @@ export function show(number, { gh = ghCli } = {}) {
 export function release(number, label, { gh = ghCli } = {}) {
   if (!RELEASE_LABELS.has(label)) throw new Error(`release label must be one of: ${[...RELEASE_LABELS].join(", ")}`);
   const { login } = context(gh);
-  gh(["issue", "edit", String(number), "--remove-label", CLAIM_LABEL, "--add-label", label, "--remove-assignee", "@me"]);
-  const pr = ownPrs(gh, login).find(
+  const releaseIssue = () =>
+    gh(["issue", "edit", String(number), "--remove-label", CLAIM_LABEL, "--add-label", label, "--remove-assignee", "@me"]);
+  // Open PRs only: a contributor has a handful, so an old one is never cut off by the limit.
+  const pr = ownPrs(gh, login, "open").find(
     (p) => p.state === "OPEN" && !p.isCrossRepository && p.headRefName?.startsWith(branchPrefix(login, number)),
   );
-  if (!pr) return { released: number, label, pr: null };
-  // Park the PR: a draft never merges, and the label and review request show in the PR list
-  // why it waits and on whom.
+  if (!pr) {
+    releaseIssue();
+    return { released: number, label, pr: null };
+  }
+  // Park the PR before releasing the claim: if a step fails, the claim stays and the next run
+  // resumes it, instead of leaving a released issue with a mergeable PR. A draft never merges,
+  // and the label and review request show in the PR list why it waits and on whom.
   if (!pr.isDraft) gh(["pr", "ready", String(pr.number), "--undo"]);
   const edit = ["pr", "edit", String(pr.number), "--add-label", label];
   if (login.toLowerCase() !== MAINTAINER.toLowerCase()) edit.push("--add-reviewer", MAINTAINER);
@@ -531,6 +537,7 @@ export function release(number, label, { gh = ghCli } = {}) {
     `Parked on a Decision point: the questions are on #${number}. ` +
       `Answer them there and remove \`${label}\` from the issue; the next agent run takes this PR back up. @${MAINTAINER}`,
   ]);
+  releaseIssue();
   return { released: number, label, pr: pr.number };
 }
 

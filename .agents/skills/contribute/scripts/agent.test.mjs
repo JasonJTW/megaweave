@@ -73,7 +73,10 @@ function fakeGh({ login = "imcyrusss", routes = {}, onWrite = () => {} }) {
       const route = Object.entries(routes).find(([k]) => k.startsWith("paginate:") && path.startsWith(k.slice(9)));
       return [typeof route?.[1] === "function" ? route[1]() : (route?.[1] ?? [])];
     }
-    if (args[0] === "pr" && args[1] === "list") return routes["pr-list"] ?? [];
+    if (args[0] === "pr" && args[1] === "list") {
+      const route = routes["pr-list"];
+      return (typeof route === "function" ? route(args) : route) ?? [];
+    }
     const route = routes[key];
     if (route === undefined) throw new Error(`unexpected gh call: ${key}`);
     return typeof route === "function" ? route() : route;
@@ -714,22 +717,43 @@ describe("release", () => {
     assert.throws(() => release(9, "wontfix", { gh }));
   });
 
-  it("parks your open PR for the issue: draft, label, maintainer review request and a pointer comment", () => {
-    const { gh, writes } = fakeGh({ routes: { "pr-list": [own({ number: 265, headRefName: "agent/imcyrusss/90-x" }), own()] } });
+  it("parks your open PR for the issue (draft, label, maintainer review request, pointer comment), then releases", () => {
+    let query = null;
+    const { gh, writes } = fakeGh({
+      routes: {
+        "pr-list": (args) => {
+          query = args;
+          return [own({ number: 265, headRefName: "agent/imcyrusss/90-x" }), own()];
+        },
+      },
+    });
     assert.equal(release(9, "needs-info", { gh }).pr, 266);
-    assert.deepEqual(writes.slice(1, 3), [
+    // Only open PRs are listed, so 200 newer closed PRs cannot push an old open one out.
+    assert.deepEqual(query.slice(query.indexOf("--state"), query.indexOf("--state") + 2), ["--state", "open"]);
+    assert.deepEqual(writes.slice(0, 2), [
       ["pr", "ready", "266", "--undo"],
       ["pr", "edit", "266", "--add-label", "needs-info", "--add-reviewer", "JasonJTW"],
     ]);
-    assert.deepEqual(writes[3].slice(0, 4), ["pr", "comment", "266", "--body"]);
-    assert.match(writes[3][4], /#9[\s\S]*`needs-info`[\s\S]*@JasonJTW/);
+    assert.deepEqual(writes[2].slice(0, 4), ["pr", "comment", "266", "--body"]);
+    assert.match(writes[2][4], /#9[\s\S]*`needs-info`[\s\S]*@JasonJTW/);
+    assert.deepEqual(writes[3], ["edit", "9", "--remove-label", "agent:claimed", "--add-label", "needs-info", "--remove-assignee", "@me"]);
     assert.equal(writes.length, 4);
+  });
+
+  it("keeps the claim when parking the PR fails", () => {
+    const { gh: base, writes } = fakeGh({ routes: { "pr-list": [own()] } });
+    const gh = (args) => {
+      if (args[0] === "pr" && args[1] === "ready") throw new Error("gh: HTTP 502");
+      return base(args);
+    };
+    assert.throws(() => release(9, "ready-for-human", { gh }), /502/);
+    assert.deepEqual(writes, []);
   });
 
   it("leaves a draft as it is and requests no self-review from the maintainer", () => {
     const { gh, writes } = fakeGh({ login: "JasonJTW", routes: { "pr-list": [own({ isDraft: true, headRefName: "agent/jasonjtw/9-x" })] } });
     release(9, "ready-for-human", { gh });
-    assert.deepEqual(writes[1], ["pr", "edit", "266", "--add-label", "ready-for-human"]);
+    assert.deepEqual(writes[0], ["pr", "edit", "266", "--add-label", "ready-for-human"]);
     assert.ok(!writes.some((w) => w[1] === "ready"));
   });
 });

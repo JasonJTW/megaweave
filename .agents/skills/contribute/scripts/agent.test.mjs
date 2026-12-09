@@ -637,6 +637,25 @@ describe("next", () => {
     assert.deepEqual(writes, []);
   });
 
+  it("takes an answered issue back once even with two of your open PRs for it", () => {
+    let assignees = [];
+    const { gh, writes } = fakeGh({
+      routes: {
+        [`paginate:repos/${REPO}/pulls?state=open`]: [openPr(266, 13), { ...openPr(267, 13), head: { ref: "agent/imcyrusss/13-y", repo: { full_name: REPO } } }],
+        [`api repos/${REPO}/issues/13`]: () => issue({ number: 13, assignees }),
+        [`paginate:repos/${REPO}/issues/13/timeline`]: () => assignees.map((a) => ({ event: "assigned", assignee: a })),
+        [issuesPath]: [],
+      },
+      onWrite: (args) => {
+        if (args.includes("--add-assignee")) assignees = [{ login: "imcyrusss" }];
+      },
+    });
+    const result = next({ gh, now: NOW });
+    assert.deepEqual(result.items.map((i) => [i.action, i.pr]), [["resume", 266]]);
+    assert.deepEqual(result.parked, [267]);
+    assert.equal(writes.filter((w) => w.includes("--add-assignee")).length, 1);
+  });
+
   it("leaves an answered parked PR waiting while 5 counted PRs fill capacity", () => {
     const back = issue({ number: 13 });
     const pulls = [openPr(266, 13), ...[91, 92, 93, 94, 95].map((n) => openPr(n, n - 40))];

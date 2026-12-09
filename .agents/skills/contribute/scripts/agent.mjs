@@ -443,6 +443,8 @@ export function next({ gh = ghCli, now = Date.now() } = {}) {
   const prs = () => (listed ??= ownPrs(gh, ctx.login, "open"));
   for (const back of answered) {
     if (free <= 0) break;
+    // A second open PR for an issue already taken back stays parked for the maintainer to close.
+    if (held.has(back.issue.number)) continue;
     if (!takeBack(gh, ctx, back, held, items, prs)) continue;
     waiting.delete(back.pull.number);
     counted.push(back.pull);

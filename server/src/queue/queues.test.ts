@@ -1,0 +1,61 @@
+import { Queue } from "bullmq";
+import {
+  enqueuePostDeleteImages,
+  enqueuePostUploadImages,
+  postImageQueue,
+} from "./queues";
+
+jest.mock("bullmq", () => ({
+  Queue: jest.fn().mockImplementation(() => ({ add: jest.fn().mockResolvedValue({}) })),
+}));
+jest.mock("../utils/redis");
+
+describe("queue retention policies", () => {
+  it.each(jest.mocked(Queue).mock.calls)(
+    "%s removes completed and failed jobs",
+    (_name, options) => {
+      expect(options?.defaultJobOptions?.removeOnComplete).toBeDefined();
+      expect(options?.defaultJobOptions?.removeOnComplete).not.toBe(false);
+      expect(options?.defaultJobOptions?.removeOnFail).toBeDefined();
+      expect(options?.defaultJobOptions?.removeOnFail).not.toBe(false);
+    },
+  );
+});
+
+describe("post-image jobs", () => {
+  beforeEach(() => {
+    jest.mocked(postImageQueue.add).mockClear();
+    jest.spyOn(console, "log").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it("keeps 500 completed jobs and seven days of failures without changing retries", () => {
+    const postImageCall = jest.mocked(Queue).mock.calls.find(
+      ([name]) => name === "post-image",
+    );
+
+    expect(postImageCall?.[1]?.defaultJobOptions).toEqual({
+      attempts: 5,
+      backoff: { type: "exponential", delay: 1000 },
+      removeOnComplete: { count: 500 },
+      removeOnFail: { age: 604800 },
+    });
+  });
+
+  it.each([
+    ["upload-images", () => enqueuePostUploadImages({ postId: 42, files: [] })],
+    ["delete-images", () => enqueuePostDeleteImages({ s3Keys: ["posts/image.webp"] })],
+  ] as const)("%s does not disable the queue retention policies", async (name, enqueue) => {
+    await enqueue();
+
+    const add = jest.mocked(postImageQueue.add);
+    expect(add).toHaveBeenCalledTimes(1);
+    expect(add.mock.calls[0]?.[0]).toBe(name);
+    const options = add.mock.calls[0]?.[2];
+    expect(options?.removeOnComplete).not.toBe(false);
+    expect(options?.removeOnFail).not.toBe(false);
+  });
+});

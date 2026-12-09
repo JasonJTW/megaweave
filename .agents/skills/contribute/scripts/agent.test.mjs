@@ -7,14 +7,17 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
+  agentBranchIssue,
   branchName,
   claimOutcome,
   claimWinner,
   closesIssue,
   hasAcceptanceCriteria,
   isStaleClaim,
+  issuesWithOthersPrs,
   next,
   oldestFirst,
+  parseGhOutput,
   ownOpenAgentPrs,
   prWork,
   release,
@@ -47,7 +50,8 @@ const issue = (overrides = {}) => ({
 /**
  * A fake `gh`: reads come from `routes` (exact joined args, "paginate:<path>", or
  * "pr-list" for `gh pr list`); writes (`issue edit|close|comment`) are recorded in
- * `writes` without the leading `issue` and may mutate state via `onWrite`.
+ * `writes` without the leading `issue` and may mutate state via `onWrite`; PR writes
+ * (`pr edit|comment|ready`) are recorded with the leading `pr`.
  */
 function fakeGh({ login = "imcyrusss", routes = {}, onWrite = () => {} }) {
   const writes = [];
@@ -60,18 +64,36 @@ function fakeGh({ login = "imcyrusss", routes = {}, onWrite = () => {} }) {
       onWrite(args.slice(1));
       return null;
     }
+    if (args[0] === "pr" && ["edit", "comment", "ready"].includes(args[1])) {
+      writes.push(args);
+      return null;
+    }
     if (args[0] === "api" && args[1] === "--paginate") {
       const path = args[3];
       const route = Object.entries(routes).find(([k]) => k.startsWith("paginate:") && path.startsWith(k.slice(9)));
       return [typeof route?.[1] === "function" ? route[1]() : (route?.[1] ?? [])];
     }
-    if (args[0] === "pr" && args[1] === "list") return routes["pr-list"] ?? [];
+    if (args[0] === "pr" && args[1] === "list") {
+      const route = routes["pr-list"];
+      return (typeof route === "function" ? route(args) : route) ?? [];
+    }
     const route = routes[key];
     if (route === undefined) throw new Error(`unexpected gh call: ${key}`);
     return typeof route === "function" ? route() : route;
   };
   return { gh, writes };
 }
+
+describe("parseGhOutput", () => {
+  it("ignores what writes print (a URL) and parses reads as JSON", () => {
+    const url = "https://github.com/JasonJTW/megaweave/pull/279\n";
+    for (const args of [["issue", "edit", "13"], ["issue", "comment", "13"], ["pr", "edit", "279"], ["pr", "comment", "279"], ["pr", "ready", "279", "--undo"]]) {
+      assert.equal(parseGhOutput(args, url), null);
+    }
+    assert.deepEqual(parseGhOutput(["api", "user"], '{"login":"x"}\n'), { login: "x" });
+    assert.equal(parseGhOutput(["pr", "list"], ""), null);
+  });
+});
 
 describe("hasAcceptanceCriteria", () => {
   it("accepts the heading in English or Chinese, any level, bold too", () => {
@@ -279,6 +301,23 @@ describe("claimOutcome", () => {
   });
 });
 
+/** Issue routes for own open PRs whose issue someone else holds: they count, untouched. */
+const heldByMaintainer = (numbers) =>
+  Object.fromEntries(numbers.map((n) => [`api repos/${REPO}/issues/${n}`, issue({ number: n, assignees: [{ login: "JasonJTW" }] })]));
+
+describe("agentBranchIssue / issuesWithOthersPrs", () => {
+  it("reads the issue number from an agent branch", () => {
+    assert.equal(agentBranchIssue("agent/coldsheeptw/13-queue"), 13);
+    assert.equal(agentBranchIssue("t3/13-x"), null);
+  });
+
+  it("lists issues with another contributor's open agent PR in this repo", () => {
+    const pr = (ref, repo = REPO) => ({ state: "open", head: { ref, repo: { full_name: repo } } });
+    const pulls = [pr("agent/coldsheeptw/13-a"), pr("agent/imcyrusss/14-b"), pr("agent/x/15-c", "x/fork"), pr("fix/16-d")];
+    assert.deepEqual([...issuesWithOthersPrs(pulls, "imcyrusss", REPO)], [13]);
+  });
+});
+
 describe("next", () => {
   const issuesPath = `paginate:repos/${REPO}/issues?state=open&sort=created`;
   const claimsPath = `paginate:repos/${REPO}/issues?state=open&assignee=`;
@@ -322,6 +361,7 @@ describe("next", () => {
         [`paginate:repos/${REPO}/git/matching-refs/heads/agent/imcyrusss/77-`]: [{ ref: "refs/heads/agent/imcyrusss/77-x" }],
         "pr-list": [{ ...waiting, state: "OPEN", headRefName: "agent/imcyrusss/77-x" }],
         [`paginate:repos/${REPO}/pulls?state=open`]: [pr(77), pr(78), pr(79), pr(80), pr(81)],
+        ...heldByMaintainer([78, 79, 80, 81]),
       },
     });
     assert.deepEqual(next({ gh, now: NOW }), { items: [], reason: "capacity", openPrs: [77, 78, 79, 80, 81] });
@@ -515,6 +555,7 @@ describe("next", () => {
         [claimsPath]: [mine],
         [`paginate:repos/${REPO}/issues/77/timeline`]: [],
         [`paginate:repos/${REPO}/pulls?state=open`]: [pr(90), pr(91)],
+        ...heldByMaintainer([90, 91]),
         [issuesPath]: fresh,
       },
       onWrite,
@@ -527,6 +568,143 @@ describe("next", () => {
     assert.equal(result.reason, "capacity");
     assert.deepEqual(result.openPrs, [90, 91]);
     assert.equal(writes.filter((w) => w.includes("--add-assignee")).length, 2);
+  });
+
+  const openPr = (n, issueNumber, labels = [], login = "imcyrusss") => ({
+    number: n, state: "open", labels: labels.map((name) => ({ name })),
+    head: { ref: `agent/${login}/${issueNumber}-x`, repo: { full_name: REPO } },
+  });
+
+  it("does not count a parked PR toward capacity and reports it", () => {
+    const pulls = [openPr(90, 50, ["ready-for-human"]), ...[91, 92, 93, 94].map((n) => openPr(n, n - 40))];
+    const { routes, onWrite } = claimable([301]);
+    const { gh } = fakeGh({
+      routes: {
+        ...routes,
+        [`paginate:repos/${REPO}/pulls?state=open`]: pulls,
+        [`api repos/${REPO}/issues/50`]: issue({ number: 50, labels: [{ name: "ready-for-human" }] }),
+        ...heldByMaintainer([51, 52, 53, 54]),
+        [issuesPath]: [issue({ number: 301 })],
+      },
+      onWrite,
+    });
+    const result = next({ gh, now: NOW });
+    assert.deepEqual(result.items.map((i) => i.issue), [301]);
+    assert.deepEqual(result.parked, [90]);
+    assert.deepEqual(result.openPrs, [91, 92, 93, 94]);
+  });
+
+  it("claims a parked PR's issue back once the decision is answered and resumes that PR", () => {
+    const back = issue({ number: 13, title: "queue reconcile" });
+    let assignees = [];
+    const [merged] = fixture("pr-list-merged.json");
+    const listed = { ...merged, number: 266, state: "OPEN", isDraft: true, headRefName: "agent/imcyrusss/13-x", isCrossRepository: false };
+    const { gh, writes } = fakeGh({
+      routes: {
+        [`paginate:repos/${REPO}/pulls?state=open`]: [openPr(266, 13, ["ready-for-human"])],
+        [`api repos/${REPO}/issues/13`]: () => ({ ...back, assignees }),
+        [`paginate:repos/${REPO}/issues/13/timeline`]: () => assignees.map((a) => ({ event: "assigned", assignee: a })),
+        "pr-list": [listed],
+        [issuesPath]: [back],
+      },
+      onWrite: (args) => {
+        if (args.includes("--add-assignee")) assignees = [{ login: "imcyrusss" }];
+      },
+    });
+    const result = next({ gh, now: NOW });
+    assert.deepEqual(result.items, [
+      {
+        action: "resume", issue: 13, title: "queue reconcile", branch: "agent/imcyrusss/13-x",
+        branchExists: true, pr: 266, reasons: ["decision answered", "draft"],
+      },
+    ]);
+    assert.equal(result.parked, undefined);
+    assert.deepEqual(writes, [
+      ["edit", "13", "--add-assignee", "@me", "--add-label", "agent:claimed"],
+      ["pr", "edit", "266", "--remove-label", "ready-for-human"],
+    ]);
+  });
+
+  it("does not take back an answered PR while another contributor has an open PR for the issue", () => {
+    const { gh, writes } = fakeGh({
+      routes: {
+        [`paginate:repos/${REPO}/pulls?state=open`]: [openPr(266, 13), openPr(300, 13, [], "coldsheeptw")],
+        [`api repos/${REPO}/issues/13`]: issue({ number: 13 }),
+        [issuesPath]: [issue({ number: 13 })],
+      },
+    });
+    assert.deepEqual(next({ gh, now: NOW }), { items: [], reason: "no-eligible-issue", parked: [266] });
+    assert.deepEqual(writes, []);
+  });
+
+  it("takes an answered issue back once even with two of your open PRs for it", () => {
+    let assignees = [];
+    const { gh, writes } = fakeGh({
+      routes: {
+        [`paginate:repos/${REPO}/pulls?state=open`]: [openPr(266, 13), { ...openPr(267, 13), head: { ref: "agent/imcyrusss/13-y", repo: { full_name: REPO } } }],
+        [`api repos/${REPO}/issues/13`]: () => issue({ number: 13, assignees }),
+        [`paginate:repos/${REPO}/issues/13/timeline`]: () => assignees.map((a) => ({ event: "assigned", assignee: a })),
+        [issuesPath]: [],
+      },
+      onWrite: (args) => {
+        if (args.includes("--add-assignee")) assignees = [{ login: "imcyrusss" }];
+      },
+    });
+    const result = next({ gh, now: NOW });
+    assert.deepEqual(result.items.map((i) => [i.action, i.pr]), [["resume", 266]]);
+    assert.deepEqual(result.parked, [267]);
+    assert.equal(writes.filter((w) => w.includes("--add-assignee")).length, 1);
+  });
+
+  it("on the run after a take-back, the parked sibling PR takes no slot of its own", () => {
+    const held13 = issue({ number: 13, labels: [{ name: "agent:claimed" }], assignees: [{ login: "imcyrusss" }] });
+    const [merged] = fixture("pr-list-merged.json");
+    const listed = { ...merged, number: 266, state: "OPEN", isDraft: true, headRefName: "agent/imcyrusss/13-x", isCrossRepository: false };
+    const sibling = { ...openPr(267, 13), head: { ref: "agent/imcyrusss/13-y", repo: { full_name: REPO } } };
+    const { routes, onWrite } = claimable([301]);
+    const { gh } = fakeGh({
+      routes: {
+        ...routes,
+        [claimsPath]: [held13],
+        [`paginate:repos/${REPO}/git/matching-refs/heads/agent/imcyrusss/13-`]: [{ ref: "refs/heads/agent/imcyrusss/13-x" }],
+        "pr-list": [listed],
+        [`paginate:repos/${REPO}/pulls?state=open`]: [openPr(266, 13), sibling, ...[91, 92, 93].map((n) => openPr(n, n - 40))],
+        ...heldByMaintainer([51, 52, 53]),
+        [issuesPath]: [held13, issue({ number: 301 })],
+      },
+      onWrite,
+    });
+    const result = next({ gh, now: NOW });
+    assert.deepEqual(result.items.map((i) => [i.action, i.issue]), [["resume", 13], ["work", 301]]);
+  });
+
+  it("leaves an answered parked PR waiting while 5 counted PRs fill capacity", () => {
+    const back = issue({ number: 13 });
+    const pulls = [openPr(266, 13), ...[91, 92, 93, 94, 95].map((n) => openPr(n, n - 40))];
+    const { gh, writes } = fakeGh({
+      routes: {
+        [`paginate:repos/${REPO}/pulls?state=open`]: pulls,
+        [`api repos/${REPO}/issues/13`]: back,
+        ...heldByMaintainer([51, 52, 53, 54, 55]),
+      },
+    });
+    assert.deepEqual(next({ gh, now: NOW }), {
+      items: [], reason: "capacity", openPrs: [91, 92, 93, 94, 95], parked: [266],
+    });
+    assert.deepEqual(writes, []);
+  });
+
+  it("never picks an issue that has another contributor's open agent PR", () => {
+    const { routes, onWrite } = claimable([41]);
+    const { gh } = fakeGh({
+      routes: {
+        ...routes,
+        [`paginate:repos/${REPO}/pulls?state=open`]: [openPr(266, 40, [], "coldsheeptw")],
+        [issuesPath]: [issue({ number: 40 }), issue({ number: 41 })],
+      },
+      onWrite,
+    });
+    assert.deepEqual(next({ gh, now: NOW }).items.map((i) => i.issue), [41]);
   });
 
   it("claims up to 5 issues in one run with no open PRs", () => {
@@ -568,12 +746,63 @@ describe("show", () => {
 });
 
 describe("release", () => {
+  const [merged] = fixture("pr-list-merged.json");
+  const own = (extra) => ({ ...merged, number: 266, state: "OPEN", isDraft: false, headRefName: "agent/imcyrusss/9-x", isCrossRepository: false, ...extra });
+
   it("swaps the claim for the label and unassigns", () => {
     const { gh, writes } = fakeGh({});
-    release(9, "ready-for-human", { gh });
+    assert.deepEqual(release(9, "ready-for-human", { gh }), { released: 9, label: "ready-for-human", prs: [] });
     assert.deepEqual(writes, [
       ["edit", "9", "--remove-label", "agent:claimed", "--add-label", "ready-for-human", "--remove-assignee", "@me"],
     ]);
     assert.throws(() => release(9, "wontfix", { gh }));
+  });
+
+  it("parks your open PR for the issue (draft, label, maintainer review request, pointer comment), then releases", () => {
+    let query = null;
+    const { gh, writes } = fakeGh({
+      routes: {
+        "pr-list": (args) => {
+          query = args;
+          return [own({ number: 265, headRefName: "agent/imcyrusss/90-x" }), own()];
+        },
+      },
+    });
+    assert.deepEqual(release(9, "needs-info", { gh }).prs, [266]);
+    // Only open PRs are listed, so 200 newer closed PRs cannot push an old open one out.
+    assert.deepEqual(query.slice(query.indexOf("--state"), query.indexOf("--state") + 2), ["--state", "open"]);
+    assert.deepEqual(writes.slice(0, 2), [
+      ["pr", "edit", "266", "--add-label", "needs-info", "--add-reviewer", "JasonJTW"],
+      ["pr", "ready", "266", "--undo"],
+    ]);
+    assert.deepEqual(writes[2].slice(0, 4), ["pr", "comment", "266", "--body"]);
+    assert.match(writes[2][4], /#9[\s\S]*`needs-info`[\s\S]*@JasonJTW/);
+    assert.deepEqual(writes[3], ["edit", "9", "--remove-label", "agent:claimed", "--add-label", "needs-info", "--remove-assignee", "@me"]);
+    assert.equal(writes.length, 4);
+  });
+
+  it("parks every open PR for the issue, then releases once", () => {
+    const { gh, writes } = fakeGh({ routes: { "pr-list": [own(), own({ number: 267, headRefName: "agent/imcyrusss/9-y" })] } });
+    assert.deepEqual(release(9, "ready-for-human", { gh }).prs, [266, 267]);
+    assert.deepEqual(writes.filter((w) => w[1] === "ready").map((w) => w[2]), ["266", "267"]);
+    assert.deepEqual(writes.at(-1)[0], "edit");
+    assert.equal(writes.filter((w) => w[0] === "edit").length, 1);
+  });
+
+  it("keeps the claim when parking the PR fails", () => {
+    const { gh: base, writes } = fakeGh({ routes: { "pr-list": [own()] } });
+    const gh = (args) => {
+      if (args[0] === "pr" && args[1] === "edit") throw new Error("gh: HTTP 422 review request rejected");
+      return base(args);
+    };
+    assert.throws(() => release(9, "ready-for-human", { gh }), /422/);
+    assert.deepEqual(writes, []);
+  });
+
+  it("leaves a draft as it is and requests no self-review from the maintainer", () => {
+    const { gh, writes } = fakeGh({ login: "JasonJTW", routes: { "pr-list": [own({ isDraft: true, headRefName: "agent/jasonjtw/9-x" })] } });
+    release(9, "ready-for-human", { gh });
+    assert.deepEqual(writes[0], ["pr", "edit", "266", "--add-label", "ready-for-human"]);
+    assert.ok(!writes.some((w) => w[1] === "ready"));
   });
 });

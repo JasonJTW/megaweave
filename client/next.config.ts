@@ -1,9 +1,24 @@
 import { withSentryConfig } from "@sentry/nextjs";
 import type { NextConfig } from "next";
+import createNextIntlPlugin from "next-intl/plugin";
+
+const withNextIntl = createNextIntlPlugin("./i18n/request.ts");
+
+// Local only (E2E and dev): images come from the local S3 mock, see docs/e2e.md and docs/development.md
+const e2eImageOrigin = process.env.E2E_IMAGE_ORIGIN
+  ? new URL(process.env.E2E_IMAGE_ORIGIN)
+  : undefined;
 
 const nextConfig: NextConfig = {
   /* config options here */
   output: "standalone",
+  // A separate build dir lets the E2E dev server run alongside `npm run dev`
+  distDir: process.env.NEXT_DIST_DIR || ".next",
+  experimental: {
+    // Next stops `next build`/`next start` (exit 1) under a coding agent when an advisory
+    // exists, which fails the pre-push E2E. CI's `npm audit` step gates advisories instead.
+    agentUpgrade: false,
+  },
   images: {
     remotePatterns: [
       {
@@ -12,7 +27,19 @@ const nextConfig: NextConfig = {
         port: "",
         pathname: "/**",
       },
+      ...(e2eImageOrigin
+        ? [
+            {
+              protocol: e2eImageOrigin.protocol.replace(":", "") as "https",
+              hostname: e2eImageOrigin.hostname,
+              port: e2eImageOrigin.port,
+              pathname: "/**",
+            },
+          ]
+        : []),
     ],
+    // The local S3 mock resolves to a loopback IP, which the optimizer blocks by default
+    dangerouslyAllowLocalIP: Boolean(e2eImageOrigin),
   },
   turbopack: {
     root: __dirname,
@@ -27,8 +54,7 @@ const nextConfig: NextConfig = {
   },
 };
 
-
-export default withSentryConfig(nextConfig, {
+export default withSentryConfig(withNextIntl(nextConfig), {
   // For all available options, see:
   // https://www.npmjs.com/package/@sentry/webpack-plugin#options
 

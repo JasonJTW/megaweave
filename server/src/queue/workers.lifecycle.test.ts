@@ -1,4 +1,7 @@
 import { startWorkers, stopWorkers, getActiveWorkers } from "./workers";
+import { reportFailure } from "../utils/failureReporter";
+
+jest.mock("../utils/failureReporter");
 
 jest.mock("bullmq", () => {
   const original = jest.requireActual("bullmq");
@@ -17,11 +20,14 @@ jest.mock("bullmq", () => {
 jest.mock("./queues", () => ({
   initUserVectorFlushCron: jest.fn().mockResolvedValue(undefined),
   initDeliveryReconcileCron: jest.fn().mockResolvedValue(undefined),
+  initOrgAutoReleaseCron: jest.fn().mockResolvedValue(undefined),
+  initOrgPendingPublicCron: jest.fn().mockResolvedValue(undefined),
 }));
 
 interface MockBullMQWorker {
   name: string;
   close: jest.Mock;
+  on: jest.Mock;
 }
 
 describe("Worker Lifecycle & Graceful Shutdown (Slice 2)", () => {
@@ -31,13 +37,14 @@ describe("Worker Lifecycle & Graceful Shutdown (Slice 2)", () => {
 
   afterEach(async () => {
     await stopWorkers();
+    jest.restoreAllMocks();
   });
 
-  it("should start all 7 workers and track them in getActiveWorkers", async () => {
+  it("should start all 9 workers and track them in getActiveWorkers", async () => {
     await startWorkers();
     const workers = getActiveWorkers() as unknown as MockBullMQWorker[];
 
-    expect(workers.length).toBe(7);
+    expect(workers.length).toBe(11);
     const workerNames = workers.map((w) => w.name);
     expect(workerNames).toContain("post-image");
     expect(workerNames).toContain("email");
@@ -46,12 +53,16 @@ describe("Worker Lifecycle & Graceful Shutdown (Slice 2)", () => {
     expect(workerNames).toContain("hot-score");
     expect(workerNames).toContain("user-vector-flush");
     expect(workerNames).toContain("delivery-reconcile");
+    expect(workerNames).toContain("delivery-refund");
+    expect(workerNames).toContain("delivery-dispatch-check");
+    expect(workerNames).toContain("org-auto-release");
+    expect(workerNames).toContain("org-pending-public");
   });
 
   it("should gracefully close all workers on stopWorkers() and empty active workers", async () => {
     await startWorkers();
     const workers = getActiveWorkers() as unknown as MockBullMQWorker[];
-    expect(workers.length).toBe(7);
+    expect(workers.length).toBe(11);
 
     const closeMocks = workers.map((w) => w.close);
 
@@ -67,5 +78,38 @@ describe("Worker Lifecycle & Graceful Shutdown (Slice 2)", () => {
   it("should be idempotent and safe when stopWorkers() is called multiple times or when no workers are active", async () => {
     await expect(stopWorkers()).resolves.toBeUndefined();
     await expect(stopWorkers()).resolves.toBeUndefined();
+  });
+
+  it.each([
+    "post-image", "email", "post-embedding", "user-vector", "hot-score",
+    "user-vector-flush", "delivery-reconcile", "delivery-refund",
+    "delivery-dispatch-check", "org-auto-release", "org-pending-public",
+  ])("reports exhausted jobs from %s, but keeps intermediate failures local", async (queue) => {
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    await startWorkers();
+    const worker = (getActiveWorkers() as unknown as MockBullMQWorker[]).find((w) => w.name === queue)!;
+    const failed = worker.on.mock.calls.find(([event]) => event === "failed")![1];
+    const error = new Error("job failed");
+    const job = { id: "job-7", name: "work", attemptsMade: 2, opts: { attempts: 3 } };
+
+    failed(job, error);
+    expect(reportFailure).not.toHaveBeenCalled();
+
+    failed({ ...job, attemptsMade: 3 }, error);
+    expect(reportFailure).toHaveBeenCalledTimes(1);
+    expect(reportFailure).toHaveBeenLastCalledWith("QUEUE_JOB_FAILED", error, {
+      queue, jobId: "job-7", jobName: "work",
+    });
+
+    jest.mocked(reportFailure).mockClear();
+    failed({ ...job, attemptsMade: 1, opts: {} }, error);
+    expect(reportFailure).toHaveBeenCalledTimes(1);
+
+    jest.mocked(reportFailure).mockClear();
+    failed(undefined, error);
+    expect(reportFailure).toHaveBeenCalledTimes(1);
+    expect(reportFailure).toHaveBeenLastCalledWith("QUEUE_JOB_FAILED", error, {
+      queue, jobId: undefined, jobName: undefined,
+    });
   });
 });

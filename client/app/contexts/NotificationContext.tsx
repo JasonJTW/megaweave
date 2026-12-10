@@ -2,17 +2,24 @@
 
 import React, { createContext, useContext, useEffect } from "react";
 import useSWR from "swr";
+import { api } from "@/lib/api";
 import { useSocket } from "@/hooks/useSocket";
 import toast from "react-hot-toast";
+import { useTranslations } from "next-intl";
 import { useNavbar } from "./NavBarContext";
+import {
+  notificationText,
+  type NotificationType,
+} from "@/utils/notificationText";
 
 import { useUser } from "./UserContext";
 
 export interface NotificationItem {
   id: number;
-  type: "LIKE" | "COMMENT" | "ORDER_UPDATE" | "SYSTEM";
+  type: NotificationType;
   title: string;
   content: string;
+  params?: Record<string, unknown> | null;
   link?: string;
   is_read: boolean;
   created_at: string;
@@ -33,10 +40,6 @@ const NotificationContext = createContext<NotificationContextType | undefined>(
   undefined,
 );
 
-// Generic fetcher for SWR
-const fetcher = (url: string) =>
-  fetch(url, { credentials: "include" }).then((res) => res.json());
-
 export const useNotification = () => {
   const context = useContext(NotificationContext);
   if (!context) {
@@ -55,20 +58,22 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
   // Consume User context
   const { user, loading: isUserLoading } = useUser();
 
-  const hostName = process.env.NEXT_PUBLIC_HOSTNAME;
-
   const userId = user?.userId || null;
   const isUserFetching = isUserLoading;
 
   // 2. Setup Socket
   const { socket } = useSocket();
+  const t = useTranslations("Notifications");
 
   // 3. Use SWR for Notifications
   const {
     data,
     isLoading,
     mutate: mutateNotifications,
-  } = useSWR(userId ? `${hostName}/api/notifications` : null, fetcher, {
+  } = useSWR<{
+    notifications: NotificationItem[];
+    unreadCount: number;
+  }>(userId ? "/api/notifications" : null, {
     revalidateOnFocus: true,
     dedupingInterval: 5000,
   });
@@ -119,7 +124,9 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
 
       // Auto-show navbar and toast
       showNavbar();
-      toast.success(newNotif.title || "New Notification");
+      toast.success(
+        notificationText(t, newNotif).title || t("newNotification"),
+      );
     };
 
     socket.on("new_notification", handleNewNotification);
@@ -127,7 +134,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
     return () => {
       socket.off("new_notification", handleNewNotification);
     };
-  }, [socket, showNavbar, mutateNotifications]);
+  }, [socket, showNavbar, mutateNotifications, t]);
 
   // 5. Actions
   const markAsRead = async (id: number) => {
@@ -151,9 +158,8 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
     );
 
     try {
-      await fetch(`${hostName}/api/notifications/${id}/read`, {
+      await api(`/api/notifications/${id}/read`, {
         method: "PATCH",
-        credentials: "include",
       });
       // Optionally revalidate here to ensure sync
       mutateNotifications();
@@ -186,15 +192,14 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
     );
 
     try {
-      await fetch(`${hostName}/api/notifications/read-all`, {
+      await api("/api/notifications/read-all", {
         method: "PUT",
-        credentials: "include",
       });
-      toast.success("All marked as read");
+      toast.success(t("markedAllRead"));
       mutateNotifications();
     } catch (error) {
       console.error("Failed to mark all read", error);
-      toast.error("Failed to mark all read");
+      toast.error(t("markAllReadFailed"));
       mutateNotifications();
     }
   };

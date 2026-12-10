@@ -1,7 +1,15 @@
 "use client";
 
 import React, { useState, useRef, useEffect, useCallback } from "react";
-import { motion, useMotionValue, useTransform, PanInfo, MotionValue } from "framer-motion";
+import {
+  motion,
+  useMotionValue,
+  useTransform,
+  PanInfo,
+  MotionValue,
+} from "framer-motion";
+import { useFormatter, useTranslations } from "next-intl";
+import { useCategoryName, useConditionText } from "@/i18n/referenceNames";
 import Image from "next/image";
 import type { Post } from "../../types/schema";
 import { getImageUrl, parseS3Keys } from "@/utils/imageUtils";
@@ -15,6 +23,7 @@ import ElfIcon from "../icons/ElfIcon";
 import WazowskiIcon from "../icons/WazowskiIcon";
 import { Info, ChevronLeft, ChevronRight, Package } from "lucide-react";
 import ReuseIcon from "../icons/ReuseIcon";
+import { useDisplayName } from "@/hooks/useDisplayName";
 
 // Duration each card is shown before auto-advancing (seconds)
 const AUTO_ADVANCE_SECS = 8;
@@ -38,6 +47,11 @@ export default function TinderCard({
   onDetailClick,
   forcedDirection,
 }: TinderCardProps) {
+  const t = useTranslations("Tinder.card");
+  const formatter = useFormatter();
+  const displayName = useDisplayName();
+  const categoryName = useCategoryName();
+  const conditionText = useConditionText();
   const { coords } = useLocation();
   const distanceStr = getPostDistance(coords, post.lat, post.lng);
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
@@ -62,7 +76,10 @@ export default function TinderCard({
   const rotate = useTransform(x, [-260, 260], [-18, 18]);
 
   // For top card: keep the shared dragX in sync so under-cards can respond in real-time
-  useTransform(x, (v) => { if (isTop) dragX.set(v); return v; });
+  useTransform(x, (v) => {
+    if (isTop) dragX.set(v);
+    return v;
+  });
 
   // 隨著左右拖曳接近 SWIPE_THRESHOLD 平滑降低卡片透明度 (純 GPU 合成，不觸發 CPU/GPU 重繪)
   const cardDragOpacity = useTransform(
@@ -201,8 +218,8 @@ export default function TinderCard({
 
   // Stack styling for cards underneath (keep 100% solid opacity so they don't look transparent behind top card)
   // Under-card scale and y are driven by the top card's dragX so they grow in real-time as the user drags
-  const baseScale = 1 - indexInStack * 0.04;   // resting scale (e.g. 0.96 for index 1)
-  const baseY = indexInStack * 10;              // resting vertical offset
+  const baseScale = 1 - indexInStack * 0.04; // resting scale (e.g. 0.96 for index 1)
+  const baseY = indexInStack * 10; // resting vertical offset
   const undercardScale = useTransform(
     dragX,
     [-200, 0, 200],
@@ -211,7 +228,9 @@ export default function TinderCard({
   const undercardY = useTransform(
     dragX,
     [-200, 0, 200],
-    isTop ? [0, 0, 0] : [Math.max(0, baseY - 10), baseY, Math.max(0, baseY - 10)],
+    isTop
+      ? [0, 0, 0]
+      : [Math.max(0, baseY - 10), baseY, Math.max(0, baseY - 10)],
   );
   const opacity = indexInStack > 2 ? 0 : 1;
   const zIndex = 30 - indexInStack;
@@ -221,6 +240,14 @@ export default function TinderCard({
     : false;
 
   const isWish = post.type === "wish";
+  const categoryLabel = categoryName({
+    id: post.category_id,
+    name_en: post.category_name_en,
+  });
+  const conditionLabel = conditionText.name(
+    post.condition_level,
+    post.condition_name,
+  );
   const activeImageUrl = isTop
     ? imageUrls[currentImageIndex] || imageUrls[0]
     : imageUrls[0];
@@ -307,7 +334,7 @@ export default function TinderCard({
             className="pointer-events-none absolute left-6 top-8 z-40 -rotate-12 rounded-xl border-[3px] border-emerald-400 bg-emerald-950/85 px-4 py-1.5 text-center shadow-lg"
           >
             <span className="font-ddin text-2xl font-black tracking-wider text-emerald-400">
-              LIKE +1
+              {t("like")}
             </span>
           </motion.div>
 
@@ -316,7 +343,7 @@ export default function TinderCard({
             className="pointer-events-none absolute right-6 top-8 z-40 rotate-12 rounded-xl border-[3px] border-rose-500 bg-rose-950/85 px-4 py-1.5 text-center shadow-lg"
           >
             <span className="font-ddin text-2xl font-black tracking-wider text-rose-500">
-              PASS
+              {t("pass")}
             </span>
           </motion.div>
         </>
@@ -354,7 +381,7 @@ export default function TinderCard({
               {post.title}
             </p>
             <p className="mt-1 font-ddin text-sm text-stone-300">
-              {post.category_name_en || "Resource Post"}
+              {categoryLabel || t("fallbackCategory")}
             </p>
           </div>
         )}
@@ -399,36 +426,37 @@ export default function TinderCard({
           >
             {isWish ? (
               <>
-                <ElfIcon className="h-3.5 w-3.5 text-[#C05421]" /> Wish
+                <ElfIcon className="h-3.5 w-3.5 text-[#C05421]" /> {t("wish")}
               </>
             ) : (
               <>
-                <ReuseIcon className="h-3.5 w-3.5 text-[#FABE50]" /> Share
+                <ReuseIcon className="h-3.5 w-3.5 text-[#FABE50]" />{" "}
+                {t("share")}
               </>
             )}
           </Badge>
 
-          {post.category_name_en && (
+          {categoryLabel && (
             <Badge
               variant="secondary"
               className="border-white/10 bg-black/60 px-2.5 py-1 font-ddin text-xs font-semibold text-white shadow-sm"
             >
-              {post.category_name_en}
+              {categoryLabel}
             </Badge>
           )}
 
-          {post.condition_name && (
+          {conditionLabel && (
             <Badge
               variant="outline"
               className="border-white/20 bg-black/50 px-2.5 py-1 font-ddin text-xs text-stone-200 shadow-sm"
             >
-              {post.condition_name}
+              {conditionLabel}
             </Badge>
           )}
 
           {isExpired && (
             <Badge className="border-red-400/30 bg-red-600/90 text-xs font-bold text-white shadow-sm">
-              已過期
+              {t("overdue")}
             </Badge>
           )}
         </div>
@@ -441,7 +469,7 @@ export default function TinderCard({
               onDetailClick(post);
             }}
             className="absolute right-4 top-5 z-20 flex h-8 w-8 items-center justify-center rounded-full bg-black/50 text-white/90 shadow-md transition-transform hover:scale-110 active:scale-95"
-            aria-label="查看詳情"
+            aria-label={t("viewDetail")}
           >
             <Info className="h-4 w-4 stroke-[2.5]" />
           </button>
@@ -474,7 +502,7 @@ export default function TinderCard({
               ))}
               {post.items.length > 3 && (
                 <span className="rounded-md bg-white/15 px-1.5 py-0.5 text-xs text-stone-300">
-                  +{post.items.length - 3} more
+                  {t("moreItems", { count: post.items.length - 3 })}
                 </span>
               )}
             </div>
@@ -516,19 +544,22 @@ export default function TinderCard({
 
             <div className="ml-auto flex shrink-0 items-center gap-2">
               <Avatar className="h-5 w-5 border border-white/20">
-                <AvatarImage src={post.avatar_url} alt={post.username} />
+                <AvatarImage
+                  src={post.avatar_url}
+                  alt={displayName(post.username)}
+                />
                 <AvatarFallback className="bg-stone-700 text-[10px] text-white">
-                  {post.username?.slice(0, 1).toUpperCase() || "U"}
+                  {displayName(post.username)?.slice(0, 1).toUpperCase() || "U"}
                 </AvatarFallback>
               </Avatar>
               <span className="font-semibold text-white/90">
-                {post.username}
+                {displayName(post.username)}
               </span>
               {post.created_at && (
                 <div className="flex items-center gap-1 text-stone-400">
                   <span>•</span>
                   <span>
-                    {new Date(post.created_at).toLocaleDateString(undefined, {
+                    {formatter.dateTime(new Date(post.created_at), {
                       month: "short",
                       day: "numeric",
                     })}

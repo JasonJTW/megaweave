@@ -38,29 +38,41 @@ describe("getLalamoveAction", () => {
 });
 
 describe("shouldShowLalamoveQuotation", () => {
-  it("returns true only when in chat window, status is pending, and post exists", () => {
+  it("returns false for an org item: org items are pickup only (PRD 0001 §5.1)", () => {
     assert.equal(
       shouldShowLalamoveQuotation({
         isInChatWindow: true,
-        status: "pending",
+        status: "approved",
+        hasPost: true,
+        isOrgItem: true,
+      }),
+      false,
+    );
+  });
+
+  it("returns true only when in chat window, status is approved, and post exists", () => {
+    assert.equal(
+      shouldShowLalamoveQuotation({
+        isInChatWindow: true,
+        status: "approved",
         hasPost: true,
       }),
       true,
     );
   });
 
-  it("returns false when not in chat window even if status is pending", () => {
+  it("returns false when not in chat window even if status is approved", () => {
     assert.equal(
       shouldShowLalamoveQuotation({
         isInChatWindow: false,
-        status: "pending",
+        status: "approved",
         hasPost: true,
       }),
       false,
     );
   });
 
-  it("returns false when status is not pending", () => {
+  it("returns false when status is not approved", () => {
     assert.equal(
       shouldShowLalamoveQuotation({
         isInChatWindow: true,
@@ -91,7 +103,7 @@ describe("shouldShowLalamoveQuotation", () => {
     assert.equal(
       shouldShowLalamoveQuotation({
         isInChatWindow: true,
-        status: "pending",
+        status: "approved",
         hasPost: false,
       }),
       false,

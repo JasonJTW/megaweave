@@ -1,4 +1,4 @@
-import type { Weave } from "@/services/weaveService";
+import type { Weave } from "@/lib/weave";
 
 type WeaveStatus = Weave["status"];
 
@@ -9,7 +9,7 @@ export interface WeaveItemCheck {
 
 /**
  * Checks whether the given list of weaves contains at least one weave
- * for the specified post ID with a status of 'pending'.
+ * for the specified post ID with a status of 'approved'.
  */
 export function hasPendingWeaveForPost(
   weaves: WeaveItemCheck[] | null | undefined,
@@ -19,7 +19,7 @@ export function hasPendingWeaveForPost(
     return false;
   }
 
-  return weaves.some((w) => w.post_id === postId && w.status === "pending");
+  return weaves.some((w) => w.post_id === postId && w.status === "approved");
 }
 
 export type LalamoveAction = "recalculate" | "book" | "weave_this";
@@ -27,8 +27,8 @@ export type LalamoveAction = "recalculate" | "book" | "weave_this";
 /**
  * Determines the action button state for the Lalamove quotation summary.
  * - If quotation is expired, always prompt recalculation.
- * - If quotation is valid and user has a pending weave for this post, allow booking.
- * - Otherwise (no pending weave), restrict to 'weave_this'.
+ * - If quotation is valid and user has a approved weave for this post, allow booking.
+ * - Otherwise (no approved weave), restrict to 'weave_this'.
  */
 export function getLalamoveAction({
   isQuoteExpired,
@@ -50,16 +50,21 @@ export function getLalamoveAction({
 
 /**
  * Determines whether LalamoveQuotation should be displayed below WeavingCard.
- * It is displayed only when in chat window, the weave status is 'pending', and post data exists.
+ * It is displayed only when in chat window, the weave status is 'approved', post data exists, and the post is not an org item.
  */
 export function shouldShowLalamoveQuotation({
   isInChatWindow,
   status,
   hasPost,
+  isOrgItem,
 }: {
   isInChatWindow?: boolean;
   status?: WeaveStatus | null;
   hasPost?: boolean;
+  /** Org items are pickup only: no ECPay, no Lalamove (PRD 0001 §5.1) */
+  isOrgItem?: boolean;
 }): boolean {
-  return Boolean(isInChatWindow && status === "pending" && hasPost);
+  return Boolean(
+    isInChatWindow && status === "approved" && hasPost && !isOrgItem,
+  );
 }

@@ -1,0 +1,364 @@
+//* Implement sign in page
+"use client";
+import { Link, useRouter } from "@/i18n/navigation";
+import { useTranslations } from "next-intl";
+
+import React from "react";
+import { useEffect } from "react";
+import { useState } from "react";
+import { easeInOut, motion } from "framer-motion";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
+import { Eye, EyeClosed } from "lucide-react";
+import { siFacebook, siGoogle } from "simple-icons";
+import { GoogleLogin, CredentialResponse } from "@react-oauth/google";
+import toast from "react-hot-toast";
+import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
+import { api } from "@/lib/api";
+export default function Signup() {
+  const router = useRouter();
+  const t = useTranslations("Auth");
+  const apiErrorMessage = useApiErrorMessage();
+  const [username, setUserName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [rememberMe, setRememberMe] = useState(false);
+  const [signupError, setSignupError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [isFBReady, setIsFBReady] = useState(false);
+  const sendToYourBackend = async (accessToken: string) => {
+    try {
+      await api(`/api/signin/facebook`, {
+        method: "POST",
+        body: { accessToken },
+      });
+
+      handleSignupSuccess();
+    } catch (error) {
+      console.error("Error sending Facebook token to backend:", error);
+      setSignupError(apiErrorMessage(error, t("facebookFailed")));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSignupSuccess = () => {
+    router.push("/");
+  };
+
+  const handleGoogleSignin = async (credentialResponse: CredentialResponse) => {
+    console.log("Credential Response:", credentialResponse);
+
+    /// clear previous errors
+    setSignupError(null);
+    setLoading(true);
+
+    if (!credentialResponse.credential) {
+      setSignupError(t("googleFailed"));
+      setLoading(false);
+      return;
+    }
+
+    try {
+      await api(`/api/signin/google`, {
+        method: "POST",
+        body: { credential: credentialResponse.credential },
+      });
+
+      handleSignupSuccess();
+    } catch (error) {
+      console.error("Error during Google sign in:", error);
+      setSignupError(apiErrorMessage(error, t("googleFailed")));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    // Check if Facebook SDK is loaded
+    const checkFBReady = () => {
+      if (window.FB) {
+        setIsFBReady(true);
+      } else {
+        setTimeout(checkFBReady, 100);
+      }
+    };
+    checkFBReady();
+  }, []);
+
+  const handleSignupSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+
+    /// Validate input
+    if (!username || !email || !password) {
+      setSignupError(t("allFieldsRequired"));
+      setLoading(false);
+      return;
+    }
+
+    const newUser = {
+      username: username,
+      email: email,
+      password: password,
+    };
+
+    try {
+      await api(`/api/signup`, {
+        method: "POST",
+        body: newUser,
+      });
+      /// Sign up success
+      toast.success(t("welcomeToast", { username }));
+      handleSignupSuccess();
+    } catch (error) {
+      console.error("Error during sign up:", error);
+      setSignupError(apiErrorMessage(error, t("signUpFailed")));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleFacebookLogin = () => {
+    if (!isFBReady || !window.FB) {
+      setSignupError(t("facebookNotReady"));
+      return;
+    }
+
+    /// clear previous errors
+    setSignupError(null);
+    setLoading(true);
+
+    window.FB.login(
+      (response: fb.StatusResponse) => {
+        if (response.status === "connected") {
+          const accessToken = response.authResponse?.accessToken;
+
+          if (!accessToken) {
+            console.error("Facebook login failed or no access token received");
+            setSignupError(t("facebookNoToken"));
+            setLoading(false);
+            return;
+          }
+
+          console.log("Facebook login successful:", response.authResponse);
+          sendToYourBackend(accessToken);
+        } else if (response.status === "not_authorized") {
+          setSignupError(t("facebookNotAuthorized"));
+          setLoading(false);
+        } else {
+          setSignupError(t("facebookCancelled"));
+          setLoading(false);
+        }
+      },
+      { scope: "email,public_profile" },
+    );
+  };
+
+  return (
+    <>
+      <div className="fixed inset-0 -z-10 bg-gradient-to-br from-stone-800 to-primary"></div>
+      <div className="flex min-h-screen items-center justify-center">
+        <motion.div
+          initial={{ opacity: 0, y: -60, filter: "blur(5px)" }}
+          animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+          transition={{ duration: 0.5, ease: easeInOut }}
+          className="w-full max-w-md"
+        >
+          <div className="m-6 space-y-6 rounded-2xl bg-secondary p-8 shadow-2xl">
+            <div className="space-y-1 text-left">
+              <h1 className="font-mono text-3xl tracking-wider text-primary">
+                {t("signUpTitle")}
+              </h1>
+              <p className="font-mono text-sm tracking-tighter text-muted-foreground">
+                {t("signUpSubtitle")}
+              </p>
+              {signupError && (
+                <div className="justify-self-end text-sm text-red-400">
+                  * {signupError}
+                </div>
+              )}
+            </div>
+            <form onSubmit={handleSignupSubmit} className="">
+              <div className="space-y-4">
+                <div className="space-y-2">
+                  <Label htmlFor="username" className="text-primary-75">
+                    {t("username")}
+                  </Label>
+                  <Input
+                    type="username"
+                    id="username"
+                    value={username}
+                    onChange={(e) => setUserName(e.target.value)}
+                    required
+                    placeholder={t("usernamePlaceholder")}
+                    className="border-primary bg-secondary text-primary"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="email" className="text-primary">
+                    {t("email")}
+                  </Label>
+                  <Input
+                    type="email"
+                    id="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    required
+                    placeholder={t("emailPlaceholder")}
+                    className="bg-secondary text-primary"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="password" className="text-primary">
+                    {t("password")}
+                  </Label>
+                  <div className="relative">
+                    <Input
+                      type={showPassword ? "text" : "password"}
+                      id="password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      required
+                      placeholder={t("passwordPlaceholder")}
+                      className="bg-secondary text-primary"
+                    />
+                    <button
+                      type="button"
+                      aria-label={
+                        showPassword ? t("hidePassword") : t("showPassword")
+                      }
+                      onClick={() => {
+                        setShowPassword(!showPassword);
+                        console.log(showPassword);
+                      }}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 transform text-emerald-300 transition duration-300 hover:text-emerald-700"
+                    >
+                      {showPassword ? (
+                        <EyeClosed size={20} />
+                      ) : (
+                        <Eye size={20} />
+                      )}
+                    </button>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center space-x-2">
+                    <Checkbox
+                      id="remember"
+                      className="border-emerald-300"
+                      onClick={() => {
+                        setRememberMe(!rememberMe);
+                        console.log(rememberMe);
+                      }}
+                    />
+                    <Label htmlFor="remember" className="text-primary">
+                      {t("rememberMe")}
+                    </Label>
+                  </div>
+                  <div className="flex items-center space-x-2">
+                    <a
+                      href=""
+                      className="text-primary underline hover:text-emerald-700"
+                    >
+                      {t("forgotPassword")}
+                    </a>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-4 flex items-center">
+                <Button
+                  type="submit"
+                  className="z-10 w-full bg-primary-50 from-primary to-primary-50 text-black shadow-2xl transition-all duration-200 hover:mb-8 hover:bg-gradient-to-br hover:shadow-primary-15"
+                  disabled={!username || !email || !password || loading}
+                >
+                  {loading ? t("signingUp") : t("signUp")}
+                </Button>
+              </div>
+            </form>
+            <div className="relative">
+              <div className="absolute inset-0 flex items-center">
+                <span className="w-full border-t border-primary" />
+              </div>
+              <div className="relative flex justify-center text-xs uppercase text-primary">
+                <span className="bg-secondary px-2 text-muted-foreground">
+                  {t("orContinueWith")}
+                </span>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <Button
+                className="w-full bg-primary-50 text-black transition-all duration-200 hover:bg-primary-30"
+                onClick={handleFacebookLogin}
+                disabled={!isFBReady || loading}
+              >
+                <svg
+                  role="img"
+                  viewBox="0 0 24 24"
+                  className="mr-2 h-5 w-5"
+                  fill="currentColor"
+                >
+                  <path d={siFacebook.path} />
+                </svg>
+                {isFBReady ? "Facebook" : t("loadingFacebook")}
+              </Button>
+              <Button
+                className="w-full bg-primary-50 text-black transition-all duration-200 hover:bg-primary-30"
+                disabled={loading}
+                onClick={() => {
+                  const container = document.getElementById(
+                    "hidden-google-signin",
+                  );
+                  const googleButton =
+                    container?.querySelector('[role="button"]');
+
+                  if (googleButton) {
+                    (googleButton as HTMLElement).click();
+                  } else {
+                    console.log("Google button not found");
+                  }
+                }}
+              >
+                <svg
+                  role="img"
+                  viewBox="0 0 24 24"
+                  className="mr-2 h-5 w-5"
+                  fill="currentColor"
+                >
+                  <path d={siGoogle.path} />
+                </svg>
+                Google
+              </Button>
+
+              <div className="hidden">
+                <GoogleLogin
+                  containerProps={{ id: "hidden-google-signin" }}
+                  onSuccess={handleGoogleSignin}
+                  onError={() => {
+                    console.log("Signin with google Failed");
+                    setSignupError(t("googleFailed"));
+                    setLoading(false);
+                  }}
+                />
+              </div>
+            </div>
+            <div className="text-center text-sm text-muted-foreground">
+              {t("haveAccount")}{" "}
+              <Link
+                href="/signin"
+                className="text-sm text-primary underline hover:text-emerald-700"
+              >
+                {t("signIn")}
+              </Link>
+            </div>
+          </div>
+        </motion.div>
+      </div>
+    </>
+  );
+}

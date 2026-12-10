@@ -1,15 +1,18 @@
 "use client";
 import React, { useRef } from "react";
+import { useFormatter } from "next-intl";
 import { Post, Condition, Category } from "@/app/types/schema";
 import { getImageUrl, parseS3Keys } from "@/utils/imageUtils";
 import { User as UserIcon } from "lucide-react";
 import Image from "next/image";
 import { motion, MotionValue, useTransform } from "framer-motion";
+import { useCategoryName, useConditionText } from "@/i18n/referenceNames";
 import { Badge } from "@/components/ui/badge";
 import TagIcon from "../icons/TagIcon";
 import { formatLocationText } from "@/utils/locationUtils";
 import LocationIcon from "../icons/LocationIcon";
 import ClockIcon from "../icons/ClockIcon";
+import { useDisplayName } from "@/hooks/useDisplayName";
 
 interface PostCardProps {
   key: number;
@@ -33,10 +36,19 @@ const CardV2 = ({
   targetScale,
 }: PostCardProps) => {
   const container = useRef(null);
+  const formatter = useFormatter();
+  const categoryName = useCategoryName();
+  const conditionText = useConditionText();
+  const displayName = useDisplayName();
 
   const scale = useTransform(progress, range, [1, targetScale]);
 
   const category = categories.find((c) => c.id === post.category_id);
+  const categoryLabel = categoryName(category);
+  const conditionLabel = conditionText.name(
+    post.condition_level,
+    post.condition_name,
+  );
 
   const s3Keys = parseS3Keys(post);
 
@@ -65,7 +77,7 @@ const CardV2 = ({
           </h2>
           <div className="hidden items-center text-sm text-gray-500 md:flex">
             <UserIcon className="mr-1 h-4 w-4" />
-            {post.username}
+            {displayName(post.username)}
           </div>
         </div>
 
@@ -90,15 +102,15 @@ const CardV2 = ({
 
               <div className="absolute bottom-0 right-0 m-3 flex flex-row gap-[6px]">
                 {/* Category tag */}
-                {category && (
+                {categoryLabel && (
                   <div className="flex items-center">
-                    <Badge>{category.name_en}</Badge>
+                    <Badge>{categoryLabel}</Badge>
                   </div>
                 )}
                 {/* Condition tag */}
-                {post.condition_name && (
+                {conditionLabel && (
                   <div className="flex items-center">
-                    <Badge>{post.condition_name}</Badge>
+                    <Badge>{conditionLabel}</Badge>
                   </div>
                 )}
               </div>
@@ -137,7 +149,7 @@ const CardV2 = ({
             {post.created_at && (
               <div className="flex items-center gap-2 text-[16px] leading-[18px]">
                 <ClockIcon className="text-primary" />
-                {new Date(post.created_at).toLocaleDateString()}
+                {formatter.dateTime(new Date(post.created_at))}
               </div>
             )}
           </div>

@@ -6,8 +6,7 @@ import {
   PostUploadImageJobData,
   PostDeleteImageJobData,
 } from "./jobs/postImage";
-import { processSendEmail } from "./jobs/email";
-import { EmailTemplateProps } from "../emails/EmailTemplate";
+import { processSendEmail, SendEmailJobData } from "./jobs/email";
 import {
   processPostEmbedding,
   PostEmbeddingJobData,
@@ -19,9 +18,31 @@ import {
 import { processUserVectorFlush } from "./jobs/userVectorFlush";
 import { processCalculateHotScore } from "./jobs/hotScore";
 import { processDeliveryReconciliation } from "./jobs/deliveryReconcile";
-import { initUserVectorFlushCron, initDeliveryReconcileCron } from "./queues";
+import {
+  processDeliveryRefund,
+  DeliveryRefundJobData,
+} from "./jobs/deliveryRefund";
+import { processDeliveryDispatchCheck } from "./jobs/deliveryDispatchCheck";
+import { processOrgAutoRelease } from "./jobs/orgAutoRelease";
+import { processOrgPendingPublic } from "./jobs/orgPendingPublic";
+import {
+  initUserVectorFlushCron,
+  initDeliveryReconcileCron,
+  initOrgAutoReleaseCron,
+  initOrgPendingPublicCron,
+  DeliveryDispatchCheckJobData,
+} from "./queues";
 import { WORKER_CONCURRENCY } from "./concurrency";
+import { reportFailure } from "../utils/failureReporter";
 
+function reportExhaustedJob(queue: string, job: Job | undefined, error: Error): void {
+  if (job && job.attemptsMade < (job.opts.attempts ?? 1)) return;
+  reportFailure("QUEUE_JOB_FAILED", error, {
+    queue,
+    jobId: job?.id,
+    jobName: job?.name,
+  });
+}
 
 /**
  * 格式化時間為 YYYY-MM-DD HH:mm:ss
@@ -96,15 +117,16 @@ export async function startWorkers(): Promise<void> {
   });
 
   postImageWorker.on("failed", (job, err) => {
+    reportExhaustedJob(postImageWorker.name, job, err);
     console.error(
       `❌ [post-image] Job ${formatJobId(job?.id)} (${job?.name}) failed:`,
       err.message,
     );
   });
 
-  const emailWorker = new Worker<EmailTemplateProps>(
+  const emailWorker = new Worker<SendEmailJobData>(
     "email",
-    async (job: Job<EmailTemplateProps>) => {
+    async (job: Job<SendEmailJobData>) => {
       if (job.name === "send-email") {
         await processSendEmail(job);
       }
@@ -119,6 +141,7 @@ export async function startWorkers(): Promise<void> {
   });
 
   emailWorker.on("failed", (job, err) => {
+    reportExhaustedJob(emailWorker.name, job, err);
     console.error(
       `❌ [email-worker] Job ${formatJobId(job?.id)} (${job?.name}) failed: ${err.message}`,
     );
@@ -142,6 +165,7 @@ export async function startWorkers(): Promise<void> {
   });
 
   embeddingWorker.on("failed", (job, err) => {
+    reportExhaustedJob(embeddingWorker.name, job, err);
     console.error(
       `❌ [embedding-worker] Job ${formatJobId(job?.id)} (${job?.name}) failed: ${err.message}`,
     );
@@ -165,6 +189,7 @@ export async function startWorkers(): Promise<void> {
   });
 
   userVectorWorker.on("failed", (job, err) => {
+    reportExhaustedJob(userVectorWorker.name, job, err);
     console.error(
       `❌ [user-vector-worker] Job ${formatJobId(job?.id)} (${job?.name}) failed: ${err.message}`,
     );
@@ -194,6 +219,7 @@ export async function startWorkers(): Promise<void> {
   });
 
   hotScoreWorker.on("failed", (job, err) => {
+    reportExhaustedJob(hotScoreWorker.name, job, err);
     const timeStr = formatDateTime();
     console.error(
       `❌ [hot-score-worker] Job ${formatJobId(job?.id)} (${job?.name}) failed at ${timeStr}: ${err.message}`,
@@ -226,6 +252,7 @@ export async function startWorkers(): Promise<void> {
   });
 
   userVectorFlushWorker.on("failed", (job, err) => {
+    reportExhaustedJob(userVectorFlushWorker.name, job, err);
     const timeStr = formatDateTime();
     console.error(
       `❌ [vector-flush-worker] Job ${formatJobId(job?.id)} (${job?.name}) failed at ${timeStr}: ${err.message}`,
@@ -259,6 +286,7 @@ export async function startWorkers(): Promise<void> {
   });
 
   deliveryReconcileWorker.on("failed", (job, err) => {
+    reportExhaustedJob(deliveryReconcileWorker.name, job, err);
     const timeStr = formatDateTime();
     console.error(
       `❌ [delivery-reconcile] Job ${formatJobId(job?.id)} failed at ${timeStr}: ${err.message}`,
@@ -268,6 +296,121 @@ export async function startWorkers(): Promise<void> {
   // 啟動外送訂單對帳排程 (每 5 分鐘一次)
   await initDeliveryReconcileCron();
 
+  // ─── Delivery Refund Worker (Lalamove 終止外送單後自動退款) ─────────────
+  const deliveryRefundWorker = new Worker<DeliveryRefundJobData>(
+    "delivery-refund",
+    async (job: Job<DeliveryRefundJobData>) => {
+      if (job.name === "refund-delivery") {
+        return await processDeliveryRefund(job);
+      }
+    },
+    { connection: bullmqConnection, concurrency: WORKER_CONCURRENCY["delivery-refund"] },
+  );
+
+  deliveryRefundWorker.on("completed", (job, result) => {
+    const res = result as { refunded?: boolean } | undefined;
+    if (res?.refunded) {
+      console.log(
+        `🎉 [delivery-refund] Job ${formatJobId(job.id)} refunded delivery_order #${job.data.deliveryOrderId}`,
+      );
+    }
+  });
+
+  deliveryRefundWorker.on("failed", (job, err) => {
+    reportExhaustedJob(deliveryRefundWorker.name, job, err);
+    console.error(
+      `❌ [delivery-refund] Job ${formatJobId(job?.id)} failed: ${err.message}`,
+    );
+  });
+
+  // ─── Delivery Dispatch Check Worker (付款後 60 秒檢查派單 saga 是否完成) ───
+  const deliveryDispatchCheckWorker = new Worker<DeliveryDispatchCheckJobData>(
+    "delivery-dispatch-check",
+    async (job: Job<DeliveryDispatchCheckJobData>) => {
+      if (job.name === "check-dispatch") {
+        return await processDeliveryDispatchCheck(job);
+      }
+    },
+    {
+      connection: bullmqConnection,
+      concurrency: WORKER_CONCURRENCY["delivery-dispatch-check"],
+    },
+  );
+
+  deliveryDispatchCheckWorker.on("completed", (job, result) => {
+    const res = result as { result?: string } | undefined;
+    if (res?.result && res.result !== "NOOP") {
+      console.log(
+        `🚚 [delivery-dispatch-check] delivery_order #${job.data.deliveryOrderId}: ${res.result}`,
+      );
+    }
+  });
+
+  deliveryDispatchCheckWorker.on("failed", (job, err) => {
+    reportExhaustedJob(deliveryDispatchCheckWorker.name, job, err);
+    console.error(
+      `❌ [delivery-dispatch-check] Job ${formatJobId(job?.id)} failed: ${err.message}`,
+    );
+  });
+
+  // ─── Org Auto Release Worker (#139，每小時把到期的 Internal 物品升到 Members) ───
+  const orgAutoReleaseWorker = new Worker(
+    "org-auto-release",
+    async (job: Job) => {
+      if (job.name === "release-org-items") {
+        return await processOrgAutoRelease(job);
+      }
+    },
+    { connection: bullmqConnection, concurrency: WORKER_CONCURRENCY["org-auto-release"] },
+  );
+
+  orgAutoReleaseWorker.on("completed", (job, result) => {
+    const res = result as { released?: number } | undefined;
+    if (res && (res.released ?? 0) > 0) {
+      console.log(
+        `🎉 [org-auto-release] Job ${formatJobId(job.id)} finished at ${formatDateTime()} (Released: ${res.released})`,
+      );
+    }
+  });
+
+  orgAutoReleaseWorker.on("failed", (job, err) => {
+    reportExhaustedJob(orgAutoReleaseWorker.name, job, err);
+    console.error(
+      `❌ [org-auto-release] Job ${formatJobId(job?.id)} failed at ${formatDateTime()}: ${err.message}`,
+    );
+  });
+
+  await initOrgAutoReleaseCron();
+
+  // ─── Org Pending Public Worker (#140，每分鐘把待公開期已到的物品升到 Public) ───
+  const orgPendingPublicWorker = new Worker(
+    "org-pending-public",
+    async (job: Job) => {
+      if (job.name === "publish-pending-org-items") {
+        return await processOrgPendingPublic(job);
+      }
+    },
+    { connection: bullmqConnection, concurrency: WORKER_CONCURRENCY["org-pending-public"] },
+  );
+
+  orgPendingPublicWorker.on("completed", (job, result) => {
+    const res = result as { published?: number } | undefined;
+    if (res && (res.published ?? 0) > 0) {
+      console.log(
+        `🎉 [org-pending-public] Job ${formatJobId(job.id)} finished at ${formatDateTime()} (Published: ${res.published})`,
+      );
+    }
+  });
+
+  orgPendingPublicWorker.on("failed", (job, err) => {
+    reportExhaustedJob(orgPendingPublicWorker.name, job, err);
+    console.error(
+      `❌ [org-pending-public] Job ${formatJobId(job?.id)} failed at ${formatDateTime()}: ${err.message}`,
+    );
+  });
+
+  await initOrgPendingPublicCron();
+
   activeWorkers = [
     postImageWorker,
     emailWorker,
@@ -276,6 +419,10 @@ export async function startWorkers(): Promise<void> {
     hotScoreWorker,
     userVectorFlushWorker,
     deliveryReconcileWorker,
+    deliveryRefundWorker,
+    deliveryDispatchCheckWorker,
+    orgAutoReleaseWorker,
+    orgPendingPublicWorker,
   ];
 
   console.log("🚀 All workers started");

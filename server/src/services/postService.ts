@@ -3,6 +3,9 @@ import { ResultSetHeader, RowDataPacket } from "mysql2";
 import { PoolConnection } from "mysql2/promise";
 import { randomUUID } from "crypto";
 import dbPool from "../utils/db";
+import { buildPostKeywordSearchCondition } from "./postKeywordSearch";
+import { HttpError } from "../utils/httpError";
+import { reportFailure } from "../utils/failureReporter";
 import { shouldIncrementView } from "../utils/viewCounter";
 import {
   enqueuePostUploadImages,
@@ -22,9 +25,19 @@ import { fetchEmbedding } from "./embeddingService";
 import { calculatePostHotScore } from "../queue/jobs/hotScore";
 import { getCacheRedisClient, getVectorRedisClient } from "../utils/redis";
 import { LocationInputData } from "../types/location";
+import { publicSurfaceCondition, viewerVisibility } from "./postVisibility";
 import { locationService } from "./locationService";
+import { loadPostVectorScope } from "./postVectorScope";
 export type { PostType, PostItemData, PostTextInput, PostTextRendered, PostDetail, PostImage };
 export type LocationData = LocationInputData;
+
+/** Post response columns (posts alias p): embeddings and deletion markers stay internal. */
+export const POST_COLUMNS_SQL = `
+  p.id, p.public_id, p.user_id, p.org_id, p.org_unit_id, p.audience_tier,
+  p.title, p.content, p.location_id, p.type, p.status, p.tags,
+  p.category_id, p.condition_level, p.expires_at, p.view_count, p.likes_count,
+  p.created_at, p.updated_at, p.comment_count, p.hot_score
+`;
 
 export interface CreatePostInput {
   title: string;
@@ -72,6 +85,23 @@ export interface ListPostsParams {
 }
 
 export class PostService {
+  /** Lean keyset pagination for sitemap generation; never exposes database ids. */
+  async listSitemapPosts({ cursor, limit = 10000 }: { cursor?: string; limit?: number } = {}) {
+    const [rows] = await dbPool.query<RowDataPacket[]>(
+      `SELECT p.public_id, p.updated_at FROM posts p
+       WHERE p.status = 'active' AND p.deleted_at IS NULL
+         AND ${publicSurfaceCondition("p")}
+         ${cursor ? "AND p.public_id > ?" : ""}
+       ORDER BY p.public_id ASC LIMIT ?`,
+      [...(cursor ? [cursor] : []), limit + 1],
+    );
+    const posts = rows.slice(0, limit).map((row) => ({
+      public_id: row.public_id as string,
+      updated_at: row.updated_at as Date,
+    }));
+    return { posts, nextCursor: rows.length > limit ? posts[posts.length - 1].public_id : null };
+  }
+
   /** 驗證分類是否存在與 active */
   async validateCategory(categoryId: number): Promise<boolean> {
     const query =
@@ -196,6 +226,8 @@ export class PostService {
         await enqueuePostUploadImages({
           postId,
           files: fileJobs,
+        }).catch((error: unknown) => {
+          reportFailure("QUEUE_ENQUEUE_FAILED", error, { queue: "post-image", postId });
         });
       }
 
@@ -213,6 +245,8 @@ export class PostService {
           city: input.city,
           province: input.province,
         },
+      }).catch((error: unknown) => {
+        reportFailure("QUEUE_ENQUEUE_FAILED", error, { queue: "post-embedding", postId });
       });
 
       // 🌟 即時將新貼文寫入 Redis feed:trending (熱門推薦榜) 與更新 hot_score
@@ -230,10 +264,15 @@ export class PostService {
 
           if (initialScore > 0) {
             const redis = getCacheRedisClient();
-            await redis.zAdd("feed:trending", {
-              score: initialScore,
-              value: String(postId),
-            });
+            // 只在 feed:trending 已存在時增量加入：若 key 遺失（cache Redis 重啟），
+            // 直接 zAdd 會建出只有這 1 篇的 ZSET，讓熱門頁誤判為有資料而不再 fallback MySQL。
+            // key 遺失時交給 hot score 重算補回（含這篇）。
+            if (await redis.exists("feed:trending")) {
+              await redis.zAdd("feed:trending", {
+                score: initialScore,
+                value: String(postId),
+              });
+            }
             await dbPool.execute(
               "UPDATE posts SET hot_score = ? WHERE id = ?",
               [initialScore, postId],
@@ -259,13 +298,14 @@ export class PostService {
     publicId: string,
     options?: { currentUserId?: number; viewerIp?: string },
   ): Promise<PostDetail | null> {
+    // 檢視者看不到的組織貼文與不存在的貼文一樣回 null（→ 404），且不計觀看數
+    const visibility = await viewerVisibility(dbPool, options?.currentUserId);
     const postQuery = `
       SELECT 
-        p.*,
+        ${POST_COLUMNS_SQL},
         COALESCE(NULLIF(TRIM(up.custom_name), ''), u.username) AS username,
         u.public_id as author_public_id,
         u.id as author_user_id,
-        u.email,
         u.avatar_url,
         c.name_en as category_name_en,
         cond.name as condition_name,
@@ -276,10 +316,13 @@ export class PostService {
       LEFT JOIN categories c ON p.category_id = c.id
       LEFT JOIN conditions cond ON p.condition_level = cond.level
       LEFT JOIN locations l ON p.location_id = l.id
-      WHERE p.public_id = ? AND p.deleted_at IS NULL
+      WHERE p.public_id = ? AND p.deleted_at IS NULL AND ${visibility.sql}
     `;
 
-    const [rows] = await dbPool.execute<RowDataPacket[]>(postQuery, [publicId]);
+    const [rows] = await dbPool.execute<RowDataPacket[]>(postQuery, [
+      publicId,
+      ...visibility.params,
+    ]);
     if (rows.length === 0) {
       return null;
     }
@@ -294,11 +337,10 @@ export class PostService {
   ): Promise<PostDetail | null> {
     const postQuery = `
       SELECT 
-        p.*,
+        ${POST_COLUMNS_SQL},
         COALESCE(NULLIF(TRIM(up.custom_name), ''), u.username) AS username,
         u.public_id as author_public_id,
         u.id as author_user_id,
-        u.email,
         u.avatar_url,
         c.name_en as category_name_en,
         cond.name as condition_name,
@@ -413,7 +455,8 @@ export class PostService {
     const offset = (page - 1) * limit;
     const status = params.status || "active";
 
-    const whereConditions = ["p.status = ?", "p.deleted_at IS NULL"];
+    // 公開的貼文列表／關鍵字搜尋：排除 Internal／Members 組織貼文（ADR 0003）
+    const whereConditions = ["p.status = ?", "p.deleted_at IS NULL", publicSurfaceCondition("p")];
     const queryParams: (string | number)[] = [status];
 
     if (params.category_id) {
@@ -438,15 +481,12 @@ export class PostService {
       queryParams.push(...condition.params);
     }
 
-    if (params.search) {
-      whereConditions.push(
-        "(p.title LIKE ? OR p.content LIKE ? OR p.tags LIKE ?)",
-      );
-      queryParams.push(
-        `%${params.search}%`,
-        `%${params.search}%`,
-        `%${params.search}%`,
-      );
+    const searchCondition = params.search
+      ? buildPostKeywordSearchCondition(params.search)
+      : null;
+    if (searchCondition) {
+      whereConditions.push(searchCondition.sql);
+      queryParams.push(...searchCondition.params);
     }
 
     if (params.type) {
@@ -458,7 +498,7 @@ export class PostService {
 
     const postsQuery = `
       SELECT 
-        p.*,
+        ${POST_COLUMNS_SQL},
         COALESCE(NULLIF(TRIM(up.custom_name), ''), u.username) AS username,
         u.public_id as author_public_id,
         u.id as author_user_id,
@@ -512,37 +552,6 @@ export class PostService {
     };
   }
 
-  /** 取得特地使用者的貼文 */
-  async getUserPosts(userId: number): Promise<RowDataPacket[]> {
-    const postsQuery = `
-      SELECT 
-        p.*,
-        COALESCE(NULLIF(TRIM(up.custom_name), ''), u.username) AS username,
-        u.public_id as author_public_id,
-        u.id as author_user_id,
-        u.avatar_url,
-        c.name_en as category_name_en,
-        cond.name as condition_name,
-        l.place_id, l.name as location_name, l.url as location_url, l.full_address, l.route, l.province, l.city, l.lat, l.lng, l.zip_code,
-        GROUP_CONCAT(i.s3_key ORDER BY i.id ASC) as s3_keys
-      FROM posts p
-      LEFT JOIN users u ON p.user_id = u.id
-      LEFT JOIN user_profiles up ON u.id = up.user_id
-      LEFT JOIN categories c ON p.category_id = c.id
-      LEFT JOIN conditions cond ON p.condition_level = cond.level
-      LEFT JOIN locations l ON p.location_id = l.id
-      LEFT JOIN images i ON p.id = i.post_id
-      WHERE p.user_id = ? AND p.deleted_at IS NULL
-      GROUP BY p.id
-      ORDER BY p.created_at DESC
-    `;
-
-    const [userPosts] = await dbPool.execute<RowDataPacket[]>(postsQuery, [
-      userId,
-    ]);
-    return userPosts;
-  }
-
   /** 取得使用者瀏覽過的貼文紀錄 */
   async getViewedPosts(
     userId: number,
@@ -558,22 +567,24 @@ export class PostService {
     };
   }> {
     const offset = (page - 1) * limit;
+    // 失去成員資格後，瀏覽紀錄也不再列出看不到的組織貼文
+    const visibility = await viewerVisibility(dbPool, userId);
 
     const [countRows] = await dbPool.execute<RowDataPacket[]>(
       `
       SELECT COUNT(DISTINCT pv.post_id) as total
       FROM post_views pv
       JOIN posts p ON pv.post_id = p.id
-      WHERE pv.user_id = ? AND p.deleted_at IS NULL
+      WHERE pv.user_id = ? AND p.deleted_at IS NULL AND ${visibility.sql}
       `,
-      [userId],
+      [userId, ...visibility.params],
     );
     const total = (countRows[0] as { total: number })?.total || 0;
     const totalPages = Math.ceil(total / limit);
 
     const postsQuery = `
       SELECT 
-        p.*,
+        ${POST_COLUMNS_SQL},
         COALESCE(NULLIF(TRIM(up.custom_name), ''), u.username) AS username,
         u.public_id as author_public_id,
         u.id as author_user_id,
@@ -591,7 +602,7 @@ export class PostService {
       LEFT JOIN conditions cond ON p.condition_level = cond.level
       LEFT JOIN locations l ON p.location_id = l.id
       LEFT JOIN images i ON p.id = i.post_id
-      WHERE pv.user_id = ? AND p.deleted_at IS NULL
+      WHERE pv.user_id = ? AND p.deleted_at IS NULL AND ${visibility.sql}
       GROUP BY p.id
       ORDER BY viewed_at DESC
       LIMIT ? OFFSET ?
@@ -599,6 +610,7 @@ export class PostService {
 
     const [viewedPosts] = await dbPool.query<RowDataPacket[]>(postsQuery, [
       userId,
+      ...visibility.params,
       Number(limit),
       Number(offset),
     ]);
@@ -634,6 +646,11 @@ export class PostService {
     const postId = existing.id;
     if (existing.user_id !== userId && userRole !== "admin") {
       throw new Error("FORBIDDEN");
+    }
+
+    // 組織物品只能是 Share（PRD 0001 §5.1）；編輯表單送出別的類型是 client bug
+    if (existing.org_id != null && incoming.type !== undefined && incoming.type !== "share") {
+      throw new HttpError(400, "INVALID_REQUEST", "Org items can only be shares");
     }
 
     if (incoming.categoryId !== undefined) {
@@ -724,7 +741,8 @@ export class PostService {
         );
       }
 
-      // 刪除指定圖片（DB 刪除 + S3 清理解耦給 Queue）
+      // 先刪 DB 關聯，commit 成功後才能排入 S3 清理工作。
+      let keysToDelete: string[] = [];
       if (incoming.deleteImageIds?.length) {
         const ph = incoming.deleteImageIds.map(() => "?").join(", ");
         const args = [...incoming.deleteImageIds, postId];
@@ -738,13 +756,9 @@ export class PostService {
           args,
         );
 
-        const keysToDelete = imgRows
+        keysToDelete = imgRows
           .map((img: RowDataPacket) => img.s3_key as string)
           .filter(Boolean);
-
-        if (keysToDelete.length > 0) {
-          await enqueuePostDeleteImages({ s3Keys: keysToDelete });
-        }
       }
 
       // 上傳新圖片：先在 DB 事務中預先插入 s3_key
@@ -775,17 +789,27 @@ export class PostService {
 
       await connection.commit();
 
+      if (keysToDelete.length > 0) {
+        await enqueuePostDeleteImages({ s3Keys: keysToDelete }).catch((error: unknown) => {
+          reportFailure("QUEUE_ENQUEUE_FAILED", error, { queue: "post-image", postId });
+        });
+      }
+
       // 排入 BullMQ queue 處理 S3 上傳
       if (fileJobs.length > 0) {
         await enqueuePostUploadImages({
           postId,
           files: fileJobs,
+        }).catch((error: unknown) => {
+          reportFailure("QUEUE_ENQUEUE_FAILED", error, { queue: "post-image", postId });
         });
       }
 
       // 標題、內文、分類、狀況、物品與地點都會影響語意搜尋；編輯後必須重建向量。
       // 從已提交的資料讀回完整貼文，避免 partial edit 漏掉既有 items 或 location。
-      await this.enqueueEmbeddingForPost(postId);
+      await this.enqueueEmbeddingForPost(postId).catch((error: unknown) => {
+        reportFailure("QUEUE_ENQUEUE_FAILED", error, { queue: "post-embedding", postId });
+      });
 
       return await this.getPostDetailsQuery(postId);
     } catch (error) {
@@ -820,10 +844,19 @@ export class PostService {
     try {
       const cacheRedis = getCacheRedisClient();
       const vectorRedis = getVectorRedisClient();
-      await Promise.allSettled([
+      const results = await Promise.allSettled([
         cacheRedis.zRem("feed:trending", String(postId)),
         vectorRedis.del(`post:${postId}`),
       ]);
+      const operations = ["feed:trending zRem", `post:${postId} del`];
+      results.forEach((result, index) => {
+        if (result.status === "rejected") {
+          console.warn(
+            `⚠️ Failed to remove deleted post from Redis (${operations[index]}):`,
+            result.reason,
+          );
+        }
+      });
     } catch (redisErr) {
       console.warn("⚠️ Failed to remove deleted post from Redis:", redisErr);
     }
@@ -885,12 +918,15 @@ export class PostService {
       byteLength,
     } = await fetchEmbedding(text);
 
-    // 寫入 Redis 向量索引
+    // 寫入 Redis 向量索引（scope 與 postEmbedding job 相同，依 MySQL 當下的層級）
+    const scope = await loadPostVectorScope(dbPool, postId);
+    if (scope === null) throw new Error("POST_NOT_FOUND");
     const redis = getVectorRedisClient();
     await redis.hSet(`post:${postId}`, {
       v: vectorBuffer,
       post_id: postId,
       status: post.type,
+      scope,
     });
 
     // 持久化到 MySQL
@@ -919,7 +955,7 @@ export class PostService {
   private async getPostDetailsQuery(postId: number): Promise<RowDataPacket> {
     const getPostQuery = `
       SELECT 
-        p.*,
+        ${POST_COLUMNS_SQL},
         COALESCE(NULLIF(TRIM(up.custom_name), ''), u.username) AS username,
         c.name_en as category_name_en,
         cond.name as condition_name,

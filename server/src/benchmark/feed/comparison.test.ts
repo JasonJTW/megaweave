@@ -38,8 +38,9 @@ describe("feed strategy comparison", () => {
       const strategy = String(req.headers["x-benchmark-feed-strategy"]);
       events.push(`request ${strategy}`);
       res.writeHead(200, { "x-benchmark-feed-strategy": strategy });
-      // baseline 回應較慢，讓比較結果可預期
-      setTimeout(() => res.end("{}"), strategy === "full-hydration" ? 8 : 1);
+      // baseline 回應明顯較慢，讓比較結果可預期：差距要大過機器忙碌時的計時誤差
+      //（8ms 對 1ms 時，pre-commit 與 E2E 同時跑會讓 p50 比較翻盤）
+      setTimeout(() => res.end("{}"), strategy === "full-hydration" ? 40 : 1);
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     targetUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

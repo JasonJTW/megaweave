@@ -1,9 +1,14 @@
 // PostCard.tsx 重點改寫
 "use client";
 import { Badge } from "@/components/ui/badge";
+import { useImageWithRetry } from "@/hooks/useImageWithRetry";
 import { getImageUrl, parseS3Keys } from "@/utils/imageUtils";
-import { getPostDistance, buildLocationDisplayParts } from "@/utils/locationUtils";
+import {
+  getPostDistance,
+  buildLocationDisplayParts,
+} from "@/utils/locationUtils";
 import { motion } from "framer-motion";
+import { useFormatter, useTranslations } from "next-intl";
 import Image from "next/image";
 import React from "react";
 import { useLocation } from "../../contexts/LocationContext";
@@ -21,73 +26,7 @@ import ShareBadgeExpiredIcon from "../icons/ShareBadgeExpiredIcon";
 import ShareBadgeIcon from "../icons/ShareBadgeIcon";
 import SeekBadgeIcon from "../icons/WishBadgeIcon";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-
-// ─── Image Retry Hook (Exponential Backoff) ───────────────────────────────────
-const MAX_RETRIES = 4; // 最多重試 4 次
-const BASE_DELAY_MS = 2000; // 初始等待 2 秒，後續 4s → 8s → 16s
-
-type ImageStatus = "idle" | "retrying" | "failed";
-
-function useImageWithRetry(
-  primarySrc: string | undefined,
-  fallbackSrc: string | undefined,
-) {
-  const [src, setSrc] = React.useState(primarySrc);
-  const [status, setStatus] = React.useState<ImageStatus>("idle");
-  const retryCountRef = React.useRef(0);
-  const timerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
-  const isFallbackRef = React.useRef(false); // 標記是否已切換到 fallback URL
-
-  // 當 primarySrc 變更（例如切換貼文）時，重置所有狀態
-  React.useEffect(() => {
-    retryCountRef.current = 0;
-    isFallbackRef.current = false;
-    if (timerRef.current) clearTimeout(timerRef.current);
-    setSrc(primarySrc);
-    setStatus("idle");
-  }, [primarySrc]);
-
-  const onError = React.useCallback(() => {
-    // fallback URL 也載入失敗 → 真正的最終失敗，顯示 X 佔位符
-    if (isFallbackRef.current) {
-      setStatus("failed");
-      return;
-    }
-
-    if (retryCountRef.current < MAX_RETRIES) {
-      const attempt = retryCountRef.current + 1;
-      const delay = BASE_DELAY_MS * Math.pow(2, retryCountRef.current); // 指數退避
-      retryCountRef.current = attempt;
-      setStatus("retrying"); // 顯示 shimmer
-
-      timerRef.current = setTimeout(() => {
-        // 強制 Next/Image 重新請求：在 src 末尾附加 ?retry=<n> 使 URL 不同
-        setSrc(`${primarySrc}?retry=${attempt}`);
-        setStatus("idle");
-      }, delay);
-    } else {
-      // 重試耗盡 → 切換到 fallback original URL（繞過 CloudFront thumbnail lambda）
-      if (fallbackSrc) {
-        isFallbackRef.current = true;
-        setSrc(fallbackSrc);
-        setStatus("retrying");
-      } else {
-        setStatus("failed");
-      }
-    }
-  }, [primarySrc, fallbackSrc]);
-
-  // 清理計時器，防止 unmount 後 setState
-  React.useEffect(
-    () => () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-    },
-    [],
-  );
-
-  return { src, status, onError };
-}
-// ─────────────────────────────────────────────────────────────────────────────
+import { useDisplayName } from "@/hooks/useDisplayName";
 
 interface PostCardProps {
   post: Post;
@@ -131,8 +70,13 @@ function PostCardInner({
     src: imageSrc,
     status: imageStatus,
     onError: handleImageError,
+    onLoad: handleImageLoad,
   } = useImageWithRetry(primarySrc, fallbackSrc);
 
+  const t = useTranslations("PostCard");
+  const formatter = useFormatter();
+  const displayName = useDisplayName();
+  const posterName = displayName(post.username);
   const { coords } = useLocation();
   const distanceStr = getPostDistance(coords, post.lat, post.lng);
 
@@ -215,6 +159,7 @@ function PostCardInner({
                     className={`h-auto w-full object-cover sm:absolute sm:inset-0 sm:!h-full sm:!w-full ${isExpired && "opacity-70 brightness-105 contrast-50"}`}
                     priority={!!isFirstVisible}
                     onError={handleImageError}
+                    onLoad={handleImageLoad}
                   />
                 </>
               )}
@@ -225,16 +170,22 @@ function PostCardInner({
                   aria-hidden="true"
                 >
                   <span className="font-ddin text-[28px] font-bold tracking-[0.12em] text-white sm:text-[32px]">
-                    OVERDUE
+                    {t("overdue")}
                   </span>
                 </div>
               )}
 
               <div className="absolute bottom-0 left-0 flex w-full flex-row justify-between px-3 py-3">
-                <Avatar size="sm" className="ring-[3px] ring-white">
+                {/* 發文者名稱：組織物品是組織名義（#140） */}
+                <Avatar
+                  size="sm"
+                  className="ring-[3px] ring-white"
+                  title={posterName ?? undefined}
+                  aria-label={posterName ?? undefined}
+                >
                   <AvatarImage src={post.avatar_url} />
                   <AvatarFallback>
-                    {post.username?.charAt(0).toUpperCase()}
+                    {posterName?.charAt(0).toUpperCase()}
                   </AvatarFallback>
                 </Avatar>
                 {post.view_count > 0 && (
@@ -328,8 +279,8 @@ function PostCardInner({
                 {post.expires_at && (
                   <div className="flex gap-2">
                     <ClockIcon className="text-primary" />
-                    {new Date(post.created_at).toLocaleDateString()} -{" "}
-                    {new Date(post.expires_at).toLocaleDateString()}
+                    {formatter.dateTime(new Date(post.created_at))} -{" "}
+                    {formatter.dateTime(new Date(post.expires_at))}
                   </div>
                 )}
                 {distanceStr && (

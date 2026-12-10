@@ -1,12 +1,15 @@
-import React, { useState, useEffect, useRef } from "react";
+import { Link, useRouter } from "@/i18n/navigation";
+import React, { useState, useEffect, useRef, useCallback } from "react";
+import { profilePublicId } from "@/lib/orgContact";
+import { handoverNotice } from "@/utils/handoverMessage";
+import { useFormatter, useTranslations } from "next-intl";
 import { Message } from "@/app/types/schema";
 import { useMessages, useChatSocket } from "@/hooks/useChat";
 import { useSWRConfig } from "swr";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { format, isToday, isYesterday } from "date-fns";
-import { zhTW } from "date-fns/locale";
+import { isSameDay } from "date-fns";
 import {
   SendIcon,
   ArrowLeft,
@@ -20,23 +23,36 @@ import {
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
-import Link from "next/link";
 import Image from "next/image";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
 import toast from "react-hot-toast";
 import { safeCompressImage } from "@/utils/imageProcessor";
-import { useChatPopup } from "@/app/contexts/ChatPopupContext";
+import { useAppDispatch, useAppSelector } from "@/app/store/hooks";
+import {
+  draftSet,
+  selectConversationId,
+  selectDraft,
+  selectPost,
+} from "@/app/store/chatPopupSlice";
 import WeavingCard from "@/app/components/WeavingCard";
 import {
   getDraftBannerInfo,
   getDraftSendPayload,
   WeaveDraft,
 } from "@/app/types/weaveDraft";
-
-const hostName = process.env.NEXT_PUBLIC_HOSTNAME;
+import { chatDayLabel } from "@/utils/chatDay";
+import {
+  weavingBanner,
+  weavingRole,
+  type WeavingBanner,
+} from "@/utils/weavingBanner";
 
 import { User } from "@/app/types/schema";
+import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
+import { api } from "@/lib/api";
+import { draftRole } from "@/lib/weave";
+import { useDisplayName } from "@/hooks/useDisplayName";
 
 // Helper to parse date safely as UTC if needed
 const parseDate = (dateString: string) => {
@@ -63,6 +79,15 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   isPopup = false,
 }) => {
   const router = useRouter();
+  const t = useTranslations("Chat");
+  const displayName = useDisplayName();
+  const apiErrorMessage = useApiErrorMessage();
+  const formatter = useFormatter();
+  // Copy for the "Start weaving…" divider; a null role falls through to the ICU `other` branch
+  const weavingBannerText = ({ role, itemTitle }: WeavingBanner) =>
+    itemTitle === null
+      ? t("startWeaving", { role: role ?? "other" })
+      : t("startWeavingItem", { role: role ?? "other", title: itemTitle });
   const searchParams = useSearchParams();
   const highlightWeaveId = searchParams.get("highlightWeaveId");
 
@@ -122,13 +147,22 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   ]);
 
   const handleAvatarClick = () => {
-    if (otherUser?.public_id) {
-      router.push(`/profile/${otherUser.public_id}`);
+    //* 組織對話的對方是 `org-conv:` 代號（#140），沒有個人頁
+    const profileId = profilePublicId(otherUser?.public_id);
+    if (profileId) {
+      router.push(`/profile/${profileId}`);
     }
   };
 
   // Read draft (weaving intent) from global context.
-  const { draft, setDraft, post, conversationId: popupConvId } = useChatPopup();
+  const dispatch = useAppDispatch();
+  const draft = useAppSelector(selectDraft);
+  const post = useAppSelector(selectPost);
+  const popupConvId = useAppSelector(selectConversationId);
+  const setDraft = useCallback(
+    (next: WeaveDraft | null) => dispatch(draftSet(next)),
+    [dispatch],
+  );
   // ponytail: activePost only used for optimistic banner, same conv check
   const activePost = popupConvId === conversationId ? post : null;
 
@@ -188,7 +222,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   }, [messages, draft, setDraft]);
 
   // Use prop if available (from list), otherwise fallback to fetched conversation details
-  const otherUser =
+  const rawOtherUser =
     propOtherUser ||
     (conversation
       ? {
@@ -197,6 +231,11 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           avatar_url: conversation.other_avatar_url,
         }
       : undefined);
+  //* 組織設定匿名時是代號，依讀者語言顯示（#140）
+  const otherUser = rawOtherUser && {
+    ...rawOtherUser,
+    username: displayName(rawOtherUser.username),
+  };
 
   const [inputValue, setInputValue] = useState("");
   const [isSending, setIsSending] = useState(false);
@@ -433,15 +472,11 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
         // But strict "mark conversation read" is idempotent on server, so calling it is safe.
         // Let's call it to be safe whenever messages/focus changes.
 
-        await fetch(
-          `${hostName}/api/messages/conversations/${conversationId}/read`,
-          {
-            method: "PATCH",
-            credentials: "include",
-          },
-        );
+        await api(`/api/messages/conversations/${conversationId}/read`, {
+          method: "PATCH",
+        });
         // Trigger a revalidate of conversations to update unread counts globally
-        globalMutate(`${hostName}/api/messages/conversations`);
+        globalMutate("/api/messages/conversations");
       } catch (error) {
         console.error("Failed to mark as read", error);
       }
@@ -457,7 +492,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
 
     // Limit to 10 images
     if (selectedFiles.length + files.length > 10) {
-      toast.error("Maximum 10 images allowed");
+      toast.error(t("tooManyImages", { max: 10 }));
       return;
     }
 
@@ -466,7 +501,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
 
     for (const file of files) {
       if (file.size > 10 * 1024 * 1024) {
-        toast.error(`${file.name} is too large (>10MB)`);
+        toast.error(t("imageTooLarge", { name: file.name, maxMb: 10 }));
         continue;
       }
 
@@ -571,39 +606,20 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
         formData.append("images", blobToUpload, "image.webp");
       }
 
-      const res = await fetch(`${hostName}/api/messages`, {
-        method: "POST",
-        credentials: "include",
-        body: formData,
-      });
-
-      if (!res.ok) {
-        // If the server responded with an error, revert optimistic update
-        mutate((currentData) => {
-          if (!currentData) return currentData;
-          return {
-            ...currentData,
-            messages: currentData.messages.filter((msg) => msg.id !== tempId),
-          };
-        }, false);
-        const errorData = await res.json();
-        throw new Error(errorData.message || "Failed to send message");
-      }
+      //* 失敗時由下方 catch 撤回樂觀訊息
+      await api("/api/messages", { method: "POST", body: formData });
 
       // If successful, revalidate to get the actual message with real ID and status
       // This will replace the optimistic message
       mutate(); // Revalidate all messages for this conversation
     } catch (error) {
       console.error("Error sending message:", error);
-      toast.error(
-        error instanceof Error ? error.message : "Failed to send message.",
-      );
+      toast.error(apiErrorMessage(error, t("sendFailed")));
       // Restore the draft if the send failed so the user doesn't
       // lose their weaving context.
       if (draftToSend) setDraft(draftToSend);
       sentDraftRef.current = null;
-      // If an error occurred, and the optimistic update was not reverted by !res.ok,
-      // ensure it's removed here. This handles network errors or other exceptions.
+      // Revert the optimistic message (server error or network failure)
       mutate((currentData) => {
         if (!currentData) return currentData;
         return {
@@ -639,7 +655,9 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
             </AvatarFallback>
           </Avatar>
           <div>
-            <h2 className="font-bold">{otherUser?.username || "Chat"}</h2>
+            <h2 className="font-bold">
+              {otherUser?.username || t("chatFallback")}
+            </h2>
           </div>
         </div>
       )}
@@ -658,32 +676,24 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
             message. Disappears once system_start_weaving arrives. */}
         {draft &&
           (() => {
-            const { isAll, displayTitle } = getDraftBannerInfo(draft);
-            let optimisticIsGiver = false;
-            if (activePost && currentUser) {
-              const isPostAuthor =
-                activePost.author_public_id === currentUser.public_id;
-              optimisticIsGiver =
-                activePost.type === "share" || activePost.type === "commons"
-                  ? isPostAuthor
-                  : !isPostAuthor;
-            }
+            const { isAll, displayTitle, itemCount } =
+              getDraftBannerInfo(draft);
+            const role = activePost
+              ? weavingRole(
+                  activePost.type,
+                  activePost.author_public_id === currentUser?.public_id,
+                )
+              : null;
+            const title =
+              displayTitle ??
+              (itemCount !== undefined
+                ? t("itemCount", { count: itemCount })
+                : "");
 
-            const optimisticBannerText = activePost
-              ? optimisticIsGiver
-                ? activePost.type === "wish"
-                  ? isAll
-                    ? "Start weaving to offer all items"
-                    : `Start weaving to offer for ${displayTitle}`.trim()
-                  : isAll
-                    ? "Start weaving to give all items"
-                    : `Start weaving to give for ${displayTitle}`.trim()
-                : isAll
-                  ? "Start weaving to request all items"
-                  : `Start weaving to request for ${displayTitle}`.trim()
-              : isAll
-                ? "Start weaving for all items"
-                : `Start weaving for ${displayTitle}`;
+            const optimisticBannerText = weavingBannerText({
+              role,
+              itemTitle: isAll ? null : title,
+            });
             return (
               <div className="my-2 flex w-full min-w-0 items-center justify-center gap-4 py-4">
                 <div className="h-[1px] flex-1 border-t border-dashed border-gray-300" />
@@ -697,7 +707,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
 
         {isLoading ? (
           <div className="mt-10 text-center text-gray-400">
-            Loading messages...
+            {t("loadingMessages")}
           </div>
         ) : messages.length === 0 ? (
           <div className="mb-10 flex h-full w-full flex-col items-center justify-center gap-2 text-gray-500">
@@ -712,10 +722,9 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                 </AvatarFallback>
               </Avatar>
             </div>
-            <p className="font-semibold text-gray-700">No messages yet</p>
+            <p className="font-semibold text-gray-700">{t("noMessages")}</p>
             <p className="text-sm">
-              Send a message to start the conversation with{" "}
-              {otherUser?.username}
+              {t("noMessagesHint", { username: otherUser?.username ?? "" })}
             </p>
           </div>
         ) : (
@@ -731,10 +740,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
               let showDateHeader = false;
               if (olderMsg) {
                 const olderMsgDate = parseDate(olderMsg.created_at);
-                const isSameDay =
-                  format(msgDate, "yyyy-MM-dd") ===
-                  format(olderMsgDate, "yyyy-MM-dd");
-                if (!isSameDay) {
+                if (!isSameDay(msgDate, olderMsgDate)) {
                   // Different day from previous message -> Show Header
                   showDateHeader = true;
                 }
@@ -752,11 +758,16 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                   className="my-4 flex justify-center"
                 >
                   <span className="rounded-full bg-gray-50 px-2 py-1 text-xs uppercase text-gray-500">
-                    {isToday(msgDate)
-                      ? "Today"
-                      : isYesterday(msgDate)
-                        ? "Yesterday"
-                        : format(msgDate, "yyyy-MM-dd", { locale: zhTW })}
+                    {(() => {
+                      const day = chatDayLabel(msgDate, new Date());
+                      return day === "date"
+                        ? formatter.dateTime(msgDate, {
+                            year: "numeric",
+                            month: "short",
+                            day: "numeric",
+                          })
+                        : t(day);
+                    })()}
                   </span>
                 </div>
               ) : null;
@@ -765,6 +776,35 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                 (m) => m.sender_public_id === myPublicId && m.is_read,
               );
               const isLastReadMessage = lastReadIndex === index;
+
+              //* 交接（#142）：物品由同單位另一位窗口接手，連到另一個對話
+              const handover = handoverNotice(msg, myPublicId);
+              if (handover) {
+                return (
+                  <React.Fragment key={msg.id}>
+                    <div className="my-2 flex w-full min-w-0 flex-col items-center gap-1 py-2 text-center">
+                      <p className="max-w-[80%] text-sm text-gray-600">
+                        {t(`handover.${handover.kind}`, {
+                          title: handover.title,
+                        })}
+                      </p>
+                      {handover.otherConversationId !== null && (
+                        <Link
+                          href={`/messages/${handover.otherConversationId}`}
+                          className="text-sm font-semibold text-primary underline"
+                        >
+                          {t(
+                            handover.kind === "movedOut"
+                              ? "handover.openNew"
+                              : "handover.openPrevious",
+                          )}
+                        </Link>
+                      )}
+                    </div>
+                    {dateHeader}
+                  </React.Fragment>
+                );
+              }
 
               if (msg.message_type === "system_start_weaving") {
                 let itemTitle = "";
@@ -798,33 +838,18 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                 // Determine role from metadata — no async fetch needed
                 const isPostAuthor =
                   postAuthorPublicId === currentUser?.public_id;
-                const isGiver = postType
-                  ? postType === "share" || postType === "commons"
-                    ? isPostAuthor
-                    : !isPostAuthor
-                  : false;
+                const banner = weavingBanner({
+                  postType,
+                  isPostAuthor,
+                  itemTitle,
+                  itemId: currentItemId,
+                });
+                //* Weave 載入前的物品流向；載入後 WeavingCard 改看 viewer.role
+                const fallbackRole = postType
+                  ? draftRole(postType, isPostAuthor)
+                  : undefined;
 
-                const isMessageAll =
-                  !itemTitle ||
-                  itemTitle.toLowerCase() === "all" ||
-                  currentItemId === null ||
-                  String(currentItemId).toLowerCase() === "all";
-
-                const bannerText = postType
-                  ? isGiver
-                    ? postType === "wish"
-                      ? isMessageAll
-                        ? "Start weaving to offer all items"
-                        : `Start weaving to offer for ${itemTitle}`.trim()
-                      : isMessageAll
-                        ? "Start weaving to give all items"
-                        : `Start weaving to give for ${itemTitle}`.trim()
-                    : isMessageAll
-                      ? "Start weaving to request all items"
-                      : `Start weaving to request for ${itemTitle}`.trim()
-                  : isMessageAll
-                    ? "Start weaving for all items"
-                    : `Start weaving ${itemTitle ? `for ${itemTitle}` : "!"}`;
+                const bannerText = weavingBannerText(banner);
 
                 const shouldShowBanner = true;
                 const shouldShowCard = !!weaveId;
@@ -854,7 +879,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                               quantity,
                               imageUrl: imageUrl || undefined,
                               weaveId: weaveId!,
-                              isGiver,
+                              fallbackRole,
+                              isPostAuthor,
                             }}
                           />
                         </div>
@@ -902,7 +928,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                             >
                               <Image
                                 src={msg.attachments[0].file_url}
-                                alt="Attachment"
+                                alt={t("attachmentAlt")}
                                 fill
                                 className="object-cover"
                                 sizes="340px"
@@ -936,7 +962,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                                 >
                                   <Image
                                     src={att.file_url}
-                                    alt="Attachment"
+                                    alt={t("attachmentAlt")}
                                     fill
                                     className="object-cover"
                                     sizes="170px"
@@ -980,13 +1006,17 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                         )}
                       >
                         <span>
-                          {format(parseDate(msg.created_at), "HH:mm")}
+                          {formatter.dateTime(msgDate, {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                            hourCycle: "h23",
+                          })}
                         </span>
                         {isMe && (
                           <span className="ml-1 flex h-3 items-center">
                             {isLastReadMessage ? (
                               <>
-                                <span className="mr-0.5">read</span>
+                                <span className="mr-0.5">{t("read")}</span>
                                 <CheckCheck className="h-3 w-3" />
                               </>
                             ) : // 如果不是最後一則已讀，則根據 is_read 顯示雙勾或單勾
@@ -1012,9 +1042,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
             className="flex h-10 items-center justify-center py-4"
           >
             {isFetchingMore && (
-              <span className="text-xs text-gray-400">
-                Loading older messages...
-              </span>
+              <span className="text-xs text-gray-400">{t("loadingOlder")}</span>
             )}
           </div>
         )}
@@ -1029,7 +1057,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
               <div key={url} className="group relative h-20 w-20 flex-shrink-0">
                 <Image
                   src={url}
-                  alt="Preview"
+                  alt={t("previewAlt")}
                   fill
                   className="rounded-md border object-cover"
                 />
@@ -1066,7 +1094,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           <Input
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
-            placeholder={isPopup ? "Hi! I'd like to ..." : "Type a message..."}
+            placeholder={isPopup ? t("popupPlaceholder") : t("placeholder")}
             className={cn(
               "flex-1",
               isPopup && "rounded-full border-none bg-[#F2F2F2]",
@@ -1171,7 +1199,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                 {lightboxIndex > 0 && (
                   <Image
                     src={lightboxUrls[lightboxIndex - 1]}
-                    alt="Previous"
+                    alt={t("previousImageAlt")}
                     fill
                     className="pointer-events-none select-none object-contain"
                     sizes="90vw"
@@ -1194,7 +1222,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
               >
                 <Image
                   src={lightboxUrls[lightboxIndex]}
-                  alt="Full size"
+                  alt={t("fullSizeImageAlt")}
                   fill
                   className="pointer-events-none select-none object-contain"
                   sizes="90vw"
@@ -1208,7 +1236,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                 {lightboxIndex < lightboxUrls.length - 1 && (
                   <Image
                     src={lightboxUrls[lightboxIndex + 1]}
-                    alt="Next"
+                    alt={t("nextImageAlt")}
                     fill
                     className="pointer-events-none select-none object-contain"
                     sizes="90vw"

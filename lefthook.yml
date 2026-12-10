@@ -1,0 +1,71 @@
+# Print only failing jobs and the summary: passing test output floods agent contexts
+output:
+  - meta
+  - summary
+  - failure
+
+pre-commit:
+  commands:
+    # Only client/ is Prettier-formatted (client/.prettierrc); server/ is left to ESLint.
+    format-client:
+      root: "client/"
+      glob: "*.{js,mjs,cjs,ts,mts,cts,tsx,json,md,css}"
+      run: npx prettier --write --ignore-unknown {staged_files}
+      stage_fixed: true
+    lint-client:
+      root: "client/"
+      glob: "*.{js,mjs,ts,mts,tsx}"
+      run: npx eslint --fix {staged_files}
+      stage_fixed: true
+    lint-server:
+      root: "server/"
+      glob: "*.{js,mjs,ts,mts}"
+      run: npx eslint --fix {staged_files}
+      stage_fixed: true
+    # client/ imports server/ code and its tests read server files, so a change under either
+    # (or to what `make test` runs on) checks both packages. The avoided-emissions tests also
+    # validate the source snapshots in docs/notes/data/. Commits that only touch other docs,
+    # workflows or agent files skip them; CI still runs everything on the PR.
+    typecheck:
+      glob: &app "{client/**,server/**,docs/notes/data/**,Makefile,package.json,package-lock.json,docker-compose.dev.yml,scripts/ensure-*.sh}"
+      run: make typecheck
+    test:
+      glob: *app
+      run: make test
+    # The scripts' own node:test suites, which CI runs in db-migrations.yml and ci.yml
+    test-scripts:
+      glob: "scripts/**"
+      run: node --test scripts/*.test.mjs
+    test-contribute-scripts:
+      glob: ".agents/skills/contribute/scripts/**"
+      run: node --test .agents/skills/contribute/scripts/*.test.mjs
+
+pre-push:
+  piped: true # stop at the first failure, in order
+  jobs:
+    - name: no-push-to-main
+      use_stdin: true
+      run: |
+        if grep -q ' refs/heads/main '; then
+          echo "main is protected: push a branch and open a PR (gh pr create --fill)."
+          exit 1
+        fi
+    - name: agent-branches-leave-github-alone
+      # docs/agents/contributing.md: a workflow pushed on any branch already runs, so an
+      # agent/ branch that changes .github/ is stopped before it reaches GitHub.
+      use_stdin: true
+      run: node scripts/check-agent-pr.mjs --pre-push
+    - name: e2e
+      # The E2E stack (docker-compose.e2e.yml) must be up; `make e2e-up` is idempotent.
+      # E2E_BUILD tests the production build, as CI does (see client/playwright.config.ts).
+      # Skipped when the branch changes nothing the stack loads (scripts/e2e-scope.mjs);
+      # anything but "skip" from it runs the suite. E2E_FORCE=1 git push always runs it.
+      use_stdin: true
+      run: |
+        scope=$(node scripts/e2e-scope.mjs)
+        case "$scope" in
+          skip*) echo "E2E $scope" ;;
+          # One hold of the E2E lock across both: another worktree's `make e2e-up` cannot
+          # recreate the stack between them or under the running suite
+          *) bash scripts/e2e-lock.sh sh -c 'make e2e-up && E2E_BUILD=1 make e2e' ;;
+        esac

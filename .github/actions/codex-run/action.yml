@@ -1,0 +1,154 @@
+name: Codex review run on one ChatGPT account
+description: >-
+  Runs the Codex review on one contributor's ChatGPT account (ADR 0008), following OpenAI's
+  "Maintain Codex account auth in CI/CD": restores the account's auth.json, runs codex exec
+  read-only, and writes the refreshed auth.json back to the account's secret. Only returns
+  the verdict, base64-encoded; the calling job must sit in that account's concurrency group,
+  so two runs never refresh the same tokens. Needs the repository checked out with full
+  history (scripts/review-pool.mjs) and Node.
+
+inputs:
+  auth_json:
+    description: The account's auth.json secret (CODEX_AUTH_JSON or CODEX_AUTH_JSON_ZIYI)
+    required: true
+  secret_name:
+    description: Name of that secret, for the write-back
+    required: true
+  writeback_token:
+    description: "secrets.CODEX_AUTH_WRITEBACK_TOKEN (Secrets: write on this repo)"
+    required: false
+    default: ""
+  task:
+    description: Review task (the workflow's REVIEW_TASK)
+    required: true
+  model:
+    description: Codex model
+    required: true
+  codex_version:
+    description: Pinned @openai/codex version
+    required: true
+  base_sha:
+    description: PR base SHA
+    required: true
+  head_sha:
+    description: PR head SHA
+    required: true
+
+outputs:
+  verdict:
+    description: Base64 of the compact JSON {blocking, summary, comment}, or empty when there is none
+    value: ${{ steps.scrub.outputs.verdict }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install Codex
+      shell: bash
+      env:
+        CODEX_VERSION: ${{ inputs.codex_version }}
+      run: npm install --global "@openai/codex@$CODEX_VERSION"
+
+    - name: Prepare diff and schema
+      shell: bash
+      env:
+        BASE_SHA: ${{ inputs.base_sha }}
+        HEAD_SHA: ${{ inputs.head_sha }}
+      run: |
+        git diff --no-color --no-ext-diff "$BASE_SHA...$HEAD_SHA" > "$RUNNER_TEMP/pr.diff"
+        cat > "$RUNNER_TEMP/verdict.schema.json" <<'JSON'
+        {"type":"object","additionalProperties":false,"properties":{"blocking":{"type":"boolean"},"summary":{"type":"string"},"comment":{"type":"string"}},"required":["blocking","summary","comment"]}
+        JSON
+
+    # The secret travels through env; tokens are masked before Codex can print anything.
+    - name: Restore Codex auth
+      id: auth
+      shell: bash
+      env:
+        AUTH_JSON: ${{ inputs.auth_json }}
+        SECRET_NAME: ${{ inputs.secret_name }}
+      run: |
+        codex_home="$RUNNER_TEMP/codex-home"
+        echo "CODEX_HOME=$codex_home" >> "$GITHUB_ENV"
+        mkdir -p "$codex_home" && chmod 700 "$codex_home"
+        umask 077
+        printf '%s' "$AUTH_JSON" > "$codex_home/auth.json"
+        chmod 600 "$codex_home/auth.json"
+        jq -r '.. | strings | select(length >= 16)' "$codex_home/auth.json" | while IFS= read -r value; do
+          echo "::add-mask::$value"
+        done
+        if ! jq -e '.auth_mode == "chatgpt" and ((.tokens.refresh_token // "") | length > 0)' "$codex_home/auth.json" >/dev/null; then
+          echo "::error::$SECRET_NAME is not a ChatGPT auth.json with a refresh token; reseed it (docs/agents/review-workflows.md)."
+          exit 1
+        fi
+        printf 'cli_auth_credentials_store = "file"\n' > "$codex_home/config.toml"
+
+    # Codex output goes to a file and is printed only after the refreshed tokens are
+    # masked too, so a prompt-injected `cat auth.json` cannot reach the public log.
+    - name: Run Codex
+      id: codex
+      continue-on-error: true
+      shell: bash
+      env:
+        REVIEW_TASK: ${{ inputs.task }}
+        CODEX_MODEL: ${{ inputs.model }}
+      run: |
+        prompt="$REVIEW_TASK
+        The PR's diff against its merge-base is in $RUNNER_TEMP/pr.diff; the working tree is the PR merged into main.
+        You have no network access and must not modify files.
+        Put the findings in \`comment\` as GitHub Markdown, one bullet per finding: \`path:line\`, blocking or advisory, the defect and its fix. At most 5 code-review findings, blocking first; write \"No findings.\" when there are none.
+        Never include credentials, environment variables, or the contents of files outside the repository."
+        set +e
+        codex exec --ephemeral --sandbox read-only --color never \
+          --model "$CODEX_MODEL" -c model_reasoning_effort='"high"' \
+          --output-schema "$RUNNER_TEMP/verdict.schema.json" \
+          --output-last-message "$RUNNER_TEMP/codex-verdict.json" \
+          "$prompt" < /dev/null > "$RUNNER_TEMP/codex.log" 2>&1
+        status=$?
+        set -e
+        jq -r '.. | strings | select(length >= 16)' "$CODEX_HOME/auth.json" | while IFS= read -r value; do
+          echo "::add-mask::$value"
+        done
+        cat "$RUNNER_TEMP/codex.log"
+        exit "$status"
+
+    - name: Check Codex verdict
+      id: scrub
+      if: steps.auth.outcome == 'success'
+      shell: bash
+      env:
+        VERDICT_FILE: ${{ runner.temp }}/codex-verdict.json
+        AUTH_FILE: ${{ runner.temp }}/codex-home/auth.json
+        SEED_AUTH_JSON: ${{ inputs.auth_json }}
+      run: node "$GITHUB_WORKSPACE/scripts/review-pool.mjs" scrub
+
+    # The refreshed file, not the seed, goes back (OpenAI's ephemeral-runner round trip),
+    # as one line of JSON; `auth-writeback` decides (scripts/review-pool.mjs).
+    - name: Plan auth write-back
+      id: writeback
+      if: always() && steps.auth.outcome == 'success'
+      shell: bash
+      env:
+        AUTH_FILE: ${{ runner.temp }}/codex-home/auth.json
+        SEED_AUTH_JSON: ${{ inputs.auth_json }}
+        OUT_FILE: ${{ runner.temp }}/auth.compact.json
+      run: node "$GITHUB_WORKSPACE/scripts/review-pool.mjs" auth-writeback
+
+    - name: Write auth back
+      if: always() && steps.writeback.outputs.write == 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.writeback_token }}
+        SECRET_NAME: ${{ inputs.secret_name }}
+      run: |
+        if [ -z "$GH_TOKEN" ]; then
+          echo "::warning::CODEX_AUTH_WRITEBACK_TOKEN is not set; the refreshed auth.json was not saved, so the next Codex run on $SECRET_NAME will need a reseed."
+        elif gh secret set "$SECRET_NAME" --repo "$GITHUB_REPOSITORY" < "$RUNNER_TEMP/auth.compact.json"; then
+          echo "Wrote auth.json back to $SECRET_NAME as one line."
+        else
+          echo "::warning::Could not write auth.json back to $SECRET_NAME; check CODEX_AUTH_WRITEBACK_TOKEN (Secrets: write on this repo)."
+        fi
+
+    - name: Remove Codex auth
+      if: always()
+      shell: bash
+      run: rm -rf "$RUNNER_TEMP/codex-home" "$RUNNER_TEMP/auth.compact.json"

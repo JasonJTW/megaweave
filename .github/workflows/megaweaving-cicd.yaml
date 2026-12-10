@@ -34,6 +34,79 @@ jobs:
               - '.github/workflows/megaweaving-cicd.yaml'
 
   # ─────────────────────────────────────────────────────────
+  # 1b. Quality Gate（GitHub Cloud Runner — typecheck / lint / test 失敗就不 build、不 deploy）
+  # ─────────────────────────────────────────────────────────
+  test-server:
+    name: Test Backend (typecheck, lint, jest)
+    needs: detect-changes
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      needs.detect-changes.outputs.server-changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+        working-directory: server
+
+      - name: Typecheck
+        run: npm run typecheck
+        working-directory: server
+
+      - name: Lint
+        run: npm run lint
+        working-directory: server
+
+      - name: Unit tests
+        run: npm test
+        working-directory: server
+
+  test-client:
+    name: Test Frontend (typecheck, lint, unit tests)
+    needs: detect-changes
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      needs.detect-changes.outputs.client-changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+        working-directory: client
+
+      - name: Typecheck
+        run: npm run typecheck
+        working-directory: client
+
+      - name: Lint
+        run: npm run lint
+        working-directory: client
+
+      - name: Unit tests
+        run: npm test
+        working-directory: client
+
+  # ─────────────────────────────────────────────────────────
   # 2. EC2 Pre-Deploy Cleanup（與 Build 平行執行，節省總時間）
   # ─────────────────────────────────────────────────────────
   pre-deploy-cleanup:
@@ -90,7 +163,7 @@ jobs:
   # ─────────────────────────────────────────────────────────
   build-backend:
     name: Build & Push Backend Image
-    needs: detect-changes
+    needs: [detect-changes, test-server]
     if: >
       github.event_name == 'workflow_dispatch' ||
       needs.detect-changes.outputs.server-changed == 'true'
@@ -118,7 +191,9 @@ jobs:
           context: ./server
           dockerfile: ./server/Dockerfile
           push: true
-          tags: ghcr.io/jasonjtw/megaweaving-backend:latest
+          tags: |
+            ghcr.io/jasonjtw/megaweaving-backend:latest
+            ghcr.io/jasonjtw/megaweaving-backend:${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=min
 
@@ -127,11 +202,14 @@ jobs:
   # ─────────────────────────────────────────────────────────
   build-frontend:
     name: Build & Push Frontend Image
-    needs: detect-changes
+    needs: [detect-changes, test-client]
     if: >
       github.event_name == 'workflow_dispatch' ||
       needs.detect-changes.outputs.client-changed == 'true'
     runs-on: ubuntu-latest
+    # Production secrets live in the `production` environment, readable only from main
+    # (docs/deployment.md, Secrets); a workflow on another branch never sees them.
+    environment: production
     permissions:
       contents: read
       packages: write
@@ -159,7 +237,9 @@ jobs:
           context: ./client
           dockerfile: ./client/Dockerfile
           push: true
-          tags: ghcr.io/jasonjtw/megaweaving-frontend:latest
+          tags: |
+            ghcr.io/jasonjtw/megaweaving-frontend:latest
+            ghcr.io/jasonjtw/megaweaving-frontend:${{ github.sha }}
           secrets: |
             sentry_auth_token=${{ secrets.SENTRY_AUTH_TOKEN }}
           cache-from: type=gha
@@ -175,6 +255,11 @@ jobs:
     needs: [detect-changes, pre-deploy-cleanup, build-backend]
     if: needs.build-backend.result == 'success'
     runs-on: self-hosted
+    environment: production
+    # Never two backend deploys (and so two migration runs) at once; never cancel one midway
+    concurrency:
+      group: deploy-server
+      cancel-in-progress: false
     permissions:
       contents: read
       packages: read
@@ -222,6 +307,23 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # ADR 0009: back up, then apply pending server/db/migrations before the new code starts.
+      # Off until the maintainer has run the baseline (docs/deployment.md "Turning on
+      # automatic migrations") and set the repository variable AUTO_MIGRATE=true.
+      # A failure here stops the job before `docker compose up`: the old containers keep running.
+      - name: Database migrations disabled
+        if: vars.AUTO_MIGRATE != 'true'
+        run: echo "::notice title=Migrations skipped::AUTO_MIGRATE is not 'true'; this deploy applies no migration. Apply new server/db/migrations by hand (docs/deployment.md)."
+
+      - name: Back up and migrate the database
+        if: vars.AUTO_MIGRATE == 'true'
+        timeout-minutes: 30
+        env:
+          # docker compose interpolates the whole file, Redis services included
+          REDIS_PASSWORD: ${{ secrets.REDIS_PASSWORD }}
+          BACKUP_S3_URI: ${{ vars.BACKUP_S3_URI }}
+        run: bash scripts/deploy-migrate.sh
+
       - name: Pull and deploy backend containers (API & Worker)
         env:
           REDIS_PASSWORD: ${{ secrets.REDIS_PASSWORD }}
@@ -261,6 +363,7 @@ jobs:
     needs: [detect-changes, pre-deploy-cleanup, build-frontend]
     if: needs.build-frontend.result == 'success'
     runs-on: self-hosted
+    environment: production
     permissions:
       contents: read
       packages: read

@@ -1,0 +1,273 @@
+name: Codex Review
+
+# Reviews against docs/agents/code-review.md and docs/agents/security-review.md with Codex,
+# signed in as one of two contributors' ChatGPT accounts (ADR 0008, docs/agents/review-workflows.md):
+# cyrus (CODEX_AUTH_JSON, concurrency group `codex-auth`) and ziyi (CODEX_AUTH_JSON_ZIYI,
+# `codex-auth-ziyi`). Odd PRs start on cyrus, even PRs on ziyi. Auth follows OpenAI's
+# "Maintain Codex account auth in CI/CD": the account's auth.json is restored to
+# $CODEX_HOME/auth.json, Codex refreshes it, and the refreshed file is written back to its
+# secret with CODEX_AUTH_WRITEBACK_TOKEN. Each account's group keeps one run on its auth at
+# a time, so refresh tokens never race.
+#
+#   neither auth secret set              -> notice, pass, no stand-in (saves the Claude quota)
+#   first account fails / no verdict     -> the other account runs once
+#   both fail / no verdict (or only one) -> the Claude token pool stands in with the same task
+#
+# No workflow-level `paths` filter, so this can be a required status check. Logic lives in
+# scripts/review-pool.mjs.
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review, reopened]
+
+# Never cancel a run mid-way: it may hold a freshly refreshed auth.json not yet written back.
+concurrency:
+  group: codex-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+permissions: {}
+
+env:
+  # Bump when REVIEW_TASK or the Codex/Claude instructions below change, so cached verdicts expire.
+  PROMPT_VERSION: "1"
+  # TODO: switch to gpt-6.2-astra (the docs' strongest model, released 2026-11-17) once a
+  # @openai/codex release that supports it is at least 14 days old.
+  CODEX_MODEL: gpt-6.1-sol
+  CODEX_VERSION: 0.166.0
+  REVIEW_TASK: |
+    REPO: ${{ github.repository }}
+    PR NUMBER: ${{ github.event.pull_request.number }}
+
+    Review this PR against both docs/agents/code-review.md and docs/agents/security-review.md; read both first (code-review.md also applies sections of AGENTS.md).
+    Check every changed line against every code-review standard and every security checklist item.
+    Return blocking=true when any finding is blocking as defined in either file, with a one-line summary of the blocking findings; otherwise blocking=false with a one-line summary.
+
+jobs:
+  plan:
+    name: Codex Review (plan)
+    # Fork PRs never receive secrets.
+    if: >-
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      relevant: ${{ steps.plan.outputs.relevant }}
+      cache_key: ${{ steps.plan.outputs.cache_key }}
+      cache_hit: ${{ steps.cache.outputs.cache-hit }}
+      primary: ${{ steps.plan.outputs.primary }}
+      fallback: ${{ steps.plan.outputs.fallback }}
+      codex_primary: ${{ steps.plan.outputs.codex_primary }}
+      codex_fallback: ${{ steps.plan.outputs.codex_fallback }}
+      workflow_changed: ${{ steps.plan.outputs.workflow_changed }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Plan review
+        id: plan
+        env:
+          KIND: codex
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HAS_MAINTAINER_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+          HAS_ZIYI_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_ZIYI != '' }}
+          HAS_CODEX_CYRUS: ${{ secrets.CODEX_AUTH_JSON != '' }}
+          HAS_CODEX_ZIYI: ${{ secrets.CODEX_AUTH_JSON_ZIYI != '' }}
+          WORKFLOW_FILE: .github/workflows/codex-review.yml
+        run: node scripts/review-pool.mjs plan
+
+      - name: Look up cached verdict
+        id: cache
+        if: steps.plan.outputs.relevant == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .review-verdict
+          key: ${{ steps.plan.outputs.cache_key }}
+          lookup-only: true
+
+  # The first account by PR parity; the action holds the steps (.github/actions/codex-run).
+  # Each account has its own concurrency group, so two runs never refresh one account's
+  # tokens; a run displaced from a group's queue is cancelled and the other account (or,
+  # failing that, the Claude stand-in) takes over.
+  codex:
+    name: Codex run
+    needs: plan
+    if: >-
+      needs.plan.outputs.relevant == 'true' &&
+      needs.plan.outputs.cache_hit != 'true' &&
+      needs.plan.outputs.codex_primary != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: ${{ needs.plan.outputs.codex_primary == 'ziyi' && 'codex-auth-ziyi' || 'codex-auth' }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    outputs:
+      verdict: ${{ steps.run.outputs.verdict }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+
+      - name: Codex run (${{ needs.plan.outputs.codex_primary }})
+        id: run
+        uses: ./.github/actions/codex-run
+        with:
+          auth_json: ${{ needs.plan.outputs.codex_primary == 'ziyi' && secrets.CODEX_AUTH_JSON_ZIYI || secrets.CODEX_AUTH_JSON }}
+          secret_name: ${{ needs.plan.outputs.codex_primary == 'ziyi' && 'CODEX_AUTH_JSON_ZIYI' || 'CODEX_AUTH_JSON' }}
+          writeback_token: ${{ secrets.CODEX_AUTH_WRITEBACK_TOKEN }}
+          task: ${{ env.REVIEW_TASK }}
+          model: ${{ env.CODEX_MODEL }}
+          codex_version: ${{ env.CODEX_VERSION }}
+          base_sha: ${{ github.event.pull_request.base.sha }}
+          head_sha: ${{ github.event.pull_request.head.sha }}
+
+  # The other account, once, when the first run failed, was cancelled or returned no verdict.
+  codex-retry:
+    name: Codex run (other account)
+    needs: [plan, codex]
+    if: >-
+      always() &&
+      needs.plan.result == 'success' &&
+      needs.codex.result != 'skipped' &&
+      needs.codex.outputs.verdict == '' &&
+      needs.plan.outputs.codex_fallback != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: ${{ needs.plan.outputs.codex_fallback == 'ziyi' && 'codex-auth-ziyi' || 'codex-auth' }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    outputs:
+      verdict: ${{ steps.run.outputs.verdict }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+
+      - name: Codex run (${{ needs.plan.outputs.codex_fallback }})
+        id: run
+        uses: ./.github/actions/codex-run
+        with:
+          auth_json: ${{ needs.plan.outputs.codex_fallback == 'ziyi' && secrets.CODEX_AUTH_JSON_ZIYI || secrets.CODEX_AUTH_JSON }}
+          secret_name: ${{ needs.plan.outputs.codex_fallback == 'ziyi' && 'CODEX_AUTH_JSON_ZIYI' || 'CODEX_AUTH_JSON' }}
+          writeback_token: ${{ secrets.CODEX_AUTH_WRITEBACK_TOKEN }}
+          task: ${{ env.REVIEW_TASK }}
+          model: ${{ env.CODEX_MODEL }}
+          codex_version: ${{ env.CODEX_VERSION }}
+          base_sha: ${{ github.event.pull_request.base.sha }}
+          head_sha: ${{ github.event.pull_request.head.sha }}
+
+  review:
+    name: Codex Review
+    needs: [plan, codex, codex-retry]
+    # always(): runs when a Codex run failed, was skipped or was cancelled in an auth queue.
+    if: >-
+      always() &&
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: write # sticky Codex comment; Claude stand-in while this file differs from main
+      issues: read
+      id-token: write # Claude stand-in
+    steps:
+      - name: Require plan
+        if: needs.plan.result != 'success'
+        run: |
+          echo "::error::The plan job did not succeed; see its log."
+          exit 1
+
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Decide
+        id: mode
+        env:
+          RELEVANT: ${{ needs.plan.outputs.relevant }}
+          CACHE_HIT: ${{ needs.plan.outputs.cache_hit }}
+          CODEX_PRIMARY: ${{ needs.plan.outputs.codex_primary }}
+          CODEX_FALLBACK: ${{ needs.plan.outputs.codex_fallback }}
+          CODEX_VERDICT: ${{ needs.codex.outputs.verdict }}
+          CODEX_RESULT: ${{ needs.codex.result }}
+          RETRY_VERDICT: ${{ needs.codex-retry.outputs.verdict }}
+          RETRY_RESULT: ${{ needs.codex-retry.result }}
+        run: node scripts/review-pool.mjs codex-mode
+
+      - name: Post Codex findings
+        if: steps.mode.outputs.mode == 'codex'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          VERDICT: ${{ steps.mode.outputs.verdict }}
+        run: |
+          marker='<!-- codex-review -->'
+          jq -r --arg marker "$marker" \
+            '$marker + "\n### Codex Review\n\n" + .comment + "\n\n**" + (if .blocking then "Blocking" else "Not blocking" end) + ":** " + .summary' \
+            <<<"$VERDICT" > "$RUNNER_TEMP/comment.md"
+          id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | head -n1)
+          if [ -n "$id" ]; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F "body=@$RUNNER_TEMP/comment.md" >/dev/null
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F "body=@$RUNNER_TEMP/comment.md" >/dev/null
+          fi
+
+      - name: Claude stand-in
+        id: standin
+        if: steps.mode.outputs.mode == 'stand-in'
+        uses: ./.github/actions/claude-review
+        with:
+          label: Codex Review (Claude stand-in)
+          primary: ${{ needs.plan.outputs.primary }}
+          fallback: ${{ needs.plan.outputs.fallback }}
+          maintainer_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          ziyi_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_ZIYI }}
+          github_token: ${{ needs.plan.outputs.workflow_changed == 'true' && github.token || '' }}
+          prompt: |
+            ${{ env.REVIEW_TASK }}
+            You are standing in for the Codex review.
+            Batch tool calls: read every file you need in one turn, then post all inline comments in one turn.
+            Done when each finding is posted as an inline comment.
+
+      - name: Enforce verdict
+        id: enforce
+        if: contains(fromJSON('["codex","stand-in","cached"]'), steps.mode.outputs.mode)
+        env:
+          LABEL: Codex Review
+          VERDICT: ${{ steps.mode.outputs.mode == 'codex' && steps.mode.outputs.verdict || steps.standin.outputs.verdict }}
+          CACHE_HIT: ${{ steps.mode.outputs.mode == 'cached' }}
+        run: node scripts/review-pool.mjs enforce
+
+      - name: Cache verdict
+        if: steps.enforce.outputs.cacheable == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .review-verdict
+          key: ${{ needs.plan.outputs.cache_key }}

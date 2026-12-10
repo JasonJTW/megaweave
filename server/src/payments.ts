@@ -1,14 +1,13 @@
-import { Router, Request, Response, RequestHandler } from "express";
+import { Router, Request, Response, RequestHandler, NextFunction } from "express";
 import { z } from "zod";
 import { PaymentService } from "./services/payment/paymentService";
+import { createPaymentService } from "./services/payment/defaultPaymentService";
 import { requireAuth, AuthenticatedRequest } from "./middleware/auth";
 import dbPool from "./utils/db";
-import { requireEnv } from "./utils/env";
-import { ECPayAioProvider } from "./services/payment/ecpay/ECPayAioProvider";
-import * as lalamoveService from "./services/lalamove";
 import { RowDataPacket } from "mysql2/promise";
 
 import { locationService } from "./services/locationService";
+import { HttpError } from "./utils/httpError";
 
 // 地點可以用已存在的 ID（後端 locations 表），或在結帳時即時傳入地址物件（後端自動建立）
 const LocationByIdSchema = z.object({ locationId: z.number().int().positive() });
@@ -80,23 +79,7 @@ export function createPaymentRouter(options?: PaymentRouterOptions): Router {
   const router = Router();
 
   // 預設金流服務實例化 (若未傳入 mock)
-  // hashKey/hashIV 是驗證綠界回調真偽的唯一憑據，絕不可有預設值：
-  // 退回綠界公開的測試金鑰會讓任何人都能偽造「付款成功」回調。
-  const paymentService =
-    options?.paymentService ||
-    new PaymentService({
-      dbPool,
-      provider: new ECPayAioProvider({
-        merchantId: requireEnv("ECPAY_MERCHANT_ID", "payments"),
-        hashKey: requireEnv("ECPAY_HASH_KEY", "payments"),
-        hashIV: requireEnv("ECPAY_HASH_IV", "payments"),
-        host: requireEnv("ECPAY_HOST", "payments"),
-        returnUrl: process.env.ECPAY_RETURN_URL,
-        clientBackUrl: process.env.ECPAY_CLIENT_BACK_URL,
-        orderResultUrl: process.env.ECPAY_ORDER_RESULT_URL,
-      }),
-      lalamoveService,
-    });
+  const paymentService = options?.paymentService || createPaymentService();
 
   const auth = options?.authMiddleware || (requireAuth as unknown as RequestHandler);
 
@@ -104,19 +87,17 @@ export function createPaymentRouter(options?: PaymentRouterOptions): Router {
    * POST /api/payments/checkout
    * 建立結帳訂單並回傳綠界自動跳轉 Form
    */
-  router.post("/checkout", auth, async (req: Request, res: Response): Promise<void> => {
+  router.post("/checkout", auth, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const parsed = CheckoutSchema.safeParse(req.body);
       if (!parsed.success) {
-        res.status(400).json({ error: "Validation failed", details: parsed.error.format() });
-        return;
+        return next(parsed.error);
       }
 
       const authReq = req as unknown as AuthenticatedRequest;
       const userId = authReq.user?.userId;
       if (!userId) {
-        res.status(401).json({ error: "Unauthorized" });
-        return;
+        return next(new HttpError(401, "UNAUTHENTICATED", "Unauthorized"));
       }
 
       // 解析取件/送達地點 → 取得 locationId（必要時自動建立）
@@ -148,8 +129,7 @@ export function createPaymentRouter(options?: PaymentRouterOptions): Router {
         session,
       });
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "結帳建立失敗";
-      res.status(400).json({ success: false, error: message });
+      return next(err);
     }
   });
 
@@ -157,19 +137,17 @@ export function createPaymentRouter(options?: PaymentRouterOptions): Router {
    * GET /api/payments/status/:merchantTradeNo
    * 查詢資料庫真實付款與外送派單狀態（防止前端竄改，並取得 lalamoveOrderId）
    */
-  router.get("/status/:merchantTradeNo", auth, async (req: Request, res: Response): Promise<void> => {
+  router.get("/status/:merchantTradeNo", auth, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const authReq = req as unknown as AuthenticatedRequest;
       const userId = authReq.user?.userId;
       if (!userId) {
-        res.status(401).json({ error: "Unauthorized" });
-        return;
+        return next(new HttpError(401, "UNAUTHENTICATED", "Unauthorized"));
       }
 
       const merchantTradeNo = req.params.merchantTradeNo;
       if (!merchantTradeNo) {
-        res.status(400).json({ error: "merchantTradeNo is required" });
-        return;
+        return next(new HttpError(400, "INVALID_REQUEST", "merchantTradeNo is required"));
       }
 
       const [rows] = await dbPool.query<RowDataPacket[]>(
@@ -190,8 +168,7 @@ export function createPaymentRouter(options?: PaymentRouterOptions): Router {
       );
 
       if (!rows || rows.length === 0) {
-        res.status(404).json({ error: "Payment record not found" });
-        return;
+        return next(new HttpError(404, "PAYMENT_NOT_FOUND", "Payment record not found"));
       }
 
       const record = rows[0];
@@ -200,12 +177,17 @@ export function createPaymentRouter(options?: PaymentRouterOptions): Router {
         isPaid: record.payment_status === "PAID",
         paymentStatus: record.payment_status,
         deliveryStatus: record.delivery_status,
+        outcome: derivePaymentOutcome(
+          record.payment_status,
+          record.delivery_status,
+          record.lalamove_order_id
+        ),
+        amount: Number(record.amount),
         lalamoveOrderId: record.lalamove_order_id || null,
         rtnMsg: record.rtn_msg,
       });
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "查詢失敗";
-      res.status(500).json({ success: false, error: message });
+      return next(err);
     }
   });
 
@@ -216,7 +198,7 @@ export function createPaymentRouter(options?: PaymentRouterOptions): Router {
    */
   router.post("/ecpay/order-result", (req: Request, res: Response): void => {
     const payload = req.body as Record<string, string>;
-    const rtnCode = payload.RtnCode || "1";
+    const rtnCode = payload.RtnCode || "0";
     const rtnMsg = encodeURIComponent(payload.RtnMsg || "");
     const merchantTradeNo = encodeURIComponent(payload.MerchantTradeNo || "");
     const clientHost =
@@ -233,17 +215,25 @@ export function createPaymentRouter(options?: PaymentRouterOptions): Router {
   /**
    * POST /api/payments/ecpay/callback
    * 綠界 Server-to-Server 背景 Webhook (ReturnURL)
-   * ⚠️ 綠界硬性規定：無論如何必須在 HTTP 200 回應純文字 "1|OK"，避免綠界無限重試
+   * 只有處理成功（PROCESSED）或已處理過（IGNORED）才回 "1|OK"；
+   * 處理中丟錯（例如 DB 斷線導致交易 rollback）回 500，讓綠界稍後重送（當天最多 4 次）。
+   * 閘門是冪等的，重送多少次都安全。
    */
   router.post("/ecpay/callback", async (req: Request, res: Response): Promise<void> => {
+    const payload = req.body as Record<string, string>;
     try {
-      const payload = req.body as Record<string, string>;
-      await paymentService.handlePaymentCallback(payload);
-    } catch (err) {
-      console.error("Error processing ECPay callback:", err);
-    } finally {
-      // 確保回應 1|OK
+      const result = await paymentService.handlePaymentCallback(payload);
+      console.log(
+        `[ECPay Callback] ${payload.MerchantTradeNo}: ${result.status} - ${result.message}`
+      );
+      if (result.status === "FAILED") {
+        res.status(400).send(`0|${result.message}`);
+        return;
+      }
       res.status(200).send("1|OK");
+    } catch (err) {
+      console.error(`Error processing ECPay callback ${payload?.MerchantTradeNo}:`, err);
+      res.status(500).send("0|Internal Error");
     }
   });
 
@@ -251,3 +241,28 @@ export function createPaymentRouter(options?: PaymentRouterOptions): Router {
 }
 
 export default createPaymentRouter();
+
+/** 結果頁要呈現給使用者的狀態（由付款 + 外送單狀態推導，前端不自行判斷） */
+export type PaymentOutcome =
+  | "AWAITING_PAYMENT" // 尚未收到綠界付款結果
+  | "PAYMENT_FAILED" // 付款失敗 / 已取消
+  | "PLACING" // 已付款，正在向 Lalamove 叫車（含結果不明的等待期）
+  | "DISPATCHED" // 已建立 Lalamove 訂單
+  | "REFUNDING" // 叫車失敗 / 訂單逾期，退款處理中
+  | "REFUNDED"; // 已退款
+
+export function derivePaymentOutcome(
+  paymentStatus: string,
+  deliveryStatus: string | null,
+  lalamoveOrderId: string | null
+): PaymentOutcome {
+  if (paymentStatus === "REFUNDED" || paymentStatus === "PARTIAL_REFUNDED") return "REFUNDED";
+  if (paymentStatus === "PAID") {
+    // 外送單已終止（含已取消的孤兒 Lalamove 單）優先於 lalamove_order_id 判斷
+    if (deliveryStatus === "FAILED" || deliveryStatus === "EXPIRED") return "REFUNDING";
+    if (lalamoveOrderId) return "DISPATCHED";
+    return "PLACING";
+  }
+  if (paymentStatus === "PENDING") return "AWAITING_PAYMENT";
+  return "PAYMENT_FAILED";
+}

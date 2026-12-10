@@ -2,7 +2,9 @@
 
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { io, Socket } from "socket.io-client";
+import { useSWRConfig } from "swr";
 import { useUser } from "./UserContext";
+import { invalidateWeave } from "@/lib/weave";
 
 const hostName = process.env.NEXT_PUBLIC_HOSTNAME;
 
@@ -30,6 +32,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({
   const userId = user?.userId;
   const [socket, setSocket] = useState<Socket | null>(null);
   const [isConnected, setIsConnected] = useState(false);
+  const { mutate } = useSWRConfig();
 
   useEffect(() => {
     // Only connect if we have a user and aren't loading
@@ -43,14 +46,13 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({
     console.log("🔌 Initializing socket for user:", userId);
 
     const socketInstance = io(hostName || "", {
+      // Server 在 handshake 時讀 session cookie 驗證身分並自動加入個人 room
       withCredentials: true,
-      // Optional: add query params if needed for auth on connection
     });
 
     socketInstance.on("connect", () => {
       console.log("✅ Connected to Socket Server, ID:", socketInstance.id);
       setIsConnected(true);
-      socketInstance.emit("join_room", userId.toString());
     });
 
     socketInstance.on("disconnect", () => {
@@ -62,6 +64,12 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({
       setIsConnected(false);
     });
 
+    //* Weave 改變（任何一方的操作或系統婉拒）：全站只有這一個 listener，
+    //* 讓單筆、我的頁面與 Weave 清單重抓（lib/weave）
+    socketInstance.on("weave_status_updated", (data: { weaveId: number }) => {
+      void invalidateWeave(mutate, data.weaveId);
+    });
+
     setSocket(socketInstance);
 
     return () => {
@@ -69,7 +77,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({
       setSocket(null);
       setIsConnected(false);
     };
-  }, [userId, loading]);
+  }, [userId, loading, mutate]);
 
   return (
     <SocketContext.Provider value={{ socket, isConnected }}>

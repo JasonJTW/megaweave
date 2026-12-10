@@ -1,7 +1,6 @@
 import dotenv from "dotenv";
+import { api } from "@/lib/api";
 dotenv.config();
-
-const hostName = process.env.NEXT_PUBLIC_HOSTNAME;
 
 export interface Experience {
   position: string;
@@ -73,20 +72,8 @@ export function memberToFormValues(member: TeamMember) {
 
 export async function getTeamMembers() {
   try {
-    const response = await fetch(`${hostName}/api/member/all`, {
-      cache: "no-store",
-      method: "GET",
-      credentials: "include",
-      headers: {
-        "Content-Type": "application/json",
-      },
-    });
-    if (!response.ok) {
-      const error = await response.json();
-      throw new Error(error.errorMessage || "Failed to fetch team members");
-    }
-    const data = await response.json();
-    return (data as TeamMember[]).map(normalizeTeamMember);
+    const data = await api<TeamMember[]>("/api/member/all");
+    return data.map(normalizeTeamMember);
   } catch (error) {
     console.error("Error fetching team members:", error);
     return [];

@@ -3,10 +3,7 @@
 import dotenv from "dotenv";
 dotenv.config();
 
-import express from "express";
-import cookieParser from "cookie-parser";
-import apiRoutes from "./api";
-import cors from "cors";
+import { assertEnvAtBoot } from "./utils/env";
 import https from "https";
 import http from "http";
 import path from "path";
@@ -16,77 +13,37 @@ import fs from "fs";
 // detect aborted requests. With concurrent traffic the default limit of 10
 // listeners is quickly exceeded. Raise it here before any middleware is wired.
 http.ServerResponse.prototype.setMaxListeners(50);
-import { connectRedis, disconnectRedis, getCacheRedisClient } from "./utils/redis";
-import { closeDatabase } from "./utils/db";
-import { Server as SocketIOServer } from "socket.io";
-import { createAdapter } from "@socket.io/redis-adapter";
-import { startWorkers, stopWorkers } from "./queue/workers";
-import { initHotScoreCron } from "./queue/queues";
-import { ensureVectorIndexExists } from "./services/vectorIndexService";
-import { setSocketIO } from "./utils/socket";
-import { globalRateLimiter } from "./middleware/rateLimiter";
-import { getBenchmarkHealthFields, isBenchmarkTarget } from "./benchmark/targetMarker";
-import {
-  getCandidateVectorReadStats,
-  getFeedVectorCacheSizes,
-  resetFeedVectorCaches,
-} from "./services/feedService";
-
-const app = express();
-app.set("trust proxy", 1);
-const CORS_ORIGINS = process.env.CORS_ORIGINS
-  ? process.env.CORS_ORIGINS.split(",").map((origin) => origin.trim())
-  : ["https://localhost:3000"];
-const PORT = parseInt(process.env.PORT || "8443");
-const ENABLE_HTTPS = process.env.ENABLE_HTTPS === "true";
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
-app.use(cookieParser());
-app.use(
-  cors({
-    origin: CORS_ORIGINS,
-    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization"],
-    credentials: true,
-  }),
-);
-
-console.log("Cors Origins:", CORS_ORIGINS);
-// Apply the distributed rate limiting middleware to all requests.
-app.use(globalRateLimiter);
-
-app.get("/health", (_req, res) => {
-  res.json({
-    status: "OK",
-    timestamp: new Date().toISOString(),
-    ssl: ENABLE_HTTPS,
-    ...getBenchmarkHealthFields(process.env, () => {
-      const cpu = process.cpuUsage();
-      const memory = process.memoryUsage();
-      return {
-        feedCandidateVectorReads: getCandidateVectorReadStats(),
-        feedVectorCaches: getFeedVectorCacheSizes(),
-        process: {
-          cpuUserMicros: cpu.user,
-          cpuSystemMicros: cpu.system,
-          rssBytes: memory.rss,
-          heapUsedBytes: memory.heapUsed,
-        },
-      };
-    }),
-  });
-});
-
-// Benchmark 專用：清空 API 記憶體向量快取以建立 cold-cache 情境；只在帶隔離標記的 instance 掛載
-if (isBenchmarkTarget()) {
-  app.post("/benchmark/feed-caches/reset", (_req, res) => {
-    resetFeedVectorCaches();
-    res.json({ feedVectorCaches: getFeedVectorCacheSizes() });
-  });
-}
 
 async function startServer() {
+  assertEnvAtBoot("api");
   try {
+    // These modules construct configured clients and routers during import.
+    const { createApp } = await import("./app");
+    const { connectRedis, disconnectRedis, getCacheRedisClient } =
+      await import("./utils/redis");
+    const { closeDatabase } = await import("./utils/db");
+    const { Server: SocketIOServer } = await import("socket.io");
+    const { createAdapter } = await import("@socket.io/redis-adapter");
+    const { startWorkers, stopWorkers } = await import("./queue/workers");
+    const { initHotScoreCron } = await import("./queue/queues");
+    const { ensureVectorIndexExists } =
+      await import("./services/vectorIndexService");
+    const { setSocketIO } = await import("./utils/socket");
+    const { createShutdown } = await import("./utils/gracefulShutdown");
+    const { registerSocketHandlers } = await import("./socketHandlers");
+
+    const CORS_ORIGINS = process.env.CORS_ORIGINS
+      ? process.env.CORS_ORIGINS.split(",").map((origin) => origin.trim())
+      : ["https://localhost:3000"];
+    const PORT = parseInt(process.env.PORT || "8443");
+    const ENABLE_HTTPS = process.env.ENABLE_HTTPS === "true";
+
+    console.log("Cors Origins:", CORS_ORIGINS);
+    const app = createApp({
+      corsOrigins: CORS_ORIGINS,
+      enableHttps: ENABLE_HTTPS,
+    });
+
     await connectRedis();
     await ensureVectorIndexExists();
 
@@ -145,42 +102,12 @@ async function startServer() {
     //* 3.Attach Redis adapter to Socket.IO
     io.adapter(createAdapter(pubClient, subClient));
 
-    //* 4.Socket.IO connection handling
-    io.on("connection", (socket) => {
-      // console.log(`🔌 New client connected: ${socket.id}`);
-
-      //* 讓客戶端告知 User ID 並加入 Room
-      socket.on("join_room", (userId: string) => {
-        const roomName = `user_${userId}`;
-        socket.join(roomName);
-        // console.log(`👤User ${userId} joined room: ${roomName}`);
-      });
-      //* 加入特定訂單的配送即時追蹤 Room
-      socket.on("join_delivery", (orderId: string) => {
-        const roomName = `delivery_${orderId}`;
-        socket.join(roomName);
-        console.log(`📦 Socket ${socket.id} joined delivery room: ${roomName}`);
-      });
-      socket.on("leave_delivery", (orderId: string) => {
-        const roomName = `delivery_${orderId}`;
-        socket.leave(roomName);
-        console.log(`📦 Socket ${socket.id} left delivery room: ${roomName}`);
-      });
-      socket.on("disconnect", () => {
-        console.log(`❌ Client disconnected: ${socket.id}`);
-      });
-    });
+    //* 4.Socket.IO 驗證與 connection handling（handshake 讀 session，只能加入有權限的 room）
+    registerSocketHandlers(io);
     //* 5.將 io 實例存入 app，讓以後的 API Route 可以透過 req.app.get("io") 取得
+    //* app.ts 的 middleware 再把它放進 res.locals.io
     app.set("io", io);
     setSocketIO(io);
-
-    //* 6. Add middleware to inject io into res.locals for all routes
-    app.use((_req, res, next) => {
-      res.locals.io = io;
-      next();
-    });
-
-    app.use("/api", apiRoutes);
 
     //* start server
     server.listen(PORT, () => {
@@ -189,54 +116,33 @@ async function startServer() {
       );
     });
 
-    const shutdown = async (signal: string) => {
-      console.log(`\n${signal} received, shutting down gracefully...`);
+    //* 關機順序與逾時見 utils/gracefulShutdown.ts；這裡只提供要收尾的連線
+    const shutdown = createShutdown({
+      server,
+      io,
+      cleanup: async () => {
+        console.log("\n=== Starting graceful shutdown sequence ===");
 
-      //* Close Socket.IO server
-      io.close();
+        //* Step 0: Disconnect subClient for Socket.IO adapter
+        console.log(
+          "\n📍 Step 0/2: Disconnecting Socket.IO Redis subscriber...",
+        );
+        await subClient.quit();
 
-      // 1. 停止接受新請求
-      server.close(async () => {
-        console.log("✅ server closed");
-
-        // 2. 按順序關閉連接
-        try {
-          console.log("\n=== Starting graceful shutdown sequence ===");
-
-          //* Step 0: Disconnect subClient for Socket.IO adapter
-          console.log(
-            "\n📍 Step 0/2: Disconnecting Socket.IO Redis subscriber...",
-          );
-          await subClient.quit();
-
-          if (process.env.RUN_WORKERS_INLINE === "true") {
-            console.log("\n📍 Stopping inline BullMQ workers...");
-            await stopWorkers();
-          }
-
-          // Step 1: 關閉 Redis
-          console.log("\n📍 Step 1/2: Closing Redis...");
-          await disconnectRedis();
-
-          // Step 2: 關閉資料庫
-          console.log("\n📍 Step 2/2: Closing database...");
-          await closeDatabase();
-
-          console.log("\n✅ All connections closed successfully");
-          console.log("=== Server Shutdown complete ===\n");
-          process.exit(0);
-        } catch (error) {
-          console.error("\n❌ Error during server shutdown:", error);
-          process.exit(1);
+        if (process.env.RUN_WORKERS_INLINE === "true") {
+          console.log("\n📍 Stopping inline BullMQ workers...");
+          await stopWorkers();
         }
-      });
 
-      // 如果 30 秒內還沒關閉，強制退出
-      setTimeout(() => {
-        console.error("\n⚠️  Forced shutdown after 30s timeout");
-        process.exit(1);
-      }, 30000);
-    };
+        // Step 1: 關閉 Redis
+        console.log("\n📍 Step 1/2: Closing Redis...");
+        await disconnectRedis();
+
+        // Step 2: 關閉資料庫
+        console.log("\n📍 Step 2/2: Closing database...");
+        await closeDatabase();
+      },
+    });
 
     // ✅ 只在這裡監聽信號
     process.on("SIGINT", () => shutdown("SIGINT"));
@@ -247,4 +153,4 @@ async function startServer() {
   }
 }
 
-startServer();
+void startServer();

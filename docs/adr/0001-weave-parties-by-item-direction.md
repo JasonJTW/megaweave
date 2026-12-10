@@ -4,7 +4,7 @@
 
 因此 Giver 在 Wish 貼文上**不是** Post Author：小美發 Wish 徵求嬰兒床、阿明回應，物品從阿明流向小美，所以 `giver_id` 是阿明（Initiator），`receiver_id` 才是小美。Share 貼文則相反。這看起來像 bug，但是刻意的 —— 請不要「修正」它。
 
-流程角色另有一組詞：Initiator（送出 Weave 請求的一方）與 Post Author（審核的一方），這組**不會**隨貼文類型翻轉。兩組詞互相垂直，定義見 `CONTEXT.md`。
+流程角色另有一組詞：Initiator（送出 Weave 請求的一方）與 Post Author（審核的一方），這組**不會**隨貼文類型翻轉。兩組詞互相垂直，定義見 `GLOSSARY.md`。
 
 ## Considered Options
 
@@ -12,4 +12,4 @@
 
 ## Consequences
 
-Commons（地球公物）沿用同一組欄位：保管者是 Giver，借用者是 Receiver，因為借出當下物品的流向與 Share 完全相同。Commons 與 Share 的差異在於**多一段回程**，那應該用額外的狀態與歸還期限表達，而不是新增一組兩造欄位。
+Commons（地球公物）沿用同一組欄位：Custodian（上家）是 Giver，下家是 Receiver，因為交接當下物品的流向與 Share 完全相同。Commons 與 Share 的差異在於**物資會持續流轉**：Weave 完成後 Receiver 成為新的 Custodian，下一次 Weave 再由他擔任 Giver。這應該用物資本身的狀態（使用中 / 可釋出、使用期限）表達，而不是新增一組兩造欄位。物資不會回到最初的提供者手上，所以不需要「歸還」流程。

@@ -9,6 +9,9 @@
 /*!40014 SET @OLD_FOREIGN_KEY_CHECKS=@@FOREIGN_KEY_CHECKS, FOREIGN_KEY_CHECKS=0 */;
 /*!40101 SET @OLD_SQL_MODE=@@SQL_MODE, SQL_MODE='NO_AUTO_VALUE_ON_ZERO' */;
 /*!40111 SET @OLD_SQL_NOTES=@@SQL_NOTES, SQL_NOTES=0 */;
+-- posts.idx_search is an ngram index; the default stopwords would drop every bigram
+-- containing a stopword such as `a` or `i` (see migrations/20261114000001_posts_search_ngram.sql).
+SET SESSION innodb_ft_enable_stopword = OFF;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `categories` (
@@ -240,18 +243,25 @@ CREATE TABLE `conversations` (
   `id` bigint unsigned NOT NULL AUTO_INCREMENT,
   `user1_id` bigint unsigned NOT NULL,
   `user2_id` bigint unsigned NOT NULL,
+  `org_id` bigint unsigned DEFAULT NULL,
+  `org_user_id` bigint unsigned DEFAULT NULL,
+  `org_key` bigint unsigned GENERATED ALWAYS AS (ifnull(`org_id`,0)) STORED,
   `last_message_at` datetime DEFAULT CURRENT_TIMESTAMP,
   `created_at` datetime DEFAULT CURRENT_TIMESTAMP,
   `updated_at` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   `last_message_id` bigint unsigned DEFAULT NULL,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `idx_conversation_users` (`user1_id`,`user2_id`),
+  UNIQUE KEY `idx_conversation_users_org` (`user1_id`,`user2_id`,`org_key`),
+  KEY `idx_conversations_org` (`org_id`),
   KEY `idx_last_message_at` (`last_message_at`),
   KEY `fk_conv_user2` (`user2_id`),
   KEY `last_message_id` (`last_message_id`),
   CONSTRAINT `fk_conv_last_message` FOREIGN KEY (`last_message_id`) REFERENCES `messages` (`id`) ON DELETE SET NULL ON UPDATE CASCADE,
   CONSTRAINT `fk_conv_user1` FOREIGN KEY (`user1_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_conv_user2` FOREIGN KEY (`user2_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_conv_org` FOREIGN KEY (`org_id`) REFERENCES `organizations` (`id`),
+  CONSTRAINT `fk_conv_org_user` FOREIGN KEY (`org_user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `check_conv_org_user` CHECK (((`org_id` is null) = (`org_user_id` is null))),
   CONSTRAINT `check_user_order` CHECK ((`user1_id` < `user2_id`))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -277,6 +287,7 @@ CREATE TABLE `delivery_orders` (
   `user_id` int NOT NULL COMMENT '建立訂單的使用者 ID',
   `payment_id` int DEFAULT NULL COMMENT '關聯的金流交易 ID (payments.id)',
   `post_id` int DEFAULT NULL COMMENT '關聯的刊登貼文/商品 ID',
+  `weave_id` bigint unsigned DEFAULT NULL COMMENT '這張外送單服務的 Weave（兩造可查看）；NULL = 舊單無法唯一對應',
   `pickup_location_id` bigint unsigned NOT NULL COMMENT '取件地點 ID (locations.id)',
   `pickup_address_snapshot` text COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '取件地址快照文字',
   `pickup_remarks` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '取件備註 (如樓層、門禁)',
@@ -298,8 +309,10 @@ CREATE TABLE `delivery_orders` (
   `driver_phone` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '接單司機電話',
   `driver_plate_number` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '司機車牌號碼',
   `failure_reason` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '訂單失敗或取消原因說明',
+  `refund_due_at` datetime(3) DEFAULT NULL COMMENT '進入可退款狀態（FAILED / EXPIRED / CANCELLED）的時間；對帳 worker 只補退有這個標記的 CANCELLED 單。NULL 的 CANCELLED 是開始退款前的舊單，不回溯退款',
   `raw_webhook_payload` json DEFAULT NULL COMMENT 'Lalamove Webhook 最新推送之原始 Payload (JSON)',
-  `version` int NOT NULL DEFAULT '0' COMMENT '樂觀鎖版本號 (防止併發更新衝突)',
+  `status_updated_at` datetime(3) DEFAULT NULL COMMENT '最後套用之 Lalamove 狀態事件時間 (webhook data.updatedAt)；用於丟棄亂序 / 重送的舊事件',
+  `dispatch_attempted_at` datetime(3) DEFAULT NULL COMMENT '送出 Lalamove 建單請求的時間；NULL 代表從未送出（可安全重新派單），非 NULL 代表結果可能不明（只能等 webhook 認領）',
   `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP COMMENT '建立時間',
   `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新時間',
   PRIMARY KEY (`id`),
@@ -310,6 +323,7 @@ CREATE TABLE `delivery_orders` (
   KEY `dropoff_location_id` (`dropoff_location_id`),
   KEY `idx_user_status` (`user_id`,`status`),
   KEY `idx_expires_at` (`expires_at`),
+  KEY `idx_weave_id` (`weave_id`),
   CONSTRAINT `delivery_orders_ibfk_1` FOREIGN KEY (`payment_id`) REFERENCES `payments` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `delivery_orders_ibfk_2` FOREIGN KEY (`pickup_location_id`) REFERENCES `locations` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `delivery_orders_ibfk_3` FOREIGN KEY (`dropoff_location_id`) REFERENCES `locations` (`id`) ON DELETE RESTRICT
@@ -341,6 +355,7 @@ CREATE TABLE `items` (
   `post_id` bigint unsigned NOT NULL,
   `title` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   `quantity` int DEFAULT '1',
+  `reserved_quantity` int NOT NULL DEFAULT '0' COMMENT '已核准、尚未完成的交織預留的數量；可申請數量 = quantity - reserved_quantity',
   `created_at` datetime DEFAULT CURRENT_TIMESTAMP,
   `updated_at` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
@@ -428,6 +443,7 @@ CREATE TABLE `notifications` (
   `type` varchar(50) NOT NULL,
   `title` varchar(255) NOT NULL,
   `content` text NOT NULL,
+  `params` json DEFAULT NULL,
   `link` varchar(255) DEFAULT NULL,
   `is_read` tinyint(1) DEFAULT '0',
   `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
@@ -435,6 +451,185 @@ CREATE TABLE `notifications` (
   KEY `recipient_id` (`recipient_id`),
   KEY `is_read` (`is_read`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `org_handover_events` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `org_id` bigint unsigned NOT NULL,
+  `org_unit_id` bigint unsigned NOT NULL,
+  `post_id` bigint unsigned NOT NULL,
+  `weave_id` bigint unsigned DEFAULT NULL COMMENT 'NULL = 物品的經手人移轉；有值 = 這筆進行中 Weave 的 Giver 移轉',
+  `from_user_id` bigint unsigned NOT NULL COMMENT '原經手人',
+  `to_user_id` bigint unsigned NOT NULL COMMENT '新經手人（同單位窗口）',
+  `operator_user_id` bigint unsigned NOT NULL COMMENT '執行交接的 Org Admin（或 Platform Admin）',
+  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_org_handover_events_post` (`post_id`,`created_at`),
+  KEY `idx_org_handover_events_weave` (`weave_id`),
+  KEY `fk_org_handover_events_unit` (`org_id`,`org_unit_id`),
+  KEY `fk_org_handover_events_from` (`from_user_id`),
+  KEY `fk_org_handover_events_to` (`to_user_id`),
+  KEY `fk_org_handover_events_operator` (`operator_user_id`),
+  CONSTRAINT `fk_org_handover_events_unit` FOREIGN KEY (`org_id`, `org_unit_id`) REFERENCES `org_units` (`org_id`, `id`),
+  CONSTRAINT `fk_org_handover_events_post` FOREIGN KEY (`post_id`) REFERENCES `posts` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_org_handover_events_weave` FOREIGN KEY (`weave_id`) REFERENCES `weaves` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_org_handover_events_from` FOREIGN KEY (`from_user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_org_handover_events_to` FOREIGN KEY (`to_user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_org_handover_events_operator` FOREIGN KEY (`operator_user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `org_memberships` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `org_id` bigint unsigned NOT NULL,
+  `user_id` bigint unsigned NOT NULL,
+  `access_level` enum('internal','member') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `org_role` enum('admin','member') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'member',
+  `org_email` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `verified_at` timestamp NULL DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_org_memberships_org_user` (`org_id`,`user_id`),
+  UNIQUE KEY `uq_org_memberships_org_id_id` (`org_id`,`id`),
+  KEY `idx_org_memberships_user_id` (`user_id`),
+  CONSTRAINT `fk_org_memberships_org` FOREIGN KEY (`org_id`) REFERENCES `organizations` (`id`),
+  CONSTRAINT `fk_org_memberships_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `org_post_details` (
+  `post_id` bigint unsigned NOT NULL,
+  `org_category` varchar(32) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `quantity` int unsigned NOT NULL,
+  `unit_weight_kg` decimal(10,3) NOT NULL,
+  `weight_is_default` tinyint(1) NOT NULL DEFAULT '0',
+  `asset_number` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `estimated_value_twd` int unsigned DEFAULT NULL,
+  `auto_release_override` enum('auto','manual') COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `auto_release_days` smallint unsigned DEFAULT NULL,
+  `pending_public_due_at` datetime(3) DEFAULT NULL,
+  `pending_public_by` bigint unsigned DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`post_id`),
+  KEY `idx_org_post_details_category` (`org_category`),
+  KEY `idx_org_post_details_pending_public` (`pending_public_due_at`),
+  CONSTRAINT `fk_org_post_details_pending_public_by` FOREIGN KEY (`pending_public_by`) REFERENCES `users` (`id`),
+  CONSTRAINT `fk_org_post_details_post` FOREIGN KEY (`post_id`) REFERENCES `posts` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `org_post_details_chk_auto_release` CHECK (((`auto_release_days` is not null) = (`auto_release_override` <=> 'auto'))),
+  CONSTRAINT `org_post_details_chk_pending_public` CHECK (((`pending_public_due_at` is null) = (`pending_public_by` is null))),
+  CONSTRAINT `org_post_details_chk_auto_release_days` CHECK (((`auto_release_days` is null) or (`auto_release_days` between 1 and 365))),
+  CONSTRAINT `org_post_details_chk_quantity` CHECK ((`quantity` >= 1)),
+  CONSTRAINT `org_post_details_chk_weight` CHECK ((`unit_weight_kg` > 0))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `org_pending_public_events` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `post_id` bigint unsigned NOT NULL,
+  `org_id` bigint unsigned NOT NULL,
+  `action` enum('started','cancelled','skipped','blocked') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `asset_disposal_confirmed` tinyint(1) NOT NULL DEFAULT '0',
+  `actor_user_id` bigint unsigned NOT NULL,
+  `created_at` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (`id`),
+  KEY `idx_org_pending_public_events_post` (`post_id`,`created_at`),
+  KEY `idx_org_pending_public_events_org` (`org_id`,`created_at`),
+  KEY `idx_org_pending_public_events_actor` (`actor_user_id`),
+  CONSTRAINT `fk_org_pending_public_events_post` FOREIGN KEY (`post_id`) REFERENCES `posts` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_org_pending_public_events_org` FOREIGN KEY (`org_id`) REFERENCES `organizations` (`id`),
+  CONSTRAINT `fk_org_pending_public_events_actor` FOREIGN KEY (`actor_user_id`) REFERENCES `users` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `org_post_tier_events` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `post_id` bigint unsigned NOT NULL,
+  `org_id` bigint unsigned NOT NULL,
+  `from_tier` enum('internal','members','public') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `to_tier` enum('internal','members','public') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `actor_type` enum('user','system') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `actor_user_id` bigint unsigned DEFAULT NULL COMMENT '操作者；系統操作（自動升級）為 NULL',
+  `created_at` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (`id`),
+  KEY `idx_org_post_tier_events_post` (`post_id`,`created_at`),
+  KEY `idx_org_post_tier_events_org` (`org_id`,`created_at`),
+  KEY `idx_org_post_tier_events_actor` (`actor_user_id`),
+  CONSTRAINT `fk_org_post_tier_events_post` FOREIGN KEY (`post_id`) REFERENCES `posts` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_org_post_tier_events_org` FOREIGN KEY (`org_id`) REFERENCES `organizations` (`id`),
+  CONSTRAINT `fk_org_post_tier_events_actor` FOREIGN KEY (`actor_user_id`) REFERENCES `users` (`id`),
+  CONSTRAINT `org_post_tier_events_chk_actor` CHECK (((`actor_type` = 'system') = (`actor_user_id` is null))),
+  CONSTRAINT `org_post_tier_events_chk_change` CHECK ((`from_tier` <> `to_tier`))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `org_unit_contacts` (
+  `org_id` bigint unsigned NOT NULL,
+  `org_unit_id` bigint unsigned NOT NULL,
+  `membership_id` bigint unsigned NOT NULL,
+  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`org_unit_id`,`membership_id`),
+  KEY `idx_org_unit_contacts_membership` (`org_id`,`membership_id`),
+  CONSTRAINT `fk_org_unit_contacts_unit` FOREIGN KEY (`org_id`,`org_unit_id`) REFERENCES `org_units` (`org_id`,`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_org_unit_contacts_membership` FOREIGN KEY (`org_id`,`membership_id`) REFERENCES `org_memberships` (`org_id`,`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `org_units` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `org_id` bigint unsigned NOT NULL,
+  `name` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_org_units_org_id_id` (`org_id`,`id`),
+  UNIQUE KEY `uq_org_units_org_id_name` (`org_id`,`name`),
+  CONSTRAINT `fk_org_units_org` FOREIGN KEY (`org_id`) REFERENCES `organizations` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `org_weave_events` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `weave_id` bigint unsigned NOT NULL,
+  `post_id` bigint unsigned NOT NULL,
+  `org_id` bigint unsigned NOT NULL,
+  `action` enum('approved','declined','withdrawn','cancelled','confirmed','completed') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `actor_user_id` bigint unsigned DEFAULT NULL COMMENT '操作者；系統自動婉拒為 NULL',
+  `created_at` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (`id`),
+  KEY `idx_org_weave_events_post` (`post_id`,`created_at`),
+  KEY `idx_org_weave_events_org` (`org_id`,`created_at`),
+  KEY `idx_org_weave_events_weave` (`weave_id`),
+  KEY `idx_org_weave_events_actor` (`actor_user_id`),
+  CONSTRAINT `fk_org_weave_events_weave` FOREIGN KEY (`weave_id`) REFERENCES `weaves` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_org_weave_events_post` FOREIGN KEY (`post_id`) REFERENCES `posts` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_org_weave_events_org` FOREIGN KEY (`org_id`) REFERENCES `organizations` (`id`),
+  CONSTRAINT `fk_org_weave_events_actor` FOREIGN KEY (`actor_user_id`) REFERENCES `users` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `organizations` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `public_id` char(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `name` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `publisher_display` enum('org','org_unit','anonymous') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'org',
+  `is_demo` tinyint(1) NOT NULL DEFAULT '0',
+  `auto_release_enabled` tinyint(1) NOT NULL DEFAULT '1',
+  `auto_release_days` smallint unsigned NOT NULL DEFAULT '30',
+  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_organizations_public_id` (`public_id`),
+  CONSTRAINT `organizations_chk_auto_release_days` CHECK ((`auto_release_days` >= 1))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
@@ -512,6 +707,9 @@ CREATE TABLE `posts` (
   `id` bigint unsigned NOT NULL AUTO_INCREMENT,
   `public_id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
   `user_id` bigint unsigned NOT NULL,
+  `org_id` bigint unsigned DEFAULT NULL,
+  `org_unit_id` bigint unsigned DEFAULT NULL,
+  `audience_tier` enum('internal','members','public') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'public',
   `title` varchar(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   `content` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   `location_id` bigint unsigned DEFAULT NULL,
@@ -543,12 +741,19 @@ CREATE TABLE `posts` (
   KEY `fk_post_location` (`location_id`),
   KEY `idx_deleted_at` (`deleted_at`),
   KEY `idx_hot_score` (`hot_score` DESC),
-  FULLTEXT KEY `idx_search` (`title`,`content`,`tags`),
+  KEY `idx_posts_org_tier` (`org_id`,`audience_tier`),
+  KEY `idx_posts_audience_tier` (`audience_tier`),
+  KEY `fk_posts_org_unit` (`org_id`,`org_unit_id`),
+  FULLTEXT KEY `idx_search` (`title`,`content`,`tags`) /*!50100 WITH PARSER `ngram` */ ,
   CONSTRAINT `fk_post_location` FOREIGN KEY (`location_id`) REFERENCES `locations` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_posts_condition_level` FOREIGN KEY (`condition_level`) REFERENCES `conditions` (`level`),
+  CONSTRAINT `fk_posts_org` FOREIGN KEY (`org_id`) REFERENCES `organizations` (`id`),
+  CONSTRAINT `fk_posts_org_unit` FOREIGN KEY (`org_id`, `org_unit_id`) REFERENCES `org_units` (`org_id`, `id`),
   CONSTRAINT `fk_posts_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
   CONSTRAINT `posts_ibfk_1` FOREIGN KEY (`category_id`) REFERENCES `categories` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT `posts_chk_1` CHECK (((`condition_level` >= 1) and (`condition_level` <= 5)))
+  CONSTRAINT `posts_chk_1` CHECK (((`condition_level` >= 1) and (`condition_level` <= 5))),
+  CONSTRAINT `posts_chk_org_unit` CHECK (((`org_id` IS NULL) = (`org_unit_id` IS NULL))),
+  CONSTRAINT `posts_chk_personal_public` CHECK (((`org_id` IS NOT NULL) OR (`audience_tier` = 'public')))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -614,6 +819,7 @@ CREATE TABLE `users` (
   `avatar_key` varchar(500) DEFAULT NULL,
   `contact_line` varchar(255) DEFAULT NULL,
   `public_id` char(36) NOT NULL,
+  `locale` enum('zh-TW','en') NOT NULL DEFAULT 'zh-TW',
   PRIMARY KEY (`id`),
   UNIQUE KEY `email` (`email`),
   UNIQUE KEY `idx_public_id` (`public_id`),
@@ -641,10 +847,11 @@ CREATE TABLE `weave_items` (
 CREATE TABLE `weaves` (
   `id` bigint unsigned NOT NULL AUTO_INCREMENT,
   `post_id` bigint unsigned NOT NULL COMMENT '哪篇貼文',
-  `giver_id` bigint unsigned NOT NULL COMMENT '給予者（原 post 作者）',
-  `receiver_id` bigint unsigned NOT NULL COMMENT '接收者（索取者）',
+  `giver_id` bigint unsigned NOT NULL COMMENT '給予者（交出物品的一方；Share 為 Post Author，Wish 為 Initiator，見 ADR 0001）',
+  `receiver_id` bigint unsigned NOT NULL COMMENT '接收者（收到物品的一方；Share 為 Initiator，Wish 為 Post Author，見 ADR 0001）',
+  `receiver_org_unit_id` bigint unsigned DEFAULT NULL COMMENT '物品流向的單位（申請人送出時選擇；個人 Weave 為 NULL，見 ADR 0004）',
   `conversation_id` bigint unsigned DEFAULT NULL,
-  `status` enum('pending','completed','cancelled','requested','rejected') CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT 'pending',
+  `status` enum('approved','completed','cancelled','requested','declined','withdrawn') CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT 'requested',
   `giver_confirmed` tinyint(1) DEFAULT '0',
   `receiver_confirmed` tinyint(1) DEFAULT '0',
   `notes` text COLLATE utf8mb4_unicode_ci COMMENT '備註',
@@ -658,10 +865,12 @@ CREATE TABLE `weaves` (
   KEY `idx_status` (`status`),
   KEY `idx_completed_at` (`completed_at`),
   KEY `idx_conversation_id` (`conversation_id`),
+  KEY `idx_weaves_receiver_org_unit` (`receiver_org_unit_id`),
   CONSTRAINT `fk_weaves_conversation` FOREIGN KEY (`conversation_id`) REFERENCES `conversations` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_weaves_giver` FOREIGN KEY (`giver_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_weaves_post` FOREIGN KEY (`post_id`) REFERENCES `posts` (`id`) ON DELETE CASCADE,
-  CONSTRAINT `fk_weaves_receiver` FOREIGN KEY (`receiver_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+  CONSTRAINT `fk_weaves_receiver` FOREIGN KEY (`receiver_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_weaves_receiver_org_unit` FOREIGN KEY (`receiver_org_unit_id`) REFERENCES `org_units` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40103 SET TIME_ZONE=@OLD_TIME_ZONE */;

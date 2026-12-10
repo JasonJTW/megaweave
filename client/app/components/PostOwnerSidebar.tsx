@@ -1,9 +1,10 @@
 "use client";
 
+import { useTranslations } from "next-intl";
+import { profilePublicId } from "@/lib/orgContact";
+import { Link, useRouter } from "@/i18n/navigation";
 import type { Post } from "@/app/types/schema";
 import Image from "next/image";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
 import CompactPostCard from "./PostCard/CompactPostCard";
 import CommonShareIcon from "./icons/CommonShareIcon";
 import ElfIcon from "./icons/ElfIcon";
@@ -28,6 +29,12 @@ export default function PostOwnerSidebar({
   currentPostId,
 }: PostOwnerSidebarProps) {
   const router = useRouter();
+  const t = useTranslations("PostDetail");
+  //* 組織物品的發文者是組織（#140），沒有個人頁
+  const profileId = profilePublicId(authorPublicId);
+  const openProfile = () => {
+    if (profileId) router.push(`/profile/${profileId}`);
+  };
 
   return (
     <aside className="sticky top-28 hidden w-[280px] shrink-0 flex-col items-center font-ddin lg:flex xl:w-[300px]">
@@ -35,7 +42,7 @@ export default function PostOwnerSidebar({
       <Link
         href="/"
         className="mb-8 grid w-full max-w-[220px] grid-cols-2 grid-rows-2 gap-1"
-        aria-label="Megaweave home"
+        aria-label={t("ownerHome")}
       >
         <ReuseIcon className="h-full w-full text-megaweave-gold" />
         <WeavingIcon className="h-full w-full text-megaweave-forest" />
@@ -46,13 +53,14 @@ export default function PostOwnerSidebar({
       {/* Owner avatar */}
       <button
         type="button"
-        onClick={() => router.push(`/profile/${authorPublicId}`)}
+        onClick={openProfile}
+        disabled={!profileId}
         className="relative mb-4 aspect-square w-full max-w-[220px] overflow-hidden rounded-[24px] bg-secondary/50"
       >
         {avatarUrl ? (
           <Image
             src={avatarUrl}
-            alt={`${username}'s avatar`}
+            alt={t("avatarAlt", { username: username || t("userFallback") })}
             fill
             className="object-cover"
             sizes="220px"
@@ -67,10 +75,11 @@ export default function PostOwnerSidebar({
       {/* Name & email */}
       <button
         type="button"
-        onClick={() => router.push(`/profile/${authorPublicId}`)}
+        onClick={openProfile}
+        disabled={!profileId}
         className="mb-1 text-center text-[22px] font-bold text-gray-900 hover:text-primary"
       >
-        {username || "User"}
+        {username || t("userFallback")}
       </button>
       {contactEmail && (
         <a

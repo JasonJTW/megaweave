@@ -1,26 +1,41 @@
-import express, { Request, Response } from "express";
+import express, { Request, Response, NextFunction } from "express";
+import { z } from "zod";
 import { Server } from "socket.io";
 import dbPool from "./utils/db";
 import { RowDataPacket } from "mysql2/promise";
 import { requireAuth, AuthenticatedRequest } from "./middleware/auth";
 import {
   requestLalamoveQuotation,
-  createLalamoveOrder,
   cancelLalamoveOrder,
   getLalamoveDriverDetail,
+  getLalamoveOrderDetail,
   verifyLalamoveWebhookSignature,
   sandboxUpdateDriverLocation,
   sandboxPickup,
   sandboxDeliver,
   GetQuotationParams,
-  CreateOrderParams,
   getLalamoveMarketInfo,
 } from "./services/lalamove";
+import {
+  DeliveryStatus,
+  canTransition,
+  lalamoveFailureReason,
+  transitionDeliveryOrder,
+  DELIVERY_ACCESS_COLUMNS,
+  DELIVERY_ACCESS_JOIN,
+  canViewDeliveryOrder,
+  type DeliveryAccessRow,
+} from "./services/delivery";
+import { isCancellationForbidden } from "./services/lalamoveErrors";
+import { adoptLalamoveOrder } from "./services/deliveryRecovery";
+import { HttpError } from "./utils/httpError";
 
 /**
  * 將 Lalamove 官方狀態字串對應至資料庫 delivery_orders.status ENUM
  */
-export function mapLalamoveStatusToDbStatus(status?: string): string | null {
+export function mapLalamoveStatusToDbStatus(
+  status?: string,
+): DeliveryStatus | null {
   if (!status) return null;
   const upper = String(status).replace(/[\s-]/g, "_").toUpperCase();
   switch (upper) {
@@ -61,7 +76,37 @@ export function mapLalamoveStatusToDbStatus(status?: string): string | null {
   }
 }
 
+/**
+ * Webhook 事件發生時間：優先 data.updatedAt，其次頂層 timestamp（秒或毫秒），都沒有才用收到的時間
+ */
+export function getWebhookEventTime(
+  payload: { timestamp?: unknown; data?: { updatedAt?: unknown } },
+  now: Date = new Date(),
+): Date {
+  const toDate = (value: unknown): Date | null => {
+    if (value === undefined || value === null || value === "") return null;
+    const numeric = Number(value);
+    const date = Number.isFinite(numeric)
+      ? new Date(numeric < 1e12 ? numeric * 1000 : numeric)
+      : new Date(String(value));
+    return Number.isNaN(date.getTime()) ? null : date;
+  };
+  return toDate(payload.data?.updatedAt) ?? toDate(payload.timestamp) ?? now;
+}
+
 const router = express.Router();
+
+//* Lalamove API 呼叫失敗：細節進 log，回 502 給 client 顯示通用的物流錯誤
+//* 只包 Lalamove API 呼叫本身；DB 等其他錯誤直接 next(error) 當 500
+function deliveryProviderError(context: string, error: unknown) {
+  if (error instanceof HttpError) return error;
+  console.error(`Lalamove ${context} error:`, error);
+  return new HttpError(
+    502,
+    "DELIVERY_PROVIDER_ERROR",
+    `Failed to ${context}`,
+  );
+}
 
 export const ALL_SUPPORTED_SERVICE_TYPES = [
   "MOTORCYCLE",
@@ -72,7 +117,22 @@ export const ALL_SUPPORTED_SERVICE_TYPES = [
   "TRUCK175",
   "TRUCK330",
   "TRUCK500",
-];
+] as const;
+
+const ServiceTypeSchema = z.enum(ALL_SUPPORTED_SERVICE_TYPES);
+
+//* 每個 service type 都是一次付費的 Lalamove 呼叫：只收支援的車型，不重複，最多每種一次
+const QuotationServiceTypesSchema = z.object({
+  serviceType: ServiceTypeSchema.optional(),
+  serviceTypes: z
+    .array(ServiceTypeSchema)
+    .min(1)
+    .max(ALL_SUPPORTED_SERVICE_TYPES.length)
+    .refine((types) => new Set(types).size === types.length, {
+      message: "serviceTypes must be unique",
+    })
+    .optional(),
+});
 
 /**
  * GET /api/lalamove/service-types
@@ -80,9 +140,10 @@ export const ALL_SUPPORTED_SERVICE_TYPES = [
  */
 router.get(
   "/service-types",
-  async (req: Request, res: Response): Promise<void> => {
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const market = await getLalamoveMarketInfo(req.query.refresh === "true");
+      //* 不開放 ?refresh：匿名呼叫者不能繞過 30 分鐘快取打到 Lalamove
+      const market = await getLalamoveMarketInfo();
       const requestedCity = req.query.city as string | undefined;
 
       let cities = market?.cities || [];
@@ -101,10 +162,7 @@ router.get(
         allSupportedTypes: ALL_SUPPORTED_SERVICE_TYPES,
       });
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "取得車型資料失敗";
-      res
-        .status(500)
-        .json({ error: "Failed to retrieve market info", message });
+      return next(deliveryProviderError("retrieve market info", err));
     }
   },
 );
@@ -112,35 +170,32 @@ router.get(
 /**
  * POST /api/lalamove/quotation
  * Request delivery quotation for one or multiple service types
+ * 每次都打付費的 Lalamove API，只給登入的人用（client 未登入時也不展開報價）
  */
 router.post(
   "/quotation",
-  async (req: Request, res: Response): Promise<void> => {
+  requireAuth,
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const { serviceType, serviceTypes, stops, language, scheduleAt } =
-        req.body;
+      const { stops, language, scheduleAt } = req.body;
+
+      const parsedTypes = QuotationServiceTypesSchema.safeParse(req.body);
+      if (!parsedTypes.success) {
+        return next(new HttpError(400, "INVALID_REQUEST", "Invalid service types"));
+      }
+      const { serviceType, serviceTypes } = parsedTypes.data;
 
       if (!stops || !Array.isArray(stops) || stops.length < 2) {
-        res.status(400).json({
-          error:
-            "Stops are required and must have at least 2 locations (pickup and drop-off)",
-        });
-        return;
+        return next(new HttpError(400, "INVALID_REQUEST", "Stops are required and must have at least 2 locations (pickup and drop-off)"));
       }
 
       const [origin, destination] = stops;
       if (!origin?.address || !destination?.address) {
-        res.status(400).json({
-          error: "Both pickup and drop-off must provide an address",
-        });
-        return;
+        return next(new HttpError(400, "INVALID_REQUEST", "Both pickup and drop-off must provide an address"));
       }
 
       // Determine target service types
-      const typesToFetch: string[] =
-        serviceTypes && Array.isArray(serviceTypes) && serviceTypes.length > 0
-          ? serviceTypes
-          : [serviceType || "MOTORCYCLE"];
+      const typesToFetch: string[] = serviceTypes ?? [serviceType ?? "MOTORCYCLE"];
 
       const quotations = await Promise.all(
         typesToFetch.map(async (st: string) => {
@@ -164,104 +219,10 @@ router.post(
         primary: quotations[0],
       });
     } catch (error: unknown) {
-      const message =
-        error instanceof Error ? error.message : "Internal server error";
-      console.error("Lalamove quotation route error:", error);
-      res.status(500).json({
-        error: "Failed to get Lalamove quotation",
-        message,
-      });
+      return next(deliveryProviderError("get quotation", error));
     }
   },
 );
-
-/**
- * POST /api/lalamove/orders
- * 下單建立 Lalamove 配送
- */
-router.post(
-  "/orders",
-  requireAuth,
-  async (req: Request, res: Response): Promise<void> => {
-  try {
-    const {
-      quotationId,
-      sender,
-      recipients,
-      isPODEnabled,
-      isRecipientSmsEnabled,
-      partner,
-      metadata,
-    } = req.body;
-
-    if (!quotationId) {
-      res.status(400).json({ error: "quotationId is required" });
-      return;
-    }
-
-    if (!sender?.name || !sender?.phone) {
-      res.status(400).json({ error: "Sender name and phone are required" });
-      return;
-    }
-
-    if (!recipients || !Array.isArray(recipients) || recipients.length === 0) {
-      res.status(400).json({ error: "At least one recipient is required" });
-      return;
-    }
-
-    for (const r of recipients) {
-      if (!r.name || !r.phone) {
-        res
-          .status(400)
-          .json({ error: "Each recipient must have name and phone" });
-        return;
-      }
-    }
-
-    const orderParams: CreateOrderParams = {
-      quotationId,
-      sender,
-      recipients,
-      isPODEnabled,
-      isRecipientSmsEnabled,
-      partner,
-      metadata,
-    };
-
-    const orderResult = await createLalamoveOrder(orderParams);
-
-    // Broadcast new order event to socket room if available
-    const io: Server | undefined = res.locals.io || req.app.get("io");
-    if (io && orderResult.orderId) {
-      io.to(`delivery_${orderResult.orderId}`).emit(
-        "delivery_update",
-        orderResult,
-      );
-    }
-
-    res.status(201).json({
-      success: true,
-      order: orderResult,
-    });
-  } catch (error: unknown) {
-    const errObj = error as {
-      httpStatus?: number;
-      errors?: Array<{ id?: string; message?: string; detail?: string }>;
-      message?: string;
-    };
-    const detailMsg =
-      errObj.errors && errObj.errors.length > 0
-        ? `${errObj.errors[0].id || ""}: ${errObj.errors[0].message || ""}`
-        : errObj.message || "Failed to create order";
-
-    console.error("Lalamove create order error:", error);
-    res.status(500).json({
-      error: "Failed to create Lalamove order",
-      message: detailMsg,
-      details: errObj.errors,
-    });
-  }
-});
 
 /**
  * GET /api/lalamove/orders/:orderId
@@ -270,58 +231,49 @@ router.post(
 router.get(
   "/orders/:orderId",
   requireAuth,
-  async (req: Request, res: Response): Promise<void> => {
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const authReq = req as AuthenticatedRequest;
       const userId = authReq.user?.userId;
       const userRole = authReq.user?.role;
 
       if (!userId) {
-        res.status(401).json({ error: "Unauthorized" });
-        return;
+        return next(new HttpError(401, "UNAUTHENTICATED", "Unauthorized"));
       }
 
       const { orderId } = req.params;
       if (!orderId) {
-        res.status(400).json({ error: "orderId is required" });
-        return;
+        return next(new HttpError(400, "INVALID_REQUEST", "orderId is required"));
       }
 
       // ─── 檢查本地 DB 關聯與權限（限買方 d.user_id、賣方 p.user_id 或管理員）───
       const [dbRows] = await dbPool.query<RowDataPacket[]>(
         `SELECT d.id, d.status, d.driver_name, d.driver_phone, d.driver_plate_number,
                 d.lalamove_order_id, d.share_link, d.service_type, d.fee_total,
-                d.updated_at, d.version,
+                d.updated_at,
                 d.pickup_address_snapshot, d.dropoff_address_snapshot,
                 d.sender_name, d.sender_phone, d.recipient_name, d.recipient_phone,
-                d.user_id,
-                p.user_id AS seller_user_id,
+                ${DELIVERY_ACCESS_COLUMNS},
                 pu.full_address AS pickup_full_address, pu.lat AS pickup_lat, pu.lng AS pickup_lng,
                 dr.full_address AS dropoff_full_address, dr.lat AS dropoff_lat, dr.lng AS dropoff_lng
          FROM delivery_orders d
          LEFT JOIN locations pu ON d.pickup_location_id = pu.id
          LEFT JOIN locations dr ON d.dropoff_location_id = dr.id
          LEFT JOIN posts p ON d.post_id = p.id
+         ${DELIVERY_ACCESS_JOIN}
          WHERE d.lalamove_order_id = ? OR d.id = ?
          LIMIT 1`,
         [orderId, orderId],
       );
 
       if (!dbRows || dbRows.length === 0) {
-        res.status(404).json({ error: "Delivery order not found" });
-        return;
+        return next(new HttpError(404, "DELIVERY_ORDER_NOT_FOUND", "Delivery order not found"));
       }
 
       const row = dbRows[0];
-      const isOwner = row.user_id === userId;
-      const isSeller = row.seller_user_id === userId;
-      const isAdmin = userRole === "admin";
-
-      if (!isOwner && !isSeller && !isAdmin) {
-        res.status(403).json({
-          error: "Forbidden: You do not have permission to view this order",
-        });
-        return;
+      //* 下單的人、Weave 的兩造（ADR 0001）或 Platform Admin（DeliveryOrder module）
+      if (!canViewDeliveryOrder(row as DeliveryAccessRow, { userId, role: userRole })) {
+        return next(new HttpError(403, "FORBIDDEN", "Forbidden: You do not have permission to view this order"));
       }
 
       // 從 DB 組裝回前端需要的 OrderDetail 格式
@@ -369,13 +321,7 @@ router.get(
 
       res.json({ success: true, order: orderFromDb });
     } catch (error: unknown) {
-      const message =
-        error instanceof Error ? error.message : "Failed to get order details";
-      console.error(`Lalamove get order ${req.params.orderId} error:`, error);
-      res.status(500).json({
-        error: "Failed to get Lalamove order details",
-        message,
-      });
+      return next(error);
     }
   },
 );
@@ -386,20 +332,19 @@ router.get(
 async function handleCancelOrder(
   req: Request,
   res: Response,
+  next: NextFunction,
 ): Promise<void> {
   try {
     const authReq = req as AuthenticatedRequest;
     const userId = authReq.user?.userId;
     const userRole = authReq.user?.role;
     if (!userId) {
-      res.status(401).json({ error: "Unauthorized" });
-      return;
+      return next(new HttpError(401, "UNAUTHENTICATED", "Unauthorized"));
     }
 
     const { orderId } = req.params;
     if (!orderId) {
-      res.status(400).json({ error: "orderId is required" });
-      return;
+      return next(new HttpError(400, "INVALID_REQUEST", "orderId is required"));
     }
 
     // 檢查訂單歸屬與目前狀態
@@ -409,66 +354,84 @@ async function handleCancelOrder(
     );
 
     if (!orderRows || orderRows.length === 0) {
-      res.status(404).json({ error: "Delivery order not found" });
-      return;
+      return next(new HttpError(404, "DELIVERY_ORDER_NOT_FOUND", "Delivery order not found"));
     }
 
     const orderRecord = orderRows[0];
     if (orderRecord.user_id !== userId && userRole !== "admin") {
-      res
-        .status(403)
-        .json({ error: "Forbidden: You cannot cancel this order" });
-      return;
+      return next(new HttpError(403, "FORBIDDEN", "Forbidden: You cannot cancel this order"));
     }
 
-    // 已送達、司機已取件或已終止狀態不可取消
-    const nonCancellableStatuses = [
-      "PICKED_UP",
-      "COMPLETED",
-      "CANCELLED",
-      "EXPIRED",
-      "FAILED",
-    ];
-    if (nonCancellableStatuses.includes(orderRecord.status)) {
-      res.status(400).json({
-        error: `Cannot cancel order with current status: ${orderRecord.status}`,
-      });
-      return;
-    }
-
-    const cancelResult = await cancelLalamoveOrder(orderId);
-
-    // 更新資料庫 delivery_orders 狀態為 CANCELLED
-    await dbPool
-      .query(
-        "UPDATE delivery_orders SET status = 'CANCELLED', version = version + 1 WHERE lalamove_order_id = ?",
-        [orderId],
-      )
-      .catch((e) =>
-        console.warn("[Lalamove] Update cancel status to DB error:", e),
+    // 已送達、司機已取件或已終止狀態不可取消（依狀態機判斷）
+    if (!canTransition(orderRecord.status, "CANCELLED")) {
+      return next(
+        new HttpError(
+          400,
+          "ORDER_NOT_CANCELLABLE",
+          `Cannot cancel order with current status: ${orderRecord.status}`,
+        ),
       );
-
-    const io: Server | undefined = res.locals.io || req.app.get("io");
-    if (io) {
-      io.to(`delivery_${orderId}`).emit("delivery_update", {
-        orderId,
-        status: "CANCELLED",
-      });
     }
+
+    const io: Server | null = res.locals.io || req.app.get("io") || null;
+    const lalamoveOrderId = orderRecord.lalamove_order_id as string | null;
+
+    //* 還沒向 Lalamove 下單（例如還在等付款）：本機取消即可，沒有款要退
+    if (!lalamoveOrderId) {
+      await transitionDeliveryOrder(dbPool, { id: Number(orderRecord.id) }, "CANCELLED", {
+        source: "user",
+        payload: { source: "user", userId },
+        io,
+      });
+      res.json({ success: true, result: { success: true, orderId } });
+      return;
+    }
+
+    //* 能不能取消由 Lalamove 決定（配司機中，或司機接單不到 5 分鐘）。被拒就向 Lalamove 重拿狀態，
+    //* 讓畫面顯示實際進度；不會因本機狀態落後而取消已上路的單
+    let cancelResult: Awaited<ReturnType<typeof cancelLalamoveOrder>>;
+    try {
+      cancelResult = await cancelLalamoveOrder(lalamoveOrderId);
+    } catch (error) {
+      if (!isCancellationForbidden(error)) {
+        throw deliveryProviderError(`cancel order ${lalamoveOrderId}`, error);
+      }
+      await syncFromLalamove(lalamoveOrderId, io).catch((e) =>
+        console.warn(`[Lalamove] Status sync after refused cancel failed for ${lalamoveOrderId}:`, e),
+      );
+      return next(
+        new HttpError(400, "ORDER_NOT_CANCELLABLE", "Lalamove no longer allows cancelling this order"),
+      );
+    }
+
+    //* Lalamove 已接受取消：轉成 CANCELLED，已付款就全額退款（DeliveryOrder module）
+    await transitionDeliveryOrder(dbPool, { lalamoveOrderId }, "CANCELLED", {
+      source: "user",
+      payload: { source: "user", userId, lalamove: cancelResult },
+      refundReason: "USER_CANCELLED",
+      io,
+    });
 
     res.json({
       success: true,
       result: cancelResult,
     });
   } catch (error: unknown) {
-    const message =
-      error instanceof Error ? error.message : "Failed to cancel order";
-    console.error(`Lalamove cancel order ${req.params.orderId} error:`, error);
-    res.status(500).json({
-      error: "Failed to cancel Lalamove order",
-      message,
-    });
+    return next(error);
   }
+}
+
+/** 向 Lalamove 重拿一張單的狀態並套用（取消被拒時，本機狀態可能落後） */
+async function syncFromLalamove(lalamoveOrderId: string, io: Server | null): Promise<void> {
+  const detail = await getLalamoveOrderDetail(lalamoveOrderId);
+  const remote = mapLalamoveStatusToDbStatus(detail?.status);
+  if (!remote) return;
+  await transitionDeliveryOrder(dbPool, { lalamoveOrderId }, remote, {
+    source: "user",
+    payload: { source: "cancel_refused_sync", remoteOrder: detail },
+    failureReason: lalamoveFailureReason(remote, detail?.status),
+    io,
+  });
 }
 
 /**
@@ -490,67 +453,55 @@ router.post("/orders/:orderId/cancel", requireAuth, handleCancelOrder);
 router.get(
   "/orders/:orderId/driver",
   requireAuth,
-  async (req: Request, res: Response): Promise<void> => {
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const authReq = req as AuthenticatedRequest;
       const userId = authReq.user?.userId;
       const userRole = authReq.user?.role;
       if (!userId) {
-        res.status(401).json({ error: "Unauthorized" });
-        return;
+        return next(new HttpError(401, "UNAUTHENTICATED", "Unauthorized"));
       }
 
       const { orderId } = req.params;
       const driverId = req.query.driverId as string;
 
       if (!orderId || !driverId) {
-        res
-          .status(400)
-          .json({ error: "orderId and driverId query param are required" });
-        return;
+        return next(new HttpError(400, "INVALID_REQUEST", "orderId and driverId query param are required"));
       }
 
-      // 驗證是否有權限查看此訂單（買方、賣方或管理員）
+      // 與 GET /orders/:orderId 相同的權限（DeliveryOrder module）
       const [orderRows] = await dbPool.query<RowDataPacket[]>(
-        `SELECT d.id, d.user_id, p.user_id AS seller_user_id, d.lalamove_order_id
+        `SELECT d.id, d.lalamove_order_id, ${DELIVERY_ACCESS_COLUMNS}
          FROM delivery_orders d
          LEFT JOIN posts p ON d.post_id = p.id
+         ${DELIVERY_ACCESS_JOIN}
          WHERE d.lalamove_order_id = ? OR d.id = ?
          LIMIT 1`,
         [orderId, orderId],
       );
 
       if (!orderRows || orderRows.length === 0) {
-        res.status(404).json({ error: "Delivery order not found" });
-        return;
+        return next(new HttpError(404, "DELIVERY_ORDER_NOT_FOUND", "Delivery order not found"));
       }
 
       const orderRecord = orderRows[0];
-      if (
-        orderRecord.user_id !== userId &&
-        orderRecord.seller_user_id !== userId &&
-        userRole !== "admin"
-      ) {
-        res
-          .status(403)
-          .json({ error: "Forbidden: You do not have permission to view this order" });
-        return;
+      if (!canViewDeliveryOrder(orderRecord as DeliveryAccessRow, { userId, role: userRole })) {
+        return next(new HttpError(403, "FORBIDDEN", "Forbidden: You do not have permission to view this order"));
       }
 
       const realLalamoveOrderId = orderRecord.lalamove_order_id || orderId;
-      const driver = await getLalamoveDriverDetail(realLalamoveOrderId, driverId);
+      const driver = await getLalamoveDriverDetail(
+        realLalamoveOrderId,
+        driverId,
+      ).catch((e) => {
+        throw deliveryProviderError("get driver details", e);
+      });
       res.json({
         success: true,
         driver,
       });
     } catch (error: unknown) {
-      const message =
-        error instanceof Error ? error.message : "Failed to get driver";
-      console.error("Lalamove get driver error:", error);
-      res.status(500).json({
-        error: "Failed to get driver details",
-        message,
-      });
+      return next(error);
     }
   },
 );
@@ -561,11 +512,20 @@ router.get(
  */
 router.post("/webhook", async (req: Request, res: Response): Promise<void> => {
   try {
-    const payload = req.body || {};
-    console.log(
-      "[Lalamove Webhook] Received webhook event:",
-      JSON.stringify(payload, null, 2),
-    );
+    // server.ts 對此路由使用 express.raw()，req.body 為原始 Buffer，供驗簽使用
+    if (!Buffer.isBuffer(req.body)) {
+      res.status(400).json({ error: "Invalid webhook body" });
+      return;
+    }
+    const rawBody = req.body.toString("utf8");
+
+    let payload;
+    try {
+      payload = rawBody ? JSON.parse(rawBody) : {};
+    } catch {
+      res.status(400).json({ error: "Invalid JSON payload" });
+      return;
+    }
 
     const authHeader = req.headers["authorization"] as string | undefined;
     let rawSignature = (payload.signature ||
@@ -588,18 +548,23 @@ router.post("/webhook", async (req: Request, res: Response): Promise<void> => {
       }
     }
 
-    // Verify signature
+    // Verify signature（先驗簽，再信任 payload 內容）
     const isValid = verifyLalamoveWebhookSignature(
-      JSON.stringify(req.body),
+      rawBody,
       rawSignature,
       rawTimestamp,
     );
 
     if (!isValid) {
-      console.warn(
-        "[Lalamove Webhook] Signature verification failed (continuing in development/sandbox)",
-      );
+      console.warn("[Lalamove Webhook] Signature verification failed");
+      res.status(401).json({ error: "Invalid webhook signature" });
+      return;
     }
+
+    console.log(
+      "[Lalamove Webhook] Received webhook event:",
+      JSON.stringify(payload, null, 2),
+    );
 
     const eventType = payload.eventType;
     const order = payload.data?.order;
@@ -640,11 +605,33 @@ router.post("/webhook", async (req: Request, res: Response): Promise<void> => {
         console.log(`[Lalamove Webhook] location:`, JSON.stringify(location));
       }
 
+      let statusApplied = false;
       try {
-        const [orderRows] = await dbPool.query<RowDataPacket[]>(
-          "SELECT id FROM delivery_orders WHERE lalamove_order_id = ?",
-          [orderId],
-        );
+        const findByOrderId = () =>
+          dbPool.query<RowDataPacket[]>(
+            "SELECT id FROM delivery_orders WHERE lalamove_order_id = ?",
+            [orderId],
+          );
+        let [orderRows] = await findByOrderId();
+
+        // 不認得的 orderId：派單 saga 中斷（T2 回應遺失 / T3 寫入失敗 / 當機）時 orderId 沒寫入
+        // → 以 quotationId 認領（ORDER_CREATED 直接帶；其他事件向 Lalamove 查詢）
+        if (!orderRows || orderRows.length === 0) {
+          const quotationId: string | undefined =
+            order?.quotationId || (await getLalamoveOrderDetail(orderId))?.quotationId;
+          if (quotationId) {
+            const adoption = await adoptLalamoveOrder(dbPool, cancelLalamoveOrder, {
+              lalamoveOrderId: orderId,
+              quotationId,
+              shareLink: order?.shareLink,
+            });
+            console.log(
+              `[Lalamove Webhook] Unknown order ${orderId} (quotation ${quotationId}): ${adoption.result}`,
+            );
+            [orderRows] = await findByOrderId();
+          }
+        }
+
         const deliveryOrderId =
           orderRows && orderRows.length > 0 ? orderRows[0].id : null;
 
@@ -659,8 +646,7 @@ router.post("/webhook", async (req: Request, res: Response): Promise<void> => {
              SET driver_name = COALESCE(?, driver_name),
                  driver_phone = COALESCE(?, driver_phone),
                  driver_plate_number = COALESCE(?, driver_plate_number),
-                 raw_webhook_payload = ?,
-                 version = version + 1
+                 raw_webhook_payload = ?
              WHERE lalamove_order_id = ?`,
             [
               driverName,
@@ -671,7 +657,7 @@ router.post("/webhook", async (req: Request, res: Response): Promise<void> => {
             ],
           );
 
-          // 若為單純 DRIVER_ASSIGNED（無 status 變更），也記錄至 audit events，保持 version 與事件 1:1 對齊
+          // 若為單純 DRIVER_ASSIGNED（無 status 變更），也記錄至 audit events
           if (deliveryOrderId && !dbStatus) {
             const eventId = payload.eventId || null;
             await dbPool.query(
@@ -684,23 +670,28 @@ router.post("/webhook", async (req: Request, res: Response): Promise<void> => {
         }
 
         // 2. 如果有訂單狀態變更（例如 ORDER_STATUS_CHANGED 事件），更新狀態
+        //    守衛一：狀態機，只有合法前置狀態可轉移
+        //    守衛二：事件時間，Lalamove 不保證送達順序（官方要求依 timestamp 排序），
+        //           比已套用事件更舊的事件丟棄 —— 否則允許「退回 ASSIGNING_DRIVER」後，
+        //           晚到的舊 ASSIGNING_DRIVER 會把 ON_GOING 蓋回去
         if (dbStatus) {
-          await dbPool.query(
-            `UPDATE delivery_orders 
-             SET status = ?,
-                 raw_webhook_payload = ?,
-                 version = version + 1
-             WHERE lalamove_order_id = ?`,
-            [dbStatus, JSON.stringify(payload), orderId],
+          //* 守衛（狀態機、事件時間）、稽核、退款由 DeliveryOrder module 負責；推播在下面合併司機與座標
+          const transition = await transitionDeliveryOrder(
+            dbPool,
+            { lalamoveOrderId: orderId },
+            dbStatus,
+            {
+              source: "lalamove_webhook",
+              eventTime: getWebhookEventTime(payload),
+              eventId: payload.eventId || null,
+              payload,
+              failureReason: lalamoveFailureReason(dbStatus, rawStatus),
+            },
           );
-
-          if (deliveryOrderId) {
-            const eventId = payload.eventId || null;
-            await dbPool.query(
-              `INSERT INTO delivery_order_events (delivery_order_id, event_id, event_status, raw_payload)
-               VALUES (?, ?, ?, ?)
-               ON DUPLICATE KEY UPDATE received_at = CURRENT_TIMESTAMP`,
-              [deliveryOrderId, eventId, dbStatus, JSON.stringify(payload)],
+          statusApplied = transition.applied;
+          if (!statusApplied) {
+            console.warn(
+              `[Lalamove Webhook] Ignored ${dbStatus} for order ${orderId}: invalid transition or stale event`,
             );
           }
         }
@@ -717,7 +708,7 @@ router.post("/webhook", async (req: Request, res: Response): Promise<void> => {
           updatedAt: new Date().toISOString(),
         };
 
-        if (dbStatus) {
+        if (dbStatus && statusApplied) {
           socketPayload.status = dbStatus;
         }
         if (driver) {
@@ -822,24 +813,12 @@ router.put(
         return;
       }
 
-      // 更新資料庫 delivery_orders 狀態為 ON_GOING
-      await dbPool
-        .query(
-          "UPDATE delivery_orders SET status = 'ON_GOING', version = version + 1 WHERE lalamove_order_id = ?",
-          [orderId],
-        )
-        .catch((e) =>
-          console.warn("[Sandbox] Update ON_GOING status to DB error:", e),
-        );
-
-      const io: Server | undefined = res.locals.io || req.app.get("io");
-      if (io) {
-        io.to(`delivery_${orderId}`).emit("delivery_update", {
-          orderId,
-          status: "ON_GOING",
-          updatedAt: new Date().toISOString(),
-        });
-      }
+      //* 與真實事件同一條轉移（守衛、稽核、推播）
+      await transitionDeliveryOrder(dbPool, { lalamoveOrderId: orderId }, "ON_GOING", {
+        source: "sandbox",
+        payload: { source: "sandbox", status: "ON_GOING" },
+        io: res.locals.io || req.app.get("io") || null,
+      });
 
       res.json({ success: true, message: "Driver matched (ON_GOING)" });
     } catch (error: unknown) {
@@ -873,24 +852,12 @@ router.put(
       }
       const result = await sandboxPickup(orderId);
 
-      // 更新資料庫 delivery_orders 狀態為 PICKED_UP
-      await dbPool
-        .query(
-          "UPDATE delivery_orders SET status = 'PICKED_UP', version = version + 1 WHERE lalamove_order_id = ?",
-          [orderId],
-        )
-        .catch((e) =>
-          console.warn("[Sandbox] Update PICKED_UP status to DB error:", e),
-        );
-
-      const io: Server | undefined = res.locals.io || req.app.get("io");
-      if (io) {
-        io.to(`delivery_${orderId}`).emit("delivery_update", {
-          orderId,
-          status: "PICKED_UP",
-          updatedAt: new Date().toISOString(),
-        });
-      }
+      //* 與真實事件同一條轉移（守衛、稽核、推播）
+      await transitionDeliveryOrder(dbPool, { lalamoveOrderId: orderId }, "PICKED_UP", {
+        source: "sandbox",
+        payload: { source: "sandbox", status: "PICKED_UP" },
+        io: res.locals.io || req.app.get("io") || null,
+      });
 
       res.json({ success: true, result });
     } catch (error: unknown) {
@@ -924,24 +891,12 @@ router.put(
       }
       const result = await sandboxDeliver(orderId);
 
-      // 更新資料庫 delivery_orders 狀態為 COMPLETED
-      await dbPool
-        .query(
-          "UPDATE delivery_orders SET status = 'COMPLETED', version = version + 1 WHERE lalamove_order_id = ?",
-          [orderId],
-        )
-        .catch((e) =>
-          console.warn("[Sandbox] Update COMPLETED status to DB error:", e),
-        );
-
-      const io: Server | undefined = res.locals.io || req.app.get("io");
-      if (io) {
-        io.to(`delivery_${orderId}`).emit("delivery_update", {
-          orderId,
-          status: "COMPLETED",
-          updatedAt: new Date().toISOString(),
-        });
-      }
+      //* 與真實事件同一條轉移（守衛、稽核、推播）
+      await transitionDeliveryOrder(dbPool, { lalamoveOrderId: orderId }, "COMPLETED", {
+        source: "sandbox",
+        payload: { source: "sandbox", status: "COMPLETED" },
+        io: res.locals.io || req.app.get("io") || null,
+      });
 
       res.json({ success: true, result });
     } catch (error: unknown) {

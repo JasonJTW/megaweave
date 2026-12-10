@@ -21,6 +21,9 @@ export interface Post extends LocationData {
   content: string;
   type: "wish" | "share" | "commons";
   status: "active" | "inactive";
+  /** null for personal posts (ADR 0003) */
+  org_id?: number | null;
+  audience_tier?: "internal" | "members" | "public";
   tags?: string;
   category_id: number;
   condition_level: number;
@@ -68,7 +71,10 @@ export interface Item {
   id: number;
   post_id: number;
   title: string;
+  /** 手上庫存（交織完成才扣） */
   quantity: number;
+  /** 已核准、尚未完成的交織預留的數量；可申請數量 = quantity - reserved_quantity */
+  reserved_quantity?: number;
   created_at: string;
   updated_at: string;
 }
@@ -78,6 +84,8 @@ export interface ItemInput {
   quantity: number | "";
 }
 
+// Reference data: the display name shown to the user comes from the translation
+// catalogs keyed by id, with name_en as the fallback (see i18n/referenceNames.ts).
 export interface Category {
   id: number;
   name_en: string;
@@ -87,6 +95,8 @@ export interface Category {
   updated_at: string;
 }
 
+// Reference data keyed by level; `name` / `description` are the English source
+// strings used as the fallback (see i18n/referenceNames.ts).
 export interface Condition {
   id: number;
   level: number;
@@ -171,4 +181,7 @@ export interface User {
 }
 
 /** 可用於 onLocationClick 的地理欄位鍵，直接從 Post 推導，不需手動維護 */
-export type PostLocationField = Extract<keyof Post, "province" | "city" | "route" | "location_name">;
+export type PostLocationField = Extract<
+  keyof Post,
+  "province" | "city" | "route" | "location_name"
+>;

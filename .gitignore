@@ -15,6 +15,7 @@
 
 # next.js
 /client/.next/
+/client/.next-e2e/
 /out/
 
 # production
@@ -32,6 +33,8 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+# Templates with safe local defaults only (no secrets): committed
+!.env.example
 
 # vercel
 .vercel
@@ -44,4 +47,13 @@ next-env.d.ts
 services/**/**.zip
 
 # Local dev TLS certs — generate with mkcert, never commit
-server/cert/
+# directories, or symlinks to them in a worktree (scripts/setup-worktree.sh)
+server/cert
+client/certificates
+
+# Playwright
+/client/test-results/
+/client/playwright-report/
+/client/blob-report/
+/client/playwright/.cache/
+/client/e2e/.auth/

@@ -6,7 +6,15 @@ import { RESP_TYPES } from "@redis/client";
 import dbPool from "../utils/db";
 import { getCacheRedisClient, getVectorRedisClient } from "../utils/redis";
 import { locationService } from "./locationService";
+import { buildPostKeywordSearchCondition } from "./postKeywordSearch";
 import { fetchQueryEmbedding } from "./embeddingService";
+import { requestHotScoreRebuild } from "../queue/queues";
+import { publicSurfaceCondition } from "./postVisibility";
+import { publicKnnQuery } from "./postVectorScope";
+
+// 首頁 Feed、搜尋、熱門排行與向量推薦都是公開介面：Internal／Members 組織貼文一律排除（ADR 0003 prototype 例外）。
+// 召回階段與 hydration 都套用，Redis（feed:trending、向量索引）裡殘留的非公開貼文也不會被回傳。
+const PUBLIC_SURFACE_SQL = publicSurfaceCondition("p");
 
 export interface FeedParams {
   userId?: number;
@@ -114,7 +122,7 @@ function getGeoMultiplier(distKm: number, mode?: string): number {
 // ─── 貼文詳細資料 Hydration (MySQL Batch Query) ───────────────────────────────
 
 const POST_COLUMNS_SQL = `
-    p.id, p.public_id, p.user_id, p.title, p.content, p.type, p.status, p.tags, 
+    p.id, p.public_id, p.user_id, p.org_id, p.org_unit_id, p.title, p.content, p.type, p.status, p.tags, 
     p.category_id, p.condition_level, p.expires_at, p.view_count, 
     p.likes_count, p.hot_score, p.created_at, p.updated_at, p.deleted_at, p.location_id,
     COALESCE(NULLIF(TRIM(up.custom_name), ''), u.username) AS username,
@@ -160,7 +168,7 @@ async function fetchPostsByIds(
   const placeholders = postIds.map(() => "?").join(",");
   const query = `
     ${POST_FIELDS_SQL}
-    WHERE p.id IN (${placeholders}) AND p.deleted_at IS NULL
+    WHERE p.id IN (${placeholders}) AND p.deleted_at IS NULL AND ${PUBLIC_SURFACE_SQL}
     GROUP BY p.id
   `;
 
@@ -209,10 +217,30 @@ async function fetchCandidateScoringFields(
     `SELECT p.id, p.hot_score, p.expires_at, p.status, l.lat, l.lng
      FROM posts p
      LEFT JOIN locations l ON p.location_id = l.id
-     WHERE p.id IN (${placeholders}) AND p.deleted_at IS NULL`,
+     WHERE p.id IN (${placeholders}) AND p.deleted_at IS NULL AND ${PUBLIC_SURFACE_SQL}`,
     postIds,
   );
   return new Map(rows.map((row) => [row.id as number, row]));
+}
+
+/** 公開、上架中、但不在 excludeIds 裡的貼文 id，依熱度排序；供 KNN 召回不足時補候選 */
+async function fetchUnindexedCandidateIds(
+  excludeIds: number[],
+  limit: number,
+): Promise<number[]> {
+  const exclude = excludeIds.length
+    ? ` AND p.id NOT IN (${excludeIds.map(() => "?").join(",")})`
+    : "";
+  //* LIMIT 是程式內的整數，不是使用者輸入
+  const [rows] = await dbPool.execute<RowDataPacket[]>(
+    `SELECT p.id FROM posts p
+     WHERE p.status = 'active' AND p.deleted_at IS NULL AND ${PUBLIC_SURFACE_SQL}${exclude}
+     ORDER BY p.hot_score DESC, p.id DESC
+     LIMIT ${Math.max(1, Math.floor(limit))}`,
+    excludeIds,
+  );
+  const excluded = new Set(excludeIds);
+  return rows.map((row) => Number(row.id)).filter((id) => !excluded.has(id));
 }
 
 /** Full-hydration baseline：候選列已含完整欄位，只需為當頁貼文標記 is_liked。 */
@@ -237,7 +265,7 @@ async function pickHydratedPosts(
 
 // ─── 核心 Feed 服務類別 ────────────────────────────────────────────────────────
 
-// Post Vector 本地記憶體快取（貼文向量生成後即不變，快取於 Node 記憶體避免反覆向 Redis 請求）
+// Post Vector 本地 LRU 快取（Map 尾端為最近讀取或寫入的向量，避免反覆向 Redis 請求）
 const POST_VECTOR_CACHE_MAX = 2000;
 const postVectorMemoryCache = new Map<number, Float32Array>();
 
@@ -256,10 +284,29 @@ export function getCandidateVectorReadStats(): {
 
 // User Vector 本地記憶體快取（5 分鐘 TTL，避免每次請求都重複花費 300ms+ 連線至遠端 Redis）
 const USER_VECTOR_CACHE_TTL_MS = 5 * 60 * 1000;
+// 查無向量（新用戶尚未互動）的負快取 TTL：防止每次刷 feed 都穿透到 Redis + MySQL；
+// 刻意短於正向 TTL，讓使用者第一次互動後最多 1 分鐘就能拿到個人化 feed
+const USER_VECTOR_NEGATIVE_TTL_MS = 60 * 1000;
+// 每筆 1536 * 4 = 6KB，5000 筆約 30MB；滿了淘汰最早寫入的項目（Map 保留插入順序）
+const USER_VECTOR_CACHE_MAX = 5000;
 const userVectorMemoryCache = new Map<
   number,
-  { buf: Buffer; expiresAt: number }
+  { buf: Buffer | null; expiresAt: number }
 >();
+
+function setUserVectorCache(
+  userId: number,
+  buf: Buffer | null,
+  ttlMs: number,
+): void {
+  // 先刪再寫，讓重新寫入的項目移到尾端
+  userVectorMemoryCache.delete(userId);
+  if (userVectorMemoryCache.size >= USER_VECTOR_CACHE_MAX) {
+    const oldest = userVectorMemoryCache.keys().next().value;
+    if (oldest !== undefined) userVectorMemoryCache.delete(oldest);
+  }
+  userVectorMemoryCache.set(userId, { buf, expiresAt: Date.now() + ttlMs });
+}
 
 export class FeedService {
   /**
@@ -267,6 +314,7 @@ export class FeedService {
    * 0. 優先從本地記憶體快取讀取 (0ms)
    * 1. 次之從 Redis user:{userId}:vector 讀取
    * 2. 若 Redis 沒有，嘗試從 MySQL user_profiles.interest_vector 讀取並轉換
+   * 3. 兩邊都查無時寫入負快取（null），避免新用戶每次刷 feed 都穿透
    */
   async getUserVector(userId: number): Promise<Buffer | null> {
     // const t0 = performance.now();
@@ -279,6 +327,7 @@ export class FeedService {
     }
 
     const redis = getVectorRedisClient();
+    let redisFailed = false;
 
     // 1. Redis 讀取
     try {
@@ -291,13 +340,11 @@ export class FeedService {
         },
       );
       if (raw && Buffer.isBuffer(raw) && raw.length === 1536 * 4) {
-        userVectorMemoryCache.set(userId, {
-          buf: raw,
-          expiresAt: now + USER_VECTOR_CACHE_TTL_MS,
-        });
+        setUserVectorCache(userId, raw, USER_VECTOR_CACHE_TTL_MS);
         return raw;
       }
     } catch (err) {
+      redisFailed = true;
       console.warn(
         `⚠️ Failed to read user vector from Redis (user #${userId}):`,
         err,
@@ -320,15 +367,16 @@ export class FeedService {
           for (let i = 0; i < vec.length; i++) {
             buf.writeFloatLE(vec[i], i * 4);
           }
-          userVectorMemoryCache.set(userId, {
-            buf,
-            expiresAt: now + USER_VECTOR_CACHE_TTL_MS,
-          });
+          setUserVectorCache(userId, buf, USER_VECTOR_CACHE_TTL_MS);
           // console.log(
           //   `🔍 [getUserVector] from MySQL user #${userId} took ${(performance.now() - t0).toFixed(1)}ms`,
           // );
           return buf;
         }
+      }
+      // MySQL 確定查無向量才寫負快取；Redis/MySQL 拋錯時不快取，避免把暫時故障放大成 1 分鐘
+      if (!redisFailed) {
+        setUserVectorCache(userId, null, USER_VECTOR_NEGATIVE_TTL_MS);
       }
     } catch (err) {
       console.warn(
@@ -350,7 +398,11 @@ export class FeedService {
     whereClause: string;
     queryParams: (string | number)[];
   } {
-    const whereConditions = ["p.status = 'active'", "p.deleted_at IS NULL"];
+    const whereConditions = [
+      "p.status = 'active'",
+      "p.deleted_at IS NULL",
+      PUBLIC_SURFACE_SQL,
+    ];
     const queryParams: (string | number)[] = [];
 
     if (params.type) {
@@ -382,15 +434,12 @@ export class FeedService {
       queryParams.push(...condition.params);
     }
 
-    if (params.search) {
-      whereConditions.push(
-        "(p.title LIKE ? OR p.content LIKE ? OR p.tags LIKE ?)",
-      );
-      queryParams.push(
-        `%${params.search}%`,
-        `%${params.search}%`,
-        `%${params.search}%`,
-      );
+    const searchCondition = params.search
+      ? buildPostKeywordSearchCondition(params.search)
+      : null;
+    if (searchCondition) {
+      whereConditions.push(searchCondition.sql);
+      queryParams.push(...searchCondition.params);
     }
 
     // 距離半徑篩選 (Radius filter via MySQL ST_Distance_Sphere)
@@ -528,6 +577,8 @@ export class FeedService {
       for (const id of candPostIds) {
         const cached = postVectorMemoryCache.get(id);
         if (cached) {
+          postVectorMemoryCache.delete(id);
+          postVectorMemoryCache.set(id, cached);
           embeddingMap.set(id, cached);
           candidateVectorReadStats.cacheHits++;
         } else {
@@ -562,9 +613,12 @@ export class FeedService {
             if (buf && Buffer.isBuffer(buf) && buf.length === 1536 * 4) {
               const vec = bufferToFloat32Array(buf);
               embeddingMap.set(missingIds[i], vec);
-              if (postVectorMemoryCache.size < POST_VECTOR_CACHE_MAX) {
-                postVectorMemoryCache.set(missingIds[i], vec);
+              postVectorMemoryCache.delete(missingIds[i]);
+              if (postVectorMemoryCache.size >= POST_VECTOR_CACHE_MAX) {
+                const oldest = postVectorMemoryCache.keys().next().value;
+                if (oldest !== undefined) postVectorMemoryCache.delete(oldest);
               }
+              postVectorMemoryCache.set(missingIds[i], vec);
               validVectors++;
             }
           }
@@ -729,6 +783,12 @@ export class FeedService {
     }
 
     // 3. Fallback: Redis 為空時，降級查 MySQL (無個人化向量)
+    //    totalPosts === 0 代表 feed:trending 遺失（如 cache Redis 重啟），提早觸發重算自癒
+    if (totalPosts === 0) {
+      requestHotScoreRebuild().catch((err) => {
+        console.warn("⚠️ Failed to request hot score rebuild:", err);
+      });
+    }
     return await this.getFilteredFeed(params, null);
   }
 
@@ -764,7 +824,8 @@ export class FeedService {
     const candidates: VectorCandidate[] = [];
 
     try {
-      const knnQuery = `*=>[KNN ${candidateLimit} @v $vec AS vector_distance]`;
+      //* 先以 scope 預先過濾，K 筆候選全是公開貼文；MySQL 端的 publicSurfaceCondition 仍是第二道防線
+      const knnQuery = publicKnnQuery(candidateLimit);
       const rawResult = (await redis.sendCommand([
         "FT.SEARCH",
         "idx:posts_v",
@@ -884,7 +945,8 @@ export class FeedService {
 
     // 1. Redis HNSW 向量檢索召回 (KNN Top-K)
     try {
-      const knnQuery = `*=>[KNN ${CANDIDATE_LIMIT} @v $vec AS vector_distance]`;
+      //* 先以 scope 預先過濾，K 筆候選全是公開貼文；MySQL 端的 publicSurfaceCondition 仍是第二道防線
+      const knnQuery = publicKnnQuery(CANDIDATE_LIMIT);
       const rawResult = (await redis.sendCommand([
         "FT.SEARCH",
         "idx:posts_v",
@@ -939,6 +1001,18 @@ export class FeedService {
     // 若向量搜尋無結果（例如貼文尚未建立索引），自動 fallback
     if (candidates.length === 0) {
       return await this.getFilteredFeed(params, userVectorBuffer);
+    }
+
+    //* 召回不足 K 筆代表索引裡的公開貼文已全數取出；不在索引裡的公開貼文（還沒產生向量、scope 缺漏）
+    //* 從 MySQL 補上，相似度記 0 排在後面。少了這步，索引只剩幾篇時 Feed 就只剩那幾篇
+    if (candidates.length < CANDIDATE_LIMIT) {
+      const unindexedIds = await fetchUnindexedCandidateIds(
+        candidates.map((c) => c.postId),
+        CANDIDATE_LIMIT - candidates.length,
+      );
+      for (const postId of unindexedIds) {
+        candidates.push({ postId, distance: 1, similarity: 0 });
+      }
     }
 
     // 2. 🌟 延遲關聯 (Late Materialization)：先輕量查詢候選 150 篇的打分欄位 (不 JOIN images/users)

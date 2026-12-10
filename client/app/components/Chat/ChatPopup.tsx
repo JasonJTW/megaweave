@@ -1,82 +1,91 @@
 "use client";
 
+import { useRouter } from "@/i18n/navigation";
 import React from "react";
+import { useTranslations } from "next-intl";
 import { motion, AnimatePresence } from "framer-motion";
 import { X } from "lucide-react";
-import { useChatPopup } from "@/app/contexts/ChatPopupContext";
+import { useAppDispatch, useAppSelector } from "@/app/store/hooks";
+import {
+  closeChat as closeChatAction,
+  draftSet,
+  selectConversationId,
+  selectDraft,
+  selectIsOpen,
+  selectOtherUser,
+  selectPost,
+} from "@/app/store/chatPopupSlice";
 import { useUser } from "@/app/contexts/UserContext";
 import { ChatWindow } from "./ChatWindow";
 import PostInfoCard, { SelectedWeaveItem } from "./PostInfoCard";
-import { createWeave } from "@/services/weaveService";
-import { useRouter } from "next/navigation";
+import { invalidateWeave, requestWeave } from "@/lib/weave";
+import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 import toast from "react-hot-toast";
 import { useSWRConfig } from "swr";
+import { signinUrlForCurrentPage } from "@/lib/returnTo";
+import { useDisplayName } from "@/hooks/useDisplayName";
 
 export const ChatPopup = () => {
   const { mutate: globalMutate } = useSWRConfig();
-  const {
-    isOpen,
-    conversationId,
-    otherUser,
-    post,
-    draft,
-    setDraft,
-    closeChat,
-  } = useChatPopup();
+  const dispatch = useAppDispatch();
+  const isOpen = useAppSelector(selectIsOpen);
+  const conversationId = useAppSelector(selectConversationId);
+  const otherUser = useAppSelector(selectOtherUser);
+  const post = useAppSelector(selectPost);
+  const draft = useAppSelector(selectDraft);
+  const closeChat = () => dispatch(closeChatAction());
   const { user: currentUser } = useUser();
   const router = useRouter();
+  const t = useTranslations("Chat");
+  const displayName = useDisplayName();
+  const apiErrorMessage = useApiErrorMessage();
 
   // Weaving 提交邏輯：由 PostInfoCard 回調，在此執行 API 呼叫
-  const handleWeavingSubmit = async (selectedItems: SelectedWeaveItem[]) => {
+  const handleWeavingSubmit = async (
+    selectedItems: SelectedWeaveItem[],
+    actingUnitId?: number | null,
+  ) => {
     if (!currentUser) {
-      toast.error("Please log in to request items.");
-      router.push(
-        `/signin?returnTo=${encodeURIComponent(window.location.href)}`,
-      );
+      toast.error(t("signInToRequest"));
+      router.push(signinUrlForCurrentPage());
       return;
     }
     if (!post) return;
 
     if (currentUser.userId === (post.author_user_id ?? post.user_id)) {
-      toast.error("You cannot request your own items.");
+      toast.error(t("cannotRequestOwn"));
       return;
     }
 
     if (selectedItems.length === 0) {
-      toast.error("Please select at least one item.");
+      toast.error(t("selectAtLeastOne"));
       return;
     }
 
     try {
-      const newWeave = await createWeave({
+      const { weaveId } = await requestWeave({
         postId: post.id,
         items: selectedItems.map((it) => ({
           itemId: it.itemId ?? null,
           quantity: it.quantity,
         })),
+        actingUnitId,
       });
-      void newWeave;
 
       // draft is the single source of truth — clearing it collapses the PostInfoCard
-      setDraft(null);
+      dispatch(draftSet(null));
 
-      const hostName = process.env.NEXT_PUBLIC_HOSTNAME;
       if (conversationId) {
-        globalMutate(
-          `${hostName}/api/messages/conversations/${conversationId}`,
-        );
+        globalMutate(`/api/messages/conversations/${conversationId}`);
       }
-      globalMutate(`${hostName}/api/messages/conversations`);
-      globalMutate(`${hostName}/api/weaves`);
+      globalMutate("/api/messages/conversations");
+      //* 新的 Weave 出現在我的頁面與 Weave 清單（原本讓一個沒有人讀的 key 失效）
+      void invalidateWeave(globalMutate, weaveId);
 
-      toast.success("Request sent successfully!");
+      toast.success(t("requestSent"));
     } catch (err: unknown) {
       console.error("Weaving submit error:", err);
-      if (err instanceof Error) {
-        toast.error(err.message);
-      } else {
-        toast.error("An unexpected error occurred.");
-      }
+      toast.error(apiErrorMessage(err, t("unexpectedError")));
     }
   };
 
@@ -104,10 +113,11 @@ export const ChatPopup = () => {
             {/* Header */}
             <div className="z-10 flex items-center justify-between bg-white px-8 pb-2 pt-4">
               <h2 className="font-ddin text-[20px] font-bold text-gray-800">
-                {otherUser.username}
+                {displayName(otherUser.username)}
               </h2>
               <button
                 onClick={closeChat}
+                aria-label={t("close")}
                 className="rounded-full p-2 transition-colors hover:bg-gray-100"
               >
                 <X className="h-6 w-6 text-megaweave-forest-dark" />

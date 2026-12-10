@@ -1,9 +1,16 @@
 "use client";
 
-import React, { useState, useCallback, useMemo, useEffect } from "react";
+import { useRouter } from "@/i18n/navigation";
+import { useTranslations } from "next-intl";
+import React, {
+  useState,
+  useCallback,
+  useMemo,
+  useEffect,
+  useRef,
+} from "react";
 import useSWRInfinite from "swr/infinite";
 import { useMotionValue } from "framer-motion";
-import { useRouter } from "next/navigation";
 import { useUser } from "../../contexts/UserContext";
 import { useLocation } from "../../contexts/LocationContext";
 import type { Post, PostsResponse } from "../../types/schema";
@@ -21,6 +28,9 @@ import {
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { Button } from "@/components/ui/button";
+import { signinUrlForCurrentPage } from "@/lib/returnTo";
+import { api, type ApiPath } from "@/lib/api";
+import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 
 interface SwipeHistoryItem {
   post: Post;
@@ -36,8 +46,9 @@ export default function TinderFeed({
   maxDistanceKm = null,
   onPostsLoaded,
 }: TinderFeedProps) {
+  const t = useTranslations("Tinder");
   const router = useRouter();
-  const hostName = process.env.NEXT_PUBLIC_HOSTNAME || "";
+  const apiErrorMessage = useApiErrorMessage();
   const { user } = useUser();
   const { coords, isReady } = useLocation();
 
@@ -53,6 +64,26 @@ export default function TinderFeed({
   const [isMessaging, setIsMessaging] = useState(false);
   // Track liked post IDs client-side so reload doesn't lose the liked state
   const [likedIds, setLikedIds] = useState<Set<number>>(new Set());
+  // 每篇貼文的 like toggle 排隊執行：快速右滑 / undo 不會讓請求亂序造成狀態翻錯
+  const likeQueueRef = useRef<Map<number, Promise<unknown>>>(new Map());
+
+  // 以宣告式 PUT 設定目標狀態（冪等），排隊確保同一篇貼文請求依序送達
+  const enqueueLikeState = useCallback(
+    (postId: number, publicId: string, liked: boolean) => {
+      const prev = likeQueueRef.current.get(postId) ?? Promise.resolve();
+      const next = prev
+        .catch(() => undefined)
+        .then(() =>
+          api(`/api/posts/${publicId}/like`, {
+            method: "PUT",
+            body: { liked },
+          }),
+        );
+      likeQueueRef.current.set(postId, next);
+      return next;
+    },
+    [],
+  );
 
   // SWR Infinite fetcher for personal recommendation feed
   // SWR key includes maxDistanceKm so changing radius triggers a full fresh fetch
@@ -73,17 +104,13 @@ export default function TinderFeed({
       if (maxDistanceKm !== null && maxDistanceKm > 0) {
         params.append("radius", maxDistanceKm.toString());
       }
-      return `${hostName}/api/posts/feed?${params.toString()}`;
+      return `/api/posts/feed?${params.toString()}` as ApiPath;
     },
-    [isReady, hostName, coords?.lat, coords?.lng, maxDistanceKm],
+    [isReady, coords?.lat, coords?.lng, maxDistanceKm],
   );
-
-  const fetcher = (url: string) =>
-    fetch(url, { credentials: "include" }).then((res) => res.json());
 
   const { data, setSize, isValidating, mutate } = useSWRInfinite<PostsResponse>(
     getKey,
-    fetcher,
     {
       revalidateFirstPage: false,
     },
@@ -152,15 +179,12 @@ export default function TinderFeed({
         const alreadyLiked =
           currentPost.is_liked || likedIds.has(currentPost.id);
         if (alreadyLiked) {
-          toast("已加分過囉！", { icon: "💚", duration: 1500 });
+          toast(t("alreadyLiked"), { icon: "💚", duration: 1500 });
         } else if (user) {
           try {
-            await fetch(`${hostName}/api/posts/${currentPost.public_id}/like`, {
-              method: "POST",
-              credentials: "include",
-            });
+            await enqueueLikeState(currentPost.id, currentPost.public_id, true);
             setLikedIds((prev) => new Set(prev).add(currentPost.id));
-            toast.success("加分成功！", {
+            toast.success(t("likeSuccess"), {
               icon: "💚",
               duration: 1500,
             });
@@ -168,7 +192,7 @@ export default function TinderFeed({
             console.error("Error liking post:", err);
           }
         } else {
-          toast.success("已加分！", {
+          toast.success(t("likeCounted"), {
             icon: "💚",
             duration: 1500,
           });
@@ -177,9 +201,10 @@ export default function TinderFeed({
     },
     [
       availablePosts,
+      t,
       user,
-      hostName,
       likedIds,
+      enqueueLikeState,
       topCardX,
       rawPosts.length,
       history.length,
@@ -220,10 +245,9 @@ export default function TinderFeed({
       !lastItem.post.is_liked &&
       likedIds.has(lastItem.post.id)
     ) {
-      fetch(`${hostName}/api/posts/${lastItem.post.public_id}/like`, {
-        method: "POST",
-        credentials: "include",
-      }).catch((err) => console.error("Error reverting like:", err));
+      enqueueLikeState(lastItem.post.id, lastItem.post.public_id, false).catch(
+        (err) => console.error("Error reverting like:", err),
+      );
       setLikedIds((prev) => {
         const next = new Set(prev);
         next.delete(lastItem.post.id);
@@ -231,8 +255,8 @@ export default function TinderFeed({
       });
     }
 
-    toast("已復原上一則貼文", { icon: "↩️", duration: 1500 });
-  }, [history, user, hostName, likedIds]);
+    toast(t("undone"), { icon: "↩️", duration: 1500 });
+  }, [history, t, user, likedIds, enqueueLikeState]);
 
   // Navigate to post detail
   const handleDetail = useCallback(
@@ -246,41 +270,34 @@ export default function TinderFeed({
   const handleMessage = useCallback(
     async (post: Post) => {
       if (!user) {
-        toast.error("請先登入以發送私訊");
-        router.push(
-          `/signin?returnTo=${encodeURIComponent(window.location.href)}`,
-        );
+        toast.error(t("signInToMessage"));
+        router.push(signinUrlForCurrentPage());
         return;
       }
 
       if (!post.author_public_id) {
-        toast.error("無法取得作者資訊");
+        toast.error(t("authorUnavailable"));
         return;
       }
 
       setIsMessaging(true);
       try {
-        const res = await fetch(`${hostName}/api/messages/start`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify({ recipient_public_id: post.author_public_id }),
-        });
-
-        if (!res.ok) {
-          throw new Error("Failed to start message");
-        }
-
-        const data = await res.json();
+        const data = await api<{ conversationId: number }>(
+          "/api/messages/start",
+          {
+            method: "POST",
+            body: { recipient_public_id: post.author_public_id },
+          },
+        );
         router.push(`/messages/${data.conversationId}`);
       } catch (error) {
         console.error("Message error:", error);
-        toast.error("無法開啟對話");
+        toast.error(apiErrorMessage(error, t("messageFailed")));
       } finally {
         setIsMessaging(false);
       }
     },
-    [user, router, hostName],
+    [t, user, router, apiErrorMessage],
   );
 
   // Reload / reset feed
@@ -310,7 +327,7 @@ export default function TinderFeed({
             <div className="flex flex-col items-center justify-center gap-3 py-16 text-stone-500">
               <Loader2 className="h-10 w-10 animate-spin text-emerald-500" />
               <p className="font-ddin text-sm font-semibold tracking-wider text-stone-400">
-                Loading Feed...
+                {t("loadingFeed")}
               </p>
             </div>
             <div className="space-y-2">
@@ -325,17 +342,17 @@ export default function TinderFeed({
               <Sparkles className="h-10 w-10 animate-bounce text-emerald-500" />
             </div>
             <h3 className="font-ddin text-2xl font-bold text-gray-900">
-              全部瀏覽完畢！
+              {t("allCaughtUpTitle")}
             </h3>
             <p className="mt-2 max-w-xs font-ddin text-sm text-stone-500">
-              您已滑過目前所有的推薦貼文，可以點擊下方按鈕重新載入或調整搜尋半徑查看更多分享。
+              {t("allCaughtUpDescription")}
             </p>
             <div className="mt-6 flex w-full max-w-xs flex-col gap-3">
               <Button
                 onClick={handleReload}
                 className="flex items-center justify-center gap-2 bg-megaweave-forest text-white hover:bg-megaweave-forest-dark"
               >
-                <RefreshCw className="h-4 w-4" /> 重新整理推薦
+                <RefreshCw className="h-4 w-4" /> {t("reload")}
               </Button>
               {history.length > 0 && (
                 <Button
@@ -343,7 +360,7 @@ export default function TinderFeed({
                   onClick={handleUndo}
                   className="flex items-center justify-center gap-2 border-stone-300 text-stone-700"
                 >
-                  <RotateCcw className="h-4 w-4" /> 查看上一張
+                  <RotateCcw className="h-4 w-4" /> {t("showPrevious")}
                 </Button>
               )}
             </div>
@@ -380,7 +397,7 @@ export default function TinderFeed({
           onClick={handleUndo}
           disabled={history.length === 0}
           className="flex h-11 w-11 items-center justify-center rounded-full border border-amber-100 bg-white text-amber-500 shadow-md transition-all duration-200 hover:scale-110 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100"
-          aria-label="Undo"
+          aria-label={t("undo")}
         >
           <RotateCcw className="h-5 w-5 stroke-[2.5]" />
         </button>
@@ -390,7 +407,7 @@ export default function TinderFeed({
           onClick={() => triggerSwipe("left")}
           disabled={isOutOfCards || isLoadingInitial}
           className="h-15 w-15 flex items-center justify-center rounded-full border border-rose-100 bg-white text-rose-500 shadow-lg transition-all duration-200 hover:scale-110 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100"
-          aria-label="Pass / 不加分"
+          aria-label={t("pass")}
         >
           <X className="h-7 w-7 stroke-[3]" />
         </button>
@@ -400,7 +417,7 @@ export default function TinderFeed({
           onClick={() => currentPost && handleDetail(currentPost)}
           disabled={isOutOfCards || isLoadingInitial}
           className="flex h-11 w-11 items-center justify-center rounded-full border border-sky-100 bg-white text-sky-600 shadow-md transition-all duration-200 hover:scale-110 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100"
-          aria-label="Post Info"
+          aria-label={t("postInfo")}
         >
           <Info className="h-5 w-5 stroke-[2.5]" />
         </button>
@@ -410,7 +427,7 @@ export default function TinderFeed({
           onClick={() => triggerSwipe("right")}
           disabled={isOutOfCards || isLoadingInitial}
           className="h-15 w-15 flex items-center justify-center rounded-full border border-emerald-100 bg-white text-emerald-500 shadow-lg transition-all duration-200 hover:scale-110 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100"
-          aria-label="Like / 加分"
+          aria-label={t("like")}
         >
           <Heart className="h-7 w-7 fill-emerald-500 stroke-emerald-500" />
         </button>
@@ -420,7 +437,7 @@ export default function TinderFeed({
           onClick={() => currentPost && handleMessage(currentPost)}
           disabled={isOutOfCards || isLoadingInitial || isMessaging}
           className="flex h-11 w-11 items-center justify-center rounded-full border border-teal-100 bg-white text-teal-600 shadow-md transition-all duration-200 hover:scale-110 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100"
-          aria-label="Message Author"
+          aria-label={t("messageAuthor")}
         >
           <MessageCircle className="h-5 w-5 stroke-[2.5]" />
         </button>

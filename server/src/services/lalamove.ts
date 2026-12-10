@@ -5,6 +5,12 @@ import {
   OrderPayloadBuilder,
 } from "@lalamove/lalamove-js";
 import crypto from "crypto";
+// SDK 的 Order.create 會把 HTTP 狀態丟掉；直接用底層 client 保留 httpStatus 以分類錯誤
+import BaseHTTPClient from "@lalamove/lalamove-js/dist/http/base";
+import {
+  LalamoveDispatchError,
+  classifyLalamoveHttpStatus,
+} from "./lalamoveErrors";
 
 export interface Coordinates {
   lat: string | number;
@@ -112,6 +118,16 @@ const LALAMOVE_ENV = (process.env.LALAMOVE_ENV || "sandbox").toLowerCase() as
 const LALAMOVE_MARKET = process.env.LALAMOVE_MARKET || "TW";
 
 let clientInstance: InstanceType<typeof ClientModule> | null = null;
+let configInstance: InstanceType<typeof Config> | null = null;
+
+/** 建單逾時：超過視為結果不明（Lalamove 可能已建單），由 ORDER_CREATED webhook 認領 */
+const PLACE_ORDER_TIMEOUT_MS = 30 * 1000;
+
+class RawLalamoveHttpClient extends BaseHTTPClient {
+  post(market: string, path: string, body: unknown): Promise<unknown> {
+    return this.makeCall(market, path, body, "POST");
+  }
+}
 
 function getClient(): InstanceType<typeof ClientModule> {
   const apiKey = process.env.LALAMOVE_API_KEY || LALAMOVE_API_KEY;
@@ -125,10 +141,48 @@ function getClient(): InstanceType<typeof ClientModule> {
   }
 
   if (!clientInstance) {
-    const config = new Config(apiKey, apiSecret, env);
-    clientInstance = new ClientModule(config);
+    configInstance = new Config(apiKey, apiSecret, env);
+    clientInstance = new ClientModule(configInstance);
   }
   return clientInstance;
+}
+
+/**
+ * POST /v3/orders，失敗時拋出 LalamoveDispatchError：
+ * 4xx → REJECTED（確定未建單）；網路錯誤 / 5xx / 逾時 → UNKNOWN（可能已建單）
+ */
+async function placeLalamoveOrder(payload: unknown): Promise<unknown> {
+  getClient();
+  const http = new RawLalamoveHttpClient(configInstance!);
+
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () =>
+        reject(
+          new LalamoveDispatchError(
+            `Lalamove place order timed out after ${PLACE_ORDER_TIMEOUT_MS}ms`,
+            "UNKNOWN",
+          ),
+        ),
+      PLACE_ORDER_TIMEOUT_MS,
+    );
+  });
+
+  try {
+    return await Promise.race([http.post(LALAMOVE_MARKET, "/v3/orders", payload), timeout]);
+  } catch (err: unknown) {
+    if (err instanceof LalamoveDispatchError) throw err;
+    const apiErr = err as { httpStatus?: number; errors?: unknown; message?: string };
+    const detail = apiErr.errors ? JSON.stringify(apiErr.errors) : apiErr.message || "Unknown error";
+    throw new LalamoveDispatchError(
+      `Lalamove place order failed (HTTP ${apiErr.httpStatus ?? "network"}): ${detail}`,
+      classifyLalamoveHttpStatus(apiErr.httpStatus),
+      apiErr.httpStatus,
+    );
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export interface LalamoveMarketInfo {
@@ -155,12 +209,9 @@ let marketCacheTimestamp = 0;
 /**
  * 取得 Lalamove 官方 Market / City Info（Source of Truth）
  */
-export async function getLalamoveMarketInfo(
-  forceRefresh = false,
-): Promise<LalamoveMarketInfo> {
+export async function getLalamoveMarketInfo(): Promise<LalamoveMarketInfo> {
   const now = Date.now();
   if (
-    !forceRefresh &&
     cachedMarketInfo &&
     now - marketCacheTimestamp < 30 * 60 * 1000
   ) {
@@ -471,23 +522,13 @@ export async function createLalamoveOrder(
 
   let rawOrder: unknown;
   try {
-    rawOrder = await client.Order.create(LALAMOVE_MARKET, payload);
+    rawOrder = await placeLalamoveOrder(payload);
     console.log(
       "[Lalamove Service] Order created successfully:",
       JSON.stringify(rawOrder, null, 2),
     );
   } catch (createErr: unknown) {
-    const errObj = createErr as {
-      httpStatus?: number;
-      errors?: unknown;
-      message?: string;
-    };
-    console.error("[Lalamove Service] Detailed Order creation error:", {
-      status: errObj.httpStatus,
-      errors: errObj.errors,
-      message: errObj.message,
-      full: createErr,
-    });
+    console.error("[Lalamove Service] Order creation error:", createErr);
     throw createErr;
   }
 
@@ -712,16 +753,31 @@ export async function getLalamoveDriverDetail(
   }
 }
 
+/** Webhook timestamp 容許誤差（毫秒），超出視為重放 */
+export const LALAMOVE_WEBHOOK_TOLERANCE_MS = 5 * 60 * 1000;
+
 /**
  * 驗證 Lalamove Webhook 簽名
+ * - rawBody 必須是請求的原始字串（不可用 JSON.stringify 重組）
+ * - 未設定 secret 時：僅非 production 允許略過，production 一律拒絕
+ * - timestamp 需在容許範圍內（防重放）
  */
 export function verifyLalamoveWebhookSignature(
   rawBody: string,
   signatureHeader: string | undefined,
   timestampHeader: string | undefined,
+  now: number = Date.now(),
 ): boolean {
   const secret = process.env.LALAMOVE_API_SECRET || LALAMOVE_API_SECRET;
-  if (!secret) return true; // If no secret configured, pass in dev
+  if (!secret) {
+    if (process.env.NODE_ENV === "production") {
+      console.error(
+        "[Lalamove Service] LALAMOVE_API_SECRET is not configured; rejecting webhook",
+      );
+      return false;
+    }
+    return true; // dev/sandbox: 未設定 secret 時略過
+  }
 
   if (!signatureHeader) return false;
 
@@ -737,6 +793,11 @@ export function verifyLalamoveWebhookSignature(
     if (vPart) signature = vPart.replace("v1=", "");
   }
 
+  const tsMs = Number(timestamp);
+  if (!Number.isFinite(tsMs) || Math.abs(now - tsMs) > LALAMOVE_WEBHOOK_TOLERANCE_MS) {
+    return false;
+  }
+
   try {
     const dataToSign = `${timestamp}\r\nPOST\r\n/api/lalamove/webhook\r\n\r\n${rawBody}`;
     const expectedSignature = crypto
@@ -744,10 +805,10 @@ export function verifyLalamoveWebhookSignature(
       .update(dataToSign)
       .digest("hex");
 
-    return crypto.timingSafeEqual(
-      Buffer.from(signature),
-      Buffer.from(expectedSignature),
-    );
+    const sigBuf = Buffer.from(signature);
+    const expectedBuf = Buffer.from(expectedSignature);
+    if (sigBuf.length !== expectedBuf.length) return false;
+    return crypto.timingSafeEqual(sigBuf, expectedBuf);
   } catch (e) {
     console.error(
       "[Lalamove Service] Webhook signature verification error:",

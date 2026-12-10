@@ -1,3 +1,4 @@
+import { invokeHandler } from "./testUtils/invokeHandler";
 import { Request, Response, RequestHandler } from "express";
 import { requireAuth, requireRole } from "./middleware/auth";
 import commentsRouter from "./comments";
@@ -8,6 +9,7 @@ import adminRouter from "./admin";
 import dbPool from "./utils/db";
 import { postService } from "./services/postService";
 import * as sessionModule from "./session";
+import { nextThroughErrorMiddleware } from "./testUtils/nextThroughErrorMiddleware";
 
 // Mock external dependencies
 jest.mock("./utils/db", () => ({
@@ -24,10 +26,9 @@ jest.mock("./services/postService", () => ({
   },
 }));
 
-jest.mock("./session", () => ({
-  getUserFromCookie: jest.fn(),
-  updateUserSession: jest.fn(),
-}));
+jest.mock("./session", () =>
+  jest.requireActual("./testUtils/mockSessionModule").mockSessionModule(),
+);
 
 jest.mock("./queue/queues", () => ({
   enqueueUserVectorUpdate: jest.fn().mockResolvedValue(true),
@@ -85,10 +86,10 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
       } as unknown as Response;
       const next = jest.fn();
 
-      await requireAuth(req, res, next);
+      await invokeHandler(requireAuth, req, res, next);
       expect(res.status).toHaveBeenCalledWith(401);
-      expect(res.json).toHaveBeenCalledWith({ errorMessage: "Please login first" });
-      expect(next).not.toHaveBeenCalled();
+      expect(res.json).toHaveBeenCalledWith({ code: "UNAUTHENTICATED", errorMessage: "Please login first" });
+      expect(next).not.toHaveBeenCalledWith();
     });
 
     it("requireAuth rejects invalid/corrupted session with 401", async () => {
@@ -104,12 +105,13 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
       } as unknown as Response;
       const next = jest.fn();
 
-      await requireAuth(req, res, next);
+      await invokeHandler(requireAuth, req, res, next);
       expect(res.status).toHaveBeenCalledWith(401);
       expect(res.json).toHaveBeenCalledWith({
+        code: "UNAUTHENTICATED",
         errorMessage: "Invalid session data. Please login again.",
       });
-      expect(next).not.toHaveBeenCalled();
+      expect(next).not.toHaveBeenCalledWith();
     });
 
     it("requireRole prevents cookie-role tampering: client sends user-role=admin cookie but Redis has role=user", async () => {
@@ -138,14 +140,15 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
       const next = jest.fn();
 
       const adminGuard = requireRole("admin");
-      await adminGuard(req, res, next);
+      await invokeHandler(adminGuard, req, res, next);
 
       // Must be rejected with 403 Forbidden based on authoritative Redis role
       expect(res.status).toHaveBeenCalledWith(403);
       expect(res.json).toHaveBeenCalledWith({
-        errorMessage: "Forbidden: Insufficient permissions",
+        code: "FORBIDDEN",
+        errorMessage: "Forbidden: admin role required",
       });
-      expect(next).not.toHaveBeenCalled();
+      expect(next).not.toHaveBeenCalledWith();
     });
 
     it("requireRole allows request when authoritative session has matching role", async () => {
@@ -167,7 +170,7 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
       const next = jest.fn();
 
       const adminGuard = requireRole("admin");
-      await adminGuard(req, res, next);
+      await invokeHandler(adminGuard, req, res, next);
 
       expect(next).toHaveBeenCalled();
       expect(res.status).not.toHaveBeenCalled();
@@ -190,7 +193,7 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
         json: jest.fn(),
       } as unknown as Response;
 
-      await handler(req, res, jest.fn());
+      await handler(req, res, nextThroughErrorMiddleware(res));
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -213,7 +216,7 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
         json: jest.fn(),
       } as unknown as Response;
 
-      await handler(req, res, jest.fn());
+      await handler(req, res, nextThroughErrorMiddleware(res));
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -238,12 +241,13 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
       } as unknown as Response;
       const next = jest.fn();
 
-      await roleMiddleware(req, res, next);
+      await invokeHandler(roleMiddleware, req, res, next);
       expect(res.status).toHaveBeenCalledWith(403);
       expect(res.json).toHaveBeenCalledWith({
-        errorMessage: "Forbidden: Insufficient permissions",
+        code: "FORBIDDEN",
+        errorMessage: "Forbidden: admin role required",
       });
-      expect(next).not.toHaveBeenCalled();
+      expect(next).not.toHaveBeenCalledWith();
     });
   });
 
@@ -267,10 +271,11 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
         json: jest.fn(),
       } as unknown as Response;
 
-      await commentHandler(req, res, jest.fn());
+      await commentHandler(req, res, nextThroughErrorMiddleware(res));
       expect(res.status).toHaveBeenCalledWith(403);
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({
+          code: "FORBIDDEN",
           errorMessage: "Forbidden: You cannot post comments on behalf of another user",
         }),
       );
@@ -297,10 +302,11 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
         json: jest.fn(),
       } as unknown as Response;
 
-      await commentHandler(req, res, jest.fn());
+      await commentHandler(req, res, nextThroughErrorMiddleware(res));
       expect(res.status).toHaveBeenCalledWith(403);
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({
+          code: "FORBIDDEN",
           errorMessage: "Forbidden: You are not the owner of this comment",
         }),
       );
@@ -325,7 +331,7 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
         json: jest.fn(),
       } as unknown as Response;
 
-      await commentHandler(req, res, jest.fn());
+      await commentHandler(req, res, nextThroughErrorMiddleware(res));
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -354,7 +360,7 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
         json: jest.fn(),
       } as unknown as Response;
 
-      await commentHandler(req, res, jest.fn());
+      await commentHandler(req, res, nextThroughErrorMiddleware(res));
       expect(res.status).toHaveBeenCalledWith(200);
     });
 
@@ -377,10 +383,11 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
         json: jest.fn(),
       } as unknown as Response;
 
-      await commentHandler(req, res, jest.fn());
+      await commentHandler(req, res, nextThroughErrorMiddleware(res));
       expect(res.status).toHaveBeenCalledWith(403);
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({
+          code: "FORBIDDEN",
           errorMessage: "Forbidden: You are not the owner of this comment",
         }),
       );
@@ -404,7 +411,7 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
         json: jest.fn(),
       } as unknown as Response;
 
-      await commentHandler(req, res, jest.fn());
+      await commentHandler(req, res, nextThroughErrorMiddleware(res));
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -432,7 +439,7 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
         json: jest.fn(),
       } as unknown as Response;
 
-      await commentHandler(req, res, jest.fn());
+      await commentHandler(req, res, nextThroughErrorMiddleware(res));
       expect(res.status).toHaveBeenCalledWith(200);
     });
   });
@@ -456,9 +463,10 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
         json: jest.fn(),
       } as unknown as Response;
 
-      await putHandler(req, res, jest.fn());
+      await putHandler(req, res, nextThroughErrorMiddleware(res));
       expect(res.status).toHaveBeenCalledWith(403);
       expect(res.json).toHaveBeenCalledWith({
+        code: "FORBIDDEN",
         errorMessage: "Forbidden: You are not the owner of this post",
       });
     });
@@ -479,9 +487,10 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
         json: jest.fn(),
       } as unknown as Response;
 
-      await deleteHandler(req, res, jest.fn());
+      await deleteHandler(req, res, nextThroughErrorMiddleware(res));
       expect(res.status).toHaveBeenCalledWith(403);
       expect(res.json).toHaveBeenCalledWith({
+        code: "FORBIDDEN",
         errorMessage: "Forbidden: You are not the owner of this post",
       });
     });
@@ -502,7 +511,7 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
         json: jest.fn(),
       } as unknown as Response;
 
-      await deleteHandler(req, res, jest.fn());
+      await deleteHandler(req, res, nextThroughErrorMiddleware(res));
       expect(postService.deletePost).toHaveBeenCalledWith("p-uuid-123", 1, "admin");
       expect(res.status).toHaveBeenCalledWith(200);
     });
@@ -526,9 +535,10 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
         json: jest.fn(),
       } as unknown as Response;
 
-      await handler(req, res, jest.fn());
+      await handler(req, res, nextThroughErrorMiddleware(res));
       expect(res.status).toHaveBeenCalledWith(403);
       expect(res.json).toHaveBeenCalledWith({
+        code: "FORBIDDEN",
         errorMessage: "Forbidden: You cannot modify another user's profile",
       });
     });
@@ -550,9 +560,10 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
         json: jest.fn(),
       } as unknown as Response;
 
-      await handler(req, res, jest.fn());
+      await handler(req, res, nextThroughErrorMiddleware(res));
       expect(res.status).toHaveBeenCalledWith(403);
       expect(res.json).toHaveBeenCalledWith({
+        code: "FORBIDDEN",
         errorMessage: "Forbidden: You cannot modify another user's profile",
       });
     });
@@ -577,9 +588,10 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
         json: jest.fn(),
       } as unknown as Response;
 
-      await handler(req, res, jest.fn());
+      await invokeHandler(handler, req, res);
       expect(res.status).toHaveBeenCalledWith(403);
       expect(res.json).toHaveBeenCalledWith({
+        code: "FORBIDDEN",
         errorMessage: "Forbidden: Cannot change user role",
       });
     });
@@ -602,9 +614,10 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
         json: jest.fn(),
       } as unknown as Response;
 
-      await handler(req, res, jest.fn());
+      await invokeHandler(handler, req, res);
       expect(res.status).toHaveBeenCalledWith(403);
       expect(res.json).toHaveBeenCalledWith({
+        code: "FORBIDDEN",
         errorMessage: "Forbidden: Cannot change user ID",
       });
     });

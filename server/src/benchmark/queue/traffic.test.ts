@@ -13,44 +13,57 @@ interface Recorded {
 async function startTarget(): Promise<{ server: Server; url: string; requests: Recorded[] }> {
   const requests: Recorded[] = [];
   let nextPostId = 500;
-  const server = createServer(async (req: IncomingMessage, res) => {
-    const body = (await readBody(req)).toString();
-    const url = new URL(req.url!, "http://target");
-    requests.push({ method: req.method!, path: url.pathname, cookie: req.headers.cookie, body });
-    res.setHeader("content-type", "application/json");
-    if (url.pathname === "/api/posts/feed") {
-      res.end(JSON.stringify({ posts: [] }));
-    } else if (url.pathname === "/api/posts/presigned-urls" && req.headers.cookie === "session-id=expired") {
-      res.statusCode = 401;
-      res.end(JSON.stringify({ errorMessage: "Unauthorized" }));
-    } else if (url.pathname === "/api/posts/presigned-urls") {
-      const { files } = JSON.parse(body) as { files: unknown[] };
-      const { port } = server.address() as AddressInfo;
-      res.end(
-        JSON.stringify({
-          urls: files.map((_, i) => ({
-            stagingKey: `staging/posts/${nextPostId}-${i}.jpg`,
-            presignedUrl: `http://127.0.0.1:${port}/staging-bucket/staging/posts/${nextPostId}-${i}.jpg?X-Amz-Signature=x`,
-          })),
-        }),
-      );
-    } else if (url.pathname.startsWith("/staging-bucket/")) {
-      res.end();
-    } else if (url.pathname === "/api/posts" && req.method === "POST") {
-      res.statusCode = 201;
-      res.end(JSON.stringify({ post: { id: nextPostId++ } }));
-    } else {
-      res.statusCode = 404;
-      res.end("{}");
-    }
+  const server = createServer((req: IncomingMessage, res) => {
+    void (async () => {
+      const body = (await readBody(req)).toString();
+      const url = new URL(req.url!, "http://target");
+      requests.push({ method: req.method!, path: url.pathname, cookie: req.headers.cookie, body });
+      res.setHeader("content-type", "application/json");
+      if (url.pathname === "/api/posts/feed") {
+        res.end(JSON.stringify({ posts: [] }));
+      } else if (url.pathname === "/api/posts/presigned-urls" && req.headers.cookie === "session-id=expired") {
+        res.statusCode = 401;
+        res.end(JSON.stringify({ errorMessage: "Unauthorized" }));
+      } else if (url.pathname === "/api/posts/presigned-urls") {
+        const { files } = JSON.parse(body) as { files: unknown[] };
+        const { port } = server.address() as AddressInfo;
+        res.end(
+          JSON.stringify({
+            urls: files.map((_, i) => ({
+              stagingKey: `staging/posts/${nextPostId}-${i}.jpg`,
+              presignedUrl: `http://127.0.0.1:${port}/staging-bucket/staging/posts/${nextPostId}-${i}.jpg?X-Amz-Signature=x`,
+            })),
+          }),
+        );
+      } else if (url.pathname.startsWith("/staging-bucket/")) {
+        res.end();
+      } else if (url.pathname === "/api/posts" && req.method === "POST") {
+        res.statusCode = 201;
+        res.end(JSON.stringify({ post: { id: nextPostId++ } }));
+      } else {
+        res.statusCode = 404;
+        res.end("{}");
+      }
+    })();
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
   return { server, url: `http://127.0.0.1:${port}`, requests };
 }
 
+// Stops traffic once the target has seen what a test needs, not after a fixed delay: on a busy
+// machine (the pre-commit tests next to an E2E run) 200ms did not always fit five feed requests.
+async function until(condition: () => boolean, timeoutMs = 4_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!condition()) {
+    if (Date.now() > deadline) throw new Error("the target did not see the expected traffic in time");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
 describe("queue burst user traffic", () => {
   let target: Awaited<ReturnType<typeof startTarget>>;
+  const seen = (path: string, from = 0) => target.requests.slice(from).filter((r) => r.path === path).length;
 
   beforeEach(async () => {
     target = await startTarget();
@@ -83,7 +96,9 @@ describe("queue burst user traffic", () => {
       images: [[{ buffer: Buffer.from("jpeg-bytes"), contentType: "image/jpeg", extension: "jpg" }, 1]],
       signal: stop.signal,
     });
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    // A user sends its next request after the previous response: 7 feed requests from 2 users
+    // means at least 5 answered, and a second create means the first one was answered
+    await until(() => seen("/api/posts/feed") >= 7 && seen("/api/posts") >= 2);
     stop.abort();
     const result = await running;
 
@@ -128,7 +143,10 @@ describe("queue burst user traffic", () => {
       ],
       signal: stop.signal,
     });
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await until(() => {
+      const uploaded = new Set(target.requests.filter((r) => r.method === "PUT").map((r) => r.body));
+      return uploaded.has("webp-bytes") && uploaded.has("jpeg-bytes");
+    });
     stop.abort();
     await running;
 
@@ -159,7 +177,7 @@ describe("queue burst user traffic", () => {
       images: [[{ buffer: Buffer.from("x"), contentType: "image/jpeg", extension: "jpg" }, 1]],
       signal: stop.signal,
     });
-    await new Promise((resolve) => setTimeout(resolve, 60));
+    await until(() => seen("/api/posts/presigned-urls") >= 2);
     stop.abort();
     const result = await running;
 
@@ -185,7 +203,7 @@ describe("queue burst user traffic", () => {
         images: [[{ buffer: Buffer.from("x"), contentType: "image/jpeg", extension: "jpg" }, 1]],
         signal: stop.signal,
       });
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await until(() => seen("/api/posts", before) >= 3);
       stop.abort();
       await running;
       payloads.push(

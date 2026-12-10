@@ -1,6 +1,6 @@
 //* posts.ts
 
-import { Request, Response, Router } from "express";
+import { NextFunction, Request, Response, Router } from "express";
 import { z } from "zod";
 import dotenv from "dotenv";
 import path from "path";
@@ -12,18 +12,23 @@ import {
 } from "./middleware/auth";
 import likeRouter from "./like";
 import { getUserFromCookie } from "./session";
-import { handleError } from "./utils/errorHandler";
 import { postService } from "./services/postService";
 import { feedService } from "./services/feedService";
 import { FEED_STRATEGY_HEADER, resolveFeedStrategy } from "./benchmark/feedStrategy";
 import type { PostType } from "./types/post";
 import { enqueueUserVectorUpdate } from "./queue/queues";
 import { defaultImageStorage } from "./storage/ImageStorage";
+import { HttpError } from "./utils/httpError";
+import dbPool from "./utils/db";
+import { maskOrgPublishers } from "./services/orgPublisher";
 
 dotenv.config();
 
 const router = Router();
 const UPLOAD_IMAGE_LIMIT = process.env.UPLOAD_IMAGE_LIMIT || "5";
+
+/// Post public_id (UUID) validation，避免非 UUID 字串打到 MySQL
+const PublicIdSchema = z.string().uuid();
 
 /// Post validation Schema
 const ItemSchema = z.object({
@@ -91,11 +96,27 @@ const PresignedUrlsSchema = z.object({
     ),
 });
 
+// Public sitemap data is separate from the full feed/detail read model.
+router.get("/sitemap", async (req: Request, res: Response, next: NextFunction) => {
+  const input = z.object({
+    cursor: z.string().uuid().optional(),
+    limit: z.string().regex(/^[1-9]\d*$/).transform(Number).pipe(z.number().int().max(10000)).optional(),
+  }).strict().safeParse(req.query);
+  if (!input.success) {
+    return next(new HttpError(400, "INVALID_REQUEST", "Invalid sitemap pagination"));
+  }
+  try {
+    res.json(await postService.listSitemapPosts(input.data));
+  } catch (error) {
+    return next(error);
+  }
+});
+
 //* Presigned URLs API for client-direct S3 staging upload
 router.post(
   "/presigned-urls",
   requireAuth,
-  async (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const validationResult = PresignedUrlsSchema.parse(req.body);
       const urls = await Promise.all(
@@ -116,7 +137,7 @@ router.post(
       res.status(200).json({ urls });
     } catch (error) {
       console.error("Presigned URL generation error:", error);
-      return handleError(error, res);
+      return next(error);
     }
   },
 );
@@ -125,7 +146,7 @@ router.post(
 router.post(
   "/",
   requireAuth,
-  async (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     const userId = req.user!.userId;
 
     let validationResult: CreatePostSchemaType;
@@ -160,7 +181,7 @@ router.post(
       validationResult = CreatePostSchema.parse(postData);
     } catch (error) {
       console.error("Create post validation error: ", error);
-      return handleError(error, res);
+      return next(error);
     }
 
     try {
@@ -175,16 +196,15 @@ router.post(
       });
     } catch (error: unknown) {
       if (error instanceof Error && error.message === "INVALID_CATEGORY") {
-        return res.status(400).json({ errorMessage: "Invalid category" });
+        return next(new HttpError(400, "INVALID_CATEGORY", "Invalid category"));
       }
-      console.error("⚠️ Create post error:", error);
-      return res.status(500).json({ errorMessage: "Internal server error" });
+      return next(error);
     }
   },
 );
 
 // Get all posts api
-router.get("/", async (req: Request, res: Response) => {
+router.get("/", async (req: Request, res: Response, next: NextFunction) => {
   try {
     const page = parseInt(req.query.page as string) || 1;
     const limit = parseInt(req.query.limit as string) || 10;
@@ -207,17 +227,18 @@ router.get("/", async (req: Request, res: Response) => {
       search,
       type,
     });
+    //* 組織物品以組織名義顯示，不出現窗口個人帳號（#140、ADR 0004）
+    await maskOrgPublishers(dbPool, result.posts);
 
     res.status(200).json(result);
   } catch (error) {
-    console.error("Get posts error:", error);
-    return res.status(500).json({ errorMessage: "Internal server error" });
+    return next(error);
   }
 });
 
 // 🌟 統一推薦 Feed API (Unified Hybrid Feed)
 // GET /api/posts/feed?page=1&limit=20&type=share&category_id=1&lat=25.033&lng=121.565
-router.get("/feed", async (req: Request, res: Response) => {
+router.get("/feed", async (req: Request, res: Response, next: NextFunction) => {
   const t0 = performance.now();
   try {
     const tSessionStart = performance.now();
@@ -262,6 +283,7 @@ router.get("/feed", async (req: Request, res: Response) => {
       mode,
       fullHydrationBaseline: benchmarkStrategy === "full-hydration",
     });
+    await maskOrgPublishers(dbPool, result.posts, { viewerUserId: userId });
     const tFeed = performance.now() - tFeedStart;
     const tTotal = performance.now() - t0;
 
@@ -273,10 +295,9 @@ router.get("/feed", async (req: Request, res: Response) => {
     res.status(200).json(result);
   } catch (error) {
     if (error instanceof Error && error.message === "SEARCH_QUERY_TOO_LONG") {
-      return res.status(400).json({ errorMessage: "Search query must be 300 characters or fewer" });
+      return next(new HttpError(400, "SEARCH_QUERY_TOO_LONG", "Search query must be 300 characters or fewer"));
     }
-    console.error("Get feed error:", error);
-    return res.status(500).json({ errorMessage: "Internal server error" });
+    return next(error);
   }
 });
 
@@ -292,12 +313,12 @@ type EditPostSchemaType = z.infer<typeof EditPostSchema>;
 router.put(
   "/:id",
   requireAuth,
-  async (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     const publicId = req.params.id;
     const userId = req.user!.userId;
 
     if (!publicId) {
-      return res.status(400).json({ errorMessage: "Invalid post ID" });
+      return next(new HttpError(400, "INVALID_REQUEST", "Invalid post ID"));
     }
 
     let incoming: EditPostSchemaType;
@@ -346,7 +367,7 @@ router.put(
       incoming = EditPostSchema.parse(raw);
     } catch (error) {
       console.error("Edit post validation error:", error);
-      return handleError(error, res);
+      return next(error);
     }
 
     const userRole = req.user!.role;
@@ -365,19 +386,16 @@ router.put(
     } catch (error: unknown) {
       if (error instanceof Error) {
         if (error.message === "POST_NOT_FOUND") {
-          return res.status(404).json({ errorMessage: "Post not found" });
+          return next(new HttpError(404, "POST_NOT_FOUND", "Post not found"));
         }
         if (error.message === "FORBIDDEN") {
-          return res.status(403).json({
-            errorMessage: "Forbidden: You are not the owner of this post",
-          });
+          return next(new HttpError(403, "FORBIDDEN", "Forbidden: You are not the owner of this post"));
         }
         if (error.message === "INVALID_CATEGORY") {
-          return res.status(400).json({ errorMessage: "Invalid category" });
+          return next(new HttpError(400, "INVALID_CATEGORY", "Invalid category"));
         }
       }
-      console.error("⚠️ Edit post error:", error);
-      return res.status(500).json({ errorMessage: "Internal server error" });
+      return next(error);
     }
   },
 );
@@ -386,14 +404,14 @@ router.put(
 router.delete(
   "/:id",
   requireAuth,
-  async (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const publicId = req.params.id;
       const userId = req.user!.userId;
       const userRole = req.user!.role;
 
       if (!publicId) {
-        return res.status(400).json({ errorMessage: "Invalid post ID" });
+        return next(new HttpError(400, "INVALID_REQUEST", "Invalid post ID"));
       }
 
       await postService.deletePost(publicId, userId, userRole);
@@ -402,32 +420,50 @@ router.delete(
     } catch (error) {
       if (error instanceof Error) {
         if (error.message === "POST_NOT_FOUND") {
-          return res.status(404).json({ errorMessage: "Post not found" });
+          return next(new HttpError(404, "POST_NOT_FOUND", "Post not found"));
         }
         if (error.message === "FORBIDDEN") {
-          return res.status(403).json({
-            errorMessage: "Forbidden: You are not the owner of this post",
-          });
+          return next(new HttpError(403, "FORBIDDEN", "Forbidden: You are not the owner of this post"));
         }
       }
-      console.error("Delete post error:", error);
-      return res.status(500).json({ errorMessage: "Internal server error" });
+      return next(error);
+    }
+  },
+);
+
+//* Get user's viewed posts history API (GET /history)
+// 必須註冊在 GET /:id 之前，否則 "history" 會被當成 public_id
+router.get(
+  "/history",
+  requireAuth,
+  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const userId = req.user!.userId;
+      const page = parseInt(req.query.page as string) || 1;
+      const limit = parseInt(req.query.limit as string) || 20;
+
+      const result = await postService.getViewedPosts(userId, page, limit);
+      await maskOrgPublishers(dbPool, result.posts, { viewerUserId: userId });
+      res.status(200).json(result);
+    } catch (error) {
+      return next(error);
     }
   },
 );
 
 //* Get post details api (using public_id)
-router.get("/:id", async (req: Request, res: Response) => {
+router.get("/:id", async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const publicId = req.params.id;
-    if (!publicId) {
-      return res.status(400).json({ errorMessage: "Invalid post ID" });
+    const parsedId = PublicIdSchema.safeParse(req.params.id);
+    if (!parsedId.success) {
+      return next(new HttpError(400, "INVALID_REQUEST", "Invalid post ID"));
     }
+    const publicId = parsedId.data;
 
     const session = await getUserFromCookie(req);
     const currentUserId = session?.userId;
-    const viewerIp =
-      (req.headers["x-forwarded-for"] as string) || req.ip || "unknown_ip";
+    // 只信任 Express 解析後的 req.ip（trust proxy），client 自帶的 X-Forwarded-For 可偽造
+    const viewerIp = req.ip || "unknown_ip";
 
     const post = await postService.getPostByPublicId(publicId, {
       currentUserId,
@@ -435,7 +471,7 @@ router.get("/:id", async (req: Request, res: Response) => {
     });
 
     if (!post) {
-      return res.status(404).json({ errorMessage: "Post not found" });
+      return next(new HttpError(404, "POST_NOT_FOUND", "Post not found"));
     }
 
     // 🧠 登入使用者看非自己的貼文 → 觸發興趣向量更新（fire-and-forget）
@@ -449,10 +485,13 @@ router.get("/:id", async (req: Request, res: Response) => {
       );
     }
 
-    res.status(200).json({ post });
+    //* 經手窗口本人看自己的物品時不遮（編輯、刪除按鈕依 user_id 判斷）
+    const [shown] = await maskOrgPublishers(dbPool, [post], {
+      viewerUserId: currentUserId,
+    });
+    res.status(200).json({ post: shown });
   } catch (error) {
-    console.error("Get post error:", error);
-    return res.status(500).json({ errorMessage: "Internal server error" });
+    return next(error);
   }
 });
 
@@ -462,14 +501,14 @@ router.post(
   "/:id/embedding",
   requireAuth,
   requireRole("admin"),
-  async (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const idOrPublicId = req.params.id;
       let postId = parseInt(idOrPublicId);
       if (isNaN(postId)) {
         const resolved = await postService.getPostIdByPublicId(idOrPublicId);
         if (!resolved) {
-          return res.status(404).json({ errorMessage: "Post not found" });
+          return next(new HttpError(404, "POST_NOT_FOUND", "Post not found"));
         }
         postId = resolved;
       }
@@ -483,12 +522,9 @@ router.post(
       });
     } catch (error: unknown) {
       if (error instanceof Error && error.message === "POST_NOT_FOUND") {
-        return res.status(404).json({ errorMessage: "Post not found" });
+        return next(new HttpError(404, "POST_NOT_FOUND", "Post not found"));
       }
-      console.error("Manual generate embedding error:", error);
-      return res
-        .status(500)
-        .json({ errorMessage: "Internal server error", error });
+      return next(error);
     }
   },
 );

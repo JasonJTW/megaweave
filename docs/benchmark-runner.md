@@ -8,7 +8,7 @@ cd server
 BENCHMARK_ENVIRONMENT=isolated npm run benchmark -- --profile <name> [--target <url>] [--output <dir>]
 ```
 
-`npm run benchmark` loads `server/benchmark.env`, which overrides any database or Redis variables already set in the shell so that a run always connects to the benchmark containers.
+`npm run benchmark` loads `server/benchmark.env`, which overrides any database or Redis variables already set in the shell so that a run always connects to the benchmark containers. Set `BENCHMARK_ENV_FILE` to measure a different topology — see [Environment files](#environment-files).
 
 | Argument | Required | Description |
 | --- | --- | --- |
@@ -17,6 +17,44 @@ BENCHMARK_ENVIRONMENT=isolated npm run benchmark -- --profile <name> [--target <
 | `--output` | No | Artifact directory; defaults to `$TMPDIR/megaweave-benchmark-results` |
 
 Unknown arguments, missing values, and unknown profiles are rejected.
+
+## Environment files
+
+`npm run benchmark`, `npm run benchmark:api`, and `npm run benchmark:worker` all load one environment file. It defaults to `server/benchmark.env` and is selected with `BENCHMARK_ENV_FILE`, a path relative to `server/` or an absolute path:
+
+```bash
+cd server
+export BENCHMARK_ENV_FILE=benchmark.aws.env
+```
+
+The selected file always takes precedence over variables already set in the shell (`dotenv -o`), so a run cannot silently pick up a developer's database or Redis settings. Variables the file does not list keep their shell value; that is how credentials are supplied without committing them.
+
+All three scripts refuse to start when the selected file does not exist, before anything is loaded. `npm run benchmark` checks again inside the runner, before it generates load, writes to a data store, or produces an artifact. Every artifact records the file under `environmentFile` (and `- Environment file:` in the Markdown summary), so a result identifies the topology it measured. An empty `BENCHMARK_ENV_FILE` counts as no selection, the same way the scripts read it; a value of only spaces is not trimmed, so it is refused as a missing file.
+
+| File | Topology | Committed |
+| --- | --- | --- |
+| `server/benchmark.env` | Local `docker-compose.benchmark.yml` containers; every host is `127.0.0.1` | Yes, including the local container credentials |
+| `server/benchmark.aws.env` | AWS S1 tier, where the runner, API, worker, MySQL, and Redis are on separate machines | Yes, with `REPLACE_WITH_*` host placeholders and no credentials of any kind |
+
+### The AWS variant
+
+`server/benchmark.aws.env` describes the S1 topology. It carries no credentials and no working endpoints: hosts are `REPLACE_WITH_*` placeholders that fail to connect, so committing it cannot point a run at a real deployment by accident. It lists no `DB_USER`, `DB_PASSWORD`, `OPENAI_API_KEY`, `ACCESS_KEY`, or `SECRET_ACCESS_KEY`, so those keep whatever the shell supplies.
+
+To measure the S1 tier, copy it, fill in the endpoints, and supply credentials from the shell:
+
+```bash
+cd server
+cp benchmark.aws.env benchmark.aws.local.env   # ignored by git
+$EDITOR benchmark.aws.local.env                # replace every REPLACE_WITH_* host
+export BENCHMARK_ENV_FILE=benchmark.aws.local.env
+export DB_USER=... DB_PASSWORD=...             # never written to a committed file
+export OPENAI_API_KEY=... ACCESS_KEY=... SECRET_ACCESS_KEY=...   # only ever reach the mocks
+BENCHMARK_ENVIRONMENT=isolated npm run benchmark -- --profile environment-check
+```
+
+`/server/benchmark.*.local.env` is in `.gitignore`, so a filled-in copy is never committed. If the S1 Redis instances require authentication, put the full URLs (`redis://user:password@host:6379`) in that local copy: the file lists `REDIS_*_URL`, and a listed variable always wins over the shell, so an authenticated URL exported in the shell is overwritten.
+
+The API and the worker run on their own machines on S1, so start them there with the same `BENCHMARK_ENV_FILE`, and point `--target` at the API's address instead of `localhost`. The `queue-burst-*` profiles are the exception: they require the OpenAI and S3 mocks on `127.0.0.1` with an explicit port, which only holds when the runner, API, and worker share a host. On S1 use them only in that arrangement. Running them with the API and worker on their own machine needs the mocks reachable over the private network, with the safety of the loopback check moved to network isolation (no internet egress, no real OpenAI or S3 credentials); that is tracked in #36.
 
 ## Safety gates
 
@@ -193,7 +231,7 @@ Start an API against the benchmark data stores, then run the profile against it:
 ```bash
 make benchmark-up
 cd server
-npm run benchmark:api      # builds, then serves http://localhost:18443 with server/benchmark.env
+npm run benchmark:api      # builds, then serves http://localhost:18443 with the selected environment file
 # in another terminal
 BENCHMARK_ENVIRONMENT=isolated BENCHMARK_API_REPLICAS=1 BENCHMARK_WORKER_REPLICAS=0 \
   npm run benchmark -- --profile feed-10k --target http://localhost:18443
@@ -264,7 +302,7 @@ The profile needs both an API and a worker connected to the benchmark data store
 make benchmark-up
 cd server
 npm run benchmark:api      # terminal 1: http://localhost:18443
-npm run benchmark:worker   # terminal 2: builds, then runs the standalone worker with server/benchmark.env
+npm run benchmark:worker   # terminal 2: builds, then runs the standalone worker with the selected environment file
 # terminal 3
 BENCHMARK_ENVIRONMENT=isolated BENCHMARK_API_REPLICAS=1 BENCHMARK_WORKER_REPLICAS=1 \
 BENCHMARK_WORKER_CONCURRENCY='{"post-image":2,"post-embedding":2,"user-vector":5}' \

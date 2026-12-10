@@ -4,6 +4,7 @@ import { join, resolve } from "path";
 import { BenchmarkSafetyError } from "./errors";
 import {
   DEFAULT_BENCHMARK_ENV_FILE,
+  loadBenchmarkEnvironment,
   resolveBenchmarkEnvironmentFile,
 } from "./environmentFile";
 
@@ -63,6 +64,45 @@ describe("benchmark environment file selection", () => {
   it("refuses a whitespace-only selection, like the npm scripts do", () => {
     expect(() =>
       resolveBenchmarkEnvironmentFile({ BENCHMARK_ENV_FILE: "  " }),
+    ).toThrow(BenchmarkSafetyError);
+  });
+});
+
+describe("benchmark environment loading", () => {
+  let dir: string;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "benchmark-env-"));
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("lets the file win and keeps shell values the file does not list", async () => {
+    const path = join(dir, "benchmark.aws.env");
+    await writeFile(path, "DB_HOST=s1-mysql\nDB_PORT=3306\n");
+
+    const loaded = loadBenchmarkEnvironment({
+      BENCHMARK_ENV_FILE: path,
+      DB_HOST: "127.0.0.1",
+      DB_USER: "benchmark",
+      DB_PASSWORD: "from-shell",
+    });
+
+    expect(loaded).toMatchObject({
+      DB_HOST: "s1-mysql",
+      DB_PORT: "3306",
+      DB_USER: "benchmark",
+      DB_PASSWORD: "from-shell",
+    });
+  });
+
+  it("refuses a missing file before reading anything", () => {
+    expect(() =>
+      loadBenchmarkEnvironment({
+        BENCHMARK_ENV_FILE: join(dir, "missing.env"),
+      }),
     ).toThrow(BenchmarkSafetyError);
   });
 });

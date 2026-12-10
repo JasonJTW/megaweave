@@ -2,7 +2,8 @@
 // 選擇 benchmark 要載入的環境檔：預設是本機容器的 benchmark.env，
 // AWS S1 這類 runner / API / worker / MySQL / Redis 分散在不同機器的拓撲改以 BENCHMARK_ENV_FILE 指定。
 
-import { existsSync } from "fs";
+import dotenv from "dotenv";
+import { existsSync, readFileSync } from "fs";
 import { relative, resolve } from "path";
 import { BenchmarkSafetyError } from "./errors";
 
@@ -39,4 +40,18 @@ export function resolveBenchmarkEnvironmentFile(
     path,
     label: relativePath.startsWith("..") ? path : relativePath,
   };
+}
+
+/**
+ * 以 npm script 相同的方式（dotenv -o）組出本次執行的變數：選到的環境檔覆蓋 shell，
+ * 檔案沒列出的變數（例如 AWS 版刻意省略的 DB_USER / DB_PASSWORD）沿用 shell 的值。
+ * 供不經 npm script 啟動的程式（例如 fixture 整合測試）使用。
+ */
+export function loadBenchmarkEnvironment(
+  env: NodeJS.ProcessEnv = process.env,
+): Record<string, string | undefined> {
+  const file = dotenv.parse(
+    readFileSync(resolveBenchmarkEnvironmentFile(env).path),
+  );
+  return { ...env, ...file };
 }

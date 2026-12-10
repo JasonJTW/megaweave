@@ -4,6 +4,7 @@
 import { execFileSync } from "child_process";
 import { mkdir, writeFile } from "fs/promises";
 import { join } from "path";
+import { resolveBenchmarkEnvironmentFile } from "./environmentFile";
 import { BenchmarkSafetyError } from "./errors";
 import { collectHostInfo, describeHost, HostInfo } from "./hostInfo";
 import {
@@ -17,7 +18,7 @@ import { BENCHMARK_HEALTH_ENVIRONMENT } from "./targetMarker";
 
 export { BenchmarkSafetyError };
 
-export const RUNNER_VERSION = "4";
+export const RUNNER_VERSION = "5";
 const REQUIRED_ENVIRONMENT = "isolated";
 const REAL_PROBE_CONFIRMATION = "allow-real-probe";
 
@@ -52,6 +53,8 @@ export interface BenchmarkArtifact extends BenchmarkEnvironmentMetadata {
   runnerVersion: string;
   commitSha: string;
   workingTreeDirty: boolean | "unknown";
+  /** 本次執行載入的環境檔，用來辨識量測的是哪一種拓撲 */
+  environmentFile: string;
   target: string | null;
   host: HostInfo;
   /** Profile 回報的實際服務版本，例如 MySQL / Redis */
@@ -172,6 +175,7 @@ function buildSummary(artifact: BenchmarkArtifact, profileSummary?: string): str
     `- Timestamp: ${artifact.timestamp}`,
     `- Commit: ${artifact.commitSha}${artifact.workingTreeDirty === true ? " (dirty working tree)" : ""}`,
     `- Runner version: ${artifact.runnerVersion}`,
+    `- Environment file: ${artifact.environmentFile}`,
     `- Target: ${artifact.target ?? "none"}`,
     `- Host: ${describeHost(artifact.host)}`,
     `- Services: ${JSON.stringify(artifact.services)}`,
@@ -202,6 +206,7 @@ export async function runBenchmark(
   assertBenchmarkEnvironment();
   assertSafeProfileName(profile.name);
   assertDependencyModes(profile);
+  const environmentFile = resolveBenchmarkEnvironmentFile();
 
   if (profile.touchesTarget) {
     if (!request.targetUrl) {
@@ -234,6 +239,7 @@ export async function runBenchmark(
     runnerVersion: RUNNER_VERSION,
     commitSha: runGit(["rev-parse", "HEAD"]) ?? "unknown",
     workingTreeDirty: status === null ? "unknown" : status.length > 0,
+    environmentFile: environmentFile.label,
     target: targetUrl ?? null,
     host,
     services,

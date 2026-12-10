@@ -12,7 +12,7 @@ export const VECTOR_BYTES = EMBEDDING_DIMENSIONS * BYTES_PER_DIMENSION;
 
 /** hash key、post_id / status（或 user_id / updated_at）欄位與 Redis 物件負擔 */
 export const HASH_DOC_OVERHEAD_BYTES = 256;
-/** HNSW 圖的連結（預設 M=16）與 NUMERIC / TAG 索引項目 */
+/** HNSW 圖的連結（預設 M=16）與 post_id NUMERIC、status / scope TAG 索引項目 */
 export const HNSW_DOC_OVERHEAD_BYTES = 512;
 
 /** 可用於資料本身的比例；其餘留給碎片化、索引建構期間的暫時配置與 RDB fork */

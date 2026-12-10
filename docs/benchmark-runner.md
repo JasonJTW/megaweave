@@ -66,11 +66,11 @@ Every check below runs before a profile starts. If any check fails, the runner e
 | Service | Image | Host port | Notes |
 | --- | --- | --- | --- |
 | MySQL | `mysql:8.0.46` | `127.0.0.1:13306` | Exactly the version the S1 launch tier's RDS instance runs; initialized from `server/db/schema.sql`, `reference-data.sql`, `isolated-marker.sql`, and `benchmark-grants.sql` |
-| Redis cache | `redis:7-alpine` | `127.0.0.1:16379` | S1 tier memory ceiling (256 MB) and eviction policy (`volatile-lru`) |
-| Redis queue | `redis:7-alpine` | `127.0.0.1:16380` | S1 tier memory ceiling (256 MB) and eviction policy (`noeviction`) |
-| Redis vector | `redis/redis-stack-server` | `127.0.0.1:16381` | S1 tier memory ceiling (4 GB) and eviction policy (`noeviction`); see [Vector memory ceiling](#vector-memory-ceiling) |
+| Redis cache | `redis:7.4.12-alpine` | `127.0.0.1:16379` | S1 tier memory ceiling (256 MB) and eviction policy (`volatile-lru`) |
+| Redis queue | `redis:7.4.12-alpine` | `127.0.0.1:16380` | S1 tier memory ceiling (256 MB) and eviction policy (`noeviction`) |
+| Redis vector | `redis/redis-stack-server:7.4.0-v8` | `127.0.0.1:16381` | S1 tier memory ceiling (4 GB) and eviction policy (`noeviction`); see [Vector memory ceiling](#vector-memory-ceiling) |
 
-The image tag and the memory ceilings are pinned so that a local smoke run and an AWS S1 run are comparable, and so that two runs weeks apart cannot sit on different server versions without a record of it. When the S1 tier changes, change these values with it.
+The image tags and the memory ceilings are pinned so that a local smoke run and an AWS S1 run are comparable, and so that two runs weeks apart cannot sit on different server versions without a record of it. When the S1 tier changes, change these values with it.
 
 | Command | Effect |
 | --- | --- |
@@ -93,7 +93,7 @@ All sizes below are binary (1 MB = 1024², as `INFO memory` and `maxmemory` repo
 | Term | Value | Basis |
 | --- | --- | --- |
 | Vector size | 6,144 B | 1536 dimensions × 4 B (`FLOAT32`, the `DIM` in `createPostVectorIndex`) |
-| Per post vector | 13,056 B | Two copies of the vector — the `post:{id}` hash and the copy HNSW keeps in the graph — plus 256 B of hash key/fields and 512 B for the HNSW links (`M=16`) and the `post_id` NUMERIC / `status` TAG index entries |
+| Per post vector | 13,056 B | Two copies of the vector — the `post:{id}` hash and the copy HNSW keeps in the graph — plus 256 B of hash key/fields and 512 B for the HNSW links (`M=16`) and the `post_id` NUMERIC / `status` and `scope` TAG index entries |
 | Per user vector | 6,400 B | One hash copy plus 256 B; `user:{id}:vector` is not in the index |
 | Headroom | 20% | Fragmentation, transient allocations during index build, and RDB fork |
 

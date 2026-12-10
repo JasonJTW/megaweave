@@ -6,8 +6,8 @@ name: megaweave-benchmark
 services:
   mysql:
     container_name: megaweave-benchmark-mysql
-    # 與 production 相同主版本 (MySQL 8.0)
-    image: mysql:8.0
+    # 與 S1 launch tier 的 RDS MySQL 完全相同的版本（浮動 tag 會讓兩次 run 跑在不同 server 版本上）
+    image: mysql:8.0.46
     command: ["--default-time-zone=+00:00", "--max_allowed_packet=64M"]
     environment:
       MYSQL_DATABASE: megaweave_benchmark
@@ -29,11 +29,11 @@ services:
       timeout: 5s
       retries: 60
 
-  # Redis 設定與 production 相同 (maxmemory / eviction policy)，僅移除密碼與持久化目錄
+  # Redis 設定與 S1 launch tier 的 data 節點相同 (maxmemory / eviction policy)，僅移除密碼與持久化目錄
   redis-cache:
     container_name: megaweave-benchmark-redis-cache
-    image: redis:7-alpine
-    command: redis-server --save "" --appendonly no --maxmemory 128mb --maxmemory-policy volatile-lru
+    image: redis:7.4.12-alpine
+    command: redis-server --save "" --appendonly no --maxmemory 256mb --maxmemory-policy volatile-lru
     ports:
       - "127.0.0.1:16379:6379"
     healthcheck:
@@ -43,8 +43,8 @@ services:
 
   redis-queue:
     container_name: megaweave-benchmark-redis-queue
-    image: redis:7-alpine
-    command: redis-server --appendonly yes --appendfsync everysec --maxmemory 128mb --maxmemory-policy noeviction
+    image: redis:7.4.12-alpine
+    command: redis-server --appendonly yes --appendfsync everysec --maxmemory 256mb --maxmemory-policy noeviction
     ports:
       - "127.0.0.1:16380:6379"
     healthcheck:
@@ -54,9 +54,11 @@ services:
 
   redis-vector:
     container_name: megaweave-benchmark-redis-vector
-    image: redis/redis-stack-server:latest
+    image: redis/redis-stack-server:7.4.0-v8
     environment:
-      - REDIS_ARGS=--maxmemory 384mb --maxmemory-policy noeviction
+      # 4gb 與 S1 tier 相同；容量推估基準見 docs/benchmark-runner.md「Vector memory ceiling」，
+      # 實際算式在 server/src/benchmark/fixture/vectorCapacity.ts（fixture 載入前會據此擋下裝不下的資料集）
+      - REDIS_ARGS=--maxmemory 4gb --maxmemory-policy noeviction
     ports:
       - "127.0.0.1:16381:6379"
     healthcheck:
@@ -66,7 +68,7 @@ services:
 
   # 一次性工作：在每個 Redis 寫入隔離標記（由 make benchmark-up 執行；Redis 重啟後需重新執行）
   benchmark-marker:
-    image: redis:7-alpine
+    image: redis:7.4.12-alpine
     restart: "no"
     profiles: ["init"]
     depends_on:

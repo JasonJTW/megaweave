@@ -14,6 +14,8 @@ setup("reset E2E data", () => {
     });
   } catch (error) {
     const { stdout, stderr } = error as { stdout?: Buffer; stderr?: Buffer };
-    throw new Error(`npm run e2e:seed failed (is \`make e2e-up\` running?)\n${stdout}${stderr}`);
+    throw new Error(
+      `npm run e2e:seed failed (is \`make e2e-up\` running?)\n${stdout}${stderr}`,
+    );
   }
 });

@@ -30,7 +30,7 @@ export function matchesRoute(pathname: string, route: string): boolean {
  */
 export function matchesAnyRoute(
   pathname: string,
-  routes: readonly string[]
+  routes: readonly string[],
 ): boolean {
   return routes.some((route) => matchesRoute(pathname, route));
 }
@@ -41,7 +41,7 @@ export function matchesAnyRoute(
  */
 export function getSafeReturnTo(
   returnTo: string | null,
-  fallback = "/"
+  fallback = "/",
 ): string {
   if (!returnTo) return fallback;
 
@@ -58,7 +58,7 @@ export function getSafeReturnTo(
     const parsed = new URL(returnTo, "http://localhost");
     // Do not redirect back to guest-only authentication pages
     const normalizedDest = normalizePathname(
-      splitLocalePrefix(parsed.pathname).pathname
+      splitLocalePrefix(parsed.pathname).pathname,
     );
     if (matchesAnyRoute(normalizedDest, GUEST_ONLY_ROUTES)) {
       return fallback;

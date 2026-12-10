@@ -291,8 +291,8 @@ const MegaweaveLanding = () => {
                     Join the Commons
                   </h3>
                   <p className="text-megaweave-sand">
-                    Opt into Commons for permanent community access,
-                    creating a distributed resource network.
+                    Opt into Commons for permanent community access, creating a
+                    distributed resource network.
                   </p>
                 </div>
               </div>

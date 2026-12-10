@@ -3,7 +3,6 @@ import { tmpdir } from "os";
 import { join, resolve } from "path";
 import { BenchmarkSafetyError } from "./errors";
 import {
-  BENCHMARK_ENV_FILE_VARIABLE,
   DEFAULT_BENCHMARK_ENV_FILE,
   resolveBenchmarkEnvironmentFile,
 } from "./environmentFile";
@@ -21,7 +20,7 @@ describe("benchmark environment file selection", () => {
   it("resolves a selected file relative to server/", () => {
     expect(
       resolveBenchmarkEnvironmentFile({
-        [BENCHMARK_ENV_FILE_VARIABLE]: "benchmark.aws.env",
+        BENCHMARK_ENV_FILE: "benchmark.aws.env",
       }),
     ).toEqual({
       path: resolve(serverRoot, "benchmark.aws.env"),
@@ -36,7 +35,7 @@ describe("benchmark environment file selection", () => {
 
     try {
       expect(
-        resolveBenchmarkEnvironmentFile({ [BENCHMARK_ENV_FILE_VARIABLE]: path }),
+        resolveBenchmarkEnvironmentFile({ BENCHMARK_ENV_FILE: path }),
       ).toEqual({ path, label: path });
     } finally {
       await rm(directory, { recursive: true, force: true });
@@ -46,7 +45,7 @@ describe("benchmark environment file selection", () => {
   it("refuses a file that does not exist", () => {
     expect(() =>
       resolveBenchmarkEnvironmentFile({
-        [BENCHMARK_ENV_FILE_VARIABLE]: "benchmark.missing.env",
+        BENCHMARK_ENV_FILE: "benchmark.missing.env",
       }),
     ).toThrow(BenchmarkSafetyError);
   });
@@ -54,7 +53,7 @@ describe("benchmark environment file selection", () => {
   // npm script 的 ${BENCHMARK_ENV_FILE:-benchmark.env} 對空值也會退回預設，兩處必須一致
   it("treats an empty selection as no selection, like the npm scripts do", () => {
     expect(
-      resolveBenchmarkEnvironmentFile({ [BENCHMARK_ENV_FILE_VARIABLE]: "  " }),
+      resolveBenchmarkEnvironmentFile({ BENCHMARK_ENV_FILE: "  " }),
     ).toEqual({
       path: resolve(serverRoot, DEFAULT_BENCHMARK_ENV_FILE),
       label: DEFAULT_BENCHMARK_ENV_FILE,

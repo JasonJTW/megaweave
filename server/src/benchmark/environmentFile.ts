@@ -6,7 +6,6 @@ import { existsSync } from "fs";
 import { relative, resolve } from "path";
 import { BenchmarkSafetyError } from "./errors";
 
-export const BENCHMARK_ENV_FILE_VARIABLE = "BENCHMARK_ENV_FILE";
 export const DEFAULT_BENCHMARK_ENV_FILE = "benchmark.env";
 
 /** npm script 的工作目錄，也是環境檔相對路徑的基準（ts-node 下為 src/、編譯後為 dist/） */
@@ -22,10 +21,10 @@ export interface BenchmarkEnvironmentFile {
  * 解析並驗證本次執行使用的環境檔。任何 profile 載入資料、產生負載或寫出 artifact 前都必須先通過。
  */
 export function resolveBenchmarkEnvironmentFile(
-  environment: NodeJS.ProcessEnv = process.env,
+  env: NodeJS.ProcessEnv = process.env,
 ): BenchmarkEnvironmentFile {
   // 空值視同未設定，與 npm script 的 ${BENCHMARK_ENV_FILE:-benchmark.env} 一致
-  const selected = environment[BENCHMARK_ENV_FILE_VARIABLE]?.trim();
+  const selected = env.BENCHMARK_ENV_FILE?.trim();
 
   const path = resolve(SERVER_ROOT, selected || DEFAULT_BENCHMARK_ENV_FILE);
   if (!existsSync(path)) {

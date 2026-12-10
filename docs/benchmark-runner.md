@@ -54,7 +54,7 @@ BENCHMARK_ENVIRONMENT=isolated npm run benchmark -- --profile environment-check
 
 `/server/benchmark.*.local.env` is in `.gitignore`, so a filled-in copy is never committed.
 
-The API and the worker run on their own machines on S1, so start them there with the same `BENCHMARK_ENV_FILE`, and point `--target` at the API's address instead of `localhost`. The `queue-burst-*` profiles are the exception: they require the OpenAI and S3 mocks on `127.0.0.1` with an explicit port, which only holds when the runner, API, and worker share a host. On S1 use them only in that arrangement.
+The API and the worker run on their own machines on S1, so start them there with the same `BENCHMARK_ENV_FILE`, and point `--target` at the API's address instead of `localhost`. The `queue-burst-*` profiles are the exception: they require the OpenAI and S3 mocks on `127.0.0.1` with an explicit port, which only holds when the runner, API, and worker share a host. On S1 use them only in that arrangement. Running them with the API and worker on their own machine needs the mocks reachable over the private network, with the safety of the loopback check moved to network isolation (no internet egress, no real OpenAI or S3 credentials); that is tracked in #36.
 
 ## Safety gates
 

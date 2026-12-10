@@ -23,8 +23,9 @@ export interface BenchmarkEnvironmentFile {
 export function resolveBenchmarkEnvironmentFile(
   env: NodeJS.ProcessEnv = process.env,
 ): BenchmarkEnvironmentFile {
-  // 空值視同未設定，與 npm script 的 ${BENCHMARK_ENV_FILE:-benchmark.env} 一致
-  const selected = env.BENCHMARK_ENV_FILE?.trim();
+  // 只有空字串視同未設定，與 npm script 的 ${BENCHMARK_ENV_FILE:-benchmark.env} 一致；
+  // 只含空白的值不修剪，會被當成不存在的檔案而拒絕，與 script 的 test -f 相同
+  const selected = env.BENCHMARK_ENV_FILE;
 
   const path = resolve(SERVER_ROOT, selected || DEFAULT_BENCHMARK_ENV_FILE);
   if (!existsSync(path)) {

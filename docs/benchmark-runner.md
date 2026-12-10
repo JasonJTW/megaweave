@@ -29,7 +29,7 @@ export BENCHMARK_ENV_FILE=benchmark.aws.env
 
 The selected file always takes precedence over variables already set in the shell (`dotenv -o`), so a run cannot silently pick up a developer's database or Redis settings. Variables the file does not list keep their shell value; that is how credentials are supplied without committing them.
 
-All three scripts refuse to start when the selected file does not exist, before anything is loaded. `npm run benchmark` checks again inside the runner, before it generates load, writes to a data store, or produces an artifact. Every artifact records the file under `environmentFile` (and `- Environment file:` in the Markdown summary), so a result identifies the topology it measured. An empty `BENCHMARK_ENV_FILE` counts as no selection, the same way the scripts read it.
+All three scripts refuse to start when the selected file does not exist, before anything is loaded. `npm run benchmark` checks again inside the runner, before it generates load, writes to a data store, or produces an artifact. Every artifact records the file under `environmentFile` (and `- Environment file:` in the Markdown summary), so a result identifies the topology it measured. An empty `BENCHMARK_ENV_FILE` counts as no selection, the same way the scripts read it; a value of only spaces is not trimmed, so it is refused as a missing file.
 
 | File | Topology | Committed |
 | --- | --- | --- |

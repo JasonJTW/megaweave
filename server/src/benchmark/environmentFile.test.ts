@@ -52,11 +52,17 @@ describe("benchmark environment file selection", () => {
 
   // npm script 的 ${BENCHMARK_ENV_FILE:-benchmark.env} 對空值也會退回預設，兩處必須一致
   it("treats an empty selection as no selection, like the npm scripts do", () => {
-    expect(
+    expect(resolveBenchmarkEnvironmentFile({ BENCHMARK_ENV_FILE: "" })).toEqual(
+      {
+        path: resolve(serverRoot, DEFAULT_BENCHMARK_ENV_FILE),
+        label: DEFAULT_BENCHMARK_ENV_FILE,
+      },
+    );
+  });
+
+  it("refuses a whitespace-only selection, like the npm scripts do", () => {
+    expect(() =>
       resolveBenchmarkEnvironmentFile({ BENCHMARK_ENV_FILE: "  " }),
-    ).toEqual({
-      path: resolve(serverRoot, DEFAULT_BENCHMARK_ENV_FILE),
-      label: DEFAULT_BENCHMARK_ENV_FILE,
-    });
+    ).toThrow(BenchmarkSafetyError);
   });
 });

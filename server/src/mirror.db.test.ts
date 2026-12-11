@@ -184,6 +184,17 @@ describe("PATCH /posts/:sourceId", () => {
     expect(ledger.closed_at).not.toBeNull();
   });
 
+  it("appends the Source Closed note once when two closes overlap", async () => {
+    const { body: created } = await mirror();
+    const responses = await Promise.all([recheck("closed"), recheck("closed"), recheck("closed")]);
+    for (const response of responses) {
+      expect(response.status).toBe(200);
+      expect(response.body.source.sourceStatus).toBe("closed");
+    }
+    const post = await postRow(created.source.postId);
+    expect(post.content).toBe(`${body.content}\n\n${SOURCE_CLOSED_NOTE}`);
+  });
+
   it("closes the ledger when the Mirrored Post was already deleted", async () => {
     const { body: created } = await mirror();
     await dbPool.execute("UPDATE posts SET deleted_at = NOW() WHERE public_id = ?", [created.source.postId]);

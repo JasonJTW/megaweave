@@ -24,6 +24,20 @@ export function mirroredSourceUrl(
   return url && url.startsWith("https://www.facebook.com/") ? url : null;
 }
 
+/**
+ * Every Weave entry point calls this first: for a Mirrored Post it opens the Source Post
+ * and returns true, so the caller stops instead of starting a Weave.
+ */
+export function openMirroredSource(
+  post: Pick<Post, "source_url">,
+  open: (url: string) => void = (url) =>
+    window.open(url, "_blank", "noopener,noreferrer"),
+): boolean {
+  const url = mirroredSourceUrl(post);
+  if (url) open(url);
+  return url !== null;
+}
+
 /** server/src/services/weave/transitions.ts 的命令 */
 export type WeaveCommand =
   "approve" | "decline" | "withdraw" | "cancel" | "confirm";

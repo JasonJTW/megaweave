@@ -20,6 +20,8 @@ const SPARSE_RECHECK_MIN_HOURS = 44;
 
 export type SourceStatus = "open" | "closed";
 
+const ALREADY_CLOSED = "MIRROR_SOURCE_ALREADY_CLOSED";
+
 export interface MirroredPostLocation {
   placeId: string;
   fullAddress: string;
@@ -172,15 +174,27 @@ export const mirrorService = {
       );
       const content: string = posts[0]?.content ?? "";
       try {
-        //* Taking the post down and closing the ledger commit together
+        //* Taking the post down and closing the ledger commit together. Only the request
+        //* that flips closed_at keeps its write: an overlapping close finds the ledger
+        //* already closed once the first commits, and rolls back its post update.
         await postService.updatePost(
           source.postId,
           botUserId,
           { status: "inactive", content: `${content}\n\n${SOURCE_CLOSED_NOTE}` },
           undefined,
-          { inTransaction: (connection) => markChecked(connection, true).then(() => undefined) },
+          {
+            inTransaction: async (connection) => {
+              const [result] = await connection.execute<ResultSetHeader>(
+                `UPDATE post_sources SET closed_at = NOW(), last_checked_at = NOW()
+                 WHERE source_platform = ? AND source_id = ? AND closed_at IS NULL`,
+                [SOURCE_PLATFORM, sourceId],
+              );
+              if (result.affectedRows === 0) throw new Error(ALREADY_CLOSED);
+            },
+          },
         );
       } catch (error) {
+        if (error instanceof Error && error.message === ALREADY_CLOSED) return findSource(sourceId);
         //* Mirrored Post already deleted (e.g. by an admin): only the ledger needs closing
         if (!(error instanceof Error && error.message === "POST_NOT_FOUND")) throw error;
         await markChecked(dbPool, true);

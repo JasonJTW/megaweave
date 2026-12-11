@@ -4,6 +4,7 @@ import {
   draftRole,
   isWeaveDependentKey,
   mirroredSourceUrl,
+  openMirroredSource,
   weaveKey,
 } from "@/lib/weave";
 
@@ -49,5 +50,26 @@ describe("draftRole", () => {
     assert.equal(draftRole("commons", true), "giver");
     assert.equal(draftRole("wish", true), "receiver");
     assert.equal(draftRole("wish", false), "giver");
+  });
+});
+
+describe("openMirroredSource", () => {
+  it("opens the Source Post and stops the Weave entry point for a Mirrored Post", () => {
+    const opened: string[] = [];
+    const url = "https://www.facebook.com/groups/1/posts/2/";
+    assert.equal(
+      openMirroredSource({ source_url: url }, (u) => opened.push(u)),
+      true,
+    );
+    assert.deepEqual(opened, [url]);
+  });
+
+  it("lets the Weave entry point continue for other posts", () => {
+    const opened: string[] = [];
+    assert.equal(
+      openMirroredSource({ source_url: null }, (u) => opened.push(u)),
+      false,
+    );
+    assert.deepEqual(opened, []);
   });
 });

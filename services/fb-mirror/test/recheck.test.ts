@@ -111,3 +111,11 @@ test("recheck opens at most 60 Source Posts a day across runs", async () => {
   assert.deepEqual(limits, ["2"]);
   assert.equal(visited.length, 2);
 });
+
+test("a re-check whose text is still truncated is not judged, and stays due", async () => {
+  const dir = tempDir();
+  const { tab } = fakeTab({ "11111": { available: true, text: "贈送 書櫃 已送出一半…", seeMore: true, images: [] } });
+  const result = await recheck(dir, { api: api(["11111"]), openTab: async () => tab, pauseMs: [0, 0] });
+  assert.deepEqual(result.failed, [{ sourceId: "11111", error: "text still truncated after expanding" }]);
+  assert.deepEqual(readJsonl(path.join(dir, runFiles.recheck)), []);
+});

@@ -53,6 +53,8 @@ export async function recheck(
         try {
           const read = await readPost(tab, source.sourceId);
           if (!read.available) report.unavailable.push(source.sourceId);
+          //* Judging a cut-off text could close a Source Post for good: leave it due for the next run
+          else if (read.seeMore) report.failed.push({ sourceId: source.sourceId, error: "text still truncated after expanding" });
           else rows.push({ sourceId: source.sourceId, text: read.text.slice(0, AGENT_TEXT_MAX) });
         } catch (error) {
           if (error instanceof LoginRequiredError) throw error;

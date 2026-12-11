@@ -4,7 +4,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { downloadImage, sniffImageType } from "../src/images.ts";
 import { toLocation } from "../src/places.ts";
-import { previouslySkipped, pruneRuns, runDir, runFiles, taipeiDate, writeJson, writeJsonl } from "../src/runs.ts";
+import { previouslySkipped, pruneRuns, runDir, unresolvedSourceIds, runFiles, taipeiDate, writeJson, writeJsonl } from "../src/runs.ts";
 import { fakeFetch, JPEG, PNG, tempDir } from "./helpers.ts";
 
 test("run folders are named by the Taipei date", () => {
@@ -93,4 +93,36 @@ test("a Places result becomes a location within the API's limits", () => {
   });
   assert.equal(toLocation({ places: [] }), null);
   assert.equal(toLocation({}), null);
+});
+
+test("Source Posts read in the last 7 days that no sync resolved are retried", () => {
+  const dataDir = tempDir();
+  const old = runDir(dataDir, "2026-12-01");
+  writeJsonl(path.join(old, runFiles.candidates(1)), [{ sourceId: "00001" }]);
+  const day1 = runDir(dataDir, "2026-12-09");
+  writeJsonl(path.join(day1, runFiles.candidates(1)), ["10001", "10002", "10003", "10004", "10005", "10006"].map((sourceId) => ({ sourceId })));
+  writeJson(path.join(day1, runFiles.scrapeReport), { incomplete: ["10007"] });
+  writeJson(path.join(day1, runFiles.syncReport(1)), {
+    created: ["10001"],
+    existed: ["10002"],
+    skipped: [
+      { sourceId: "10003", skipReason: "closed" },
+      { sourceId: "10004", skipReason: "incomplete" },
+    ],
+    failed: [{ sourceId: "10005", error: "500" }],
+  });
+  const day2 = runDir(dataDir, "2026-12-10");
+  writeJsonl(path.join(day2, runFiles.candidates(2)), [{ sourceId: "20001" }]);
+  writeJson(path.join(day2, runFiles.refetchReport), { incomplete: ["20002"] });
+
+  //* 10004 skipped as incomplete, 10005 failed, 10006 never judged, 10007 and 20002 incomplete reads,
+  //* 20001 a round-2 candidate never synced; 00001 is older than 7 days
+  assert.deepEqual(unresolvedSourceIds(dataDir, new Date("2026-12-11T04:00:00Z")), [
+    "10004",
+    "10005",
+    "10006",
+    "10007",
+    "20001",
+    "20002",
+  ]);
 });

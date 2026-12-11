@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { MirrorApi } from "../src/api.ts";
 import type { Tab } from "../src/cdp.ts";
 import { refetch, scrape } from "../src/scrape.ts";
-import { readJson, readJsonl, runDir, runFiles, writeJson } from "../src/runs.ts";
+import { readJson, readJsonl, runDir, runFiles, writeJson, writeJsonl } from "../src/runs.ts";
 import { fakeFetch, JPEG, tempDir } from "./helpers.ts";
 
 /** A tab serving the feed (newest first) and permalink pages keyed by Source Post id */
@@ -103,4 +103,26 @@ test("refetch refuses to run before round 1 is synced", async () => {
   const { tab, visited } = fakeTab([]);
   await assert.rejects(refetch(tempDir(), { openTab: async () => tab }), /run sync first/);
   assert.deepEqual(visited, []);
+});
+
+test("scrape re-reads earlier unresolved Source Posts that the feed stop leaves out", async () => {
+  const dataDir = tempDir();
+  const yesterday = runDir(dataDir, "2026-12-10");
+  writeJsonl(path.join(yesterday, runFiles.candidates(1)), [{ sourceId: "50005" }, { sourceId: "60006" }, { sourceId: "70007" }]);
+  writeJson(path.join(yesterday, runFiles.syncReport(1)), { failed: [{ sourceId: "50005", error: "500" }] });
+  const dir = runDir(dataDir, "2026-12-11");
+  const { tab, visited } = fakeTab([{ sourceId: "30003", text: "最新 贈送書桌", seeMore: false, images: [] }], {
+    "50005": { available: true, text: "贈送 舊沙發\n板橋", seeMore: false, images: [] },
+    "60006": { available: true, text: "贈送 舊椅子…", seeMore: true, images: [] },
+  });
+
+  //* 70007 was mirrored meanwhile
+  const result = await scrape(dataDir, dir, { maxPosts: 40 }, { api: api(["70007"]), openTab: async () => tab, downloadImage, pauseMs: [0, 0] });
+  assert.deepEqual(visited, ["feed", "50005", "60006"]);
+  assert.deepEqual(result.retried, ["50005"]);
+  assert.deepEqual(result.incomplete, ["60006"]);
+  assert.deepEqual(readJsonl(path.join(dir, runFiles.candidates(1))), [
+    { sourceId: "50005", text: "贈送 舊沙發\n板橋", imageCount: 0 },
+    { sourceId: "30003", text: "最新 贈送書桌", imageCount: 0 },
+  ]);
 });

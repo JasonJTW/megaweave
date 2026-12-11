@@ -29,7 +29,8 @@ deleted at the start of `scrape`.
    `judgements.2.jsonl` for `candidates.2.jsonl`, then `node src/cli.ts sync --round 2`.
 5. `node src/cli.ts recheck` reads the Source Posts due for a re-check into `recheck.jsonl`.
    It paces page loads 8 to 20 seconds apart, so 60 Source Posts take about 20 minutes. At most
-   60 pages are opened a day: a second run that day only opens what is left of the limit.
+   60 pages are opened a day: a second run that day only opens what is left of the limit. A
+   Source Post whose text is still truncated is not handed to the agent; it stays due.
 6. The agent writes `recheck-judgements.jsonl`.
 7. `node src/cli.ts recheck-apply` records the judgements.
 
@@ -48,6 +49,11 @@ a Source Post is closed only once.
 (at most 5). A post whose text still had an expand link ("查看更多", "顯示更多", "See more") after
 a permalink re-read never becomes a candidate; it is listed under `incomplete` in
 `scrape-report.json`.
+
+`scrape` also re-reads, at their permalinks, up to 10 Source Posts from the last 7 days that no
+sync resolved (an incomplete read, a failed API call, an invalid or missing judgement, a skip as
+`incomplete`), since the feed's stop rule can leave them below where it stops. They are listed
+under `retried` in `scrape-report.json`.
 
 `categories.json` lists the platform's categories (`id`, `name_en`, `description`).
 

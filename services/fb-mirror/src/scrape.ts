@@ -6,8 +6,11 @@ import type { MirrorApi } from "./api.ts";
 import { pause, type Tab } from "./cdp.ts";
 import { AGENT_TEXT_MAX, type FeedPost, readFeed, readPost } from "./facebook.ts";
 import { downloadImage as defaultDownloadImage, EXTENSION, IMAGE_LIMIT } from "./images.ts";
-import { previouslySkipped, pruneRuns, readJson, runFiles, writeJson, writeJsonl } from "./runs.ts";
+import { previouslySkipped, pruneRuns, unresolvedSourceIds, readJson, runFiles, writeJson, writeJsonl } from "./runs.ts";
 import type { SyncReport } from "./sync.ts";
+
+/** At most this many earlier unresolved Source Posts are re-read per scrape */
+const RETRY_LIMIT = 10;
 
 export interface ScrapeDeps {
   api: MirrorApi;
@@ -66,13 +69,16 @@ export async function scrape(
 ) {
   const pruned = pruneRuns(dataDir);
   const mirrored = await api.listMirroredSince(new Date(Date.now() - KNOWN_WINDOW_MS));
-  const seenIds = [...new Set([...mirrored.map((s) => s.sourceId), ...previouslySkipped(dataDir)])];
+  const skipped = previouslySkipped(dataDir);
+  const seenIds = [...new Set([...mirrored.map((s) => s.sourceId), ...skipped])];
+  const unresolved = unresolvedSourceIds(dataDir).filter((id) => !seenIds.includes(id));
   const categories = await api.listCategories();
   writeJson(path.join(dir, runFiles.categories), categories);
 
   const tab = await openTab();
   const incomplete: string[] = [];
   const empty: string[] = [];
+  const retried: string[] = [];
   let stoppedBy: string;
   let posts: FeedPost[];
   try {
@@ -87,6 +93,20 @@ export async function scrape(
         if (read.images.length > post.images.length) post.images = read.images;
       } else {
         incomplete.push(post.sourceId);
+      }
+    }
+    //* Source Posts read on an earlier day but never mirrored or skipped (incomplete, failed,
+    //* or judged invalidly) can sit below the feed's stop point: re-read them at their permalinks
+    const feedIds = new Set(posts.map((p) => p.sourceId));
+    for (const sourceId of unresolved.filter((id) => !feedIds.has(id)).slice(0, RETRY_LIMIT)) {
+      await pause(...pauseMs);
+      const read = await readPost(tab, sourceId);
+      if (read.available && !read.seeMore) {
+        //* Older than anything in the feed batch: last in newest-first order
+        posts.push({ sourceId, text: read.text, seeMore: false, images: read.images });
+        retried.push(sourceId);
+      } else {
+        incomplete.push(sourceId);
       }
     }
   } finally {
@@ -108,7 +128,7 @@ export async function scrape(
   }
   writeJsonl(path.join(dir, runFiles.candidates(1)), candidates);
 
-  const report = { stoppedBy, seen: seenIds.length, read: posts.length, candidates: candidates.length, incomplete, empty, imageErrors, pruned };
+  const report = { stoppedBy, seen: seenIds.length, read: posts.length, retried, candidates: candidates.length, incomplete, empty, imageErrors, pruned };
   writeJson(path.join(dir, runFiles.scrapeReport), report);
   return { dir, ...report };
 }
@@ -148,5 +168,7 @@ export async function refetch(
     }
   }
   writeJsonl(path.join(dir, runFiles.candidates(2)), candidates);
-  return { dir, refetched: ids.length, candidates: candidates.length, incomplete, imageErrors };
+  const report = { refetched: ids.length, candidates: candidates.length, incomplete, imageErrors };
+  writeJson(path.join(dir, runFiles.refetchReport), report);
+  return { dir, ...report };
 }

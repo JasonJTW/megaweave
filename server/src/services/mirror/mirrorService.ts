@@ -168,11 +168,6 @@ export const mirrorService = {
       );
 
     if (status === "closed" && source.sourceStatus === "open") {
-      const [posts] = await dbPool.execute<RowDataPacket[]>(
-        "SELECT content FROM posts WHERE public_id = ?",
-        [source.postId],
-      );
-      const content: string = posts[0]?.content ?? "";
       try {
         //* Taking the post down and closing the ledger commit together. Only the request
         //* that flips closed_at keeps its write: an overlapping close finds the ledger
@@ -180,16 +175,21 @@ export const mirrorService = {
         await postService.updatePost(
           source.postId,
           botUserId,
-          { status: "inactive", content: `${content}\n\n${SOURCE_CLOSED_NOTE}` },
+          { status: "inactive" },
           undefined,
           {
-            inTransaction: async (connection) => {
+            inTransaction: async (connection, postId) => {
               const [result] = await connection.execute<ResultSetHeader>(
                 `UPDATE post_sources SET closed_at = NOW(), last_checked_at = NOW()
                  WHERE source_platform = ? AND source_id = ? AND closed_at IS NULL`,
                 [SOURCE_PLATFORM, sourceId],
               );
               if (result.affectedRows === 0) throw new Error(ALREADY_CLOSED);
+              //* Appended in SQL under the row lock, so no stale copy of the content is written back
+              await connection.execute(
+                "UPDATE posts SET content = CONCAT(content, ?) WHERE id = ?",
+                [`\n\n${SOURCE_CLOSED_NOTE}`, postId],
+              );
             },
           },
         );

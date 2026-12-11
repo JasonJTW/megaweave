@@ -13,6 +13,17 @@ export type WeaveStatus =
   | "cancelled"
   | "withdrawn";
 
+/**
+ * Mirrored Posts take no Weaves (ADR 0015): their Weave button opens the Source Post on
+ * Facebook. Returns that URL, or null when the post takes Weave requests.
+ */
+export function mirroredSourceUrl(
+  post: Pick<Post, "source_url">,
+): string | null {
+  const url = post.source_url;
+  return url && url.startsWith("https://www.facebook.com/") ? url : null;
+}
+
 /** server/src/services/weave/transitions.ts 的命令 */
 export type WeaveCommand =
   "approve" | "decline" | "withdraw" | "cancel" | "confirm";

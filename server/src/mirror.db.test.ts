@@ -7,7 +7,8 @@ import { errorMiddleware } from "./utils/errorHandler";
 import { closeDatabase, resetDb } from "./testUtils/db/reset";
 import { createUser, type TestUser } from "./testUtils/db/fixtures";
 import { request } from "./testUtils/testApi";
-import { SOURCE_CLOSED_NOTE } from "./services/mirror/mirrorService";
+import { mirrorService, SOURCE_CLOSED_NOTE } from "./services/mirror/mirrorService";
+import { postService } from "./services/postService";
 
 jest.mock("./session", () =>
   jest.requireActual("./testUtils/mockSessionModule").mockSessionModule(),
@@ -131,6 +132,20 @@ describe("PUT /posts/:sourceId", () => {
     const response = await mirror(sourceId, payload);
     expect(response.status).toBe(400);
     expect(response.body.code).toBe("INVALID_REQUEST");
+  });
+
+  it("leaves no untracked post when the ledger insert fails", async () => {
+    await expect(
+      mirrorService.mirror(bot.id, "9".repeat(40), { ...body, type: "share" }),
+    ).rejects.toThrow();
+    const [rows] = await dbPool.query<RowDataPacket[]>("SELECT id FROM posts");
+    expect(rows).toHaveLength(0);
+  });
+
+  it("exposes the Source Post URL on the Mirrored Post's detail", async () => {
+    const { body: created } = await mirror();
+    const detail = await postService.getPostByPublicId(created.source.postId);
+    expect(detail?.source_url).toBe(SOURCE_URL);
   });
 
   it("rejects an inactive or unknown category as INVALID_CATEGORY", async () => {

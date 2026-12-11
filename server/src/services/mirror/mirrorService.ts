@@ -1,7 +1,7 @@
 //* Mirrored Posts: Posts MegaBot creates from Source Posts in the 大量交織 Facebook group (ADR 0015).
 //* The module owns post_sources, the ledger of which Source Post each Mirrored Post came from,
 //* and the Source Closed re-check schedule. Post creation and editing go through postService.
-import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
+import type { PoolConnection, ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import dbPool from "../../utils/db";
 import { postService } from "../postService";
 
@@ -96,38 +96,45 @@ export const mirrorService = {
     if (existing) return { created: false, source: existing };
 
     const loc = input.location;
-    const post = await postService.createPost(botUserId, {
-      title: input.title,
-      content: input.content,
-      type: input.type,
-      categoryId: input.categoryId,
-      conditionLevel: input.conditionLevel,
-      status: "active",
-      expiresAt: new Date(Date.now() + MIRRORED_POST_TTL_MS).toISOString(),
-      stagingKeys: input.stagingKeys,
-      ...(loc && {
-        place_id: loc.placeId,
-        full_address: loc.fullAddress,
-        lat: loc.lat,
-        lng: loc.lng,
-        location_name: loc.name,
-        location_url: loc.url,
-        province: loc.province,
-        city: loc.city,
-        route: loc.route,
-        zip: loc.zip,
-      }),
-    });
-
     try {
-      await dbPool.execute(
-        "INSERT INTO post_sources (post_id, source_platform, source_id, source_url) VALUES (?, ?, ?, ?)",
-        [post.id, SOURCE_PLATFORM, sourceId, input.sourceUrl],
+      //* The ledger row commits with the post: a duplicate or any failure rolls both back,
+      //* so no untracked post is left and no image jobs run for the loser of a race
+      await postService.createPost(
+        botUserId,
+        {
+          title: input.title,
+          content: input.content,
+          type: input.type,
+          categoryId: input.categoryId,
+          conditionLevel: input.conditionLevel,
+          status: "active",
+          expiresAt: new Date(Date.now() + MIRRORED_POST_TTL_MS).toISOString(),
+          stagingKeys: input.stagingKeys,
+          ...(loc && {
+            place_id: loc.placeId,
+            full_address: loc.fullAddress,
+            lat: loc.lat,
+            lng: loc.lng,
+            location_name: loc.name,
+            location_url: loc.url,
+            province: loc.province,
+            city: loc.city,
+            route: loc.route,
+            zip: loc.zip,
+          }),
+        },
+        {
+          inTransaction: async (connection, postId) => {
+            await connection.execute(
+              "INSERT INTO post_sources (post_id, source_platform, source_id, source_url) VALUES (?, ?, ?, ?)",
+              [postId, SOURCE_PLATFORM, sourceId, input.sourceUrl],
+            );
+          },
+        },
       );
     } catch (error) {
-      //* A concurrent request mirrored the same Source Post first: drop our copy, keep theirs
+      //* A concurrent request mirrored the same Source Post first: return theirs
       if ((error as { code?: string }).code === "ER_DUP_ENTRY") {
-        await postService.deletePost(post.public_id, botUserId);
         const winner = await findSource(sourceId);
         if (winner) return { created: false, source: winner };
       }
@@ -139,7 +146,8 @@ export const mirrorService = {
 
   /**
    * Records a re-check of the Source Post. `closed` takes the Mirrored Post down and notes
-   * it in its content; a Source Post is never reopened once closed.
+   * it in its content, in the same transaction as the ledger; a Source Post is never
+   * reopened once closed.
    * Returns null when the Source Post was never mirrored.
    */
   async recordCheck(
@@ -150,35 +158,35 @@ export const mirrorService = {
     const source = await findSource(sourceId);
     if (!source) return null;
 
+    const markChecked = (connection: Pick<PoolConnection, "execute">, closed: boolean) =>
+      connection.execute<ResultSetHeader>(
+        `UPDATE post_sources SET last_checked_at = NOW()${closed ? ", closed_at = COALESCE(closed_at, NOW())" : ""}
+         WHERE source_platform = ? AND source_id = ?`,
+        [SOURCE_PLATFORM, sourceId],
+      );
+
     if (status === "closed" && source.sourceStatus === "open") {
       const [posts] = await dbPool.execute<RowDataPacket[]>(
         "SELECT content FROM posts WHERE public_id = ?",
         [source.postId],
       );
       const content: string = posts[0]?.content ?? "";
-      //* A retry after a failed ledger update must not append the note twice
-      const closedContent = content.endsWith(SOURCE_CLOSED_NOTE)
-        ? content
-        : `${content}\n\n${SOURCE_CLOSED_NOTE}`;
       try {
-        await postService.updatePost(source.postId, botUserId, {
-          status: "inactive",
-          content: closedContent,
-        });
+        //* Taking the post down and closing the ledger commit together
+        await postService.updatePost(
+          source.postId,
+          botUserId,
+          { status: "inactive", content: `${content}\n\n${SOURCE_CLOSED_NOTE}` },
+          undefined,
+          { inTransaction: (connection) => markChecked(connection, true).then(() => undefined) },
+        );
       } catch (error) {
         //* Mirrored Post already deleted (e.g. by an admin): only the ledger needs closing
         if (!(error instanceof Error && error.message === "POST_NOT_FOUND")) throw error;
+        await markChecked(dbPool, true);
       }
-      await dbPool.execute<ResultSetHeader>(
-        `UPDATE post_sources SET closed_at = NOW(), last_checked_at = NOW()
-         WHERE source_platform = ? AND source_id = ? AND closed_at IS NULL`,
-        [SOURCE_PLATFORM, sourceId],
-      );
     } else {
-      await dbPool.execute<ResultSetHeader>(
-        "UPDATE post_sources SET last_checked_at = NOW() WHERE source_platform = ? AND source_id = ?",
-        [SOURCE_PLATFORM, sourceId],
-      );
+      await markChecked(dbPool, false);
     }
 
     return findSource(sourceId);

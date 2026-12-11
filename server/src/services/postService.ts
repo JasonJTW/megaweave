@@ -36,7 +36,8 @@ export const POST_COLUMNS_SQL = `
   p.id, p.public_id, p.user_id, p.org_id, p.org_unit_id, p.audience_tier,
   p.title, p.content, p.location_id, p.type, p.status, p.tags,
   p.category_id, p.condition_level, p.expires_at, p.view_count, p.likes_count,
-  p.created_at, p.updated_at, p.comment_count, p.hot_score
+  p.created_at, p.updated_at, p.comment_count, p.hot_score,
+  (SELECT ps.source_url FROM post_sources ps WHERE ps.post_id = p.id) AS source_url
 `;
 
 export interface CreatePostInput {
@@ -62,6 +63,12 @@ export interface CreatePostInput {
   items?: PostItemData[];
   stagingKeys?: string[];
 }
+
+/**
+ * Runs inside the create/update transaction, after the post rows are written and before
+ * commit; a throw rolls the whole write back and no queue jobs are dispatched.
+ */
+export type InPostTransaction = (connection: PoolConnection, postId: number) => Promise<void>;
 
 export interface EditPostInput extends Omit<
   Partial<CreatePostInput>,
@@ -122,6 +129,7 @@ export class PostService {
   async createPost(
     userId: number,
     input: CreatePostInput,
+    options: { inTransaction?: InPostTransaction } = {},
   ): Promise<RowDataPacket> {
     const categoryExists = await this.validateCategory(input.categoryId);
     if (!categoryExists) {
@@ -219,6 +227,7 @@ export class PostService {
         );
       }
 
+      await options.inTransaction?.(connection, postId);
       await connection.commit();
 
       // 將圖片傳輸非同步排入 BullMQ queue
@@ -632,6 +641,7 @@ export class PostService {
     userId: number,
     incoming: EditPostInput,
     userRole?: string,
+    options: { inTransaction?: InPostTransaction } = {},
   ): Promise<RowDataPacket> {
     const [rows] = await dbPool.execute<RowDataPacket[]>(
       "SELECT * FROM posts WHERE public_id = ? AND deleted_at IS NULL",
@@ -787,6 +797,7 @@ export class PostService {
         );
       }
 
+      await options.inTransaction?.(connection, postId);
       await connection.commit();
 
       if (keysToDelete.length > 0) {

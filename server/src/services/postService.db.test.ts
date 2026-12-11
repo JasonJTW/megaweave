@@ -167,3 +167,45 @@ describe("deletePost Redis cleanup", () => {
   });
 
 });
+
+describe("inTransaction hook", () => {
+  const input = {
+    title: "Office chair",
+    content: "A chair ready to share",
+    status: "active" as const,
+    type: "share" as const,
+    categoryId: 1,
+    conditionLevel: 3,
+    stagingKeys: ["staging/posts/chair.jpg"],
+  };
+
+  it("rolls back the created post and dispatches no image jobs when the hook throws", async () => {
+    const { enqueuePostUploadImages } = jest.requireMock("../queue/queues");
+    (enqueuePostUploadImages as jest.Mock).mockClear();
+    const author = await createUser("author");
+    await expect(
+      postService.createPost(author.id, input, {
+        inTransaction: async () => {
+          throw new Error("ledger failed");
+        },
+      }),
+    ).rejects.toThrow("ledger failed");
+    const [rows] = await dbPool.query<RowDataPacket[]>("SELECT id FROM posts");
+    expect(rows).toHaveLength(0);
+    expect(enqueuePostUploadImages).not.toHaveBeenCalled();
+  });
+
+  it("rolls back the update when the hook throws", async () => {
+    const author = await createUser("author");
+    const post = await createPost(author);
+    await expect(
+      postService.updatePost(post.publicId, author.id, { status: "inactive" }, undefined, {
+        inTransaction: async () => {
+          throw new Error("ledger failed");
+        },
+      }),
+    ).rejects.toThrow("ledger failed");
+    const [[row]] = await dbPool.query<RowDataPacket[]>("SELECT status FROM posts WHERE id = ?", [post.id]);
+    expect(row.status).toBe("active");
+  });
+});

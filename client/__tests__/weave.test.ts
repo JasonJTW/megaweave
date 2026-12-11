@@ -1,6 +1,28 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { draftRole, isWeaveDependentKey, weaveKey } from "@/lib/weave";
+import {
+  draftRole,
+  isWeaveDependentKey,
+  mirroredSourceUrl,
+  weaveKey,
+} from "@/lib/weave";
+
+describe("mirroredSourceUrl", () => {
+  it("sends a Mirrored Post's Weave button to its Facebook Source Post", () => {
+    const url =
+      "https://www.facebook.com/groups/1596603907320118/posts/4592163771097435/";
+    assert.equal(mirroredSourceUrl({ source_url: url }), url);
+  });
+
+  it("keeps the Weave request for other posts and ignores non-Facebook URLs", () => {
+    assert.equal(mirroredSourceUrl({}), null);
+    assert.equal(mirroredSourceUrl({ source_url: null }), null);
+    assert.equal(
+      mirroredSourceUrl({ source_url: "javascript:alert(1)" }),
+      null,
+    );
+  });
+});
 
 describe("isWeaveDependentKey", () => {
   const matches = isWeaveDependentKey(7);

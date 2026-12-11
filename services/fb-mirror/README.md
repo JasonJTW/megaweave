@@ -1,0 +1,93 @@
+# fb-mirror
+
+Mirrors new posts from the 大量交織 Facebook group to megaweaving.net as Mirrored Posts, and
+re-checks their Source Posts for Source Closed (see [ADR 0015](../../docs/adr/0015-fb-mirror-ledger-in-mysql-and-agent-judgement.md)
+and the 轉載 section of [GLOSSARY.md](../../GLOSSARY.md)).
+
+The script does the deterministic work: reading Facebook through the user's signed-in Chrome,
+downloading images, deriving titles, and calling `/api/mirror`. An agent session judges what
+needs reading comprehension. The two hand off through JSONL files in a run folder.
+
+## Setup
+
+- Node 22.18 or later (runs the TypeScript directly). `npm install` is only needed for
+  `npm run type-check`; the script has no runtime dependencies.
+- Chrome signed in to Facebook, started with `--remote-debugging-port=9222`. Each command
+  opens its own tab and closes it when done.
+- Copy `.env.example` to `.env` and fill it in.
+
+## Daily order
+
+Run from `services/fb-mirror/`. Every command prints a JSON summary; its `dir` is the run folder,
+`runs/<YYYY-MM-DD>/` (Taipei date) under `FB_MIRROR_DATA_DIR`. Run folders older than 30 days are
+deleted at the start of `scrape`.
+
+1. `node src/cli.ts scrape` reads new Source Posts from the feed into `candidates.jsonl`.
+2. The agent writes `judgements.jsonl`.
+3. `node src/cli.ts sync` creates the Mirrored Posts.
+4. If any judgement was `refetch`: `node src/cli.ts refetch`, the agent writes
+   `judgements.2.jsonl` for `candidates.2.jsonl`, then `node src/cli.ts sync --round 2`.
+5. `node src/cli.ts recheck` reads the Source Posts due for a re-check into `recheck.jsonl`.
+   It paces page loads 8 to 20 seconds apart, so 60 Source Posts take about 20 minutes.
+6. The agent writes `recheck-judgements.jsonl`.
+7. `node src/cli.ts recheck-apply` records the judgements.
+
+`sync` and `recheck-apply` are safe to re-run: a Source Post already mirrored is left alone, and
+a Source Post is closed only once.
+
+## Files the agent reads
+
+`candidates.jsonl` (and `candidates.2.jsonl`), one Source Post per line, oldest first:
+
+```json
+{"sourceId":"1234567890","text":"贈送 兒童繪本一箱\n約20本，八成新\n板橋車站自取","imageCount":3}
+```
+
+`text` is the post as read, up to 3000 characters. `imageCount` is how many images were saved
+(at most 5). A post whose text still had an expand link ("查看更多", "顯示更多", "See more") after
+a permalink re-read never becomes a candidate; it is listed under `incomplete` in
+`scrape-report.json`.
+
+`categories.json` lists the platform's categories (`id`, `name_en`, `description`).
+
+`recheck.jsonl`, one re-checked Source Post per line:
+
+```json
+{"sourceId":"1234567890","text":"【已結案】贈送 兒童繪本一箱\n..."}
+```
+
+## Files the agent writes
+
+`judgements.jsonl` (and `judgements.2.jsonl`): exactly one line per candidate.
+
+| `decision` | Other fields | When |
+| --- | --- | --- |
+| `mirror` | `type`: `share` or `wish`; `categoryId`: an `id` from `categories.json`; `conditionLevel`: 1 (new) to 5 (for parts); `locationQuery`: a place to search for, or `null` | The Source Post offers or asks for items and is not Source Closed |
+| `skip` | `skipReason`: `closed`, `incomplete`, `not_offer` or `other` | Source Closed, still incomplete, or not an offer or a request |
+| `refetch` | none | The text reads as cut off (ends mid-sentence, mentions more photos than `imageCount`). Round 1 only |
+
+```json
+{"sourceId":"1234567890","decision":"mirror","type":"share","categoryId":8,"conditionLevel":2,"locationQuery":"板橋車站"}
+{"sourceId":"1234567891","decision":"skip","skipReason":"closed"}
+```
+
+`recheck-judgements.jsonl`: one line per line of `recheck.jsonl`.
+
+```json
+{"sourceId":"1234567890","sourceStatus":"closed"}
+```
+
+`closed` means the whole Source Post is given away or withdrawn; when only some of its items
+are gone it is `open`.
+
+Unknown fields, ids that are not candidates, and missing or duplicate lines are reported under
+`invalid` in the command's summary; those Source Posts are left for the next run. Titles and
+content are never taken from the agent: `sync` derives them from `text` (first line as the title,
+both truncated).
+
+## Tests
+
+```sh
+npm test            # node --test
+npm run type-check  # after npm install
+```

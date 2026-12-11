@@ -1,0 +1,206 @@
+// Runs inside the Facebook tab via Runtime.evaluate: `(${thisFile})(options)`.
+// It must stay one self-contained async function; it cannot import anything.
+//
+// options.mode "feed": scroll the group's chronological feed (newest first) and return new
+//   Source Posts in feed order, stopping after `stopAfterSeen` already-seen ones in a row.
+// options.mode "post": read the Source Post open at its permalink.
+//
+// A post's `seeMore` is true when an expand link ("查看更多", "顯示更多", "See more") was
+// still in its text after expanding: the text is incomplete.
+async (options) => {
+  const SEE_MORE_BUTTON = /^[…\.\s]*(?:查看更多|顯示更多|See\s*more|展開)[…\.\s]*$/i;
+  const SEE_MORE_TAIL = /[…\.\s]*(?:查看更多|顯示更多|See\s*more)[…\.\s]*$/i;
+  const MESSAGE = '[data-ad-preview="message"], [data-ad-comet-preview="message"]';
+  const UNAVAILABLE = /(?:目前無法查看此內容|這個內容目前無法顯示|此內容目前無法使用|內容無法顯示|This content isn't available|content isn't available right now)/i;
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  function loginRequired() {
+    return location.pathname.startsWith("/login") || Boolean(document.querySelector('form input[name="pass"]'));
+  }
+
+  function postIdFrom(href) {
+    if (!href) return null;
+    const path = href.split("?")[0];
+    let match = path.match(/\/(?:posts|permalink)\/(\d+)/);
+    if (match) return match[1];
+    match = href.match(/(?:set=pcb\.|set=gm\.|multi_permalinks=)(\d+)/);
+    return match ? match[1] : null;
+  }
+
+  // innerText with <br> and block elements as line breaks
+  function textOf(el) {
+    const clone = el.cloneNode(true);
+    clone.querySelectorAll("br").forEach((br) => br.replaceWith("\n"));
+    clone.querySelectorAll("div, p").forEach((block) => block.prepend("\n"));
+    return (clone.innerText || clone.textContent || "").replace(/\r\n/g, "\n");
+  }
+
+  // The post's own text, without comments, reactions or the author line. The message block
+  // holds exactly that; without one, every dir=auto block outside the comments is read.
+  function readText(card) {
+    const message = card.querySelector(MESSAGE);
+    let sources;
+    if (message) {
+      sources = [message];
+    } else {
+      const clone = card.cloneNode(true);
+      clone.querySelectorAll('[role="article"] [role="article"], ul, form, [role="dialog"]').forEach((el) => el.remove());
+      sources = Array.from(clone.querySelectorAll('div[dir="auto"]'));
+    }
+    const lines = [];
+    let seeMore = false;
+    for (const source of sources) {
+      for (let line of textOf(source).split("\n")) {
+        line = line.trim();
+        if (!line) continue;
+        if (SEE_MORE_BUTTON.test(line)) {
+          seeMore = true;
+          continue;
+        }
+        if (SEE_MORE_TAIL.test(line)) {
+          seeMore = true;
+          line = line.replace(SEE_MORE_TAIL, "").trim();
+          if (!line) continue;
+        }
+        // The fallback reads every dir=auto block, which nests: keep each line once
+        if (!message && lines.includes(line)) continue;
+        lines.push(line);
+      }
+    }
+    return { text: lines.join("\n"), seeMore };
+  }
+
+  function readImages(card) {
+    const urls = Array.from(card.querySelectorAll("img"))
+      .filter((img) => !img.closest('[role="article"] [role="article"]'))
+      .map((img) => img.currentSrc || img.src || img.getAttribute("data-src") || "")
+      .filter((src) => src.startsWith("https://") && src.includes("scontent"))
+      // Emoji, icons and profile pictures, which Facebook serves at small fixed sizes
+      .filter((src) => !/emoji\.php|rsrc\.php|[sp](?:32|36|40|48|50|60|80)x(?:32|36|40|48|50|60|80)/.test(src));
+    return [...new Set(urls)].slice(0, 5);
+  }
+
+  async function expand(root) {
+    const buttons = Array.from(root.querySelectorAll('div[role="button"], span[role="button"]')).filter((el) =>
+      SEE_MORE_BUTTON.test(el.textContent.trim()),
+    );
+    for (const button of buttons) {
+      try {
+        button.click();
+      } catch {
+        // A detached button: the next scan expands what is left
+      }
+    }
+    if (buttons.length > 0) await sleep(700);
+  }
+
+  // Facebook's router swaps the feed for a permalink on some scroll and click events
+  function pinFeed() {
+    if (window.__fbMirrorPinned) return;
+    window.__fbMirrorPinned = true;
+    window.open = () => null;
+    history.pushState = () => undefined;
+    history.replaceState = () => undefined;
+    document.addEventListener(
+      "click",
+      (event) => {
+        if (event.target.closest && event.target.closest("a[href]")) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      },
+      true,
+    );
+  }
+
+  if (loginRequired()) return { loginRequired: true };
+
+  if (options.mode === "post") {
+    if (UNAVAILABLE.test(document.body.innerText.slice(0, 5000))) return { available: false };
+    const root = document.querySelector('[role="dialog"]') || document.querySelector('[role="main"]') || document.body;
+    const message = root.querySelector(MESSAGE);
+    let card = message;
+    for (let el = message; el && el !== root; el = el.parentElement) {
+      if (el.getAttribute("role") === "article") card = el;
+    }
+    if (!card) card = root.querySelector('[role="article"]');
+    if (!card) return { available: false };
+    await expand(card);
+    const { text, seeMore } = readText(card);
+    return { available: true, text, seeMore, images: readImages(card) };
+  }
+
+  // ── mode "feed" ──
+  const seen = new Set(options.seenIds.map(String));
+  const ignored = new Set(options.ignoredIds.map(String));
+  const order = []; // Source Post ids in feed order, each with whether it was already seen
+  const posts = new Map();
+  let stoppedBy = "maxScrolls";
+
+  function scan(feed) {
+    for (const card of Array.from(feed.children)) {
+      if (!card.innerText || card.innerText.length < 15) continue;
+      let sourceId = null;
+      for (const a of card.querySelectorAll("a[href]")) {
+        sourceId = postIdFrom(a.getAttribute("href"));
+        if (sourceId) break;
+      }
+      if (!sourceId || ignored.has(sourceId)) continue;
+
+      if (!order.some((entry) => entry.id === sourceId)) order.push({ id: sourceId, seen: seen.has(sourceId) });
+      if (seen.has(sourceId)) continue;
+
+      const { text, seeMore } = readText(card);
+      const images = readImages(card);
+      const previous = posts.get(sourceId);
+      // A card scanned again after expanding keeps its longest text and most images
+      if (!previous || text.length > previous.text.length || (previous.seeMore && !seeMore)) {
+        posts.set(sourceId, { sourceId, text, seeMore, images: previous && previous.images.length > images.length ? previous.images : images });
+      } else if (images.length > previous.images.length) {
+        previous.images = images;
+      }
+    }
+  }
+
+  // Where the first run of `stopAfterSeen` seen Source Posts ends; posts below it are older
+  // than ones already handled, so they are not read
+  function seenRunEnd() {
+    let run = 0;
+    for (const [index, entry] of order.entries()) {
+      run = entry.seen ? run + 1 : 0;
+      if (run >= options.stopAfterSeen) return index;
+    }
+    return -1;
+  }
+
+  pinFeed();
+  document.body.style.overflow = "auto";
+  document.documentElement.style.overflow = "auto";
+
+  for (let scroll = 0; scroll <= options.maxScrolls; scroll++) {
+    const feed = document.querySelector('[role="feed"]');
+    if (!feed) return { stoppedBy: "noFeed", posts: [] };
+    await expand(feed);
+    scan(feed);
+    if (seenRunEnd() !== -1) {
+      stoppedBy = "seen";
+      break;
+    }
+    if (order.filter((entry) => !entry.seen).length >= options.maxPosts) {
+      stoppedBy = "maxPosts";
+      break;
+    }
+    const last = feed.lastElementChild;
+    if (last) last.scrollIntoView({ block: "end" });
+    window.scrollBy(0, 1000);
+    window.dispatchEvent(new Event("scroll"));
+    await sleep(1800);
+  }
+
+  const end = seenRunEnd();
+  const newIds = (end === -1 ? order : order.slice(0, end))
+    .filter((entry) => !entry.seen)
+    .map((entry) => entry.id)
+    .slice(0, options.maxPosts);
+  return { stoppedBy, posts: newIds.map((id) => posts.get(id)).filter(Boolean) };
+}

@@ -1,0 +1,86 @@
+import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { MirrorApi } from "../src/api.ts";
+import type { Tab } from "../src/cdp.ts";
+import { applyRecheck, recheck } from "../src/recheck.ts";
+import { readJson, readJsonl, runFiles } from "../src/runs.ts";
+import { fakeFetch, tempDir, type Call } from "./helpers.ts";
+
+const BASE = "https://megaweaving.test";
+
+/** A tab whose pages are keyed by Source Post id */
+function fakeTab(pages: Record<string, unknown>) {
+  let current = "";
+  const visited: string[] = [];
+  const tab = {
+    navigate: async (url: string) => {
+      current = url.match(/posts\/(\d+)/)![1];
+      visited.push(current);
+      return true;
+    },
+    run: async () => pages[current],
+    close: async () => undefined,
+  };
+  return { tab: tab as unknown as Tab, visited };
+}
+
+function api(due: string[], patches: Call[] = []) {
+  const { fetch } = fakeFetch({
+    "GET /api/mirror/posts": () => ({ json: { sources: due.map((sourceId) => ({ sourceId })) } }),
+    "PATCH *": (call) => {
+      patches.push(call);
+      return { json: { source: {} } };
+    },
+  });
+  return new MirrorApi({ baseUrl: BASE, token: "secret", fetch });
+}
+
+test("recheck reads each due Source Post and hands the readable ones to the agent", async () => {
+  const dir = tempDir();
+  const { tab, visited } = fakeTab({
+    "11111": { available: true, text: "【已結案】贈送 書櫃", seeMore: false, images: [] },
+    "22222": { available: false },
+  });
+  const result = await recheck(dir, { api: api(["11111", "22222"]), openTab: async () => tab, pauseMs: [0, 0] });
+
+  assert.deepEqual(visited, ["11111", "22222"]);
+  assert.deepEqual(result.unavailable, ["22222"]);
+  assert.deepEqual(readJsonl(path.join(dir, runFiles.recheck)), [{ sourceId: "11111", text: "【已結案】贈送 書櫃" }]);
+});
+
+test("recheck stops when Facebook asks to sign in", async () => {
+  const dir = tempDir();
+  const { tab } = fakeTab({ "11111": { loginRequired: true } });
+  await assert.rejects(recheck(dir, { api: api(["11111"]), openTab: async () => tab, pauseMs: [0, 0] }), /sign in/);
+});
+
+test("recheck-apply records each judgement, and unavailable Source Posts as still open", async () => {
+  const dir = tempDir();
+  const { tab } = fakeTab({
+    "11111": { available: true, text: "已送出", seeMore: false, images: [] },
+    "22222": { available: true, text: "還有", seeMore: false, images: [] },
+    "33333": { available: false },
+  });
+  await recheck(dir, { api: api(["11111", "22222", "33333"]), openTab: async () => tab, pauseMs: [0, 0] });
+  writeFileSync(
+    path.join(dir, runFiles.recheckJudgements),
+    '{"sourceId":"11111","sourceStatus":"closed"}\n{"sourceId":"22222","sourceStatus":"open"}\n',
+  );
+
+  const patches: Call[] = [];
+  const result = await applyRecheck(dir, { api: api([], patches) });
+  assert.deepEqual(result.closed, ["11111"]);
+  assert.deepEqual(result.open, ["22222"]);
+  assert.deepEqual(result.unavailable, ["33333"]);
+  assert.deepEqual(
+    patches.map((c) => [c.url.split("/").pop(), c.body]),
+    [
+      ["11111", { sourceStatus: "closed" }],
+      ["22222", { sourceStatus: "open" }],
+      ["33333", { sourceStatus: "open" }],
+    ],
+  );
+  assert.deepEqual(readJson(path.join(dir, runFiles.recheckApplyReport)), result);
+});

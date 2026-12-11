@@ -88,11 +88,12 @@ export async function sync(dir: string, round: number, { api, resolveLocation }:
 
       let location: MirroredPostLocation | null = null;
       if (judgement.locationQuery && resolveLocation) {
-        location = await resolveLocation(judgement.locationQuery).catch((error: Error) => {
-          report.warnings.push(`${sourceId}: location "${judgement.locationQuery}" not resolved: ${error.message}`);
-          return null;
-        });
-        if (!location) report.warnings.push(`${sourceId}: no place found for "${judgement.locationQuery}"`);
+        try {
+          location = await resolveLocation(judgement.locationQuery);
+          if (!location) report.warnings.push(`${sourceId}: no place found for "${judgement.locationQuery}"`);
+        } catch (error) {
+          report.warnings.push(`${sourceId}: location "${judgement.locationQuery}" not resolved: ${(error as Error).message}`);
+        }
       }
 
       const stagingKeys = await uploadImages(api, dir, sourceId);

@@ -115,6 +115,18 @@ test("an unresolved location is a warning, and the post is created without one",
   assert.equal((put.body as { location?: unknown }).location, undefined);
 });
 
+test("a failed location lookup is one warning, and the post is created without one", async () => {
+  const { dir, api } = setUp(JUDGEMENTS);
+  const report = await sync(dir, 1, {
+    api,
+    resolveLocation: async () => {
+      throw new Error("HTTP 403");
+    },
+  });
+  assert.deepEqual(report.created, ["11111"]);
+  assert.deepEqual(report.warnings, ['11111: location "板橋車站" not resolved: HTTP 403']);
+});
+
 test("invalid judgements are reported and their Source Posts not synced", async () => {
   const { dir, api, calls } = setUp([{ ...JUDGEMENTS[0], categoryId: 99 }, JUDGEMENTS[1]]);
   const report = await sync(dir, 1, { api, resolveLocation: null });

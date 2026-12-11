@@ -88,9 +88,13 @@ export class Tab {
     return this.evaluate<T>(`(${script})(${JSON.stringify(argument)})`);
   }
 
-  /** Navigates and waits until `readyExpression` is truthy in the page; false on timeout */
+  /**
+   * Navigates and waits until `readyExpression` is truthy in the page; false on timeout. A
+   * navigation Chrome reports as failed throws: the previous page may still be showing.
+   */
   async navigate(url: string, readyExpression: string, timeoutMs = 20_000): Promise<boolean> {
-    await this.send("Page.navigate", { url });
+    const { errorText } = await this.send<{ errorText?: string }>("Page.navigate", { url });
+    if (errorText) throw new Error(`Navigation to ${url} failed: ${errorText}`);
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
       await sleep(500);

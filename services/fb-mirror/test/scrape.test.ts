@@ -8,6 +8,8 @@ import { refetch, scrape } from "../src/scrape.ts";
 import { appendLedger, readJson, readJsonl, runDir, runFiles, taipeiDate, writeJson } from "../src/runs.ts";
 import { fakeFetch, JPEG, tempDir } from "./helpers.ts";
 
+const postUrl = (id: string) => `https://www.facebook.com/groups/1596603907320118/posts/${id}/`;
+
 /** A tab serving the feed (newest first) and permalink pages keyed by Source Post id */
 function fakeTab(feed: unknown[], pages: Record<string, unknown> = {}, stoppedBy = "seen") {
   let current = "feed";
@@ -24,7 +26,7 @@ function fakeTab(feed: unknown[], pages: Record<string, unknown> = {}, stoppedBy
         feedOptions.push(options);
         return { stoppedBy, posts: feed };
       }
-      return pages[current];
+      return { url: postUrl(current), ...(pages[current] as object) };
     },
     close: async () => undefined,
   };
@@ -182,4 +184,15 @@ test("a same-day scrape starts a new batch: the earlier batch's judgements and r
   const { tab } = fakeTab([]);
   await scrape(dataDir, dir, { maxPosts: 40 }, { api: api([]), openTab: async () => tab, downloadImage, pauseMs: [0, 0] });
   assert.deepEqual(readdirSync(dir).filter((f) => /judgements|sync-report|candidates\.2/.test(f)), []);
+});
+
+test("a permalink read that lands on another post is reported incomplete", async () => {
+  const dataDir = tempDir();
+  const dir = runDir(dataDir, daysAgo(0));
+  const { tab } = fakeTab([{ sourceId: "20002", text: "贈送 衣櫃…", seeMore: true, images: [] }], {
+    "20002": { available: true, text: "別篇貼文的內容", seeMore: false, images: [], url: postUrl("99999") },
+  });
+  const result = await scrape(dataDir, dir, { maxPosts: 40 }, { api: api([]), openTab: async () => tab, downloadImage, pauseMs: [0, 0] });
+  assert.deepEqual(result.incomplete, ["20002"]);
+  assert.deepEqual(readJsonl(path.join(dir, runFiles.candidates(1))), []);
 });

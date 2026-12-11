@@ -4,7 +4,8 @@
 // options.mode "feed": scroll the group's chronological feed (newest first) and return new
 //   Source Posts in feed order, stopping after `stopAfterSeen` already-seen ones in a row
 //   or `scanLimit` new ones.
-// options.mode "post": read the Source Post open at its permalink.
+// options.mode "post": read the Source Post open at its permalink. The result carries the
+//   page's URL, so the caller can check it is the post it asked for.
 //
 // A post's `seeMore` is true when an expand link ("查看更多", "顯示更多", "See more") was
 // still in its text after expanding: the text is incomplete.
@@ -117,7 +118,7 @@ async (options) => {
   if (loginRequired()) return { loginRequired: true };
 
   if (options.mode === "post") {
-    if (UNAVAILABLE.test(document.body.innerText.slice(0, 5000))) return { available: false };
+    if (UNAVAILABLE.test(document.body.innerText.slice(0, 5000))) return { available: false, url: location.href };
     const root = document.querySelector('[role="dialog"]') || document.querySelector('[role="main"]') || document.body;
     const message = root.querySelector(MESSAGE);
     let card = message;
@@ -125,10 +126,10 @@ async (options) => {
       if (el.getAttribute("role") === "article") card = el;
     }
     if (!card) card = root.querySelector('[role="article"]');
-    if (!card) return { available: false };
+    if (!card) return { available: false, url: location.href };
     await expand(card);
     const { text, seeMore } = readText(card);
-    return { available: true, text, seeMore, images: readImages(card) };
+    return { available: true, text, seeMore, images: readImages(card), url: location.href };
   }
 
   // ── mode "feed" ──

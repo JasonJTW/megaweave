@@ -10,6 +10,8 @@ import { fakeFetch, tempDir, type Call } from "./helpers.ts";
 
 const BASE = "https://megaweaving.test";
 
+const postUrl = (id: string) => `https://www.facebook.com/groups/1596603907320118/posts/${id}/`;
+
 /** A tab whose pages are keyed by Source Post id */
 function fakeTab(pages: Record<string, unknown>) {
   let current = "";
@@ -20,7 +22,8 @@ function fakeTab(pages: Record<string, unknown>) {
       visited.push(current);
       return true;
     },
-    run: async () => pages[current],
+    //* The tab shows the requested post's URL unless a page says otherwise
+    run: async () => ({ url: postUrl(current), ...(pages[current] as object) }),
     close: async () => undefined,
   };
   return { tab: tab as unknown as Tab, visited };
@@ -159,4 +162,28 @@ test("re-check text reaches the agent whole, however long", async () => {
   const { tab } = fakeTab({ "11111": { available: true, text, seeMore: false, images: [] } });
   await recheck(dir, { api: api(["11111"]), openTab: async () => tab, pauseMs: [0, 0] });
   assert.deepEqual(readJsonl(path.join(dir, runFiles.recheck)), [{ sourceId: "11111", text }]);
+});
+
+test("a page that is not the requested Source Post is never judged as it", async () => {
+  const dir = tempDir();
+  const { tab } = fakeTab({
+    "11111": { available: true, text: "贈送 書櫃，還有", seeMore: false, images: [] },
+    //* The navigation to 22222 failed and 11111's text, ready to be closed, is still on screen
+    "22222": { available: true, text: "【已結案】贈送 書櫃", seeMore: false, images: [], url: postUrl("11111") },
+  });
+  const navigate = tab.navigate.bind(tab);
+  (tab as unknown as { navigate: typeof navigate }).navigate = async (url, ready, timeout) => {
+    if (url.includes("33333")) throw new Error("Navigation to 33333 failed: net::ERR_ABORTED");
+    return navigate(url, ready, timeout);
+  };
+  const result = await recheck(dir, { api: api(["11111", "22222", "33333"]), openTab: async () => tab, pauseMs: [0, 0] });
+  assert.deepEqual(readJsonl(path.join(dir, runFiles.recheck)), [{ sourceId: "11111", text: "贈送 書櫃，還有" }]);
+  assert.deepEqual(result.failed.map((f) => f.sourceId), ["22222", "33333"]);
+  assert.match(result.failed[0].error, /Expected Source Post 22222/);
+
+  writeFileSync(path.join(dir, runFiles.recheckJudgements), '{"sourceId":"11111","sourceStatus":"open"}\n');
+  const patches: Call[] = [];
+  await applyRecheck(dir, { api: api([], patches) });
+  //* Nothing is closed: the two unread Source Posts are only recorded as checked
+  assert.deepEqual(patches.map((c) => c.body), [{ sourceStatus: "open" }, { sourceStatus: "open" }, { sourceStatus: "open" }]);
 });

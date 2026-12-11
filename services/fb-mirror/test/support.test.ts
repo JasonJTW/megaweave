@@ -3,6 +3,7 @@ import { mkdirSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { downloadImage, sniffImageType } from "../src/images.ts";
+import { postIdInUrl } from "../src/facebook.ts";
 import { toLocation } from "../src/places.ts";
 import { appendLedger, previouslySkipped, pruneRuns, runDir, unresolvedSourceIds, runFiles, taipeiDate, writeJson, writeJsonl } from "../src/runs.ts";
 import { fakeFetch, JPEG, PNG, tempDir } from "./helpers.ts";
@@ -126,4 +127,12 @@ test("retries rotate: a Source Post that failed again goes to the back of the qu
   appendLedger(runDir(dataDir, "2026-12-09"), ["11111", "22222", "33333"].map((sourceId) => ({ sourceId, event: "read" as const })));
   appendLedger(runDir(dataDir, "2026-12-10"), [{ sourceId: "11111", event: "incomplete" }]);
   assert.deepEqual(unresolvedSourceIds(dataDir, new Date("2026-12-11T04:00:00Z")), ["22222", "33333", "11111"]);
+});
+
+test("the Source Post id is read from each permalink shape, and nothing else", () => {
+  assert.equal(postIdInUrl("https://www.facebook.com/groups/1596603907320118/posts/123456/?comment_id=9"), "123456");
+  assert.equal(postIdInUrl("https://www.facebook.com/groups/1596603907320118/permalink/123456/"), "123456");
+  assert.equal(postIdInUrl("https://www.facebook.com/groups/1596603907320118/?multi_permalinks=123456"), "123456");
+  assert.equal(postIdInUrl("https://www.facebook.com/groups/1596603907320118/"), null);
+  assert.equal(postIdInUrl("about:blank"), null);
 });

@@ -76,7 +76,8 @@ test("a permalink page is read, or reported unavailable or signed out", async (t
     text: "【已結案】贈送 書櫃\n謝謝大家",
     seeMore: false,
     images: ["https://scontent.xx.fbcdn.net/c.jpg"],
+    url: "about:blank",
   });
-  assert.deepEqual(await run(`<div role="main"><span>這個內容目前無法顯示</span></div>`, { mode: "post" }), { available: false });
+  assert.deepEqual(await run(`<div role="main"><span>這個內容目前無法顯示</span></div>`, { mode: "post" }), { available: false, url: "about:blank" });
   assert.deepEqual(await run(`<form><input name="email"><input name="pass"></form>`, { mode: "post" }), { loginRequired: true });
 });

@@ -22,6 +22,13 @@ export function sourceUrl(sourceId: string): string {
   return `https://www.facebook.com/groups/${GROUP_ID}/posts/${sourceId}/`;
 }
 
+/** The Source Post id in a group post URL, or null. Also run in the page, so self-contained. */
+export function postIdInUrl(url: string): string | null {
+  const match =
+    url.split(/[?#]/)[0].match(/\/(?:posts|permalink)\/(\d+)/) ?? url.match(/[?&]multi_permalinks=(\d+)/);
+  return match ? match[1] : null;
+}
+
 export class LoginRequiredError extends Error {
   constructor() {
     super("Facebook asks to sign in: sign in to Facebook in the Chrome on the debugging port, then run again");
@@ -81,13 +88,18 @@ export async function tryReadPost(tab: Tab, sourceId: string): Promise<PostRead>
 /** Opens a Source Post at its permalink and reads it, expanding its text */
 export async function readPost(tab: Tab, sourceId: string): Promise<PostRead> {
   //* A post without text never shows a message block: after the timeout it is read anyway
+  //* Ready only once the tab shows this post's URL: right after a navigation, or after one that
+  //* failed, the previous post can still be on screen with its own message block
+  const onThisPost = `(${postIdInUrl.toString()})(location.href) === ${JSON.stringify(sourceId)}`;
   await tab.navigate(
     sourceUrl(sourceId),
-    `document.querySelector('[data-ad-preview="message"], [data-ad-comet-preview="message"]') || ${LOGIN}`,
+    `(${onThisPost} && document.querySelector('[data-ad-preview="message"], [data-ad-comet-preview="message"]')) || ${LOGIN}`,
     15_000,
   );
   await sleep(1500);
-  const result = await tab.run<PostRead & { loginRequired?: true }>(extractScript, { mode: "post" });
+  const { url, ...result } = await tab.run<PostRead & { loginRequired?: true; url?: string }>(extractScript, { mode: "post" });
   if (result.loginRequired) throw new LoginRequiredError();
+  //* Never attribute another page's text to this Source Post: a re-check could close the wrong one
+  if (!url || postIdInUrl(url) !== sourceId) throw new Error(`Expected Source Post ${sourceId}, but the tab shows ${url ?? "an unknown page"}`);
   return result;
 }

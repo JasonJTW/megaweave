@@ -167,3 +167,77 @@ describe("deletePost Redis cleanup", () => {
   });
 
 });
+
+describe("inTransaction hook", () => {
+  const input = {
+    title: "Office chair",
+    content: "A chair ready to share",
+    status: "active" as const,
+    type: "share" as const,
+    categoryId: 1,
+    conditionLevel: 3,
+    stagingKeys: ["staging/posts/chair.jpg"],
+  };
+
+  it("rolls back the created post and dispatches no image jobs when the hook throws", async () => {
+    const { enqueuePostUploadImages } = jest.requireMock("../queue/queues");
+    (enqueuePostUploadImages as jest.Mock).mockClear();
+    const author = await createUser("author");
+    await expect(
+      postService.createPost(author.id, input, {
+        inTransaction: async () => {
+          throw new Error("ledger failed");
+        },
+      }),
+    ).rejects.toThrow("ledger failed");
+    const [rows] = await dbPool.query<RowDataPacket[]>("SELECT id FROM posts");
+    expect(rows).toHaveLength(0);
+    expect(enqueuePostUploadImages).not.toHaveBeenCalled();
+  });
+});
+
+describe("updatePost trending cleanup", () => {
+  it("removes a post from feed:trending when it goes inactive, and only then", async () => {
+    const zRem = jest.fn().mockResolvedValue(1);
+    jest.mocked(getCacheRedisClient).mockReset().mockReturnValue(
+      { zRem } as unknown as ReturnType<typeof getCacheRedisClient>,
+    );
+    const author = await createUser("author");
+    const post = await createPost(author);
+
+    await postService.updatePost(post.publicId, author.id, { title: "Still active chair" });
+    expect(zRem).not.toHaveBeenCalled();
+
+    await postService.updatePost(post.publicId, author.id, { status: "inactive" });
+    expect(zRem).toHaveBeenCalledWith("feed:trending", String(post.id));
+  });
+});
+
+describe("updatePost concurrency", () => {
+  it("keeps a take-down that commits after its first read", async () => {
+    const author = await createUser("author");
+    const post = await createPost(author);
+    const other = await dbPool.getConnection();
+    try {
+      //* Uncommitted take-down: it holds the row lock, while updatePost's plain read before
+      //* its transaction still sees the old active row (MVCC). updatePost then waits for the
+      //* lock; the take-down commits while it waits.
+      await other.beginTransaction();
+      await other.execute(
+        "UPDATE posts SET status = 'inactive', content = CONCAT(content, '[closed]') WHERE id = ?",
+        [post.id],
+      );
+      const edit = postService.updatePost(post.publicId, author.id, { title: "Edited title here" });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await other.commit();
+      await edit;
+    } finally {
+      other.release();
+    }
+
+    const [[row]] = await dbPool.query<RowDataPacket[]>("SELECT title, status, content FROM posts WHERE id = ?", [
+      post.id,
+    ]);
+    expect(row).toMatchObject({ title: "Edited title here", status: "inactive", content: "[closed]" });
+  });
+});

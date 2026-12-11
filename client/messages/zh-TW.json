@@ -1103,6 +1103,7 @@
     "ORG_PENDING_PUBLIC_SKIP_NOT_ALLOWED": "只有演示組織可以跳過待公開期。",
     "ORG_PUBLIC_LISTING_INCOMPLETE": "公開前請補上面交地點、到期日與分類。",
     "WEAVE_OWN_POST": "不能和自己的貼文交織。",
+    "WEAVE_MIRRORED_POST": "這則貼文轉載自 Facebook 社團，請到原文聯絡作者。",
     "POST_INACTIVE": "這則貼文已經結束了。",
     "ITEM_UNAVAILABLE": "有物品已經沒有了，請重新選擇。",
     "INSUFFICIENT_STOCK": "「{title}」只剩 {available} 個。",

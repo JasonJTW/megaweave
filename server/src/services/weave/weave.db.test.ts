@@ -355,6 +355,24 @@ describe("requestWeave", () => {
     const [rows] = await dbPool.execute<RowDataPacket[]>("SELECT id FROM weaves WHERE post_id = ?", [post.id]);
     expect(rows).toHaveLength(0);
   });
+
+  it("rejects a Mirrored Post with WEAVE_MIRRORED_POST and writes nothing (ADR 0015)", async () => {
+    const bot = await createUser("megabot");
+    const initiator = await createUser("initiator");
+    const post = await createPost(bot);
+    await dbPool.execute(
+      "INSERT INTO post_sources (post_id, source_id, source_url) VALUES (?, '4592163771097435', 'https://www.facebook.com/x')",
+      [post.id],
+    );
+    await expect(
+      requestWeave(
+        { postId: post.id, items: [{ itemId: post.itemIds[0], quantity: 1 }], initiator: initiatorOf(initiator) },
+        io,
+      ),
+    ).rejects.toMatchObject({ httpStatus: 400, code: "WEAVE_MIRRORED_POST" });
+    const [rows] = await dbPool.execute<RowDataPacket[]>("SELECT id FROM weaves WHERE post_id = ?", [post.id]);
+    expect(rows).toHaveLength(0);
+  });
 });
 
 describe("read model viewer", () => {

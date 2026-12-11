@@ -1103,6 +1103,7 @@
     "ORG_PENDING_PUBLIC_SKIP_NOT_ALLOWED": "Only demo organizations can skip the waiting period.",
     "ORG_PUBLIC_LISTING_INCOMPLETE": "Add a pickup location, an expiry date and a category before making it public.",
     "WEAVE_OWN_POST": "You can't weave with your own post.",
+    "WEAVE_MIRRORED_POST": "This post is mirrored from the Facebook group. Contact the author on the original post.",
     "POST_INACTIVE": "This post is no longer active.",
     "ITEM_UNAVAILABLE": "Some of the items are no longer available. Please choose again.",
     "INSUFFICIENT_STOCK": "Only {available} left of \"{title}\".",

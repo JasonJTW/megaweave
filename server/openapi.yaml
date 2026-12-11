@@ -47,6 +47,8 @@ tags:
     description: Organisation administration (org admins)
   - name: orgs
     description: Organisation items, tiers and handovers for org members
+  - name: mirror
+    description: Mirrored Posts created by the fb-mirror job from Facebook group Source Posts (ADR 0015)
   - name: benchmark
 paths:
   /health:
@@ -2901,6 +2903,160 @@ paths:
                   timeline: { type: array, items: { type: object, additionalProperties: true } }
         "4XX": { $ref: "#/components/responses/ClientError" }
         "5XX": { $ref: "#/components/responses/ServerError" }
+  /api/mirror/posts:
+    get:
+      tags: [mirror]
+      operationId: listMirrorSources
+      summary: Source Posts due for a re-check, or mirrored since a time
+      description: |
+        Pass exactly one of `due=true` (open Source Posts whose Mirrored Post is live and due for a
+        re-check: daily for 3 days after mirroring, then every 44 hours; never-checked first, then
+        least recently checked) or `mirroredSince` (newest first; the scraper's known set).
+      security: [{ mirrorToken: [] }]
+      parameters:
+        - { name: due, in: query, schema: { type: string, enum: ["true"] } }
+        - { name: mirroredSince, in: query, schema: { type: string, format: date-time } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, description: "Default 60 with due, 500 with mirroredSince" } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sources]
+                properties:
+                  sources: { type: array, items: { $ref: "#/components/schemas/MirroredSource" } }
+        "4XX": { $ref: "#/components/responses/ClientError" }
+        "5XX": { $ref: "#/components/responses/ServerError" }
+
+  /api/mirror/posts/{sourceId}:
+    parameters:
+      - name: sourceId
+        in: path
+        required: true
+        description: Source Post id in the Facebook group
+        schema: { type: string, pattern: "^\\d{5,32}$" }
+    put:
+      tags: [mirror]
+      operationId: mirrorSourcePost
+      summary: Create the Mirrored Post for a Source Post, once
+      description: |
+        Creates an active Post authored by MegaBot (`MIRROR_BOT_USER_ID`) that expires in 14 days.
+        Idempotent per Source Post: when it is already mirrored the existing one is returned
+        unchanged with 200.
+      security: [{ mirrorToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [sourceUrl, title, content, type, categoryId, conditionLevel]
+              properties:
+                sourceUrl: { type: string, format: uri, maxLength: 500, description: "https://www.facebook.com/…" }
+                title: { type: string, minLength: 5, maxLength: 60 }
+                content: { type: string, minLength: 3, maxLength: 1000 }
+                type: { type: string, enum: [share, wish] }
+                categoryId: { type: integer, minimum: 1 }
+                conditionLevel: { type: integer, minimum: 1, maximum: 5 }
+                stagingKeys:
+                  type: array
+                  maxItems: 5
+                  description: Keys from `POST /api/mirror/image-uploads`
+                  items: { type: string, pattern: "^staging/posts/[\\w-]+\\.(?:jpe?g|png|webp)$" }
+                location:
+                  type: object
+                  additionalProperties: false
+                  required: [placeId, fullAddress, lat, lng]
+                  properties:
+                    placeId: { type: string }
+                    fullAddress: { type: string }
+                    lat: { type: number, minimum: -90, maximum: 90 }
+                    lng: { type: number, minimum: -180, maximum: 180 }
+                    name: { type: string }
+                    url: { type: string, format: uri }
+                    province: { type: string }
+                    city: { type: string }
+                    route: { type: string }
+                    zip: { type: string }
+      responses:
+        "200": { $ref: "#/components/responses/MirroredSourceResponse" }
+        "201": { $ref: "#/components/responses/MirroredSourceResponse" }
+        "4XX": { $ref: "#/components/responses/ClientError" }
+        "5XX": { $ref: "#/components/responses/ServerError" }
+    patch:
+      tags: [mirror]
+      operationId: recordSourceRecheck
+      summary: Record a re-check of the Source Post
+      description: |
+        `open` only records the check. `closed` (Source Closed) also sets the Mirrored Post
+        `inactive` and appends 【原文已結案】 to its content; a closed Source Post stays closed.
+        404 `POST_NOT_FOUND` when the Source Post was never mirrored.
+      security: [{ mirrorToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [sourceStatus]
+              properties:
+                sourceStatus: { type: string, enum: [open, closed] }
+      responses:
+        "200": { $ref: "#/components/responses/MirroredSourceResponse" }
+        "4XX": { $ref: "#/components/responses/ClientError" }
+        "5XX": { $ref: "#/components/responses/ServerError" }
+
+  /api/mirror/image-uploads:
+    post:
+      tags: [mirror]
+      operationId: createMirrorImageUploads
+      summary: Presigned staging URLs for a Mirrored Post's images
+      description: PUT each image to its `presignedUrl` within 5 minutes, then pass the `stagingKey`s to `PUT /api/mirror/posts/{sourceId}`.
+      security: [{ mirrorToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [files]
+              properties:
+                files:
+                  type: array
+                  minItems: 1
+                  maxItems: 5
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [filename, contentType]
+                    properties:
+                      filename: { type: string, maxLength: 255 }
+                      contentType: { type: string, enum: [image/jpeg, image/png, image/webp] }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [uploads]
+                properties:
+                  uploads:
+                    type: array
+                    items:
+                      type: object
+                      required: [stagingKey, presignedUrl]
+                      properties:
+                        stagingKey: { type: string }
+                        presignedUrl: { type: string, format: uri }
+        "4XX": { $ref: "#/components/responses/ClientError" }
+        "5XX": { $ref: "#/components/responses/ServerError" }
+
 components:
   securitySchemes:
     sessionCookie:
@@ -2911,6 +3067,12 @@ components:
         httpOnly session id cookie set by signup/signin and resolved against the Redis session
         store. The name is `COOKIE_SESSION_KEY` (default `session-id`). Role checks always use
         the session's role, never the client-readable `user-role` cookie.
+    mirrorToken:
+      type: http
+      scheme: bearer
+      description: |
+        Long-lived token of the fb-mirror job (ADR 0015). The server stores only its SHA-256 hex
+        digest (`MIRROR_API_TOKEN_SHA256`); an unset digest disables `/api/mirror`.
   parameters:
     Page:
       name: page
@@ -2935,6 +3097,15 @@ components:
       description: Item (post) `public_id`
       schema: { type: string, format: uuid }
   responses:
+    MirroredSourceResponse:
+      description: The Source Post and its Mirrored Post
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [source]
+            properties:
+              source: { $ref: "#/components/schemas/MirroredSource" }
     ClientError:
       description: Client error (validation, auth, not found, conflict, rate limit)
       content:
@@ -3008,6 +3179,17 @@ components:
             properties:
               error: { type: string }
   schemas:
+    MirroredSource:
+      type: object
+      additionalProperties: false
+      required: [sourceId, sourceUrl, postId, sourceStatus, lastCheckedAt, mirroredAt]
+      properties:
+        sourceId: { type: string }
+        sourceUrl: { type: string, format: uri }
+        postId: { type: string, format: uuid, description: Mirrored Post `public_id` }
+        sourceStatus: { type: string, enum: [open, closed] }
+        lastCheckedAt: { type: [string, "null"], format: date-time }
+        mirroredAt: { type: string, format: date-time }
     ApiError:
       type: object
       description: |

@@ -42,6 +42,21 @@ Custodian 勾選「可釋出」或「x月x日可釋出」後的狀態。此時�
 **Item**:
 一則 Post 裡列出的具體物品與數量。一個 Weave 可以只針對其中幾個 Item，不必涵蓋整則 Post。
 
+### 轉載
+
+**Source Post (來源貼文)**:
+「大量交織」Facebook 社團裡的原始貼文。平台不擁有它，只能讀取。
+_Avoid_: FB Post, 原文（口語可用，文件中用 Source Post）
+
+**Mirrored Post (轉載貼文)**:
+由 MegaBot 依 Source Post 建立在平台上的 Post。一則 Source Post 最多對應一則 Mirrored Post。
+Mirrored Post 不接受 Weave：它的 Weave 按鈕把使用者帶到 Source Post，交換在 Facebook 上與原作者完成。
+_Avoid_: Imported Post, Seeded Post, 同步貼文
+
+**Source Closed (來源已結案)**:
+Source Post 的作者在標題或內文標示整則貼文的物品都已送出（例如「已結案」「已送出」）。只送出部分 Item 不算。Source Closed 後，對應的 Mirrored Post 下架並註明原文已結案。
+_Avoid_: Closed, Completed, 已完結
+
 ### 交換
 
 **Weave (交織)**:

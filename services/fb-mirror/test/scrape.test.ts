@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { MirrorApi } from "../src/api.ts";
 import type { Tab } from "../src/cdp.ts";
 import { refetch, scrape } from "../src/scrape.ts";
-import { appendLedger, readJson, readJsonl, runDir, runFiles, taipeiDate, writeJson } from "../src/runs.ts";
+import { appendLedger, readJson, readJsonl, runDir, runFiles, taipeiDate, unresolvedSourceIds, writeJson } from "../src/runs.ts";
 import { fakeFetch, JPEG, tempDir } from "./helpers.ts";
 
 const postUrl = (id: string) => `https://www.facebook.com/groups/1596603907320118/posts/${id}/`;
@@ -195,4 +195,17 @@ test("a permalink read that lands on another post is reported incomplete", async
   const result = await scrape(dataDir, dir, { maxPosts: 40 }, { api: api([]), openTab: async () => tab, downloadImage, pauseMs: [0, 0] });
   assert.deepEqual(result.incomplete, ["20002"]);
   assert.deepEqual(readJsonl(path.join(dir, runFiles.candidates(1))), []);
+});
+
+test("a retried post read without text is recorded, so it rotates behind the others", async () => {
+  const dataDir = tempDir();
+  appendLedger(runDir(dataDir, daysAgo(1)), ["50005", "60006"].map((sourceId) => ({ sourceId, event: "read" as const })));
+  const { tab } = fakeTab([], {
+    "50005": { available: true, text: "", seeMore: false, images: [] },
+    "60006": { available: true, text: "贈送 椅子", seeMore: false, images: [] },
+  });
+  const result = await scrape(dataDir, runDir(dataDir, daysAgo(0)), { maxPosts: 40 }, { api: api([]), openTab: async () => tab, downloadImage, pauseMs: [0, 0] });
+  assert.deepEqual(result.empty, ["50005"]);
+  //* 60006 is now a candidate (read today); 50005 failed again and goes behind it
+  assert.deepEqual(unresolvedSourceIds(dataDir), ["60006", "50005"]);
 });

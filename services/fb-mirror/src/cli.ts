@@ -17,7 +17,8 @@ const USAGE = `Usage: node src/cli.ts <command>
   recheck                  read Source Posts due for a re-check → recheck.jsonl
   recheck-apply            record recheck-judgements.jsonl on the platform
   prune                    delete run folders older than 30 days
-Every command but prune takes --date YYYY-MM-DD to work in that day's run folder (default: today in Taipei).`;
+Every command but prune and recheck takes --date YYYY-MM-DD to work in that day's run folder
+(default: today in Taipei); recheck counts the daily limit in today's folder, so it takes only today.`;
 
 async function main(argv: string[]): Promise<unknown> {
   const { positionals, values } = parseArgs({

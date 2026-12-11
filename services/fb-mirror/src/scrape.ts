@@ -153,7 +153,8 @@ export async function scrape(
   appendLedger(dir, [
     ...candidates.map((c) => ({ sourceId: c.sourceId, event: "read" as const })),
     ...deferred.map((sourceId) => ({ sourceId, event: "deferred" as const })),
-    ...incomplete.map((sourceId) => ({ sourceId, event: "incomplete" as const })),
+    //* A post read without text is retried like an incomplete one, behind the others
+    ...[...incomplete, ...empty].map((sourceId) => ({ sourceId, event: "incomplete" as const })),
   ]);
 
   const report = { stoppedBy, seen: seenIds.length, read: posts.length, deferred: deferred.length, retried, candidates: candidates.length, incomplete, empty, imageErrors, pruned };

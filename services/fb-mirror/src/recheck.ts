@@ -6,7 +6,7 @@ import type { MirrorApi } from "./api.ts";
 import { pause, type Tab } from "./cdp.ts";
 import { LoginRequiredError, PERMALINK_PAUSE_MS, readPost } from "./facebook.ts";
 import { validateRecheckJudgements } from "./judgement.ts";
-import { readJson, readJsonl, runFiles, writeJson, writeJsonl } from "./runs.ts";
+import { readJson, readJsonl, runFiles, taipeiDate, writeJson, writeJsonl } from "./runs.ts";
 
 /** Facebook risk limits (ADR 0015): at most 60 Source Posts a day, 8 to 20 seconds apart */
 export const RECHECK_DAILY_LIMIT = 60;
@@ -45,8 +45,16 @@ function finishBatch(dir: string, report: RecheckReport, rows: RecheckRow[]): vo
  */
 export async function recheck(
   dir: string,
-  { api, openTab, pauseMs = PERMALINK_PAUSE_MS }: { api: MirrorApi; openTab: () => Promise<Tab>; pauseMs?: [number, number] },
+  {
+    api,
+    openTab,
+    pauseMs = PERMALINK_PAUSE_MS,
+    today = taipeiDate(),
+  }: { api: MirrorApi; openTab: () => Promise<Tab>; pauseMs?: [number, number]; today?: string },
 ) {
+  //* The daily limit is counted in the run folder, so only today's folder may be used: another
+  //* date's folder would grant another 60
+  if (path.basename(dir) !== today) throw new Error(`recheck runs only in today's run folder (${today})`);
   const reportFile = path.join(dir, runFiles.recheckReport);
   const previous = existsSync(reportFile) ? readJson<Partial<RecheckReport>>(reportFile) : null;
   if (previous && previous.applied === false) {

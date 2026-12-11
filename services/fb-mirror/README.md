@@ -10,8 +10,8 @@ needs reading comprehension. The two hand off through JSONL files in a run folde
 
 ## Setup
 
-- Node 22.18 or later (runs the TypeScript directly). The script has no runtime dependencies;
-  `npm install` is only for the tests and type check.
+- Node 22.18 or later (runs the TypeScript directly). Run `npm install` once: the script uses
+  `zod` to validate its settings and the agent's judgements.
 - Chrome signed in to Facebook, started with `--remote-debugging-port=9222`. Each command
   opens its own tab and closes it when done.
 - Copy `.env.example` to `.env` and fill it in.
@@ -33,7 +33,8 @@ deleted at the start of `scrape`.
    `judgements.2.jsonl` for `candidates.2.jsonl`, then `node src/cli.ts sync --round 2`.
 5. `node src/cli.ts recheck` reads the Source Posts due for a re-check into `recheck.jsonl`, at
    most 60 a day: a second run that day only opens what is left, and only after the previous
-   batch is applied. A Source Post that is unavailable, fails to load or is still truncated is
+   batch is applied. It always works in today's run folder, where the limit is counted. A
+   Source Post that is unavailable, fails to load or is still truncated is
    not handed to the agent.
 6. The agent writes `recheck-judgements.jsonl` (not needed when `recheck.jsonl` is empty).
 7. `node src/cli.ts recheck-apply` records the judgements, and records the Source Posts the agent
@@ -107,7 +108,7 @@ title, the whole text as the content, both truncated).
 ## Tests
 
 ```sh
-npm install         # dev dependencies only: typescript, playwright-core
+npm install         # zod, plus typescript and playwright-core for the checks
 npm test            # node --test; the browser/extract.js tests use the installed Chrome and skip without one
 npm run type-check
 ```

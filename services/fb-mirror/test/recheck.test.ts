@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { MirrorApi } from "../src/api.ts";
 import type { Tab } from "../src/cdp.ts";
 import { applyRecheck, recheck } from "../src/recheck.ts";
-import { readJson, readJsonl, runFiles } from "../src/runs.ts";
+import { readJson, readJsonl, runDir, runFiles } from "../src/runs.ts";
 import { fakeFetch, tempDir, type Call } from "./helpers.ts";
 
 const BASE = "https://megaweaving.test";
@@ -41,7 +41,7 @@ function api(due: string[], patches: Call[] = []) {
 }
 
 test("recheck reads each due Source Post and hands the readable ones to the agent", async () => {
-  const dir = tempDir();
+  const dir = runDir(tempDir());
   const { tab, visited } = fakeTab({
     "11111": { available: true, text: "【已結案】贈送 書櫃", seeMore: false, images: [] },
     "22222": { available: false },
@@ -54,13 +54,13 @@ test("recheck reads each due Source Post and hands the readable ones to the agen
 });
 
 test("recheck stops when Facebook asks to sign in", async () => {
-  const dir = tempDir();
+  const dir = runDir(tempDir());
   const { tab } = fakeTab({ "11111": { loginRequired: true } });
   await assert.rejects(recheck(dir, { api: api(["11111"]), openTab: async () => tab, pauseMs: [0, 0] }), /sign in/);
 });
 
 test("recheck-apply records each judgement, and unjudged Source Posts as still open", async () => {
-  const dir = tempDir();
+  const dir = runDir(tempDir());
   const { tab } = fakeTab({
     "11111": { available: true, text: "已送出", seeMore: false, images: [] },
     "22222": { available: true, text: "還有", seeMore: false, images: [] },
@@ -89,7 +89,7 @@ test("recheck-apply records each judgement, and unjudged Source Posts as still o
 });
 
 test("recheck opens at most 60 Source Posts a day across runs", async () => {
-  const dir = tempDir();
+  const dir = runDir(tempDir());
   const due = Array.from({ length: 60 }, (_, i) => String(10000 + i));
   const limits: string[] = [];
   const { fetch } = fakeFetch({
@@ -121,7 +121,7 @@ test("recheck opens at most 60 Source Posts a day across runs", async () => {
 });
 
 test("a new re-check batch on the same day starts once the previous one is applied", async () => {
-  const dir = tempDir();
+  const dir = runDir(tempDir());
   const { tab } = fakeTab({ "11111": { available: true, text: "還有", seeMore: false, images: [] } });
   await recheck(dir, { api: api(["11111"]), openTab: async () => tab, pauseMs: [0, 0] });
   await assert.rejects(recheck(dir, { api: api(["11111"]), openTab: async () => tab, pauseMs: [0, 0] }), /not applied yet/);
@@ -135,7 +135,7 @@ test("a new re-check batch on the same day starts once the previous one is appli
 });
 
 test("a re-check that is truncated or fails to load is never judged, only recorded as open", async () => {
-  const dir = tempDir();
+  const dir = runDir(tempDir());
   const { tab } = fakeTab({ "11111": { available: true, text: "贈送 書櫃 已送出一半…", seeMore: true, images: [] } });
   (tab as unknown as { run: () => Promise<unknown> }).run = (() => {
     const run = (tab as unknown as { run: () => Promise<unknown> }).run;
@@ -157,7 +157,7 @@ test("a re-check that is truncated or fails to load is never judged, only record
 });
 
 test("re-check text reaches the agent whole, however long", async () => {
-  const dir = tempDir();
+  const dir = runDir(tempDir());
   const text = `贈送 書櫃 已送出\n${"說明".repeat(2000)}\n更正：還有兩個，歡迎索取`;
   const { tab } = fakeTab({ "11111": { available: true, text, seeMore: false, images: [] } });
   await recheck(dir, { api: api(["11111"]), openTab: async () => tab, pauseMs: [0, 0] });
@@ -165,7 +165,7 @@ test("re-check text reaches the agent whole, however long", async () => {
 });
 
 test("a page that is not the requested Source Post is never judged as it", async () => {
-  const dir = tempDir();
+  const dir = runDir(tempDir());
   const { tab } = fakeTab({
     "11111": { available: true, text: "贈送 書櫃，還有", seeMore: false, images: [] },
     //* The navigation to 22222 failed and 11111's text, ready to be closed, is still on screen
@@ -186,4 +186,11 @@ test("a page that is not the requested Source Post is never judged as it", async
   await applyRecheck(dir, { api: api([], patches) });
   //* Nothing is closed: the two unread Source Posts are only recorded as checked
   assert.deepEqual(patches.map((c) => c.body), [{ sourceStatus: "open" }, { sourceStatus: "open" }, { sourceStatus: "open" }]);
+});
+
+test("recheck refuses another date's run folder, which would grant another day's limit", async () => {
+  const { tab, visited } = fakeTab({});
+  const dir = runDir(tempDir(), "2026-12-01");
+  await assert.rejects(recheck(dir, { api: api(["11111"]), openTab: async () => tab, pauseMs: [0, 0], today: "2026-12-11" }), /only in today's run folder/);
+  assert.deepEqual(visited, []);
 });

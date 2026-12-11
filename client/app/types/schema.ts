@@ -21,6 +21,8 @@ export interface Post extends LocationData {
   content: string;
   type: "wish" | "share" | "commons";
   status: "active" | "inactive";
+  /** Mirrored Posts only: the Source Post on Facebook (ADR 0015) */
+  source_url?: string | null;
   /** null for personal posts (ADR 0003) */
   org_id?: number | null;
   audience_tier?: "internal" | "members" | "public";

@@ -139,3 +139,11 @@ test("a re-check whose text is still truncated is not judged, and stays due", as
   assert.deepEqual(result.failed, [{ sourceId: "11111", error: "text still truncated after expanding" }]);
   assert.deepEqual(readJsonl(path.join(dir, runFiles.recheck)), []);
 });
+
+test("re-check text reaches the agent whole, however long", async () => {
+  const dir = tempDir();
+  const text = `贈送 書櫃 已送出\n${"說明".repeat(2000)}\n更正：還有兩個，歡迎索取`;
+  const { tab } = fakeTab({ "11111": { available: true, text, seeMore: false, images: [] } });
+  await recheck(dir, { api: api(["11111"]), openTab: async () => tab, pauseMs: [0, 0] });
+  assert.deepEqual(readJsonl(path.join(dir, runFiles.recheck)), [{ sourceId: "11111", text }]);
+});

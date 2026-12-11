@@ -9,9 +9,6 @@ export const FEED_URL = `https://www.facebook.com/groups/${GROUP_ID}/?sorting_se
 /** The group itself and its pinned announcements, which are never Source Posts */
 export const IGNORED_IDS = [GROUP_ID, "4174731869507296", "3393392127641278", "4316114672035681"];
 
-/** Upper bound on the text handed to the agent per Source Post */
-export const AGENT_TEXT_MAX = 3000;
-
 export function sourceUrl(sourceId: string): string {
   return `https://www.facebook.com/groups/${GROUP_ID}/posts/${sourceId}/`;
 }

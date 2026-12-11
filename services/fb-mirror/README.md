@@ -48,7 +48,7 @@ a Source Post is closed only once.
 {"sourceId":"1234567890","text":"贈送 兒童繪本一箱\n約20本，八成新\n板橋車站自取","imageCount":3}
 ```
 
-`text` is the post as read, up to 3000 characters. `imageCount` is how many images were saved
+`text` is the whole post as read, never cut: a closing or "still available" line can come last. `imageCount` is how many images were saved
 (at most 5). A post whose text still had an expand link ("查看更多", "顯示更多", "See more") after
 a permalink re-read never becomes a candidate; it is listed under `incomplete` in
 `scrape-report.json`.

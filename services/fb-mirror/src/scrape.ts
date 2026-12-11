@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { MirrorApi } from "./api.ts";
 import { pause, type Tab } from "./cdp.ts";
-import { AGENT_TEXT_MAX, type FeedPost, readFeed, readPost } from "./facebook.ts";
+import { type FeedPost, readFeed, readPost } from "./facebook.ts";
 import { downloadImage as defaultDownloadImage, EXTENSION, IMAGE_LIMIT } from "./images.ts";
 import { previouslySkipped, pruneRuns, unresolvedSourceIds, readJson, runFiles, writeJson, writeJsonl } from "./runs.ts";
 import type { SyncReport } from "./sync.ts";
@@ -61,7 +61,7 @@ async function saveImages(
 }
 
 function toCandidate(sourceId: string, text: string, imageCount: number): Candidate {
-  return { sourceId, text: text.slice(0, AGENT_TEXT_MAX), imageCount };
+  return { sourceId, text, imageCount };
 }
 
 export async function scrape(

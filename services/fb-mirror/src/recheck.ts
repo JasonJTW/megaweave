@@ -4,7 +4,7 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import type { MirrorApi } from "./api.ts";
 import { pause, type Tab } from "./cdp.ts";
-import { AGENT_TEXT_MAX, LoginRequiredError, readPost } from "./facebook.ts";
+import { LoginRequiredError, readPost } from "./facebook.ts";
 import { validateRecheckJudgements } from "./judgement.ts";
 import { readJson, readJsonl, runFiles, writeJson, writeJsonl } from "./runs.ts";
 
@@ -77,7 +77,7 @@ export async function recheck(
           if (!read.available) report.unavailable.push(source.sourceId);
           //* Judging a cut-off text could close a Source Post for good: leave it due for the next run
           else if (read.seeMore) report.failed.push({ sourceId: source.sourceId, error: "text still truncated after expanding" });
-          else rows.push({ sourceId: source.sourceId, text: read.text.slice(0, AGENT_TEXT_MAX) });
+          else rows.push({ sourceId: source.sourceId, text: read.text });
         } catch (error) {
           if (error instanceof LoginRequiredError) throw error;
           report.failed.push({ sourceId: source.sourceId, error: (error as Error).message });

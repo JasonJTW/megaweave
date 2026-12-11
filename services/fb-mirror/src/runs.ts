@@ -120,7 +120,7 @@ export const RETRY_DAYS = 7;
  * Source Posts met in the last RETRY_DAYS days that no sync resolved (mirrored, or skipped for
  * a lasting reason): deferred, incomplete, failed, or judged invalidly or not at all. The feed's
  * stop rule can leave them below where it stops, so scrape re-reads them at their permalinks.
- * Oldest first. The caller removes those mirrored meanwhile.
+ * Least recently attempted first. The caller removes those mirrored meanwhile.
  */
 export function unresolvedSourceIds(dataDir: string, now: Date = new Date()): string[] {
   const cutoff = taipeiDate(new Date(now.getTime() - RETRY_DAYS * 24 * 60 * 60 * 1000));
@@ -129,8 +129,14 @@ export function unresolvedSourceIds(dataDir: string, now: Date = new Date()): st
       .filter((e) => e.event === "mirrored" || lastingSkip(e))
       .map((e) => e.sourceId),
   );
-  const met = ledgerEvents(dataDir, cutoff)
-    .filter((e) => e.event === "read" || e.event === "deferred" || e.event === "incomplete")
-    .map((e) => e.sourceId);
-  return [...new Set(met)].filter((id) => !resolved.has(id));
+  //* Each id's position is its latest event: a retry that fails again appends one and moves it
+  //* to the back, so a Source Post that never opens cannot hold the front of the queue
+  const latest = new Map<string, number>();
+  ledgerEvents(dataDir, cutoff).forEach((e, index) => {
+    if (e.event === "read" || e.event === "deferred" || e.event === "incomplete") {
+      latest.delete(e.sourceId);
+      latest.set(e.sourceId, index);
+    }
+  });
+  return [...latest.keys()].filter((id) => !resolved.has(id));
 }

@@ -120,3 +120,10 @@ test("Source Posts met in the last 7 days that no sync resolved are retried", ()
     "20002",
   ]);
 });
+
+test("retries rotate: a Source Post that failed again goes to the back of the queue", () => {
+  const dataDir = tempDir();
+  appendLedger(runDir(dataDir, "2026-12-09"), ["11111", "22222", "33333"].map((sourceId) => ({ sourceId, event: "read" as const })));
+  appendLedger(runDir(dataDir, "2026-12-10"), [{ sourceId: "11111", event: "incomplete" }]);
+  assert.deepEqual(unresolvedSourceIds(dataDir, new Date("2026-12-11T04:00:00Z")), ["22222", "33333", "11111"]);
+});

@@ -5,17 +5,17 @@ import { CONTENT_MAX, mirrorText, SOURCE_CLOSED_NOTE_LENGTH, TITLE_MAX, truncate
 const URL = "https://www.facebook.com/groups/1596603907320118/posts/1234567890/";
 const FOOTER = `\n\n原文：${URL}`;
 
-test("the title is the first line and the content the rest, with the Source Post link", () => {
+test("the title is the first line and the content the whole text, with the Source Post link", () => {
   assert.deepEqual(mirrorText("贈送 嬰兒床一張\n\n八成新，板橋自取\n私訊我", URL), {
     title: "贈送 嬰兒床一張",
-    content: `八成新，板橋自取\n私訊我${FOOTER}`,
+    content: `贈送 嬰兒床一張\n八成新，板橋自取\n私訊我${FOOTER}`,
   });
 });
 
 test("a first line under 5 characters is joined with the next line", () => {
   assert.deepEqual(mirrorText("贈送\n書\n三本小說\n台北自取", URL), {
     title: "贈送 書 三本小說",
-    content: `台北自取${FOOTER}`,
+    content: `贈送\n書\n三本小說\n台北自取${FOOTER}`,
   });
 });
 
@@ -28,7 +28,7 @@ test("a post with too little text for a title gets none", () => {
   assert.equal(mirrorText("  \n ", URL), null);
 });
 
-test("a long first line is cut with an ellipsis and kept whole in the content", () => {
+test("a long first line is cut in the title and kept whole in the content", () => {
   const first = "贈".repeat(80);
   const result = mirrorText(`${first}\n第二行`, URL)!;
   assert.equal(result.title.length, TITLE_MAX);

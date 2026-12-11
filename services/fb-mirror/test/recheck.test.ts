@@ -84,3 +84,30 @@ test("recheck-apply records each judgement, and unavailable Source Posts as stil
   );
   assert.deepEqual(readJson(path.join(dir, runFiles.recheckApplyReport)), result);
 });
+
+test("recheck opens at most 60 Source Posts a day across runs", async () => {
+  const dir = tempDir();
+  const due = Array.from({ length: 60 }, (_, i) => String(10000 + i));
+  const limits: string[] = [];
+  const { fetch } = fakeFetch({
+    "GET /api/mirror/posts": (call) => {
+      const limit = Number(new URL(call.url).searchParams.get("limit"));
+      limits.push(String(limit));
+      return { json: { sources: due.slice(0, limit).map((sourceId) => ({ sourceId })) } };
+    },
+  });
+  const limitedApi = new MirrorApi({ baseUrl: BASE, token: "secret", fetch });
+  const pages = Object.fromEntries(due.map((id) => [id, { available: false }]));
+  writeFileSync(path.join(dir, runFiles.recheckReport), JSON.stringify({ openedToday: 58 }));
+
+  const { tab, visited } = fakeTab(pages);
+  const second = await recheck(dir, { api: limitedApi, openTab: async () => tab, pauseMs: [0, 0] });
+  assert.deepEqual(limits, ["2"]);
+  assert.equal(visited.length, 2);
+  assert.equal(second.openedToday, 60);
+
+  const third = await recheck(dir, { api: limitedApi, openTab: async () => tab, pauseMs: [0, 0] });
+  assert.equal(third.due, 0);
+  assert.deepEqual(limits, ["2"]);
+  assert.equal(visited.length, 2);
+});

@@ -67,7 +67,8 @@ export function readJson<T>(file: string): T {
 /**
  * Source Posts the agent already decided not to mirror in a kept run (closed, not an offer,
  * other). They are not shown to the agent again. `incomplete` is retried: a later scrape may
- * expand the post fully.
+ * expand the post fully. Only skips that sync validated count, so they are read from its
+ * reports rather than from the agent's own judgements.
  */
 export function previouslySkipped(dataDir: string): Set<string> {
   const runsDir = path.join(dataDir, "runs");
@@ -75,16 +76,14 @@ export function previouslySkipped(dataDir: string): Set<string> {
   if (!existsSync(runsDir)) return skipped;
   for (const date of readdirSync(runsDir)) {
     const dir = path.join(runsDir, date);
-    for (const name of readdirSync(dir).filter((n) => /^judgements(\.\d+)?\.jsonl$/.test(n))) {
-      for (const line of readFileSync(path.join(dir, name), "utf8").split("\n")) {
-        try {
-          const row = JSON.parse(line) as { sourceId?: unknown; decision?: unknown; skipReason?: unknown };
-          if (row.decision === "skip" && row.skipReason !== "incomplete" && typeof row.sourceId === "string") {
-            skipped.add(row.sourceId);
-          }
-        } catch {
-          //* Invalid lines were reported by sync on the day; nothing to remember from them
+    for (const name of readdirSync(dir).filter((n) => /^sync-report(\.\d+)?\.json$/.test(n))) {
+      try {
+        const report = readJson<{ skipped?: { sourceId: string; skipReason: string }[] }>(path.join(dir, name));
+        for (const { sourceId, skipReason } of report.skipped ?? []) {
+          if (skipReason !== "incomplete") skipped.add(sourceId);
         }
+      } catch {
+        //* An unreadable report remembers nothing: its Source Posts are judged again
       }
     }
   }

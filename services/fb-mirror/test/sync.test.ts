@@ -83,7 +83,7 @@ test("sync uploads images and creates the approved Mirrored Post", async () => {
   assert.deepEqual(put.body, {
     sourceUrl: "https://www.facebook.com/groups/1596603907320118/posts/11111/",
     title: "贈送 繪本十本",
-    content: "板橋自取\n\n原文：https://www.facebook.com/groups/1596603907320118/posts/11111/",
+    content: "贈送 繪本十本\n板橋自取\n\n原文：https://www.facebook.com/groups/1596603907320118/posts/11111/",
     type: "share",
     categoryId: 5,
     conditionLevel: 2,

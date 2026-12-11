@@ -31,12 +31,13 @@ async function main(argv: string[]): Promise<unknown> {
   const key = config.googleMapsApiKey;
   if (values.date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(values.date)) throw new Error("--date must be YYYY-MM-DD");
   const dir = () => runDir(config.dataDir, values.date);
+  const openTab = () => Tab.open(config.cdpPort);
 
   switch (command) {
     case "scrape": {
       const maxPosts = Number(values["max-posts"] ?? 40);
       if (!Number.isInteger(maxPosts) || maxPosts < 1) throw new Error("--max-posts must be a positive integer");
-      return scrape(config, dir(), { maxPosts });
+      return scrape(config.dataDir, dir(), { maxPosts }, { api, openTab });
     }
     case "sync": {
       const round = Number(values.round ?? 1);
@@ -44,9 +45,9 @@ async function main(argv: string[]): Promise<unknown> {
       return { dir: dir(), ...(await sync(dir(), round, { api, resolveLocation: key ? (query) => resolveLocation(query, key) : null })) };
     }
     case "refetch":
-      return refetch(config, dir());
+      return refetch(dir(), { openTab });
     case "recheck":
-      return recheck(dir(), { api, openTab: () => Tab.open(config.cdpPort) });
+      return recheck(dir(), { api, openTab });
     case "recheck-apply":
       return { dir: dir(), ...(await applyRecheck(dir(), { api })) };
     case "prune":

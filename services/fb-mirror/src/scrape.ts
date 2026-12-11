@@ -1,14 +1,21 @@
 //* scrape: read new Source Posts from the feed and hand them to the agent as candidates.
 //* refetch: re-read the Source Posts the agent judged incomplete, as round 2 candidates.
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { MirrorApi } from "./api.ts";
-import { pause, Tab } from "./cdp.ts";
-import type { Config } from "./config.ts";
+import type { MirrorApi } from "./api.ts";
+import { pause, type Tab } from "./cdp.ts";
 import { AGENT_TEXT_MAX, type FeedPost, readFeed, readPost } from "./facebook.ts";
-import { downloadImage, EXTENSION, IMAGE_LIMIT } from "./images.ts";
-import type { PostJudgement } from "./judgement.ts";
-import { previouslySkipped, pruneRuns, readJsonl, runFiles, writeJson, writeJsonl } from "./runs.ts";
+import { downloadImage as defaultDownloadImage, EXTENSION, IMAGE_LIMIT } from "./images.ts";
+import { previouslySkipped, pruneRuns, readJson, runFiles, writeJson, writeJsonl } from "./runs.ts";
+import type { SyncReport } from "./sync.ts";
+
+export interface ScrapeDeps {
+  api: MirrorApi;
+  openTab: () => Promise<Tab>;
+  downloadImage?: typeof defaultDownloadImage;
+  /** Pause before each permalink read, [min, max] ms */
+  pauseMs?: [number, number];
+}
 
 /** One line of candidates.jsonl: what the agent judges */
 export interface Candidate {
@@ -24,7 +31,12 @@ export function imageDir(dir: string, sourceId: string): string {
   return path.join(dir, runFiles.images, sourceId);
 }
 
-async function saveImages(dir: string, sourceId: string, urls: string[]): Promise<{ count: number; errors: string[] }> {
+async function saveImages(
+  dir: string,
+  sourceId: string,
+  urls: string[],
+  downloadImage: typeof defaultDownloadImage,
+): Promise<{ count: number; errors: string[] }> {
   const target = imageDir(dir, sourceId);
   rmSync(target, { recursive: true, force: true });
   mkdirSync(target, { recursive: true });
@@ -46,16 +58,19 @@ function toCandidate(sourceId: string, text: string, imageCount: number): Candid
   return { sourceId, text: text.slice(0, AGENT_TEXT_MAX), imageCount };
 }
 
-export async function scrape(config: Config, dir: string, { maxPosts }: { maxPosts: number }) {
-  const pruned = pruneRuns(config.dataDir);
-  const api = new MirrorApi({ baseUrl: config.apiBaseUrl, token: config.apiToken });
-
+export async function scrape(
+  dataDir: string,
+  dir: string,
+  { maxPosts }: { maxPosts: number },
+  { api, openTab, downloadImage = defaultDownloadImage, pauseMs = [3000, 8000] }: ScrapeDeps,
+) {
+  const pruned = pruneRuns(dataDir);
   const mirrored = await api.listMirroredSince(new Date(Date.now() - KNOWN_WINDOW_MS));
-  const seenIds = [...new Set([...mirrored.map((s) => s.sourceId), ...previouslySkipped(config.dataDir)])];
+  const seenIds = [...new Set([...mirrored.map((s) => s.sourceId), ...previouslySkipped(dataDir)])];
   const categories = await api.listCategories();
   writeJson(path.join(dir, runFiles.categories), categories);
 
-  const tab = await Tab.open(config.cdpPort);
+  const tab = await openTab();
   const incomplete: string[] = [];
   const empty: string[] = [];
   let stoppedBy: string;
@@ -64,7 +79,7 @@ export async function scrape(config: Config, dir: string, { maxPosts }: { maxPos
     ({ stoppedBy, posts } = await readFeed(tab, { seenIds, maxPosts }));
     //* Layer one of the completeness check: an expand link left in the text (browser/extract.js)
     for (const post of posts.filter((p) => p.seeMore)) {
-      await pause(3000, 8000);
+      await pause(...pauseMs);
       const read = await readPost(tab, post.sourceId);
       if (read.available && !read.seeMore) {
         post.text = read.text;
@@ -87,7 +102,7 @@ export async function scrape(config: Config, dir: string, { maxPosts }: { maxPos
       empty.push(post.sourceId);
       continue;
     }
-    const { count, errors } = await saveImages(dir, post.sourceId, post.images);
+    const { count, errors } = await saveImages(dir, post.sourceId, post.images, downloadImage);
     imageErrors.push(...errors);
     candidates.push(toCandidate(post.sourceId, post.text, count));
   }
@@ -99,28 +114,32 @@ export async function scrape(config: Config, dir: string, { maxPosts }: { maxPos
 }
 
 /**
- * Re-reads, at their permalinks, the Source Posts the agent judged `refetch` in round 1, and
+ * Re-reads, at their permalinks, the Source Posts round 1's sync accepted as `refetch`, and
  * writes the complete ones as round 2 candidates. One that is still incomplete is reported.
+ * Only validated judgements count: the ids come from sync-report.json, not judgements.jsonl.
  */
-export async function refetch(config: Config, dir: string) {
-  const ids = readJsonl<PostJudgement>(path.join(dir, runFiles.judgements(1)))
-    .filter((j) => j.decision === "refetch")
-    .map((j) => j.sourceId);
+export async function refetch(
+  dir: string,
+  { openTab, downloadImage = defaultDownloadImage, pauseMs = [8000, 20_000] }: Omit<ScrapeDeps, "api">,
+) {
+  const reportFile = path.join(dir, runFiles.syncReport(1));
+  if (!existsSync(reportFile)) throw new Error(`${reportFile} does not exist: run sync first`);
+  const ids = readJson<SyncReport>(reportFile).refetch;
 
   const candidates: Candidate[] = [];
   const incomplete: string[] = [];
   const imageErrors: string[] = [];
   if (ids.length > 0) {
-    const tab = await Tab.open(config.cdpPort);
+    const tab = await openTab();
     try {
       for (const [index, sourceId] of ids.entries()) {
-        if (index > 0) await pause(8000, 20_000);
+        if (index > 0) await pause(...pauseMs);
         const read = await readPost(tab, sourceId);
         if (!read.available || read.seeMore || !read.text.trim()) {
           incomplete.push(sourceId);
           continue;
         }
-        const { count, errors } = await saveImages(dir, sourceId, read.images);
+        const { count, errors } = await saveImages(dir, sourceId, read.images, downloadImage);
         imageErrors.push(...errors);
         candidates.push(toCandidate(sourceId, read.text, count));
       }

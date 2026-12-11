@@ -1,5 +1,5 @@
 //* Title and content of a Mirrored Post, derived from the Source Post text by rule (ADR 0015):
-//* the title is the first line, the content is the rest, both truncated, never rewritten.
+//* the title is the first line, the content is the Source Post text, both truncated, never rewritten.
 //* Lengths are UTF-16 code units, which is what the API's limits count; truncation never
 //* splits a surrogate pair.
 
@@ -47,27 +47,20 @@ export interface MirrorText {
 /**
  * The Mirrored Post's title and content, or null when the Source Post has too little text.
  * The title is the first line, joined with the following lines while it is shorter than
- * TITLE_MIN characters. The content is the lines after the title (all lines when the title
- * had to be cut, so nothing of the first line is lost), followed by the Source Post link,
- * with room left for the Source Closed note.
+ * TITLE_MIN characters. The content is the whole Source Post text, followed by the Source
+ * Post link, with room left for the Source Closed note.
  */
 export function mirrorText(sourceText: string, sourceUrl: string): MirrorText | null {
   const lines = sourceLines(sourceText);
   if (lines.length === 0) return null;
 
   let title = lines[0];
-  let used = 1;
-  while (codePointLength(title) < TITLE_MIN && used < lines.length) {
-    title += ` ${lines[used]}`;
-    used++;
+  for (let next = 1; codePointLength(title) < TITLE_MIN && next < lines.length; next++) {
+    title += ` ${lines[next]}`;
   }
   if (codePointLength(title) < TITLE_MIN) return null;
 
-  const cutTitle = truncate(title, TITLE_MAX);
-  const bodyLines = cutTitle === title ? lines.slice(used) : lines;
-  const body = bodyLines.length > 0 ? bodyLines.join("\n") : title;
-
   const footer = `\n\n原文：${sourceUrl}`;
   const room = CONTENT_MAX - SOURCE_CLOSED_NOTE_LENGTH - footer.length;
-  return { title: cutTitle, content: truncate(body, room) + footer };
+  return { title: truncate(title, TITLE_MAX), content: truncate(lines.join("\n"), room) + footer };
 }

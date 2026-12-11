@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readdirSync } from "node:fs";
+import { mkdirSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { downloadImage, sniffImageType } from "../src/images.ts";
 import { toLocation } from "../src/places.ts";
-import { previouslySkipped, pruneRuns, runDir, runFiles, taipeiDate, writeJsonl } from "../src/runs.ts";
+import { previouslySkipped, pruneRuns, runDir, runFiles, taipeiDate, writeJson, writeJsonl } from "../src/runs.ts";
 import { fakeFetch, JPEG, PNG, tempDir } from "./helpers.ts";
 
 test("run folders are named by the Taipei date", () => {
@@ -21,18 +21,21 @@ test("pruning deletes run folders older than 30 days", () => {
   assert.deepEqual(pruneRuns(tempDir()), []);
 });
 
-test("Source Posts skipped for a lasting reason are remembered; incomplete ones are retried", () => {
+test("Source Posts sync skipped for a lasting reason are remembered; incomplete ones are retried", () => {
   const dataDir = tempDir();
-  writeJsonl(path.join(runDir(dataDir, "2026-12-10"), runFiles.judgements(1)), [
-    { sourceId: "11111", decision: "skip", skipReason: "closed" },
-    { sourceId: "22222", decision: "skip", skipReason: "incomplete" },
-    { sourceId: "33333", decision: "mirror" },
-  ]);
-  writeJsonl(path.join(runDir(dataDir, "2026-12-11"), runFiles.judgements(2)), [
-    { sourceId: "44444", decision: "skip", skipReason: "not_offer" },
-  ]);
+  writeJson(path.join(runDir(dataDir, "2026-12-10"), runFiles.syncReport(1)), {
+    skipped: [
+      { sourceId: "11111", skipReason: "closed" },
+      { sourceId: "22222", skipReason: "incomplete" },
+    ],
+  });
+  writeJson(path.join(runDir(dataDir, "2026-12-11"), runFiles.syncReport(2)), {
+    skipped: [{ sourceId: "44444", skipReason: "not_offer" }],
+  });
+  //* The agent's raw judgements are not trusted: sync may have rejected them
+  writeJsonl(path.join(runDir(dataDir, "2026-12-11"), runFiles.judgements(1)), [{ sourceId: "55555", decision: "skip" }]);
   assert.deepEqual([...previouslySkipped(dataDir)].sort(), ["11111", "44444"]);
-  assert.equal(existsSync(path.join(tempDir(), "runs")), false);
+  assert.equal(previouslySkipped(tempDir()).size, 0);
 });
 
 test("image types are recognised from their bytes", () => {

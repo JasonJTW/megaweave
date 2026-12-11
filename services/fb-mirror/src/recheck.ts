@@ -21,24 +21,35 @@ export interface RecheckRow {
 interface RecheckReport {
   due: number;
   read: number;
+  /** Source Post pages opened today across every recheck run, counted against the daily limit */
+  openedToday: number;
   /** Deleted, or hidden from the signed-in account; recorded as a check while still open */
   unavailable: string[];
   failed: { sourceId: string; error: string }[];
 }
 
+/**
+ * Reads the Source Posts due for a re-check, within what is left of today's limit: a second
+ * run on the same day (the run folder is per day) only opens the remainder.
+ */
 export async function recheck(
   dir: string,
   { api, openTab, pauseMs = RECHECK_PAUSE_MS }: { api: MirrorApi; openTab: () => Promise<Tab>; pauseMs?: [number, number] },
 ) {
-  const due = await api.listDueForRecheck(RECHECK_DAILY_LIMIT);
+  const reportFile = path.join(dir, runFiles.recheckReport);
+  const openedBefore = existsSync(reportFile) ? (readJson<Partial<RecheckReport>>(reportFile).openedToday ?? RECHECK_DAILY_LIMIT) : 0;
+  const allowance = Math.max(0, RECHECK_DAILY_LIMIT - openedBefore);
+
+  const due = allowance > 0 ? await api.listDueForRecheck(allowance) : [];
   const rows: RecheckRow[] = [];
-  const report: RecheckReport = { due: due.length, read: 0, unavailable: [], failed: [] };
+  const report: RecheckReport = { due: due.length, read: 0, openedToday: openedBefore, unavailable: [], failed: [] };
 
   if (due.length > 0) {
     const tab = await openTab();
     try {
       for (const [index, source] of due.entries()) {
         if (index > 0) await pause(...pauseMs);
+        report.openedToday++;
         try {
           const read = await readPost(tab, source.sourceId);
           if (!read.available) report.unavailable.push(source.sourceId);
@@ -50,11 +61,15 @@ export async function recheck(
       }
     } finally {
       await tab.close();
+      //* Written even when the run stops early, so the pages already opened still count
+      report.read = rows.length;
+      writeJsonl(path.join(dir, runFiles.recheck), rows);
+      writeJson(reportFile, report);
     }
+  } else {
+    writeJsonl(path.join(dir, runFiles.recheck), rows);
+    writeJson(reportFile, report);
   }
-  report.read = rows.length;
-  writeJsonl(path.join(dir, runFiles.recheck), rows);
-  writeJson(path.join(dir, runFiles.recheckReport), report);
   return { dir, ...report };
 }
 

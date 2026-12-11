@@ -10,8 +10,8 @@ needs reading comprehension. The two hand off through JSONL files in a run folde
 
 ## Setup
 
-- Node 22.18 or later (runs the TypeScript directly). `npm install` is only needed for
-  `npm run type-check`; the script has no runtime dependencies.
+- Node 22.18 or later (runs the TypeScript directly). The script has no runtime dependencies;
+  `npm install` is only for the tests and type check.
 - Chrome signed in to Facebook, started with `--remote-debugging-port=9222`. Each command
   opens its own tab and closes it when done.
 - Copy `.env.example` to `.env` and fill it in.
@@ -28,7 +28,8 @@ deleted at the start of `scrape`.
 4. If any judgement was `refetch`: `node src/cli.ts refetch`, the agent writes
    `judgements.2.jsonl` for `candidates.2.jsonl`, then `node src/cli.ts sync --round 2`.
 5. `node src/cli.ts recheck` reads the Source Posts due for a re-check into `recheck.jsonl`.
-   It paces page loads 8 to 20 seconds apart, so 60 Source Posts take about 20 minutes.
+   It paces page loads 8 to 20 seconds apart, so 60 Source Posts take about 20 minutes. At most
+   60 pages are opened a day: a second run that day only opens what is left of the limit.
 6. The agent writes `recheck-judgements.jsonl`.
 7. `node src/cli.ts recheck-apply` records the judgements.
 
@@ -81,13 +82,16 @@ a permalink re-read never becomes a candidate; it is listed under `incomplete` i
 are gone it is `open`.
 
 Unknown fields, ids that are not candidates, and missing or duplicate lines are reported under
-`invalid` in the command's summary; those Source Posts are left for the next run. Titles and
-content are never taken from the agent: `sync` derives them from `text` (first line as the title,
-both truncated).
+`invalid` in the command's summary; those Source Posts are left for the next run. Only what `sync`
+accepted counts later: `refetch` re-reads the ids in `sync-report.json`, and a Source Post skipped
+as `closed`, `not_offer` or `other` is not shown again while its run folder is kept. Titles and
+content are never taken from the agent: `sync` derives them from `text` (the first line as the
+title, the whole text as the content, both truncated).
 
 ## Tests
 
 ```sh
-npm test            # node --test
-npm run type-check  # after npm install
+npm install         # dev dependencies only: typescript, playwright-core
+npm test            # node --test; the browser/extract.js tests use the installed Chrome and skip without one
+npm run type-check
 ```

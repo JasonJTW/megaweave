@@ -209,3 +209,20 @@ describe("inTransaction hook", () => {
     expect(row.status).toBe("active");
   });
 });
+
+describe("updatePost trending cleanup", () => {
+  it("removes a post from feed:trending when it goes inactive, and only then", async () => {
+    const zRem = jest.fn().mockResolvedValue(1);
+    jest.mocked(getCacheRedisClient).mockReset().mockReturnValue(
+      { zRem } as unknown as ReturnType<typeof getCacheRedisClient>,
+    );
+    const author = await createUser("author");
+    const post = await createPost(author);
+
+    await postService.updatePost(post.publicId, author.id, { title: "Still active chair" });
+    expect(zRem).not.toHaveBeenCalled();
+
+    await postService.updatePost(post.publicId, author.id, { status: "inactive" });
+    expect(zRem).toHaveBeenCalledWith("feed:trending", String(post.id));
+  });
+});

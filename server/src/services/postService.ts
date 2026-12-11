@@ -800,6 +800,15 @@ export class PostService {
       await options.inTransaction?.(connection, postId);
       await connection.commit();
 
+      // 下架的貼文立即移出公開熱門排行（不等 hot score 重算）
+      if (existing.status === "active" && merged.status === "inactive") {
+        try {
+          await getCacheRedisClient().zRem("feed:trending", String(postId));
+        } catch (redisErr) {
+          console.warn("⚠️ Failed to remove inactive post from feed:trending:", redisErr);
+        }
+      }
+
       if (keysToDelete.length > 0) {
         await enqueuePostDeleteImages({ s3Keys: keysToDelete }).catch((error: unknown) => {
           reportFailure("QUEUE_ENQUEUE_FAILED", error, { queue: "post-image", postId });

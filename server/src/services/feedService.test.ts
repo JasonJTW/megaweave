@@ -257,6 +257,22 @@ describe("FeedService", () => {
 
       expect(requestHotScoreRebuild).not.toHaveBeenCalled();
     });
+
+    it("drops posts that went inactive but are still in the cached ranking", async () => {
+      mockRedis.zCard.mockResolvedValue(2);
+      mockRedis.zRange.mockResolvedValue(["1", "2"]);
+      (dbPool.execute as jest.Mock).mockResolvedValueOnce([
+        [
+          { id: 1, status: "active", title: "live" },
+          { id: 2, status: "inactive", title: "closed" },
+        ],
+        [],
+      ]);
+
+      const result = await new FeedService().getTrendingFeed({});
+
+      expect(result.posts.map((p) => p.id)).toEqual([1]);
+    });
   });
 
   describe("getFilteredFeed Hybrid Scoring", () => {

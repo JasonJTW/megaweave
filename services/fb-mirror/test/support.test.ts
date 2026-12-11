@@ -4,7 +4,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { downloadImage, sniffImageType } from "../src/images.ts";
 import { toLocation } from "../src/places.ts";
-import { previouslySkipped, pruneRuns, runDir, unresolvedSourceIds, runFiles, taipeiDate, writeJson, writeJsonl } from "../src/runs.ts";
+import { appendLedger, previouslySkipped, pruneRuns, runDir, unresolvedSourceIds, runFiles, taipeiDate, writeJson, writeJsonl } from "../src/runs.ts";
 import { fakeFetch, JPEG, PNG, tempDir } from "./helpers.ts";
 
 test("run folders are named by the Taipei date", () => {
@@ -23,15 +23,11 @@ test("pruning deletes run folders older than 30 days", () => {
 
 test("Source Posts sync skipped for a lasting reason are remembered; incomplete ones are retried", () => {
   const dataDir = tempDir();
-  writeJson(path.join(runDir(dataDir, "2026-12-10"), runFiles.syncReport(1)), {
-    skipped: [
-      { sourceId: "11111", skipReason: "closed" },
-      { sourceId: "22222", skipReason: "incomplete" },
-    ],
-  });
-  writeJson(path.join(runDir(dataDir, "2026-12-11"), runFiles.syncReport(2)), {
-    skipped: [{ sourceId: "44444", skipReason: "not_offer" }],
-  });
+  appendLedger(runDir(dataDir, "2026-12-10"), [
+    { sourceId: "11111", event: "skipped", skipReason: "closed" },
+    { sourceId: "22222", event: "skipped", skipReason: "incomplete" },
+  ]);
+  appendLedger(runDir(dataDir, "2026-12-11"), [{ sourceId: "44444", event: "skipped", skipReason: "not_offer" }]);
   //* The agent's raw judgements are not trusted: sync may have rejected them
   writeJsonl(path.join(runDir(dataDir, "2026-12-11"), runFiles.judgements(1)), [{ sourceId: "55555", decision: "skip" }]);
   assert.deepEqual([...previouslySkipped(dataDir)].sort(), ["11111", "44444"]);
@@ -95,28 +91,26 @@ test("a Places result becomes a location within the API's limits", () => {
   assert.equal(toLocation({}), null);
 });
 
-test("Source Posts read in the last 7 days that no sync resolved are retried", () => {
+test("Source Posts met in the last 7 days that no sync resolved are retried", () => {
   const dataDir = tempDir();
-  const old = runDir(dataDir, "2026-12-01");
-  writeJsonl(path.join(old, runFiles.candidates(1)), [{ sourceId: "00001" }]);
+  appendLedger(runDir(dataDir, "2026-12-01"), [{ sourceId: "00001", event: "read" }]);
   const day1 = runDir(dataDir, "2026-12-09");
-  writeJsonl(path.join(day1, runFiles.candidates(1)), ["10001", "10002", "10003", "10004", "10005", "10006"].map((sourceId) => ({ sourceId })));
-  writeJson(path.join(day1, runFiles.scrapeReport), { incomplete: ["10007"] });
-  writeJson(path.join(day1, runFiles.syncReport(1)), {
-    created: ["10001"],
-    existed: ["10002"],
-    skipped: [
-      { sourceId: "10003", skipReason: "closed" },
-      { sourceId: "10004", skipReason: "incomplete" },
-    ],
-    failed: [{ sourceId: "10005", error: "500" }],
-  });
-  const day2 = runDir(dataDir, "2026-12-10");
-  writeJsonl(path.join(day2, runFiles.candidates(2)), [{ sourceId: "20001" }]);
-  writeJson(path.join(day2, runFiles.refetchReport), { incomplete: ["20002"] });
+  appendLedger(day1, [
+    ...["10001", "10002", "10003", "10004", "10005"].map((sourceId) => ({ sourceId, event: "read" as const })),
+    { sourceId: "10006", event: "deferred" },
+    { sourceId: "10007", event: "incomplete" },
+  ]);
+  //* A same-day re-run replaced the candidates and reports; the ledger keeps both batches
+  appendLedger(day1, [
+    { sourceId: "10001", event: "mirrored" },
+    { sourceId: "10003", event: "skipped", skipReason: "closed" },
+    { sourceId: "10004", event: "skipped", skipReason: "incomplete" },
+    { sourceId: "20001", event: "read" },
+  ]);
+  appendLedger(runDir(dataDir, "2026-12-10"), [{ sourceId: "10002", event: "mirrored" }, { sourceId: "20002", event: "incomplete" }]);
 
-  //* 10004 skipped as incomplete, 10005 failed, 10006 never judged, 10007 and 20002 incomplete reads,
-  //* 20001 a round-2 candidate never synced; 00001 is older than 7 days
+  //* 10004 skipped as incomplete, 10005 never synced, 10006 deferred, 10007 and 20002 incomplete,
+  //* 20001 from the second batch; 00001 is older than 7 days
   assert.deepEqual(unresolvedSourceIds(dataDir, new Date("2026-12-11T04:00:00Z")), [
     "10004",
     "10005",

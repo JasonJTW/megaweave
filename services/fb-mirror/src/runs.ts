@@ -1,6 +1,6 @@
 //* Each day's files live in runs/<YYYY-MM-DD>/ (Taipei date) and are deleted after 30 days.
 //* They are the hand-off between the script and the agent, and the only local state.
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 export const KEEP_DAYS = 30;
@@ -11,6 +11,7 @@ export const runFiles = {
   judgements: (round: number) => (round === 1 ? "judgements.jsonl" : `judgements.${round}.jsonl`),
   syncReport: (round: number) => (round === 1 ? "sync-report.json" : `sync-report.${round}.json`),
   scrapeReport: "scrape-report.json",
+  ledger: "ledger.jsonl",
   refetchReport: "refetch-report.json",
   categories: "categories.json",
   recheck: "recheck.jsonl",
@@ -66,71 +67,70 @@ export function readJson<T>(file: string): T {
 }
 
 /**
- * Source Posts the agent already decided not to mirror in a kept run (closed, not an offer,
- * other). They are not shown to the agent again. `incomplete` is retried: a later scrape may
- * expand the post fully. Only skips that sync validated count, so they are read from its
- * reports rather than from the agent's own judgements.
+ * What happened to each Source Post, appended to ledger.jsonl in the day's run folder and
+ * never rewritten, so a same-day re-run that replaces candidates or reports loses nothing.
+ *   read       handed to the agent as a candidate
+ *   deferred   new in the feed, but past what one run takes
+ *   incomplete its text could not be fully expanded
+ *   mirrored   sync created it, or found it already mirrored
+ *   skipped    sync accepted the agent's skip, with its reason
  */
-export function previouslySkipped(dataDir: string): Set<string> {
+export type LedgerEvent =
+  | { sourceId: string; event: "read" | "deferred" | "incomplete" | "mirrored" }
+  | { sourceId: string; event: "skipped"; skipReason: string };
+
+export function appendLedger(dir: string, events: LedgerEvent[]): void {
+  if (events.length === 0) return;
+  appendFileSync(path.join(dir, runFiles.ledger), events.map((e) => JSON.stringify(e)).join("\n") + "\n");
+}
+
+/** Ledger events of the kept run folders dated `from` or later, oldest run first */
+function ledgerEvents(dataDir: string, from = ""): LedgerEvent[] {
   const runsDir = path.join(dataDir, "runs");
-  const skipped = new Set<string>();
-  if (!existsSync(runsDir)) return skipped;
-  for (const date of readdirSync(runsDir)) {
-    const dir = path.join(runsDir, date);
-    for (const name of readdirSync(dir).filter((n) => /^sync-report(\.\d+)?\.json$/.test(n))) {
+  if (!existsSync(runsDir)) return [];
+  const events: LedgerEvent[] = [];
+  for (const date of readdirSync(runsDir).filter((n) => /^\d{4}-\d{2}-\d{2}$/.test(n) && n >= from).sort()) {
+    const file = path.join(runsDir, date, runFiles.ledger);
+    if (!existsSync(file)) continue;
+    for (const line of readFileSync(file, "utf8").split("\n")) {
       try {
-        const report = readJson<{ skipped?: { sourceId: string; skipReason: string }[] }>(path.join(dir, name));
-        for (const { sourceId, skipReason } of report.skipped ?? []) {
-          if (skipReason !== "incomplete") skipped.add(sourceId);
-        }
+        if (line.trim()) events.push(JSON.parse(line) as LedgerEvent);
       } catch {
-        //* An unreadable report remembers nothing: its Source Posts are judged again
+        //* A line cut off by a crash: its Source Post is read again from the feed or a retry
       }
     }
   }
-  return skipped;
+  return events;
+}
+
+const lastingSkip = (e: LedgerEvent) => e.event === "skipped" && e.skipReason !== "incomplete";
+
+/**
+ * Source Posts the agent decided not to mirror in a kept run (closed, not an offer, other),
+ * as accepted by sync. They are not shown to the agent again. `incomplete` is retried.
+ */
+export function previouslySkipped(dataDir: string): Set<string> {
+  return new Set(ledgerEvents(dataDir).filter(lastingSkip).map((e) => e.sourceId));
 }
 
 /** How far back an unresolved Source Post is still retried */
 export const RETRY_DAYS = 7;
 
 /**
- * Source Posts read in the last RETRY_DAYS days that no sync resolved: incomplete reads, and
- * candidates sync did not create, find existing or validly skip for a lasting reason (a failed
- * API call, an invalid or missing judgement, a skip as incomplete). Oldest run first. The caller
- * removes those mirrored meanwhile.
+ * Source Posts met in the last RETRY_DAYS days that no sync resolved (mirrored, or skipped for
+ * a lasting reason): deferred, incomplete, failed, or judged invalidly or not at all. The feed's
+ * stop rule can leave them below where it stops, so scrape re-reads them at their permalinks.
+ * Oldest first. The caller removes those mirrored meanwhile.
  */
 export function unresolvedSourceIds(dataDir: string, now: Date = new Date()): string[] {
-  const runsDir = path.join(dataDir, "runs");
-  if (!existsSync(runsDir)) return [];
   const cutoff = taipeiDate(new Date(now.getTime() - RETRY_DAYS * 24 * 60 * 60 * 1000));
-  const read: string[] = [];
-  const resolved = new Set<string>();
-  const tryRead = <T>(file: string): T | null => {
-    try {
-      return existsSync(file) ? readJson<T>(file) : null;
-    } catch {
-      return null;
-    }
-  };
-
-  for (const date of readdirSync(runsDir).filter((n) => /^\d{4}-\d{2}-\d{2}$/.test(n) && n >= cutoff).sort()) {
-    const dir = path.join(runsDir, date);
-    for (const round of [1, 2]) {
-      try {
-        read.push(...readJsonl<{ sourceId: string }>(path.join(dir, runFiles.candidates(round))).map((c) => c.sourceId));
-      } catch {
-        //* A damaged candidates file: its Source Posts come back through the feed if still new
-      }
-      const report = tryRead<{ created?: string[]; existed?: string[]; skipped?: { sourceId: string; skipReason: string }[] }>(
-        path.join(dir, runFiles.syncReport(round)),
-      );
-      for (const id of [...(report?.created ?? []), ...(report?.existed ?? [])]) resolved.add(id);
-      for (const { sourceId, skipReason } of report?.skipped ?? []) if (skipReason !== "incomplete") resolved.add(sourceId);
-    }
-    for (const file of [runFiles.scrapeReport, runFiles.refetchReport]) {
-      read.push(...(tryRead<{ incomplete?: string[] }>(path.join(dir, file))?.incomplete ?? []));
-    }
-  }
-  return [...new Set(read)].filter((id) => !resolved.has(id));
+  const resolved = new Set(
+    ledgerEvents(dataDir)
+      .filter((e) => e.event === "mirrored" || lastingSkip(e))
+      .map((e) => e.sourceId),
+  );
+  const met = ledgerEvents(dataDir, cutoff)
+    .filter((e) => e.event === "read" || e.event === "deferred" || e.event === "incomplete")
+    .map((e) => e.sourceId);
+  return [...new Set(met)].filter((id) => !resolved.has(id));
 }

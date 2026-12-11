@@ -5,7 +5,7 @@ import type { Category, MirrorApi, MirroredPostLocation } from "./api.ts";
 import { sourceUrl } from "./facebook.ts";
 import { sniffImageType } from "./images.ts";
 import { validatePostJudgements, type SkipReason } from "./judgement.ts";
-import { readJson, readJsonl, runFiles, writeJson } from "./runs.ts";
+import { appendLedger, readJson, readJsonl, runFiles, writeJson } from "./runs.ts";
 import type { Candidate } from "./scrape.ts";
 import { imageDir } from "./scrape.ts";
 import { mirrorText } from "./text.ts";
@@ -114,5 +114,9 @@ export async function sync(dir: string, round: number, { api, resolveLocation }:
   }
 
   writeJson(path.join(dir, runFiles.syncReport(round)), report);
+  appendLedger(dir, [
+    ...[...report.created, ...report.existed].map((sourceId) => ({ sourceId, event: "mirrored" as const })),
+    ...report.skipped.map(({ sourceId, skipReason }) => ({ sourceId, event: "skipped" as const, skipReason })),
+  ]);
   return report;
 }

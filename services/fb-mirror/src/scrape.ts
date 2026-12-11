@@ -6,14 +6,14 @@ import type { MirrorApi } from "./api.ts";
 import { pause, type Tab } from "./cdp.ts";
 import { type FeedPost, readFeed, readPost } from "./facebook.ts";
 import { downloadImage as defaultDownloadImage, EXTENSION, IMAGE_LIMIT } from "./images.ts";
-import { previouslySkipped, pruneRuns, unresolvedSourceIds, readJson, runFiles, writeJson, writeJsonl } from "./runs.ts";
+import { appendLedger, previouslySkipped, pruneRuns, unresolvedSourceIds, readJson, runFiles, writeJson, writeJsonl } from "./runs.ts";
 import type { SyncReport } from "./sync.ts";
 
 /** How many new Source Posts the feed is read for before giving up on finding a stop point */
 const FEED_SCAN_LIMIT = 150;
 
-/** At most this many earlier unresolved Source Posts are re-read per scrape */
-const RETRY_LIMIT = 10;
+/** Earlier unresolved Source Posts re-read per scrape: what is left of --max-posts, at least this */
+const RETRY_MIN = 10;
 
 export interface ScrapeDeps {
   api: MirrorApi;
@@ -82,7 +82,7 @@ export async function scrape(
   const incomplete: string[] = [];
   const empty: string[] = [];
   const retried: string[] = [];
-  let deferred = 0;
+  let deferred: string[] = [];
   let stoppedBy: string;
   let posts: FeedPost[];
   try {
@@ -90,8 +90,11 @@ export async function scrape(
     //* More new Source Posts than one run takes. Below a stop point, the oldest are taken: the
     //* newer ones stay above it and are read on the next run. Without one (first run, or a
     //* backlog past the scan limit) there is nothing older to come back to: take the newest.
-    deferred = Math.max(0, posts.length - maxPosts);
-    posts = stoppedBy === "seen" ? posts.slice(deferred) : posts.slice(0, maxPosts);
+    const over = Math.max(0, posts.length - maxPosts);
+    const taken = stoppedBy === "seen" ? posts.slice(over) : posts.slice(0, maxPosts);
+    //* Recorded in the ledger, so the ones below a stop point are retried at their permalinks
+    deferred = posts.filter((p) => !taken.includes(p)).map((p) => p.sourceId);
+    posts = taken;
     //* Layer one of the completeness check: an expand link left in the text (browser/extract.js)
     for (const post of posts.filter((p) => p.seeMore)) {
       await pause(...pauseMs);
@@ -107,7 +110,8 @@ export async function scrape(
     //* Source Posts read on an earlier day but never mirrored or skipped (incomplete, failed,
     //* or judged invalidly) can sit below the feed's stop point: re-read them at their permalinks
     const feedIds = new Set(posts.map((p) => p.sourceId));
-    for (const sourceId of unresolved.filter((id) => !feedIds.has(id)).slice(0, RETRY_LIMIT)) {
+    const retryBudget = Math.max(RETRY_MIN, maxPosts - posts.length);
+    for (const sourceId of unresolved.filter((id) => !feedIds.has(id) && !deferred.includes(id)).slice(0, retryBudget)) {
       await pause(...pauseMs);
       const read = await readPost(tab, sourceId);
       if (read.available && !read.seeMore) {
@@ -136,8 +140,13 @@ export async function scrape(
     candidates.push(toCandidate(post.sourceId, post.text, count));
   }
   writeJsonl(path.join(dir, runFiles.candidates(1)), candidates);
+  appendLedger(dir, [
+    ...candidates.map((c) => ({ sourceId: c.sourceId, event: "read" as const })),
+    ...deferred.map((sourceId) => ({ sourceId, event: "deferred" as const })),
+    ...incomplete.map((sourceId) => ({ sourceId, event: "incomplete" as const })),
+  ]);
 
-  const report = { stoppedBy, seen: seenIds.length, read: posts.length, deferred, retried, candidates: candidates.length, incomplete, empty, imageErrors, pruned };
+  const report = { stoppedBy, seen: seenIds.length, read: posts.length, deferred: deferred.length, retried, candidates: candidates.length, incomplete, empty, imageErrors, pruned };
   writeJson(path.join(dir, runFiles.scrapeReport), report);
   return { dir, ...report };
 }
@@ -177,6 +186,10 @@ export async function refetch(
     }
   }
   writeJsonl(path.join(dir, runFiles.candidates(2)), candidates);
+  appendLedger(dir, [
+    ...candidates.map((c) => ({ sourceId: c.sourceId, event: "read" as const })),
+    ...incomplete.map((sourceId) => ({ sourceId, event: "incomplete" as const })),
+  ]);
   const report = { refetched: ids.length, candidates: candidates.length, incomplete, imageErrors };
   writeJson(path.join(dir, runFiles.refetchReport), report);
   return { dir, ...report };

@@ -24,7 +24,8 @@ deleted at the start of `scrape`.
 
 1. `node src/cli.ts scrape` reads new Source Posts from the feed into `candidates.jsonl`, at most
    `--max-posts` (40). When more are new, the oldest are taken and the newer ones are read on
-   the next run (`deferred` in the summary); on a first run, with nothing seen yet, the newest.
+   the next run (`deferred` in the summary); on a first run, with nothing seen yet, the newest,
+   and the deferred older ones are retried at their permalinks on the following runs.
 2. The agent writes `judgements.jsonl`.
 3. `node src/cli.ts sync` creates the Mirrored Posts.
 4. If any judgement was `refetch`: `node src/cli.ts refetch`, the agent writes
@@ -53,10 +54,12 @@ a Source Post is closed only once.
 a permalink re-read never becomes a candidate; it is listed under `incomplete` in
 `scrape-report.json`.
 
-`scrape` also re-reads, at their permalinks, up to 10 Source Posts from the last 7 days that no
-sync resolved (an incomplete read, a failed API call, an invalid or missing judgement, a skip as
-`incomplete`), since the feed's stop rule can leave them below where it stops. They are listed
-under `retried` in `scrape-report.json`.
+`scrape` also re-reads, at their permalinks, Source Posts from the last 7 days that no sync
+resolved: deferred, incomplete, failed, or judged invalidly or not at all. The feed's stop rule
+can leave them below where it stops. It takes what is left of `--max-posts`, and at least 10.
+They are listed under `retried` in `scrape-report.json`. What happened to each Source Post is
+appended to `ledger.jsonl` in the run folder, which is never rewritten. So a same-day re-run that
+replaces the candidates or reports forgets nothing.
 
 `categories.json` lists the platform's categories (`id`, `name_en`, `description`).
 

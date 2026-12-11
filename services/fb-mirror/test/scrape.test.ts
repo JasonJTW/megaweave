@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { MirrorApi } from "../src/api.ts";
 import type { Tab } from "../src/cdp.ts";
 import { refetch, scrape } from "../src/scrape.ts";
-import { readJson, readJsonl, runDir, runFiles, writeJson, writeJsonl } from "../src/runs.ts";
+import { appendLedger, readJson, readJsonl, runDir, runFiles, taipeiDate, writeJson } from "../src/runs.ts";
 import { fakeFetch, JPEG, tempDir } from "./helpers.ts";
 
 /** A tab serving the feed (newest first) and permalink pages keyed by Source Post id */
@@ -41,14 +41,14 @@ const api = (mirrored: string[]) =>
     }).fetch,
   });
 
+const daysAgo = (days: number) => taipeiDate(new Date(Date.now() - days * 24 * 60 * 60 * 1000));
+
 const downloadImage = async () => ({ bytes: JPEG, contentType: "image/jpeg" as const });
 
 test("scrape stops at Source Posts already mirrored or skipped, and re-reads truncated ones", async () => {
   const dataDir = tempDir();
-  writeJson(path.join(runDir(dataDir, "2026-12-01"), runFiles.syncReport(1)), {
-    skipped: [{ sourceId: "90001", skipReason: "closed" }],
-  });
-  const dir = runDir(dataDir, "2026-12-11");
+  appendLedger(runDir(dataDir, daysAgo(10)), [{ sourceId: "90001", event: "skipped", skipReason: "closed" }]);
+  const dir = runDir(dataDir, daysAgo(0));
   const { tab, feedOptions, visited } = fakeTab(
     [
       { sourceId: "30003", text: "最新 贈送書桌", seeMore: false, images: ["https://scontent/x.jpg"] },
@@ -107,10 +107,9 @@ test("refetch refuses to run before round 1 is synced", async () => {
 
 test("scrape re-reads earlier unresolved Source Posts that the feed stop leaves out", async () => {
   const dataDir = tempDir();
-  const yesterday = runDir(dataDir, "2026-12-10");
-  writeJsonl(path.join(yesterday, runFiles.candidates(1)), [{ sourceId: "50005" }, { sourceId: "60006" }, { sourceId: "70007" }]);
-  writeJson(path.join(yesterday, runFiles.syncReport(1)), { failed: [{ sourceId: "50005", error: "500" }] });
-  const dir = runDir(dataDir, "2026-12-11");
+  //* Read yesterday, never resolved (a failed sync, a missing judgement, a mirror since)
+  appendLedger(runDir(dataDir, daysAgo(1)), ["50005", "60006", "70007"].map((sourceId) => ({ sourceId, event: "read" as const })));
+  const dir = runDir(dataDir, daysAgo(0));
   const { tab, visited } = fakeTab([{ sourceId: "30003", text: "最新 贈送書桌", seeMore: false, images: [] }], {
     "50005": { available: true, text: "贈送 舊沙發\n板橋", seeMore: false, images: [] },
     "60006": { available: true, text: "贈送 舊椅子…", seeMore: true, images: [] },
@@ -141,4 +140,18 @@ test("over maxPosts, the oldest are taken below a stop point and the newest with
   const first = tempDir();
   await scrape(tempDir(), first, { maxPosts: 2 }, { api: api([]), openTab: async () => noStop.tab, downloadImage, pauseMs: [0, 0] });
   assert.deepEqual(ids(first), ["40004", "50005"]);
+});
+
+test("deferred Source Posts are recorded, and retried by permalink on the next run", async () => {
+  const dataDir = tempDir();
+  const feed = ["50005", "40004", "30003"].map((sourceId) => ({ sourceId, text: `贈送 物品${sourceId}`, seeMore: false, images: [] }));
+  const first = fakeTab(feed, {}, "scanLimit");
+  await scrape(dataDir, runDir(dataDir, daysAgo(1)), { maxPosts: 1 }, { api: api([]), openTab: async () => first.tab, downloadImage, pauseMs: [0, 0] });
+
+  //* Next day the feed stops at the mirrored 50005; the deferred older two are below the stop point
+  const pages = Object.fromEntries(feed.map((p) => [p.sourceId, { available: true, text: p.text, seeMore: false, images: [] }]));
+  const next = fakeTab([], pages);
+  const dir = runDir(dataDir, daysAgo(0));
+  const result = await scrape(dataDir, dir, { maxPosts: 40 }, { api: api(["50005"]), openTab: async () => next.tab, downloadImage, pauseMs: [0, 0] });
+  assert.deepEqual(result.retried.sort(), ["30003", "40004"]);
 });

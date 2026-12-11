@@ -148,6 +148,15 @@ describe("PUT /posts/:sourceId", () => {
     expect(detail?.source_url).toBe(SOURCE_URL);
   });
 
+  it("accepts location fields at the column limits and rejects one character more", async () => {
+    const atLimit = { ...body.location, province: "省".repeat(50), city: "市".repeat(50), route: "路".repeat(100), zip: "1".repeat(10) };
+    expect((await mirror(SOURCE_ID, { ...body, location: atLimit })).status).toBe(201);
+    for (const [field, length] of [["province", 51], ["city", 51], ["route", 101], ["zip", 11]] as const) {
+      const response = await mirror("200001", { ...body, location: { ...body.location, [field]: "x".repeat(length) } });
+      expect(response.status).toBe(400);
+    }
+  });
+
   it("rejects an inactive or unknown category as INVALID_CATEGORY", async () => {
     const response = await mirror(SOURCE_ID, { ...body, categoryId: 9999 });
     expect(response.status).toBe(400);
@@ -193,6 +202,18 @@ describe("PATCH /posts/:sourceId", () => {
     }
     const post = await postRow(created.source.postId);
     expect(post.content).toBe(`${body.content}\n\n${SOURCE_CLOSED_NOTE}`);
+  });
+
+  it("keeps an edit committed before the close and only touches status and content", async () => {
+    const { body: created } = await mirror();
+    await dbPool.execute("UPDATE posts SET title = ?, content = ? WHERE public_id = ?", [
+      "Edited by an admin", "Edited content", created.source.postId,
+    ]);
+    await recheck("closed");
+    const [[row]] = await dbPool.query<RowDataPacket[]>("SELECT title, content, status FROM posts WHERE public_id = ?", [
+      created.source.postId,
+    ]);
+    expect(row).toMatchObject({ title: "Edited by an admin", content: `Edited content\n\n${SOURCE_CLOSED_NOTE}`, status: "inactive" });
   });
 
   it("closes the ledger when the Mirrored Post was already deleted", async () => {
@@ -256,6 +277,14 @@ describe("GET /posts", () => {
     const since = new Date(Date.now() - 24 * 3_600_000).toISOString();
     const response = await request(makeApp()).get(`/api/mirror/posts?mirroredSince=${encodeURIComponent(since)}`).set(auth);
     expect(response.body.sources.map((s: { sourceId: string }) => s.sourceId)).toEqual(["100003", "100002"]);
+  });
+
+  it("accepts mirroredSince with a timezone offset", async () => {
+    await seedSource("100001", 1, null);
+    const since = encodeURIComponent("2000-01-01T08:00:00+08:00");
+    const response = await request(makeApp()).get(`/api/mirror/posts?mirroredSince=${since}`).set(auth);
+    expect(response.status).toBe(200);
+    expect(response.body.sources).toHaveLength(1);
   });
 
   it.each(["", "due=false", "mirroredSince=yesterday", "due=true&limit=501", "due=true&mirroredSince=2026-01-01T00:00:00Z"])(

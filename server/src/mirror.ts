@@ -41,10 +41,10 @@ const MirrorPostSchema = z
         lng: z.number().min(-180).max(180),
         name: z.string().max(255).optional(),
         url: z.string().url().max(500).optional(),
-        province: z.string().max(100).optional(),
-        city: z.string().max(100).optional(),
-        route: z.string().max(255).optional(),
-        zip: z.string().max(20).optional(),
+        province: z.string().max(50).optional(),
+        city: z.string().max(50).optional(),
+        route: z.string().max(100).optional(),
+        zip: z.string().max(10).optional(),
       })
       .strict()
       .optional(),
@@ -62,7 +62,7 @@ const ListQuerySchema = z.union([
     .strict(),
   z
     .object({
-      mirroredSince: z.string().datetime(),
+      mirroredSince: z.string().datetime({ offset: true }),
       limit: z.coerce.number().int().min(1).max(MAX_LIST_LIMIT).default(MAX_LIST_LIMIT),
     })
     .strict(),
@@ -131,7 +131,7 @@ router.patch(
     const body = RecheckSchema.safeParse(req.body);
     if (!sourceId.success || !body.success) return next(invalid("Invalid source id or sourceStatus"));
 
-    const source = await mirrorService.recordCheck(mirrorBotUserId(), sourceId.data, body.data.sourceStatus);
+    const source = await mirrorService.recordCheck(sourceId.data, body.data.sourceStatus);
     if (!source) return next(new HttpError(404, "POST_NOT_FOUND", "Source Post was never mirrored"));
     res.json({ source });
   }),

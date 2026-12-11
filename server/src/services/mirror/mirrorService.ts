@@ -1,9 +1,10 @@
 //* Mirrored Posts: Posts MegaBot creates from Source Posts in the 大量交織 Facebook group (ADR 0015).
 //* The module owns post_sources, the ledger of which Source Post each Mirrored Post came from,
 //* and the Source Closed re-check schedule. Post creation and editing go through postService.
-import type { PoolConnection, ResultSetHeader, RowDataPacket } from "mysql2/promise";
+import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import dbPool from "../../utils/db";
 import { postService } from "../postService";
+import { getCacheRedisClient } from "../../utils/redis";
 
 export const SOURCE_PLATFORM = "facebook_group";
 
@@ -20,7 +21,6 @@ const SPARSE_RECHECK_MIN_HOURS = 44;
 
 export type SourceStatus = "open" | "closed";
 
-const ALREADY_CLOSED = "MIRROR_SOURCE_ALREADY_CLOSED";
 
 export interface MirroredPostLocation {
   placeId: string;
@@ -82,6 +82,46 @@ async function findSource(sourceId: string): Promise<MirroredSource | null> {
     [SOURCE_PLATFORM, sourceId],
   );
   return rows.length === 0 ? null : toSource(rows[0]);
+}
+
+/**
+ * Source Closed in one transaction: lock the ledger row, then take the Mirrored Post down
+ * and append the note by touching only `status` and `content` in SQL, so a concurrent edit
+ * to any other field (or to the content itself) is never overwritten with a stale copy.
+ * Returns the post id when this call closed it, null when it was already closed.
+ */
+async function closeSource(sourceId: string): Promise<number | null> {
+  const connection = await dbPool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [rows] = await connection.execute<RowDataPacket[]>(
+      `SELECT post_id, closed_at FROM post_sources
+       WHERE source_platform = ? AND source_id = ? FOR UPDATE`,
+      [SOURCE_PLATFORM, sourceId],
+    );
+    if (rows.length === 0 || rows[0].closed_at !== null) {
+      await connection.rollback();
+      return null;
+    }
+    const postId = Number(rows[0].post_id);
+    //* A deleted Mirrored Post (e.g. by an admin) matches nothing here; the ledger still closes
+    await connection.execute(
+      `UPDATE posts SET status = 'inactive', content = CONCAT(content, ?)
+       WHERE id = ? AND deleted_at IS NULL`,
+      [`\n\n${SOURCE_CLOSED_NOTE}`, postId],
+    );
+    await connection.execute(
+      "UPDATE post_sources SET closed_at = NOW(), last_checked_at = NOW() WHERE post_id = ?",
+      [postId],
+    );
+    await connection.commit();
+    return postId;
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
 }
 
 export const mirrorService = {
@@ -148,59 +188,32 @@ export const mirrorService = {
 
   /**
    * Records a re-check of the Source Post. `closed` takes the Mirrored Post down and notes
-   * it in its content, in the same transaction as the ledger; a Source Post is never
-   * reopened once closed.
+   * it in its content, in the same transaction as the ledger (see closeSource); a Source
+   * Post is never reopened once closed.
    * Returns null when the Source Post was never mirrored.
    */
   async recordCheck(
-    botUserId: number,
     sourceId: string,
     status: SourceStatus,
   ): Promise<MirroredSource | null> {
     const source = await findSource(sourceId);
     if (!source) return null;
 
-    const markChecked = (connection: Pick<PoolConnection, "execute">, closed: boolean) =>
-      connection.execute<ResultSetHeader>(
-        `UPDATE post_sources SET last_checked_at = NOW()${closed ? ", closed_at = COALESCE(closed_at, NOW())" : ""}
-         WHERE source_platform = ? AND source_id = ?`,
-        [SOURCE_PLATFORM, sourceId],
-      );
-
     if (status === "closed" && source.sourceStatus === "open") {
-      try {
-        //* Taking the post down and closing the ledger commit together. Only the request
-        //* that flips closed_at keeps its write: an overlapping close finds the ledger
-        //* already closed once the first commits, and rolls back its post update.
-        await postService.updatePost(
-          source.postId,
-          botUserId,
-          { status: "inactive" },
-          undefined,
-          {
-            inTransaction: async (connection, postId) => {
-              const [result] = await connection.execute<ResultSetHeader>(
-                `UPDATE post_sources SET closed_at = NOW(), last_checked_at = NOW()
-                 WHERE source_platform = ? AND source_id = ? AND closed_at IS NULL`,
-                [SOURCE_PLATFORM, sourceId],
-              );
-              if (result.affectedRows === 0) throw new Error(ALREADY_CLOSED);
-              //* Appended in SQL under the row lock, so no stale copy of the content is written back
-              await connection.execute(
-                "UPDATE posts SET content = CONCAT(content, ?) WHERE id = ?",
-                [`\n\n${SOURCE_CLOSED_NOTE}`, postId],
-              );
-            },
-          },
-        );
-      } catch (error) {
-        if (error instanceof Error && error.message === ALREADY_CLOSED) return findSource(sourceId);
-        //* Mirrored Post already deleted (e.g. by an admin): only the ledger needs closing
-        if (!(error instanceof Error && error.message === "POST_NOT_FOUND")) throw error;
-        await markChecked(dbPool, true);
+      const postId = await closeSource(sourceId);
+      //* Taken down: leave the public ranking now rather than at the next hot score rebuild
+      if (postId !== null) {
+        try {
+          await getCacheRedisClient().zRem("feed:trending", String(postId));
+        } catch (error) {
+          console.warn("⚠️ Failed to remove closed Mirrored Post from feed:trending:", error);
+        }
       }
     } else {
-      await markChecked(dbPool, false);
+      await dbPool.execute<ResultSetHeader>(
+        "UPDATE post_sources SET last_checked_at = NOW() WHERE source_platform = ? AND source_id = ?",
+        [SOURCE_PLATFORM, sourceId],
+      );
     }
 
     return findSource(sourceId);

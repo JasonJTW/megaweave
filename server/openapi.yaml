@@ -2977,10 +2977,10 @@ paths:
                     lng: { type: number, minimum: -180, maximum: 180 }
                     name: { type: string, maxLength: 255 }
                     url: { type: string, format: uri, maxLength: 500 }
-                    province: { type: string, maxLength: 100 }
-                    city: { type: string, maxLength: 100 }
-                    route: { type: string, maxLength: 255 }
-                    zip: { type: string, maxLength: 20 }
+                    province: { type: string, maxLength: 50 }
+                    city: { type: string, maxLength: 50 }
+                    route: { type: string, maxLength: 100 }
+                    zip: { type: string, maxLength: 10 }
       responses:
         "200": { $ref: "#/components/responses/MirroredSourceResponse" }
         "201": { $ref: "#/components/responses/MirroredSourceResponse" }

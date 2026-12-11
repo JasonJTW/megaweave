@@ -65,7 +65,7 @@ export interface CreatePostInput {
 }
 
 /**
- * Runs inside the create/update transaction, after the post rows are written and before
+ * Runs inside the createPost transaction, after the post rows are written and before
  * commit; a throw rolls the whole write back and no queue jobs are dispatched.
  */
 export type InPostTransaction = (connection: PoolConnection, postId: number) => Promise<void>;
@@ -641,7 +641,6 @@ export class PostService {
     userId: number,
     incoming: EditPostInput,
     userRole?: string,
-    options: { inTransaction?: InPostTransaction } = {},
   ): Promise<RowDataPacket> {
     const [rows] = await dbPool.execute<RowDataPacket[]>(
       "SELECT * FROM posts WHERE public_id = ? AND deleted_at IS NULL",
@@ -797,7 +796,6 @@ export class PostService {
         );
       }
 
-      await options.inTransaction?.(connection, postId);
       await connection.commit();
 
       // 下架的貼文立即移出公開熱門排行（不等 hot score 重算）

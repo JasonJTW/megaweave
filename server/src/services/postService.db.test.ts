@@ -194,20 +194,6 @@ describe("inTransaction hook", () => {
     expect(rows).toHaveLength(0);
     expect(enqueuePostUploadImages).not.toHaveBeenCalled();
   });
-
-  it("rolls back the update when the hook throws", async () => {
-    const author = await createUser("author");
-    const post = await createPost(author);
-    await expect(
-      postService.updatePost(post.publicId, author.id, { status: "inactive" }, undefined, {
-        inTransaction: async () => {
-          throw new Error("ledger failed");
-        },
-      }),
-    ).rejects.toThrow("ledger failed");
-    const [[row]] = await dbPool.query<RowDataPacket[]>("SELECT status FROM posts WHERE id = ?", [post.id]);
-    expect(row.status).toBe("active");
-  });
 });
 
 describe("updatePost trending cleanup", () => {

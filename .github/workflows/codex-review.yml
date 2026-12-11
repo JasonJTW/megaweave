@@ -225,11 +225,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           VERDICT: ${{ steps.mode.outputs.verdict }}
         run: |
+          # Runs are never cancelled (see concurrency), so a run can finish after a newer push.
+          # Its verdict still decides this commit's check, but the sticky comment belongs to the
+          # PR's current head: leave it to that commit's run.
+          current=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha)
+          if [ "$current" != "$HEAD_SHA" ]; then
+            echo "::notice::PR head moved to ${current:0:7}; not overwriting the Codex comment with the review of ${HEAD_SHA:0:7}"
+            exit 0
+          fi
           marker='<!-- codex-review -->'
-          jq -r --arg marker "$marker" \
-            '$marker + "\n### Codex Review\n\n" + .comment + "\n\n**" + (if .blocking then "Blocking" else "Not blocking" end) + ":** " + .summary' \
+          jq -r --arg marker "$marker" --arg sha "${HEAD_SHA:0:7}" \
+            '$marker + "\n### Codex Review\n\nReviewed `" + $sha + "`\n\n" + .comment + "\n\n**" + (if .blocking then "Blocking" else "Not blocking" end) + ":** " + .summary' \
             <<<"$VERDICT" > "$RUNNER_TEMP/comment.md"
           id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
             --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | head -n1)

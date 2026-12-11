@@ -2,7 +2,8 @@
 // It must stay one self-contained async function; it cannot import anything.
 //
 // options.mode "feed": scroll the group's chronological feed (newest first) and return new
-//   Source Posts in feed order, stopping after `stopAfterSeen` already-seen ones in a row.
+//   Source Posts in feed order, stopping after `stopAfterSeen` already-seen ones in a row
+//   or `scanLimit` new ones.
 // options.mode "post": read the Source Post open at its permalink.
 //
 // A post's `seeMore` is true when an expand link ("查看更多", "顯示更多", "See more") was
@@ -186,8 +187,8 @@ async (options) => {
       stoppedBy = "seen";
       break;
     }
-    if (order.filter((entry) => !entry.seen).length >= options.maxPosts) {
-      stoppedBy = "maxPosts";
+    if (order.filter((entry) => !entry.seen).length >= options.scanLimit) {
+      stoppedBy = "scanLimit";
       break;
     }
     const last = feed.lastElementChild;
@@ -201,6 +202,6 @@ async (options) => {
   const newIds = (end === -1 ? order : order.slice(0, end))
     .filter((entry) => !entry.seen)
     .map((entry) => entry.id)
-    .slice(0, options.maxPosts);
+    .slice(0, options.scanLimit);
   return { stoppedBy, posts: newIds.map((id) => posts.get(id)).filter(Boolean) };
 }

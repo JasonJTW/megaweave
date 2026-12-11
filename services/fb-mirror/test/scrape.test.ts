@@ -9,7 +9,7 @@ import { readJson, readJsonl, runDir, runFiles, writeJson, writeJsonl } from "..
 import { fakeFetch, JPEG, tempDir } from "./helpers.ts";
 
 /** A tab serving the feed (newest first) and permalink pages keyed by Source Post id */
-function fakeTab(feed: unknown[], pages: Record<string, unknown> = {}) {
+function fakeTab(feed: unknown[], pages: Record<string, unknown> = {}, stoppedBy = "seen") {
   let current = "feed";
   const feedOptions: Record<string, unknown>[] = [];
   const visited: string[] = [];
@@ -22,7 +22,7 @@ function fakeTab(feed: unknown[], pages: Record<string, unknown> = {}) {
     run: async (_script: string, options: Record<string, unknown>) => {
       if (options.mode === "feed") {
         feedOptions.push(options);
-        return { stoppedBy: "seen", posts: feed };
+        return { stoppedBy, posts: feed };
       }
       return pages[current];
     },
@@ -125,4 +125,20 @@ test("scrape re-reads earlier unresolved Source Posts that the feed stop leaves 
     { sourceId: "50005", text: "贈送 舊沙發\n板橋", imageCount: 0 },
     { sourceId: "30003", text: "最新 贈送書桌", imageCount: 0 },
   ]);
+});
+
+test("over maxPosts, the oldest are taken below a stop point and the newest without one", async () => {
+  const feed = ["50005", "40004", "30003", "20002", "10001"].map((sourceId) => ({ sourceId, text: `贈送 物品${sourceId}`, seeMore: false, images: [] }));
+  const ids = (dir: string) => readJsonl<{ sourceId: string }>(path.join(dir, runFiles.candidates(1))).map((c) => c.sourceId);
+
+  const below = fakeTab(feed);
+  const stopped = tempDir();
+  const result = await scrape(tempDir(), stopped, { maxPosts: 2 }, { api: api([]), openTab: async () => below.tab, downloadImage, pauseMs: [0, 0] });
+  assert.equal(result.deferred, 3);
+  assert.deepEqual(ids(stopped), ["10001", "20002"]);
+
+  const noStop = fakeTab(feed, {}, "scanLimit");
+  const first = tempDir();
+  await scrape(tempDir(), first, { maxPosts: 2 }, { api: api([]), openTab: async () => noStop.tab, downloadImage, pauseMs: [0, 0] });
+  assert.deepEqual(ids(first), ["40004", "50005"]);
 });

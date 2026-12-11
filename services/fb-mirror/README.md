@@ -22,7 +22,9 @@ Run from `services/fb-mirror/`. Every command prints a JSON summary; its `dir` i
 `runs/<YYYY-MM-DD>/` (Taipei date) under `FB_MIRROR_DATA_DIR`. Run folders older than 30 days are
 deleted at the start of `scrape`.
 
-1. `node src/cli.ts scrape` reads new Source Posts from the feed into `candidates.jsonl`.
+1. `node src/cli.ts scrape` reads new Source Posts from the feed into `candidates.jsonl`, at most
+   `--max-posts` (40). When more are new, the oldest are taken and the newer ones are read on
+   the next run (`deferred` in the summary); on a first run, with nothing seen yet, the newest.
 2. The agent writes `judgements.jsonl`.
 3. `node src/cli.ts sync` creates the Mirrored Posts.
 4. If any judgement was `refetch`: `node src/cli.ts refetch`, the agent writes
@@ -30,7 +32,8 @@ deleted at the start of `scrape`.
 5. `node src/cli.ts recheck` reads the Source Posts due for a re-check into `recheck.jsonl`.
    It paces page loads 8 to 20 seconds apart, so 60 Source Posts take about 20 minutes. At most
    60 pages are opened a day: a second run that day only opens what is left of the limit. A
-   Source Post whose text is still truncated is not handed to the agent; it stays due.
+   Source Post whose text is still truncated is not handed to the agent; it stays due. A batch
+   must be applied (step 7) before `recheck` reads another one.
 6. The agent writes `recheck-judgements.jsonl`.
 7. `node src/cli.ts recheck-apply` records the judgements.
 

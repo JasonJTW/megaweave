@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { MirrorApi } from "../src/api.ts";
@@ -106,10 +106,30 @@ test("recheck opens at most 60 Source Posts a day across runs", async () => {
   assert.equal(visited.length, 2);
   assert.equal(second.openedToday, 60);
 
+  //* The batch must be applied before the day can go on; with the limit reached, nothing is opened
+  await assert.rejects(recheck(dir, { api: limitedApi, openTab: async () => tab, pauseMs: [0, 0] }), /not applied yet/);
+  writeFileSync(path.join(dir, runFiles.recheckJudgements), "");
+  await applyRecheck(dir, { api: api([]) });
   const third = await recheck(dir, { api: limitedApi, openTab: async () => tab, pauseMs: [0, 0] });
-  assert.equal(third.due, 0);
+  assert.equal(third.limitReached, true);
   assert.deepEqual(limits, ["2"]);
   assert.equal(visited.length, 2);
+  //* The applied batch's results are left in place
+  assert.deepEqual(readJson<{ unavailable: string[] }>(path.join(dir, runFiles.recheckReport)).unavailable, ["10000", "10001"]);
+});
+
+test("a new re-check batch on the same day starts once the previous one is applied", async () => {
+  const dir = tempDir();
+  const { tab } = fakeTab({ "11111": { available: true, text: "還有", seeMore: false, images: [] } });
+  await recheck(dir, { api: api(["11111"]), openTab: async () => tab, pauseMs: [0, 0] });
+  await assert.rejects(recheck(dir, { api: api(["11111"]), openTab: async () => tab, pauseMs: [0, 0] }), /not applied yet/);
+  assert.deepEqual(readJsonl(path.join(dir, runFiles.recheck)), [{ sourceId: "11111", text: "還有" }]);
+
+  writeFileSync(path.join(dir, runFiles.recheckJudgements), '{"sourceId":"11111","sourceStatus":"open"}\n');
+  await applyRecheck(dir, { api: api([]) });
+  const next = await recheck(dir, { api: api([]), openTab: async () => tab, pauseMs: [0, 0] });
+  assert.equal(next.openedToday, 1);
+  assert.equal(existsSync(path.join(dir, runFiles.recheckJudgements)), false);
 });
 
 test("a re-check whose text is still truncated is not judged, and stays due", async () => {

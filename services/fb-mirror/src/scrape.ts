@@ -9,6 +9,9 @@ import { downloadImage as defaultDownloadImage, EXTENSION, IMAGE_LIMIT } from ".
 import { previouslySkipped, pruneRuns, unresolvedSourceIds, readJson, runFiles, writeJson, writeJsonl } from "./runs.ts";
 import type { SyncReport } from "./sync.ts";
 
+/** How many new Source Posts the feed is read for before giving up on finding a stop point */
+const FEED_SCAN_LIMIT = 150;
+
 /** At most this many earlier unresolved Source Posts are re-read per scrape */
 const RETRY_LIMIT = 10;
 
@@ -79,10 +82,16 @@ export async function scrape(
   const incomplete: string[] = [];
   const empty: string[] = [];
   const retried: string[] = [];
+  let deferred = 0;
   let stoppedBy: string;
   let posts: FeedPost[];
   try {
-    ({ stoppedBy, posts } = await readFeed(tab, { seenIds, maxPosts }));
+    ({ stoppedBy, posts } = await readFeed(tab, { seenIds, scanLimit: FEED_SCAN_LIMIT }));
+    //* More new Source Posts than one run takes. Below a stop point, the oldest are taken: the
+    //* newer ones stay above it and are read on the next run. Without one (first run, or a
+    //* backlog past the scan limit) there is nothing older to come back to: take the newest.
+    deferred = Math.max(0, posts.length - maxPosts);
+    posts = stoppedBy === "seen" ? posts.slice(deferred) : posts.slice(0, maxPosts);
     //* Layer one of the completeness check: an expand link left in the text (browser/extract.js)
     for (const post of posts.filter((p) => p.seeMore)) {
       await pause(...pauseMs);
@@ -128,7 +137,7 @@ export async function scrape(
   }
   writeJsonl(path.join(dir, runFiles.candidates(1)), candidates);
 
-  const report = { stoppedBy, seen: seenIds.length, read: posts.length, retried, candidates: candidates.length, incomplete, empty, imageErrors, pruned };
+  const report = { stoppedBy, seen: seenIds.length, read: posts.length, deferred, retried, candidates: candidates.length, incomplete, empty, imageErrors, pruned };
   writeJson(path.join(dir, runFiles.scrapeReport), report);
   return { dir, ...report };
 }

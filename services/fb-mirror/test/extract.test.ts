@@ -43,7 +43,7 @@ async function run(html: string, options: unknown) {
   return page.evaluate(`(${extractScript})(${JSON.stringify(options)})`);
 }
 
-const feedOptions = { mode: "feed", ignoredIds: ["4174731869507296"], stopAfterSeen: 2, maxPosts: 40, maxScrolls: 0 };
+const feedOptions = { mode: "feed", ignoredIds: ["4174731869507296"], stopAfterSeen: 2, scanLimit: 150, maxScrolls: 0 };
 
 test("the feed is read down to a run of seen Source Posts, expanding truncated text", async (t) => {
   if (!browser) return t.skip("no local Chrome");
@@ -62,10 +62,10 @@ test("the feed is read down to a run of seen Source Posts, expanding truncated t
   });
 });
 
-test("the feed stops at maxPosts new Source Posts", async (t) => {
+test("the feed stops at scanLimit new Source Posts", async (t) => {
   if (!browser) return t.skip("no local Chrome");
-  const result = (await run(FEED, { ...feedOptions, seenIds: [], maxPosts: 2 })) as { stoppedBy: string; posts: { sourceId: string }[] };
-  assert.equal(result.stoppedBy, "maxPosts");
+  const result = (await run(FEED, { ...feedOptions, seenIds: [], scanLimit: 2 })) as { stoppedBy: string; posts: { sourceId: string }[] };
+  assert.equal(result.stoppedBy, "scanLimit");
   assert.deepEqual(result.posts.map((p) => p.sourceId), ["111", "222"]);
 });
 

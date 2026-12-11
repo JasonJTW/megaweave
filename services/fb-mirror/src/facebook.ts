@@ -37,11 +37,11 @@ const LOGIN = `location.pathname.startsWith("/login")`;
 
 /**
  * New Source Posts in feed order (newest first). The feed is scrolled until `stopAfterSeen`
- * already-seen Source Posts appear in a row, `maxPosts` new ones are read, or 60 scrolls.
+ * already-seen Source Posts appear in a row ("seen"), `scanLimit` new ones are read, or 60 scrolls.
  */
 export async function readFeed(
   tab: Tab,
-  { seenIds, maxPosts, stopAfterSeen = 5 }: { seenIds: string[]; maxPosts: number; stopAfterSeen?: number },
+  { seenIds, scanLimit, stopAfterSeen = 5 }: { seenIds: string[]; scanLimit: number; stopAfterSeen?: number },
 ): Promise<{ stoppedBy: string; posts: FeedPost[] }> {
   const ready = await tab.navigate(FEED_URL, `document.querySelector('[role="feed"] [role="article"]') || ${LOGIN}`, 30_000);
   if (!ready) throw new Error("The group feed did not load within 30 seconds");
@@ -52,7 +52,7 @@ export async function readFeed(
     seenIds,
     ignoredIds: IGNORED_IDS,
     stopAfterSeen,
-    maxPosts,
+    scanLimit,
     maxScrolls: 60,
   });
   if (result.loginRequired) throw new LoginRequiredError();

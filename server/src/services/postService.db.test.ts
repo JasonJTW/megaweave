@@ -212,3 +212,32 @@ describe("updatePost trending cleanup", () => {
     expect(zRem).toHaveBeenCalledWith("feed:trending", String(post.id));
   });
 });
+
+describe("updatePost concurrency", () => {
+  it("keeps a take-down that commits after its first read", async () => {
+    const author = await createUser("author");
+    const post = await createPost(author);
+    const other = await dbPool.getConnection();
+    try {
+      //* Uncommitted take-down: it holds the row lock, while updatePost's plain read before
+      //* its transaction still sees the old active row (MVCC). updatePost then waits for the
+      //* lock; the take-down commits while it waits.
+      await other.beginTransaction();
+      await other.execute(
+        "UPDATE posts SET status = 'inactive', content = CONCAT(content, '[closed]') WHERE id = ?",
+        [post.id],
+      );
+      const edit = postService.updatePost(post.publicId, author.id, { title: "Edited title here" });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await other.commit();
+      await edit;
+    } finally {
+      other.release();
+    }
+
+    const [[row]] = await dbPool.query<RowDataPacket[]>("SELECT title, status, content FROM posts WHERE id = ?", [
+      post.id,
+    ]);
+    expect(row).toMatchObject({ title: "Edited title here", status: "inactive", content: "[closed]" });
+  });
+});

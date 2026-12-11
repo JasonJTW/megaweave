@@ -651,7 +651,7 @@ export class PostService {
       throw new Error("POST_NOT_FOUND");
     }
 
-    const existing = rows[0];
+    let existing = rows[0];
     const postId = existing.id;
     if (existing.user_id !== userId && userRole !== "admin") {
       throw new Error("FORBIDDEN");
@@ -672,6 +672,17 @@ export class PostService {
     const connection = await dbPool.getConnection();
     try {
       await connection.beginTransaction();
+
+      // 在交易內鎖住這一列再合併：不在這次編輯裡的欄位以鎖定後的現值為準，
+      // 不會把交易外讀到的舊值寫回去，蓋掉同時提交的編輯或下架（例如 Source Closed）
+      const [locked] = await connection.execute<RowDataPacket[]>(
+        "SELECT * FROM posts WHERE id = ? AND deleted_at IS NULL FOR UPDATE",
+        [postId],
+      );
+      if (locked.length === 0) {
+        throw new Error("POST_NOT_FOUND");
+      }
+      existing = locked[0];
 
       let locationId = existing.location_id;
       if (

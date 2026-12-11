@@ -24,19 +24,23 @@ deleted at the start of `scrape`.
 
 1. `node src/cli.ts scrape` reads new Source Posts from the feed into `candidates.jsonl`, at most
    `--max-posts` (40). When more are new, the oldest are taken and the newer ones are read on
-   the next run (`deferred` in the summary); on a first run, with nothing seen yet, the newest,
-   and the deferred older ones are retried at their permalinks on the following runs.
+   the next run (`deferred` in the summary). On a first run, with nothing seen yet, the newest are
+   taken and the older ones are retried at their permalinks on the following days. A same-day
+   re-run starts a new batch and clears that day's judgements and sync reports.
 2. The agent writes `judgements.jsonl`.
 3. `node src/cli.ts sync` creates the Mirrored Posts.
 4. If any judgement was `refetch`: `node src/cli.ts refetch`, the agent writes
    `judgements.2.jsonl` for `candidates.2.jsonl`, then `node src/cli.ts sync --round 2`.
-5. `node src/cli.ts recheck` reads the Source Posts due for a re-check into `recheck.jsonl`.
-   It paces page loads 8 to 20 seconds apart, so 60 Source Posts take about 20 minutes. At most
-   60 pages are opened a day: a second run that day only opens what is left of the limit. A
-   Source Post whose text is still truncated is not handed to the agent; it stays due. A batch
-   must be applied (step 7) before `recheck` reads another one.
-6. The agent writes `recheck-judgements.jsonl`.
-7. `node src/cli.ts recheck-apply` records the judgements.
+5. `node src/cli.ts recheck` reads the Source Posts due for a re-check into `recheck.jsonl`, at
+   most 60 a day: a second run that day only opens what is left, and only after the previous
+   batch is applied. A Source Post that is unavailable, fails to load or is still truncated is
+   not handed to the agent.
+6. The agent writes `recheck-judgements.jsonl` (not needed when `recheck.jsonl` is empty).
+7. `node src/cli.ts recheck-apply` records the judgements, and records the Source Posts the agent
+   could not judge as checked and still open, so they move behind the other due ones.
+
+Every permalink page load is paced 8 to 20 seconds apart (ADR 0015), so 60 re-checks take
+about 20 minutes.
 
 `sync` and `recheck-apply` are safe to re-run: a Source Post already mirrored is left alone, and
 a Source Post is closed only once.
@@ -49,17 +53,17 @@ a Source Post is closed only once.
 {"sourceId":"1234567890","text":"贈送 兒童繪本一箱\n約20本，八成新\n板橋車站自取","imageCount":3}
 ```
 
-`text` is the whole post as read, never cut: a closing or "still available" line can come last. `imageCount` is how many images were saved
-(at most 5). A post whose text still had an expand link ("查看更多", "顯示更多", "See more") after
-a permalink re-read never becomes a candidate; it is listed under `incomplete` in
-`scrape-report.json`.
+`text` is the whole post as read, never cut: a closing or "still available" line can come last.
+`imageCount` is how many images were saved (at most 5). A post whose text still had an expand
+link ("查看更多", "顯示更多", "See more") after a permalink re-read never becomes a candidate; it
+is listed under `incomplete` in `scrape-report.json`.
 
-`scrape` also re-reads, at their permalinks, Source Posts from the last 7 days that no sync
-resolved: deferred, incomplete, failed, or judged invalidly or not at all. The feed's stop rule
-can leave them below where it stops. It takes what is left of `--max-posts`, and at least 10.
-They are listed under `retried` in `scrape-report.json`. What happened to each Source Post is
-appended to `ledger.jsonl` in the run folder, which is never rewritten. So a same-day re-run that
-replaces the candidates or reports forgets nothing.
+`scrape` also re-reads, at their permalinks, up to 10 Source Posts from the last 7 days that no
+sync resolved: deferred, incomplete, failed, or judged invalidly or not at all. The feed's stop
+rule can leave them below where it stops. The least recently tried go first, so one that never
+loads cannot hold the others back. They are listed under `retried` in `scrape-report.json`.
+What happened to each Source Post is appended to `ledger.jsonl` in the run folder, which is
+never rewritten, so a same-day re-run forgets nothing.
 
 `categories.json` lists the platform's categories (`id`, `name_en`, `description`).
 

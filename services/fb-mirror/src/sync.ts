@@ -2,7 +2,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { Category, MirrorApi, MirroredPostLocation } from "./api.ts";
-import { sourceUrl } from "./facebook.ts";
+import { KNOWN_WINDOW_MS, sourceUrl } from "./facebook.ts";
 import { sniffImageType } from "./images.ts";
 import { validatePostJudgements, type SkipReason } from "./judgement.ts";
 import { appendLedger, readJson, readJsonl, runFiles, writeJson } from "./runs.ts";
@@ -26,8 +26,6 @@ export interface SyncReport {
   invalid: string[];
   warnings: string[];
 }
-
-const KNOWN_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 
 async function uploadImages(api: MirrorApi, dir: string, sourceId: string): Promise<string[]> {
   const folder = imageDir(dir, sourceId);

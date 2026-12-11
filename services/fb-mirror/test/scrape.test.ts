@@ -155,3 +155,31 @@ test("deferred Source Posts are recorded, and retried by permalink on the next r
   const result = await scrape(dataDir, dir, { maxPosts: 40 }, { api: api(["50005"]), openTab: async () => next.tab, downloadImage, pauseMs: [0, 0] });
   assert.deepEqual(result.retried.sort(), ["30003", "40004"]);
 });
+
+test("a permalink that fails to load is reported incomplete and the run goes on", async () => {
+  const dataDir = tempDir();
+  const dir = runDir(dataDir, daysAgo(0));
+  const { tab } = fakeTab([
+    { sourceId: "20002", text: "贈送 衣櫃…", seeMore: true, images: [] },
+    { sourceId: "10001", text: "贈送 書桌", seeMore: false, images: [] },
+  ]);
+  const run = tab.run.bind(tab);
+  (tab as unknown as { run: typeof run }).run = async (script, options) => {
+    if ((options as { mode: string }).mode === "post") throw new Error("Page script failed: crashed");
+    return run(script, options);
+  };
+  const result = await scrape(dataDir, dir, { maxPosts: 40 }, { api: api([]), openTab: async () => tab, downloadImage, pauseMs: [0, 0] });
+  assert.deepEqual(result.incomplete, ["20002"]);
+  assert.deepEqual(readJsonl<{ sourceId: string }>(path.join(dir, runFiles.candidates(1))).map((c) => c.sourceId), ["10001"]);
+});
+
+test("a same-day scrape starts a new batch: the earlier batch's judgements and reports are cleared", async () => {
+  const dataDir = tempDir();
+  const dir = runDir(dataDir, daysAgo(0));
+  for (const file of [runFiles.judgements(1), runFiles.syncReport(1), runFiles.candidates(2), runFiles.judgements(2)]) {
+    writeJson(path.join(dir, file), {});
+  }
+  const { tab } = fakeTab([]);
+  await scrape(dataDir, dir, { maxPosts: 40 }, { api: api([]), openTab: async () => tab, downloadImage, pauseMs: [0, 0] });
+  assert.deepEqual(readdirSync(dir).filter((f) => /judgements|sync-report|candidates\.2/.test(f)), []);
+});

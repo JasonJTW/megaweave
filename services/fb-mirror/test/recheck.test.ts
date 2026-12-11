@@ -56,7 +56,7 @@ test("recheck stops when Facebook asks to sign in", async () => {
   await assert.rejects(recheck(dir, { api: api(["11111"]), openTab: async () => tab, pauseMs: [0, 0] }), /sign in/);
 });
 
-test("recheck-apply records each judgement, and unavailable Source Posts as still open", async () => {
+test("recheck-apply records each judgement, and unjudged Source Posts as still open", async () => {
   const dir = tempDir();
   const { tab } = fakeTab({
     "11111": { available: true, text: "已送出", seeMore: false, images: [] },
@@ -73,7 +73,7 @@ test("recheck-apply records each judgement, and unavailable Source Posts as stil
   const result = await applyRecheck(dir, { api: api([], patches) });
   assert.deepEqual(result.closed, ["11111"]);
   assert.deepEqual(result.open, ["22222"]);
-  assert.deepEqual(result.unavailable, ["33333"]);
+  assert.deepEqual(result.unjudged, ["33333"]);
   assert.deepEqual(
     patches.map((c) => [c.url.split("/").pop(), c.body]),
     [
@@ -108,7 +108,6 @@ test("recheck opens at most 60 Source Posts a day across runs", async () => {
 
   //* The batch must be applied before the day can go on; with the limit reached, nothing is opened
   await assert.rejects(recheck(dir, { api: limitedApi, openTab: async () => tab, pauseMs: [0, 0] }), /not applied yet/);
-  writeFileSync(path.join(dir, runFiles.recheckJudgements), "");
   await applyRecheck(dir, { api: api([]) });
   const third = await recheck(dir, { api: limitedApi, openTab: async () => tab, pauseMs: [0, 0] });
   assert.equal(third.limitReached, true);
@@ -132,12 +131,26 @@ test("a new re-check batch on the same day starts once the previous one is appli
   assert.equal(existsSync(path.join(dir, runFiles.recheckJudgements)), false);
 });
 
-test("a re-check whose text is still truncated is not judged, and stays due", async () => {
+test("a re-check that is truncated or fails to load is never judged, only recorded as open", async () => {
   const dir = tempDir();
   const { tab } = fakeTab({ "11111": { available: true, text: "贈送 書櫃 已送出一半…", seeMore: true, images: [] } });
-  const result = await recheck(dir, { api: api(["11111"]), openTab: async () => tab, pauseMs: [0, 0] });
-  assert.deepEqual(result.failed, [{ sourceId: "11111", error: "text still truncated after expanding" }]);
+  (tab as unknown as { run: () => Promise<unknown> }).run = (() => {
+    const run = (tab as unknown as { run: () => Promise<unknown> }).run;
+    let calls = 0;
+    return async () => (++calls === 2 ? Promise.reject(new Error("Page script failed: crashed")) : run());
+  })();
+  const result = await recheck(dir, { api: api(["11111", "22222"]), openTab: async () => tab, pauseMs: [0, 0] });
+  assert.deepEqual(result.failed, [
+    { sourceId: "11111", error: "text still truncated after expanding" },
+    { sourceId: "22222", error: "Page script failed: crashed" },
+  ]);
   assert.deepEqual(readJsonl(path.join(dir, runFiles.recheck)), []);
+
+  //* Nothing for the agent to judge, so no judgements file is needed
+  const patches: Call[] = [];
+  const applied = await applyRecheck(dir, { api: api([], patches) });
+  assert.deepEqual(applied.unjudged, ["11111", "22222"]);
+  assert.deepEqual(patches.map((c) => c.body), [{ sourceStatus: "open" }, { sourceStatus: "open" }]);
 });
 
 test("re-check text reaches the agent whole, however long", async () => {

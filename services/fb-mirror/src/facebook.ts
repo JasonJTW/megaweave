@@ -9,6 +9,15 @@ export const FEED_URL = `https://www.facebook.com/groups/${GROUP_ID}/?sorting_se
 /** The group itself and its pinned announcements, which are never Source Posts */
 export const IGNORED_IDS = [GROUP_ID, "4174731869507296", "3393392127641278", "4316114672035681"];
 
+/**
+ * Pause before each permalink page load, [min, max] ms. ADR 0015 sets 8 to 20 seconds for
+ * re-checks; every other permalink read (truncated posts, retries, refetch) uses the same.
+ */
+export const PERMALINK_PAUSE_MS: [number, number] = [8000, 20_000];
+
+/** Mirrored Posts expire after 14 days; a month back covers every one the feed can still show */
+export const KNOWN_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+
 export function sourceUrl(sourceId: string): string {
   return `https://www.facebook.com/groups/${GROUP_ID}/posts/${sourceId}/`;
 }
@@ -54,6 +63,19 @@ export async function readFeed(
   });
   if (result.loginRequired) throw new LoginRequiredError();
   return { stoppedBy: result.stoppedBy, posts: result.posts };
+}
+
+/**
+ * Reads a Source Post at its permalink, reporting a failed page load as unavailable so one bad
+ * page does not end the run. Signing in is the exception: nothing else will load either.
+ */
+export async function tryReadPost(tab: Tab, sourceId: string): Promise<PostRead> {
+  try {
+    return await readPost(tab, sourceId);
+  } catch (error) {
+    if (error instanceof LoginRequiredError) throw error;
+    return { available: false };
+  }
 }
 
 /** Opens a Source Post at its permalink and reads it, expanding its text */

@@ -4,13 +4,12 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import type { MirrorApi } from "./api.ts";
 import { pause, type Tab } from "./cdp.ts";
-import { LoginRequiredError, readPost } from "./facebook.ts";
+import { LoginRequiredError, PERMALINK_PAUSE_MS, readPost } from "./facebook.ts";
 import { validateRecheckJudgements } from "./judgement.ts";
 import { readJson, readJsonl, runFiles, writeJson, writeJsonl } from "./runs.ts";
 
 /** Facebook risk limits (ADR 0015): at most 60 Source Posts a day, 8 to 20 seconds apart */
 export const RECHECK_DAILY_LIMIT = 60;
-export const RECHECK_PAUSE_MS: [number, number] = [8000, 20_000];
 
 /** One line of recheck.jsonl: what the agent judges */
 export interface RecheckRow {
@@ -25,15 +24,16 @@ interface RecheckReport {
   openedToday: number;
   /** Whether recheck-apply has recorded this batch; a new batch waits until it has */
   applied: boolean;
-  /** Deleted, or hidden from the signed-in account; recorded as a check while still open */
+  /** Deleted, or hidden from the signed-in account */
   unavailable: string[];
+  /** Did not load, or still truncated after expanding */
   failed: { sourceId: string; error: string }[];
 }
 
 function finishBatch(dir: string, report: RecheckReport, rows: RecheckRow[]): void {
   report.read = rows.length;
   //* Nothing for the agent to judge or to record: the batch needs no apply
-  report.applied = rows.length === 0 && report.unavailable.length === 0;
+  report.applied = rows.length === 0 && report.unavailable.length === 0 && report.failed.length === 0;
   writeJsonl(path.join(dir, runFiles.recheck), rows);
   writeJson(path.join(dir, runFiles.recheckReport), report);
 }
@@ -45,7 +45,7 @@ function finishBatch(dir: string, report: RecheckReport, rows: RecheckRow[]): vo
  */
 export async function recheck(
   dir: string,
-  { api, openTab, pauseMs = RECHECK_PAUSE_MS }: { api: MirrorApi; openTab: () => Promise<Tab>; pauseMs?: [number, number] },
+  { api, openTab, pauseMs = PERMALINK_PAUSE_MS }: { api: MirrorApi; openTab: () => Promise<Tab>; pauseMs?: [number, number] },
 ) {
   const reportFile = path.join(dir, runFiles.recheckReport);
   const previous = existsSync(reportFile) ? readJson<Partial<RecheckReport>>(reportFile) : null;
@@ -94,23 +94,34 @@ export async function recheck(
   return { dir, limitReached: false, ...report };
 }
 
+/**
+ * Records the agent's judgements. Source Posts that could not be judged (unavailable, failed to
+ * load, still truncated) are recorded as checked and still open: that never closes anything,
+ * and moves them behind the other due Source Posts instead of first in line every day.
+ */
 export async function applyRecheck(dir: string, { api }: { api: MirrorApi }) {
-  const judgementsFile = path.join(dir, runFiles.recheckJudgements);
-  if (!existsSync(judgementsFile)) throw new Error(`${judgementsFile} does not exist: write the judgements first`);
   const rows = readJsonl<RecheckRow>(path.join(dir, runFiles.recheck));
+  const judgementsFile = path.join(dir, runFiles.recheckJudgements);
+  if (rows.length > 0 && !existsSync(judgementsFile)) throw new Error(`${judgementsFile} does not exist: write the judgements first`);
   const batch = readJson<RecheckReport>(path.join(dir, runFiles.recheckReport));
-  const { unavailable } = batch;
   const { valid, errors } = validateRecheckJudgements(
-    readFileSync(judgementsFile, "utf8"),
+    rows.length > 0 ? readFileSync(judgementsFile, "utf8") : "",
     rows.map((r) => r.sourceId),
   );
 
-  const result = { closed: [] as string[], open: [] as string[], unavailable, failed: [] as { sourceId: string; error: string }[], invalid: errors };
-  const checks = [...valid, ...unavailable.map((sourceId) => ({ sourceId, sourceStatus: "open" as const }))];
+  const unjudged = [...batch.unavailable, ...batch.failed.map((f) => f.sourceId)];
+  const result = {
+    closed: [] as string[],
+    open: [] as string[],
+    unjudged,
+    failed: [] as { sourceId: string; error: string }[],
+    invalid: errors,
+  };
+  const checks = [...valid, ...unjudged.map((sourceId) => ({ sourceId, sourceStatus: "open" as const }))];
   for (const { sourceId, sourceStatus } of checks) {
     try {
       await api.recordCheck(sourceId, sourceStatus);
-      if (!unavailable.includes(sourceId)) result[sourceStatus].push(sourceId);
+      if (!unjudged.includes(sourceId)) result[sourceStatus].push(sourceId);
     } catch (error) {
       result.failed.push({ sourceId, error: (error as Error).message });
     }

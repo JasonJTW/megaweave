@@ -221,7 +221,8 @@ jobs:
 
       # Runs are never cancelled (see concurrency), so a run can finish after a newer push:
       # codex-comment then posts nothing and leaves the sticky comment to the current head's
-      # run. The verdict still decides this commit's check (Enforce verdict).
+      # run. The verdict still decides this commit's check (Enforce verdict) but is not cached,
+      # so the current head's run reviews again instead of reusing it without a comment.
       - name: Render Codex comment
         id: comment
         if: steps.mode.outputs.mode == 'codex'
@@ -237,6 +238,7 @@ jobs:
             node scripts/review-pool.mjs codex-comment
 
       - name: Post Codex findings
+        id: post
         if: steps.comment.outputs.post == 'true'
         continue-on-error: true
         env:
@@ -276,6 +278,7 @@ jobs:
           LABEL: Codex Review
           VERDICT: ${{ steps.mode.outputs.mode == 'codex' && steps.mode.outputs.verdict || steps.standin.outputs.verdict }}
           CACHE_HIT: ${{ steps.mode.outputs.mode == 'cached' }}
+          COMMENT_POSTED: ${{ steps.mode.outputs.mode != 'codex' || steps.post.outcome == 'success' }}
         run: node scripts/review-pool.mjs enforce
 
       - name: Cache verdict

@@ -18,7 +18,8 @@
 //                                         RETRY_RESULT] -> mode, verdict (JSON)
 //   node scripts/review-pool.mjs codex-comment  VERDICT (JSON), HEAD_SHA, CURRENT_HEAD_SHA, OUT_FILE
 //                                         -> post (body written to OUT_FILE when true)
-//   node scripts/review-pool.mjs enforce  LABEL, VERDICT, CACHE_HIT, [VERDICT_DIR] -> cacheable
+//   node scripts/review-pool.mjs enforce  LABEL, VERDICT, CACHE_HIT, [VERDICT_DIR, COMMENT_POSTED]
+//                                         -> cacheable
 //   node scripts/review-pool.mjs auth-writeback  AUTH_FILE, SEED_AUTH_JSON, OUT_FILE -> write
 //
 // Tokens and Codex accounts are only ever named here (Claude "maintainer", "ziyi"; Codex
@@ -436,6 +437,13 @@ function enforce() {
   if (verdict.blocking) {
     console.log(`::error::Blocking review findings: ${oneLine(verdict.summary)}`);
     return 1;
+  }
+  // A cached verdict skips the next run's review and its comment, so cache only a verdict
+  // whose comment reached the PR. A superseded Codex run leaves the comment alone; the run
+  // for the new head then reviews again and posts.
+  if (process.env.COMMENT_POSTED === "false") {
+    console.log(`${label} passed: ${oneLine(verdict.summary)} (not cached: its comment was not posted)`);
+    return 0;
   }
   mkdirSync(dir, { recursive: true });
   writeFileSync(file, JSON.stringify({ blocking: false, summary: verdict.summary }));

@@ -6,7 +6,7 @@ const TOKEN = { MIRROR_API_TOKEN: "secret" };
 
 test("defaults apply to unset or blank settings", () => {
   const config = loadConfig({ ...TOKEN, CDP_PORT: "", GOOGLE_MAPS_API_KEY: "  " });
-  assert.equal(config.apiBaseUrl, "https://megaweaving.net");
+  assert.equal(config.apiBaseUrl, "https://api.megaweaving.net");
   assert.equal(config.cdpPort, 9222);
   assert.equal(config.googleMapsApiKey, null);
   assert.match(config.dataDir, /fb-mirror$/);

@@ -6,7 +6,7 @@ import path from "node:path";
 import { z } from "zod";
 
 export interface Config {
-  /** The platform's origin, e.g. https://megaweaving.net */
+  /** The platform API's origin, e.g. https://api.megaweaving.net (the website itself serves no /api) */
   apiBaseUrl: string;
   /** The raw mirror token; the server keeps only its SHA-256 (MIRROR_API_TOKEN_SHA256) */
   apiToken: string;
@@ -50,7 +50,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const values = parsed.data;
 
   return {
-    apiBaseUrl: (values.MIRROR_API_BASE_URL ?? "https://megaweaving.net").replace(/\/+$/, ""),
+    apiBaseUrl: (values.MIRROR_API_BASE_URL ?? "https://api.megaweaving.net").replace(/\/+$/, ""),
     apiToken: values.MIRROR_API_TOKEN,
     dataDir: values.FB_MIRROR_DATA_DIR ?? path.join(homedir(), ".local", "share", "fb-mirror"),
     cdpPort: values.CDP_PORT ?? 9222,

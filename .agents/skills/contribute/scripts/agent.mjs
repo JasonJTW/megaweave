@@ -35,7 +35,7 @@ export const SKIP_LABELS = new Set(["needs-triage", "needs-info", "ready-for-hum
 export const RELEASE_LABELS = new Set(["needs-info", "ready-for-human"]);
 // Open agent PRs per contributor (parked ones excluded), and so the most claims one run works on
 // in parallel (ADR 0013).
-export const MAX_OPEN_PRS = 5;
+export const MAX_OPEN_PRS = 3;
 export const STALE_MS = 24 * 60 * 60 * 1000;
 // Review workflows comment as these bots (docs/agents/review-workflows.md).
 export const REVIEW_BOTS = new Set(["claude[bot]", "github-actions[bot]"]);

@@ -5,7 +5,7 @@ Rules for agents that contributors run on their own Claude or ChatGPT subscripti
 ## Vocabulary
 
 - **Contributor**: a collaborator who lends their subscription to run agents on this repo.
-- **Agent run**: one scheduled, unattended session that works up to five claims in parallel, or a wake that continues one PR.
+- **Agent run**: one scheduled, unattended session that works up to three claims in parallel, or a wake that continues one PR.
 - **Orchestrator** and **implementer**: in an Agent run, the contribute thread is the orchestrator; it claims, gives each claim to an implementer subagent in its own git worktree, and ships what they build. Only the orchestrator writes to GitHub; implementers only commit (ADR 0013).
 - **Contribute thread**: the one T3 Code thread per contributor where the scheduled runs and PR-watch wakes run, one at a time (ADR 0012).
 - **Claim**: an agent's hold on an issue: it is assigned to the contributor and labelled `agent:claimed`.

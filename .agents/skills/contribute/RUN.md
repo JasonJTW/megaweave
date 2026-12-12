@@ -2,7 +2,7 @@
 
 One Agent run in the contributor's T3 Code contribute thread, nobody watching. It starts from a T3 scheduled task (the prompt names a `Model:`) or from a T3 PR-watch wake on one of your PRs (see Wake).
 
-A scheduled run works up to five claims at once (ADR 0013). You are the **orchestrator**: you claim, hand each claim to an **implementer subagent** working in its own git worktree, and ship what comes back. You are the only one who writes to GitHub (push, comment, label, PR, watch); implementers only commit. Keep your own context small: pass implementers pointers (issue number, branch, worktree path), not issue text.
+A scheduled run works up to three claims at once (ADR 0013). You are the **orchestrator**: you claim, hand each claim to an **implementer subagent** working in its own git worktree, and ship what comes back. You are the only one who writes to GitHub (push, comment, label, PR, watch); implementers only commit. Keep your own context small: pass implementers pointers (issue number, branch, worktree path), not issue text.
 
 `A` below is `node .agents/skills/contribute/scripts/agent.mjs`; `W` is `bash .agents/skills/contribute/scripts/worktree.sh`. **Clone** is the absolute path of this clone (on the latest `origin/main` after step 0); a claim's worktree may be on a branch made before these instructions existed, so implementers read the skill from the clone, not from their worktree.
 
@@ -18,7 +18,7 @@ Your model must be the floor model: listed in `scripts/agent-models.json` and, o
 
 ## 2. Get the work
 
-Run `A next`. It returns `items` (at most five claims to work on), `reason` (why it claimed no more), `finished` and `parked` (your PRs waiting on a Decision point; they do not count toward the five). Before picking, it releases each of your claims whose PR merged while the issue stayed open: it closes the issue when the PR is on the claim's `agent/` branch or has a closing keyword (`Closes #n`), and otherwise hands it to `ready-for-human` with a comment asking the maintainer to confirm. Print `finished`. When `items` is empty, print `reason` and end the run.
+Run `A next`. It returns `items` (at most three claims to work on), `reason` (why it claimed no more), `finished` and `parked` (your PRs waiting on a Decision point; they do not count toward the three). Before picking, it releases each of your claims whose PR merged while the issue stayed open: it closes the issue when the PR is on the claim's `agent/` branch or has a closing keyword (`Closes #n`), and otherwise hands it to `ready-for-human` with a comment asking the maintainer to confirm. Print `finished`. When `items` is empty, print `reason` and end the run.
 
 Each item is one of:
 

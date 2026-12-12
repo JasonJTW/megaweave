@@ -1,5 +1,8 @@
+// Which holiday decorates the site. Switching holidays means setting
+// NEXT_PUBLIC_HOLIDAY_THEME and redeploying; each theme below lists its assets.
+
 import type { ComponentType } from "react";
-import { resolveHolidayTheme, type HolidayThemeName } from "@/lib/holidayTheme";
+import { z } from "zod";
 import WeavingIcon from "../icons/WeavingIcon";
 import ReuseIcon from "../icons/ReuseIcon";
 import ElfIcon from "../icons/ElfIcon";
@@ -30,6 +33,14 @@ const YELLOW = "#FABE50";
 const RED = "#C05421";
 const GREEN = "#3B6232";
 const BLUE = "#58A89B";
+
+const HolidayThemeName = z.enum([
+  "default",
+  "christmas",
+  "chineseNewYear",
+  "dragonBoat",
+]);
+type HolidayThemeName = z.infer<typeof HolidayThemeName>;
 
 const THEMES: Record<HolidayThemeName, HolidayTheme> = {
   default: {
@@ -67,5 +78,12 @@ const THEMES: Record<HolidayThemeName, HolidayTheme> = {
   },
 };
 
-export const activeHolidayTheme: HolidayTheme =
-  THEMES[resolveHolidayTheme(process.env.NEXT_PUBLIC_HOLIDAY_THEME)];
+/** The theme a configured name selects; unset or unknown names get "default". */
+export function getHolidayTheme(name: string | undefined): HolidayTheme {
+  const parsed = HolidayThemeName.safeParse(name?.trim());
+  return THEMES[parsed.success ? parsed.data : "default"];
+}
+
+export const activeHolidayTheme = getHolidayTheme(
+  process.env.NEXT_PUBLIC_HOLIDAY_THEME,
+);

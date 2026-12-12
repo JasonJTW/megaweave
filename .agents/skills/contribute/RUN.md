@@ -18,7 +18,7 @@ Your model must be the floor model: listed in `scripts/agent-models.json` and, o
 
 ## 2. Get the work
 
-Run `A next`. It returns `items` (at most three claims to work on), `reason` (why it claimed no more), `finished` and `parked` (your PRs waiting on a Decision point; they do not count toward the three). Before picking, it releases each of your claims whose PR merged while the issue stayed open: it closes the issue when the PR is on the claim's `agent/` branch or has a closing keyword (`Closes #n`), and otherwise hands it to `ready-for-human` with a comment asking the maintainer to confirm. Print `finished`. When `items` is empty, print `reason` and end the run.
+Run `A next`. It returns `items` (at most three claims to work on), `reason` (why it claimed no more), `finished`, `parked` (your PRs waiting on a Decision point; they do not count toward the three) and `deferred` (claims beyond the three, left claimed for a later run). Before picking, it releases each of your claims whose PR merged while the issue stayed open: it closes the issue when the PR is on the claim's `agent/` branch or has a closing keyword (`Closes #n`), and otherwise hands it to `ready-for-human` with a comment asking the maintainer to confirm. Print `finished`. When `items` is empty, print `reason` and end the run.
 
 Each item is one of:
 

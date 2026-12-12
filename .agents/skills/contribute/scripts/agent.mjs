@@ -4,7 +4,7 @@
 // only collaborator comments. Every command prints one JSON object on stdout.
 //
 //   node .agents/skills/contribute/scripts/agent.mjs next
-//        -> {items: [<item>...], reason: "capacity" | "no-eligible-issue", openPrs?, finished?}
+//        -> {items: [<item>...], reason: "capacity" | "no-eligible-issue", openPrs?, finished?, parked?, deferred?}
 //        where each item is one claim this run works on (at most MAX_OPEN_PRS in all):
 //           {action: "resume", issue, title, branch, branchExists, pr, reasons}
 //           (reasons starts with "decision answered" when a parked PR's issue came back)
@@ -454,7 +454,13 @@ export function next({ gh = ghCli, now = Date.now() } = {}) {
   }
   const stillParked = open.filter((p) => waiting.has(p.number)).map((p) => p.number);
   if (stillParked.length) done.parked = stillParked;
-  if (free <= 0) return { items, reason: "capacity", openPrs: counted.map((p) => p.number), ...done };
+  if (free <= 0) {
+    // Claims kept from a higher cap can outnumber the slots: resume only as many as the cap
+    // allows and leave the rest claimed for a later run.
+    const deferred = items.slice(MAX_OPEN_PRS).map((i) => i.issue);
+    if (deferred.length) done.deferred = deferred;
+    return { items: items.slice(0, MAX_OPEN_PRS), reason: "capacity", openPrs: counted.map((p) => p.number), ...done };
+  }
 
   const issues = oldestFirst(
     pages(gh, `repos/${ctx.repo}/issues?state=open&sort=created&direction=asc&per_page=100`),

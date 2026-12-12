@@ -707,6 +707,23 @@ describe("next", () => {
     assert.deepEqual(next({ gh, now: NOW }).items.map((i) => i.issue), [41]);
   });
 
+  it("resumes at most 3 claims when more are held from a higher cap, deferring the rest", () => {
+    const held = [77, 78, 79, 80, 81].map((n) =>
+      issue({ number: n, labels: [{ name: "agent:claimed" }], assignees: [{ login: "imcyrusss" }] }),
+    );
+    const { gh, writes } = fakeGh({
+      routes: {
+        [claimsPath]: held,
+        ...Object.fromEntries(held.map((h) => [`paginate:repos/${REPO}/issues/${h.number}/timeline`, []])),
+      },
+    });
+    const result = next({ gh, now: NOW });
+    assert.deepEqual(result.items.map((i) => [i.action, i.issue]), [["resume", 77], ["resume", 78], ["resume", 79]]);
+    assert.equal(result.reason, "capacity");
+    assert.deepEqual(result.deferred, [80, 81]);
+    assert.deepEqual(writes.filter((w) => w.includes("--remove-label") || w.includes("--remove-assignee")), []);
+  });
+
   it("claims up to 3 issues in one run with no open PRs", () => {
     const numbers = [201, 202, 203, 204];
     const { routes, onWrite } = claimable(numbers);

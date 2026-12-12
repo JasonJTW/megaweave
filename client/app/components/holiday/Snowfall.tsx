@@ -22,7 +22,7 @@ const LAYERS = [
 const SPRITE_RADIUS = 16;
 const SPRITE_PADDING = 8;
 
-/** One pre-rendered flake per layer, so blur and shadow are not recomputed every frame. */
+/** One pre-rendered flake per layer, so the blur is not recomputed every frame. */
 function makeSprite(layer: (typeof LAYERS)[number], dpr: number) {
   const size = (SPRITE_RADIUS + SPRITE_PADDING) * 2;
   const sprite = document.createElement("canvas");
@@ -33,10 +33,6 @@ function makeSprite(layer: (typeof LAYERS)[number], dpr: number) {
   ctx.filter = layer.blur
     ? `blur(${layer.blur * (SPRITE_RADIUS / layer.radius)}px)`
     : "none";
-  if (layer.blur) {
-    ctx.shadowColor = "rgba(90,120,140,0.45)";
-    ctx.shadowBlur = 4 * (SPRITE_RADIUS / layer.radius);
-  }
   ctx.fillStyle = layer.color;
   ctx.beginPath();
   ctx.arc(size / 2, size / 2, SPRITE_RADIUS, 0, Math.PI * 2);
@@ -164,8 +160,6 @@ export default function Snowfall() {
       }
 
       if (groundTop < h + BANK_MAX_HEIGHT) {
-        ctx.shadowColor = "rgba(90,120,140,0.35)";
-        ctx.shadowBlur = 10;
         ctx.fillStyle = "#FFFFFF";
         ctx.beginPath();
         ctx.moveTo(0, groundTop + 1);
@@ -175,7 +169,6 @@ export default function Snowfall() {
         ctx.lineTo(w, groundTop + 1);
         ctx.closePath();
         ctx.fill();
-        ctx.shadowBlur = 0;
       }
 
       raf = requestAnimationFrame(tick);

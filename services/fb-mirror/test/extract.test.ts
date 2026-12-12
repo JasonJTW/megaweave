@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { chromium, type Browser, type Page } from "playwright-core";
 import { extractScript } from "../src/cdp.ts";
+import { MESSAGE_SELECTOR } from "../src/facebook.ts";
 
 let browser: Browser | null = null;
 let page: Page;
@@ -18,6 +19,7 @@ before(async () => {
 });
 after(async () => browser?.close());
 
+//* Older markup: the post is an article with its comments nested inside
 const card = (id: string, body: string, images: string[] = []) => `
 <div><div role="article">
   <h3><a href="/u/1">作者</a></h3>
@@ -43,7 +45,19 @@ async function run(html: string, options: unknown) {
   return page.evaluate(`(${extractScript})(${JSON.stringify(options)})`);
 }
 
-const feedOptions = { mode: "feed", ignoredIds: ["4174731869507296"], stopAfterSeen: 2, scanLimit: 150, maxScrolls: 0 };
+//* Current markup: the post is no article; its comments are labelled articles beside its text
+const currentCard = (id: string, body: string | null, images: string[] = []) => `
+<div>
+  <span data-ad-rendering-role="profile_name"><a href="/u/2">作者</a></span>
+  <a href="https://www.facebook.com/groups/1596603907320118/posts/${id}/">2天</a>
+  ${body === null ? `<div dir="auto">路過看到 自行判斷</div>` : `<div data-ad-rendering-role="story_message">${body}</div>`}
+  ${images.map((src) => `<img src="https://scontent.xx.fbcdn.net/${src}">`).join("")}
+  <div role="article" aria-label="郭垣希的留言2天前"><div dir="auto">您好 想要工具包</div><img src="https://scontent.xx.fbcdn.net/comment.jpg"></div>
+</div>`;
+
+const post = { mode: "post", messageSelector: MESSAGE_SELECTOR };
+
+const feedOptions = { messageSelector: MESSAGE_SELECTOR, mode: "feed", ignoredIds: ["4174731869507296"], stopAfterSeen: 2, scanLimit: 150, maxScrolls: 0 };
 
 test("the feed is read down to a run of seen Source Posts, expanding truncated text", async (t) => {
   if (!browser) return t.skip("no local Chrome");
@@ -71,13 +85,41 @@ test("the feed stops at scanLimit new Source Posts", async (t) => {
 
 test("a permalink page is read, or reported unavailable or signed out", async (t) => {
   if (!browser) return t.skip("no local Chrome");
-  assert.deepEqual(await run(`<div role="main">${card("777", "<div>【已結案】贈送 書櫃</div><div>謝謝大家</div>", ["c.jpg"])}</div>`, { mode: "post" }), {
+  assert.deepEqual(await run(`<div role="main">${card("777", "<div>【已結案】贈送 書櫃</div><div>謝謝大家</div>", ["c.jpg"])}</div>`, post), {
     available: true,
     text: "【已結案】贈送 書櫃\n謝謝大家",
     seeMore: false,
     images: ["https://scontent.xx.fbcdn.net/c.jpg"],
     url: "about:blank",
   });
-  assert.deepEqual(await run(`<div role="main"><span>這個內容目前無法顯示</span></div>`, { mode: "post" }), { available: false, url: "about:blank" });
-  assert.deepEqual(await run(`<form><input name="email"><input name="pass"></form>`, { mode: "post" }), { loginRequired: true });
+  assert.deepEqual(await run(`<div role="main"><span>這個內容目前無法顯示</span></div>`, post), { available: false, url: "about:blank" });
+  assert.deepEqual(await run(`<form><input name="email"><input name="pass"></form>`, post), { loginRequired: true });
+});
+
+test("in current markup, a post's text and images leave out its comments and the show-less link", async (t) => {
+  if (!browser) return t.skip("no local Chrome");
+  const feed = `<div role="feed">
+${currentCard("901", `<div>贈送 球池</div><div>大桶 四個\uFFFC</div><div role="button">顯示較少</div>`, ["p.jpg"])}
+${currentCard("902", null)}
+</div>`;
+  const result = (await run(feed, { ...feedOptions, seenIds: [] })) as { posts: unknown[] };
+  assert.deepEqual(result.posts, [
+    { sourceId: "901", text: "贈送 球池\n大桶 四個", seeMore: false, images: ["https://scontent.xx.fbcdn.net/p.jpg"] },
+    //* Without a message block every text block is read, still without the comment
+    { sourceId: "902", text: "路過看到 自行判斷", seeMore: false, images: [] },
+  ]);
+});
+
+test("a permalink is read from its own dialog, not the notifications panel, without comments", async (t) => {
+  if (!browser) return t.skip("no local Chrome");
+  const page = `<div role="main"><div>首頁動態</div></div>
+<div role="dialog" aria-label="通知"><div dir="auto">你已核可一次登入。</div></div>
+<div role="dialog">${currentCard("903", "<div>【贈物】設計系畢業</div><div>美沃奇工具包</div>", ["q.jpg", "r.jpg"])}</div>`;
+  assert.deepEqual(await run(page, post), {
+    available: true,
+    text: "【贈物】設計系畢業\n美沃奇工具包",
+    seeMore: false,
+    images: ["https://scontent.xx.fbcdn.net/q.jpg", "https://scontent.xx.fbcdn.net/r.jpg"],
+    url: "about:blank",
+  });
 });

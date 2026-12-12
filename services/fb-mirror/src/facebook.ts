@@ -18,6 +18,12 @@ export const PERMALINK_PAUSE_MS: [number, number] = [8000, 20_000];
 /** Mirrored Posts expire after 14 days; a month back covers every one the feed can still show */
 export const KNOWN_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 
+/**
+ * The block holding a post's own text, without its author, reactions or comments. Facebook has
+ * marked it in several ways over time; story_message is the current one.
+ */
+export const MESSAGE_SELECTOR = '[data-ad-rendering-role="story_message"], [data-ad-preview="message"], [data-ad-comet-preview="message"]';
+
 export function sourceUrl(sourceId: string): string {
   return `https://www.facebook.com/groups/${GROUP_ID}/posts/${sourceId}/`;
 }
@@ -62,6 +68,7 @@ export async function readFeed(
   await sleep(3000);
   const result = await tab.run<{ loginRequired?: true; stoppedBy: string; posts: FeedPost[] }>(extractScript, {
     mode: "feed",
+    messageSelector: MESSAGE_SELECTOR,
     seenIds,
     ignoredIds: IGNORED_IDS,
     stopAfterSeen,
@@ -93,11 +100,11 @@ export async function readPost(tab: Tab, sourceId: string): Promise<PostRead> {
   const onThisPost = `(${postIdInUrl.toString()})(location.href) === ${JSON.stringify(sourceId)}`;
   await tab.navigate(
     sourceUrl(sourceId),
-    `(${onThisPost} && document.querySelector('[data-ad-preview="message"], [data-ad-comet-preview="message"]')) || ${LOGIN}`,
+    `(${onThisPost} && document.querySelector(${JSON.stringify(MESSAGE_SELECTOR)})) || ${LOGIN}`,
     15_000,
   );
   await sleep(1500);
-  const { url, ...result } = await tab.run<PostRead & { loginRequired?: true; url?: string }>(extractScript, { mode: "post" });
+  const { url, ...result } = await tab.run<PostRead & { loginRequired?: true; url?: string }>(extractScript, { mode: "post", messageSelector: MESSAGE_SELECTOR });
   if (result.loginRequired) throw new LoginRequiredError();
   //* Never attribute another page's text to this Source Post: a re-check could close the wrong one
   if (!url || postIdInUrl(url) !== sourceId) throw new Error(`Expected Source Post ${sourceId}, but the tab shows ${url ?? "an unknown page"}`);

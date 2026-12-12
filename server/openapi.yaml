@@ -2956,7 +2956,7 @@ paths:
               required: [sourceUrl, title, content, type, categoryId, conditionLevel]
               properties:
                 sourceUrl: { type: string, format: uri, maxLength: 500, pattern: "^https://www\\.facebook\\.com/" }
-                sourceAuthor: { type: string, minLength: 1, maxLength: 100, description: "The Source Post author's name, shown with its link" }
+                sourceAuthor: { type: string, minLength: 1, maxLength: 100, pattern: "\\S", description: "The Source Post author's name, shown with its link; trimmed, so it needs a non-space character" }
                 title: { type: string, minLength: 5, maxLength: 60 }
                 content: { type: string, minLength: 3, maxLength: 1000 }
                 type: { type: string, enum: [share, wish] }

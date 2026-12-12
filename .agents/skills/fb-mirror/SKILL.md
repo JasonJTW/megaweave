@@ -29,7 +29,7 @@ Run every command from `services/fb-mirror/`. Each prints a JSON summary; keep t
 - `skip` with `closed` when the text says it is gone: 已送出, 已結案, 已有人預定, 暫定全取, 徵到了, a status line at the top saying so, or an author's note that every item is taken. A post whose items are partly taken is still open.
 - `skip` with `not_offer` for anything that is not a free gift or a request: a swap (#換物, 以物易物), a sale, a rental, an event, an announcement, a question.
 - `skip` with `other` for a post with nothing to act on: no item described and no place given (a bare "路過看到 自行判斷" with only photos), or a deadline already past ("限今日取走" on a post days old).
-- `refetch` (round 1 only) when the text reads cut off: it stops mid-sentence, or it lists more photos than `imageCount`.
+- `refetch` (round 1 only) when the text reads cut off: it stops mid-sentence, or it lists more photos than `imageCount`. In round 2 the same signs mean `skip` with `incomplete`.
 - **Category**: the `categories.json` entry whose description names the main item. A mixed lot goes to the category of most of its items; 4 (Others) only when none fits.
 - **Condition**: 1 new or unopened, 2 like new, 3 used and fine (the default when the text says nothing), 4 well used or "不保證能用", 5 for parts or broken.
 - **locationQuery**: the most specific place the text gives (an MRT station, a landmark, a district with its city), written as a place Google Maps can find. `null` when the text gives none.

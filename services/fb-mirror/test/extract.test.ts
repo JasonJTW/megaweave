@@ -184,3 +184,16 @@ test("a member mentioned in a post's text is never taken for its author", async 
   const current = `<div role="dialog">${currentCard("921", `<div>謝謝 ${mention} 幫忙</div>`)}</div>`;
   assert.equal(((await run(current, post("921"))) as { author: string }).author, "作者");
 });
+
+test("without a dialog, an article that shares the post, or a second candidate, is not read as it", async (t) => {
+  if (!browser) return t.skip("no local Chrome");
+  //* Article 922 shares 923 (an attachment linking to it) and says it is closed
+  const shared = card("922", "<div>【已結案】分享</div>").replace(
+    "</div></div>",
+    `<a href="https://www.facebook.com/groups/1596603907320118/posts/923/">分享的貼文</a></div></div>`,
+  );
+  const page = `<div role="main">${shared}${card("923", "<div>贈送 書櫃 還有</div>")}</div>`;
+  assert.equal(((await run(page, post("923"))) as { text: string }).text, "贈送 書櫃 還有");
+  //* Only the sharing article on the page: nothing is the post alone
+  assert.deepEqual(await run(`<div role="main">${shared}</div>`, post("923")), { available: false, url: "about:blank" });
+});

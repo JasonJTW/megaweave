@@ -528,8 +528,8 @@ const PostDetail: React.FC<PostDetailProps> = ({ postId }) => {
               </div>
               {/* 內容 */}
               {(() => {
-                const source = postSource(post);
-                const { body, author, originalUrl, hasDisclaimer } = source;
+                const { body, author, originalUrl, hasDisclaimer } =
+                  postSource(post);
                 return (
                   <>
                     <div className="prose prose-gray mb-4 max-w-none">

@@ -72,10 +72,6 @@ function startBatch(dir: string, round: number): void {
   for (const file of files) rmSync(path.join(dir, file), { force: true });
 }
 
-function toCandidate(sourceId: string, author: string | null, text: string, imageCount: number): Candidate {
-  return { sourceId, author, text, imageCount };
-}
-
 export async function scrape(
   dataDir: string,
   dir: string,
@@ -150,7 +146,7 @@ export async function scrape(
     }
     const { count, errors } = await saveImages(dir, post.sourceId, post.images, downloadImage);
     imageErrors.push(...errors);
-    candidates.push(toCandidate(post.sourceId, post.author, post.text, count));
+    candidates.push({ sourceId: post.sourceId, author: post.author, text: post.text, imageCount: count });
   }
   writeJsonl(path.join(dir, runFiles.candidates(1)), candidates);
   appendLedger(dir, [
@@ -194,7 +190,7 @@ export async function refetch(
         }
         const { count, errors } = await saveImages(dir, sourceId, read.images, downloadImage);
         imageErrors.push(...errors);
-        candidates.push(toCandidate(sourceId, read.author, read.text, count));
+        candidates.push({ sourceId, author: read.author, text: read.text, imageCount: count });
       }
     } finally {
       await tab.close();

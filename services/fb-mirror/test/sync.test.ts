@@ -148,3 +148,20 @@ test("an API failure on one Source Post is reported and the rest continue", asyn
   assert.match(report.failed[0].error, /500 INTERNAL_ERROR boom/);
   assert.equal(report.skipped.length, 1);
 });
+
+test("sync cuts a long author name to the column width and sends none when no author was read", async () => {
+  const { dir, api, calls } = setUp([
+    { sourceId: "11111", decision: "mirror", type: "share", categoryId: 5, conditionLevel: 2, locationQuery: null },
+    { sourceId: "33333", decision: "mirror", type: "wish", categoryId: 4, conditionLevel: 3, locationQuery: null },
+  ]);
+  writeJsonl(path.join(dir, runFiles.candidates(1)), [
+    { sourceId: "11111", author: "名".repeat(150), text: "贈送 繪本十本\n板橋自取", imageCount: 0 },
+    { sourceId: "33333", author: null, text: "徵求 嬰兒推車\n台北", imageCount: 0 },
+  ]);
+  await sync(dir, 1, { api, resolveLocation: null });
+  const body = (id: string) => calls.find((c) => c.method === "PUT" && c.url.endsWith(`/posts/${id}`))?.body as Record<string, unknown> | undefined;
+  const author = body("11111")!.sourceAuthor as string;
+  assert.equal(author.length, 100);
+  assert.ok(author.endsWith("…"));
+  assert.equal("sourceAuthor" in body("33333")!, false);
+});

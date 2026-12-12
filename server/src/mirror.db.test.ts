@@ -329,9 +329,9 @@ describe("POST /image-uploads", () => {
   });
 });
 
-describe("source link cleanup (migration 20261212074934)", () => {
+describe("source link cleanup (migration 20261212084047)", () => {
   const migration = readFileSync(
-    path.resolve(__dirname, "../db/migrations/20261212074934_post_sources_source_author.sql"),
+    path.resolve(__dirname, "../db/migrations/20261212084047_mirrored_posts_remove_link_line.sql"),
     "utf8",
   );
   const cleanup = migration.slice(migration.indexOf("UPDATE `posts`"), migration.indexOf("-- migrate:down")).trim();

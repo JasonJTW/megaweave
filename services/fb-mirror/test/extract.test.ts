@@ -55,7 +55,7 @@ const currentCard = (id: string, body: string | null, images: string[] = []) => 
   <div role="article" aria-label="郭垣希的留言2天前"><div dir="auto">您好 想要工具包</div><img src="https://scontent.xx.fbcdn.net/comment.jpg"></div>
 </div>`;
 
-const post = { mode: "post", messageSelector: MESSAGE_SELECTOR };
+const post = (sourceId: string) => ({ mode: "post", messageSelector: MESSAGE_SELECTOR, sourceId });
 
 const feedOptions = { messageSelector: MESSAGE_SELECTOR, mode: "feed", ignoredIds: ["4174731869507296"], stopAfterSeen: 2, scanLimit: 150, maxScrolls: 0 };
 
@@ -85,15 +85,15 @@ test("the feed stops at scanLimit new Source Posts", async (t) => {
 
 test("a permalink page is read, or reported unavailable or signed out", async (t) => {
   if (!browser) return t.skip("no local Chrome");
-  assert.deepEqual(await run(`<div role="main">${card("777", "<div>【已結案】贈送 書櫃</div><div>謝謝大家</div>", ["c.jpg"])}</div>`, post), {
+  assert.deepEqual(await run(`<div role="main">${card("777", "<div>【已結案】贈送 書櫃</div><div>謝謝大家</div>", ["c.jpg"])}</div>`, post("777")), {
     available: true,
     text: "【已結案】贈送 書櫃\n謝謝大家",
     seeMore: false,
     images: ["https://scontent.xx.fbcdn.net/c.jpg"],
     url: "about:blank",
   });
-  assert.deepEqual(await run(`<div role="main"><span>這個內容目前無法顯示</span></div>`, post), { available: false, url: "about:blank" });
-  assert.deepEqual(await run(`<form><input name="email"><input name="pass"></form>`, post), { loginRequired: true });
+  assert.deepEqual(await run(`<div role="main"><span>這個內容目前無法顯示</span></div>`, post("777")), { available: false, url: "about:blank" });
+  assert.deepEqual(await run(`<form><input name="email"><input name="pass"></form>`, post("777")), { loginRequired: true });
 });
 
 test("in current markup, a post's text and images leave out its comments and the show-less link", async (t) => {
@@ -115,11 +115,43 @@ test("a permalink is read from its own dialog, not the notifications panel, with
   const page = `<div role="main"><div>首頁動態</div></div>
 <div role="dialog" aria-label="通知"><div dir="auto">你已核可一次登入。</div></div>
 <div role="dialog">${currentCard("903", "<div>【贈物】設計系畢業</div><div>美沃奇工具包</div>", ["q.jpg", "r.jpg"])}</div>`;
-  assert.deepEqual(await run(page, post), {
+  assert.deepEqual(await run(page, post("903")), {
     available: true,
     text: "【贈物】設計系畢業\n美沃奇工具包",
     seeMore: false,
     images: ["https://scontent.xx.fbcdn.net/q.jpg", "https://scontent.xx.fbcdn.net/r.jpg"],
     url: "about:blank",
   });
+});
+
+test("a full-page permalink takes no images from other posts on the page", async (t) => {
+  if (!browser) return t.skip("no local Chrome");
+  const page = `<div role="main">
+<div>${currentCard("904", `<div data-ad-preview="message"><div>贈送 書桌</div><div>永和自取</div></div>`, ["s.jpg"])}</div>
+<div><h2>更多社團貼文</h2>${currentCard("905", "<div>別的貼文</div>", ["other.jpg"])}</div>
+</div>`;
+  assert.deepEqual(await run(page, post("904")), {
+    available: true,
+    text: "贈送 書桌\n永和自取",
+    seeMore: false,
+    images: ["https://scontent.xx.fbcdn.net/s.jpg"],
+    url: "about:blank",
+  });
+});
+
+test("a permalink to a post without text never reads the feed behind its dialog", async (t) => {
+  if (!browser) return t.skip("no local Chrome");
+  const page = `<div role="main">${currentCard("907", "<div>背景動態的貼文</div>", ["bg.jpg"])}</div>
+<div role="dialog" aria-label="通知"><div dir="auto">你已核可一次登入。</div></div>
+<div role="dialog">${currentCard("906", null, ["t.jpg"])}</div>`;
+  assert.deepEqual(await run(page, post("906")), {
+    available: true,
+    text: "路過看到 自行判斷",
+    seeMore: false,
+    images: ["https://scontent.xx.fbcdn.net/t.jpg"],
+    url: "about:blank",
+  });
+  //* Without its dialog, nothing on the page links to the post: it is not read at all
+  const feedOnly = `<div role="main">${currentCard("907", "<div>背景動態的貼文</div>", ["bg.jpg"])}</div>`;
+  assert.deepEqual(await run(feedOnly, post("906")), { available: false, url: "about:blank" });
 });

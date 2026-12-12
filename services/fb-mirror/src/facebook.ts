@@ -104,7 +104,7 @@ export async function readPost(tab: Tab, sourceId: string): Promise<PostRead> {
     15_000,
   );
   await sleep(1500);
-  const { url, ...result } = await tab.run<PostRead & { loginRequired?: true; url?: string }>(extractScript, { mode: "post", messageSelector: MESSAGE_SELECTOR });
+  const { url, ...result } = await tab.run<PostRead & { loginRequired?: true; url?: string }>(extractScript, { mode: "post", messageSelector: MESSAGE_SELECTOR, sourceId });
   if (result.loginRequired) throw new LoginRequiredError();
   //* Never attribute another page's text to this Source Post: a re-check could close the wrong one
   if (!url || postIdInUrl(url) !== sourceId) throw new Error(`Expected Source Post ${sourceId}, but the tab shows ${url ?? "an unknown page"}`);

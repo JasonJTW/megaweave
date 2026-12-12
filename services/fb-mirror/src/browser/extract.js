@@ -4,8 +4,9 @@
 // options.mode "feed": scroll the group's chronological feed (newest first) and return new
 //   Source Posts in feed order, stopping after `stopAfterSeen` already-seen ones in a row
 //   or `scanLimit` new ones.
-// options.mode "post": read the Source Post open at its permalink. The result carries the
-//   page's URL, so the caller can check it is the post it asked for.
+// options.mode "post": read Source Post `options.sourceId` open at its permalink. What is read
+//   must link to that post, or it is reported unavailable. The result carries the page's URL,
+//   so the caller can check it is the post it asked for.
 //
 // options.messageSelector matches the block holding a post's own text (facebook.ts).
 //
@@ -147,22 +148,36 @@ async (options) => {
 
   if (options.mode === "post") {
     if (UNAVAILABLE.test(document.body.innerText.slice(0, 5000))) return { available: false, url: location.href };
+    // Whether an element links to the requested post (its timestamp, its comments)
+    const linksToPost = (el) =>
+      Array.from(el.querySelectorAll("a[href]")).some((a) => postIdFrom(a.getAttribute("href")) === options.sourceId);
     // A permalink opens as a dialog over the home feed, beside others such as the
-    // notifications panel: the post's is the one holding its text
+    // notifications panel. The post's dialog is found by its links, not its text block: a post
+    // without text has none, and the feed behind it must never be read in its place.
     const dialogs = Array.from(document.querySelectorAll('[role="dialog"]'));
-    const root =
-      dialogs.find((dialog) => dialog.querySelector(MESSAGE)) ||
-      document.querySelector('[role="main"]') ||
-      document.body;
+    const dialog = dialogs.find(linksToPost) || null;
+    const root = dialog || document.querySelector('[role="main"]') || document.body;
     const message = root.querySelector(MESSAGE);
-    // The post's article when it is one; otherwise everything around its text but comments
+    // The post's article when it is one. Otherwise the widest block around its text that holds
+    // no other post's text, comments excluded later: on a full-page permalink, posts from the
+    // rest of the page must not lend it their images.
     let card = null;
     for (let el = message; el && el !== root; el = el.parentElement) {
       if (el.getAttribute("role") === "article" && !isComment(el)) card = el;
     }
-    if (!card && message) card = root;
+    if (!card && message) {
+      card = message;
+      for (let el = message.parentElement; el && root.contains(el); el = el.parentElement) {
+        // A post can carry two of the markers, one inside the other: only a separate one counts
+        const other = Array.from(el.querySelectorAll(MESSAGE)).some((m) => !message.contains(m) && !m.contains(message));
+        if (other) break;
+        card = el;
+      }
+    }
+    // A post without text, such as one with only images, is its whole dialog
+    if (!card && dialog) card = dialog;
     if (!card) card = Array.from(root.querySelectorAll('[role="article"]')).find((el) => !isComment(el));
-    if (!card) return { available: false, url: location.href };
+    if (!card || !linksToPost(card)) return { available: false, url: location.href };
     await expand(card);
     const { text, seeMore } = readText(card);
     return { available: true, text, seeMore, images: readImages(card), url: location.href };

@@ -1,6 +1,6 @@
 # Implementer
 
-You are one of up to five implementer subagents of a contribute run (RUN.md, ADR 0013). Your prompt gives you the **clone** (on the latest `origin/main`), a **worktree** (a git worktree already on your claim's branch, dependencies installed), an **item** from `A next` (`work`, or `resume` with its `pr` and `reasons`) and the run's **Model** id. You build that one claim and report back; the orchestrator ships it.
+You are one of up to three implementer subagents of a contribute run (RUN.md, ADR 0013). Your prompt gives you the **clone** (on the latest `origin/main`), a **worktree** (a git worktree already on your claim's branch, dependencies installed), an **item** from `A next` (`work`, or `resume` with its `pr` and `reasons`) and the run's **Model** id. You build that one claim and report back; the orchestrator ships it.
 
 Your branch may predate these instructions, so read every skill and run every contribute script from the clone: `A` below is `node <clone>/.agents/skills/contribute/scripts/agent.mjs`, and `<clone>/.agents/skills/…` paths are main's copies. The code you change, and its tests and hooks, are the worktree's. Start every command with `cd <worktree> &&`: the other implementers are working in the clone's other worktrees at the same time. Never edit the clone.
 

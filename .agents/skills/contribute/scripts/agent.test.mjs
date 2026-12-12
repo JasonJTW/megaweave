@@ -351,7 +351,7 @@ describe("next", () => {
     assert.deepEqual(writes, []);
   });
 
-  it("skips a claim whose PR only waits, and stops at 5 open agent PRs", () => {
+  it("skips a claim whose PR only waits, and stops at 3 open agent PRs", () => {
     const mine = issue({ number: 77, labels: [{ name: "agent:claimed" }], assignees: [{ login: "imcyrusss" }] });
     const [waiting] = fixture("pr-list-merged.json");
     const pr = (n) => ({ number: n, state: "open", head: { ref: `agent/imcyrusss/${n}-x`, repo: { full_name: REPO } } });
@@ -360,11 +360,11 @@ describe("next", () => {
         [claimsPath]: [mine],
         [`paginate:repos/${REPO}/git/matching-refs/heads/agent/imcyrusss/77-`]: [{ ref: "refs/heads/agent/imcyrusss/77-x" }],
         "pr-list": [{ ...waiting, state: "OPEN", headRefName: "agent/imcyrusss/77-x" }],
-        [`paginate:repos/${REPO}/pulls?state=open`]: [pr(77), pr(78), pr(79), pr(80), pr(81)],
-        ...heldByMaintainer([78, 79, 80, 81]),
+        [`paginate:repos/${REPO}/pulls?state=open`]: [pr(77), pr(78), pr(79)],
+        ...heldByMaintainer([78, 79]),
       },
     });
-    assert.deepEqual(next({ gh, now: NOW }), { items: [], reason: "capacity", openPrs: [77, 78, 79, 80, 81] });
+    assert.deepEqual(next({ gh, now: NOW }), { items: [], reason: "capacity", openPrs: [77, 78, 79] });
   });
 
   it("claims the oldest eligible issue and keeps it when its assignment came first", () => {
@@ -542,7 +542,7 @@ describe("next", () => {
     return { routes, onWrite };
   };
 
-  it("claims new issues alongside a resumed claim until open PRs plus pending claims reach 5", () => {
+  it("claims new issues alongside a resumed claim until open PRs plus pending claims reach 3", () => {
     const mine = issue({ number: 77, labels: [{ name: "agent:claimed" }], assignees: [{ login: "imcyrusss" }] });
     const fresh = [101, 102, 103, 104, 105].map((n, i) =>
       issue({ number: n, created_at: `2026-10-0${i + 1}T00:00:00Z` }),
@@ -554,8 +554,8 @@ describe("next", () => {
         ...routes,
         [claimsPath]: [mine],
         [`paginate:repos/${REPO}/issues/77/timeline`]: [],
-        [`paginate:repos/${REPO}/pulls?state=open`]: [pr(90), pr(91)],
-        ...heldByMaintainer([90, 91]),
+        [`paginate:repos/${REPO}/pulls?state=open`]: [pr(90)],
+        ...heldByMaintainer([90]),
         [issuesPath]: fresh,
       },
       onWrite,
@@ -563,11 +563,11 @@ describe("next", () => {
     const result = next({ gh, now: NOW });
     assert.deepEqual(
       result.items.map((i) => [i.action, i.issue]),
-      [["resume", 77], ["work", 101], ["work", 102]],
+      [["resume", 77], ["work", 101]],
     );
     assert.equal(result.reason, "capacity");
-    assert.deepEqual(result.openPrs, [90, 91]);
-    assert.equal(writes.filter((w) => w.includes("--add-assignee")).length, 2);
+    assert.deepEqual(result.openPrs, [90]);
+    assert.equal(writes.filter((w) => w.includes("--add-assignee")).length, 1);
   });
 
   const openPr = (n, issueNumber, labels = [], login = "imcyrusss") => ({
@@ -576,14 +576,14 @@ describe("next", () => {
   });
 
   it("does not count a parked PR toward capacity and reports it", () => {
-    const pulls = [openPr(90, 50, ["ready-for-human"]), ...[91, 92, 93, 94].map((n) => openPr(n, n - 40))];
+    const pulls = [openPr(90, 50, ["ready-for-human"]), ...[91, 92].map((n) => openPr(n, n - 40))];
     const { routes, onWrite } = claimable([301]);
     const { gh } = fakeGh({
       routes: {
         ...routes,
         [`paginate:repos/${REPO}/pulls?state=open`]: pulls,
         [`api repos/${REPO}/issues/50`]: issue({ number: 50, labels: [{ name: "ready-for-human" }] }),
-        ...heldByMaintainer([51, 52, 53, 54]),
+        ...heldByMaintainer([51, 52]),
         [issuesPath]: [issue({ number: 301 })],
       },
       onWrite,
@@ -591,7 +591,7 @@ describe("next", () => {
     const result = next({ gh, now: NOW });
     assert.deepEqual(result.items.map((i) => i.issue), [301]);
     assert.deepEqual(result.parked, [90]);
-    assert.deepEqual(result.openPrs, [91, 92, 93, 94]);
+    assert.deepEqual(result.openPrs, [91, 92]);
   });
 
   it("claims a parked PR's issue back once the decision is answered and resumes that PR", () => {
@@ -668,8 +668,8 @@ describe("next", () => {
         [claimsPath]: [held13],
         [`paginate:repos/${REPO}/git/matching-refs/heads/agent/imcyrusss/13-`]: [{ ref: "refs/heads/agent/imcyrusss/13-x" }],
         "pr-list": [listed],
-        [`paginate:repos/${REPO}/pulls?state=open`]: [openPr(266, 13), sibling, ...[91, 92, 93].map((n) => openPr(n, n - 40))],
-        ...heldByMaintainer([51, 52, 53]),
+        [`paginate:repos/${REPO}/pulls?state=open`]: [openPr(266, 13), sibling, openPr(91, 51)],
+        ...heldByMaintainer([51]),
         [issuesPath]: [held13, issue({ number: 301 })],
       },
       onWrite,
@@ -678,18 +678,18 @@ describe("next", () => {
     assert.deepEqual(result.items.map((i) => [i.action, i.issue]), [["resume", 13], ["work", 301]]);
   });
 
-  it("leaves an answered parked PR waiting while 5 counted PRs fill capacity", () => {
+  it("leaves an answered parked PR waiting while 3 counted PRs fill capacity", () => {
     const back = issue({ number: 13 });
-    const pulls = [openPr(266, 13), ...[91, 92, 93, 94, 95].map((n) => openPr(n, n - 40))];
+    const pulls = [openPr(266, 13), ...[91, 92, 93].map((n) => openPr(n, n - 40))];
     const { gh, writes } = fakeGh({
       routes: {
         [`paginate:repos/${REPO}/pulls?state=open`]: pulls,
         [`api repos/${REPO}/issues/13`]: back,
-        ...heldByMaintainer([51, 52, 53, 54, 55]),
+        ...heldByMaintainer([51, 52, 53]),
       },
     });
     assert.deepEqual(next({ gh, now: NOW }), {
-      items: [], reason: "capacity", openPrs: [91, 92, 93, 94, 95], parked: [266],
+      items: [], reason: "capacity", openPrs: [91, 92, 93], parked: [266],
     });
     assert.deepEqual(writes, []);
   });
@@ -707,15 +707,32 @@ describe("next", () => {
     assert.deepEqual(next({ gh, now: NOW }).items.map((i) => i.issue), [41]);
   });
 
-  it("claims up to 5 issues in one run with no open PRs", () => {
-    const numbers = [201, 202, 203, 204, 205, 206];
+  it("resumes at most 3 claims when more are held from a higher cap, deferring the rest", () => {
+    const held = [77, 78, 79, 80, 81].map((n) =>
+      issue({ number: n, labels: [{ name: "agent:claimed" }], assignees: [{ login: "imcyrusss" }] }),
+    );
+    const { gh, writes } = fakeGh({
+      routes: {
+        [claimsPath]: held,
+        ...Object.fromEntries(held.map((h) => [`paginate:repos/${REPO}/issues/${h.number}/timeline`, []])),
+      },
+    });
+    const result = next({ gh, now: NOW });
+    assert.deepEqual(result.items.map((i) => [i.action, i.issue]), [["resume", 77], ["resume", 78], ["resume", 79]]);
+    assert.equal(result.reason, "capacity");
+    assert.deepEqual(result.deferred, [80, 81]);
+    assert.deepEqual(writes.filter((w) => w.includes("--remove-label") || w.includes("--remove-assignee")), []);
+  });
+
+  it("claims up to 3 issues in one run with no open PRs", () => {
+    const numbers = [201, 202, 203, 204];
     const { routes, onWrite } = claimable(numbers);
     const { gh } = fakeGh({
       routes: { ...routes, [issuesPath]: numbers.map((n) => issue({ number: n })) },
       onWrite,
     });
     const result = next({ gh, now: NOW });
-    assert.deepEqual(result.items.map((i) => i.issue), [201, 202, 203, 204, 205]);
+    assert.deepEqual(result.items.map((i) => i.issue), [201, 202, 203]);
     assert.equal(result.reason, "capacity");
   });
 });

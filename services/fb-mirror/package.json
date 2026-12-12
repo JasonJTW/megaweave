@@ -1,0 +1,23 @@
+{
+  "name": "megaweave-fb-mirror",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Mirrors new posts from the 大量交織 Facebook group to megaweaving.net and re-checks them for Source Closed (ADR 0015)",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "node src/cli.ts",
+    "test": "node --test \"test/*.test.ts\"",
+    "type-check": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "playwright-core": "^1.66.0",
+    "typescript": "^5.8.0"
+  },
+  "dependencies": {
+    "zod": "^4.6.6"
+  }
+}

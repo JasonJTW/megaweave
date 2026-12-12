@@ -43,13 +43,15 @@ export class LoginRequiredError extends Error {
 
 export interface FeedPost {
   sourceId: string;
+  /** The author's name as shown on the post, or null when none was found */
+  author: string | null;
   text: string;
   seeMore: boolean;
   images: string[];
 }
 
 export type PostRead =
-  | { available: true; text: string; seeMore: boolean; images: string[] }
+  | { available: true; author: string | null; text: string; seeMore: boolean; images: string[] }
   | { available: false };
 
 const LOGIN = `location.pathname.startsWith("/login")`;

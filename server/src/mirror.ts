@@ -27,6 +27,7 @@ const StagingKeySchema = z.string().regex(/^staging\/posts\/[\w-]+\.(?:jpe?g|png
 const MirrorPostSchema = z
   .object({
     sourceUrl: z.string().url().max(500).startsWith("https://www.facebook.com/"),
+    sourceAuthor: z.string().trim().min(1).max(100).optional(),
     title: z.string().min(5).max(60),
     content: z.string().min(3).max(1000),
     type: z.enum(["share", "wish"]),

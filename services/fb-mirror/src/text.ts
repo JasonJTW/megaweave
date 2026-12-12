@@ -7,6 +7,9 @@ export const TITLE_MIN = 5;
 export const TITLE_MAX = 60;
 export const CONTENT_MAX = 1000;
 
+/** post_sources.source_author's column width */
+export const AUTHOR_MAX = 100;
+
 /** What the platform appends to the content on Source Closed: "\n\n【原文已結案】" */
 export const SOURCE_CLOSED_NOTE_LENGTH = "\n\n【原文已結案】".length;
 
@@ -47,10 +50,10 @@ export interface MirrorText {
 /**
  * The Mirrored Post's title and content, or null when the Source Post has too little text.
  * The title is the first line, joined with the following lines while it is shorter than
- * TITLE_MIN characters. The content is the whole Source Post text, followed by the Source
- * Post link, with room left for the Source Closed note.
+ * TITLE_MIN characters. The content is the whole Source Post text, with room left for the
+ * Source Closed note. The Source Post's link and author are shown from post_sources, not here.
  */
-export function mirrorText(sourceText: string, sourceUrl: string): MirrorText | null {
+export function mirrorText(sourceText: string): MirrorText | null {
   const lines = sourceLines(sourceText);
   if (lines.length === 0) return null;
 
@@ -60,7 +63,5 @@ export function mirrorText(sourceText: string, sourceUrl: string): MirrorText | 
   }
   if (codePointLength(title) < TITLE_MIN) return null;
 
-  const footer = `\n\n原文：${sourceUrl}`;
-  const room = CONTENT_MAX - SOURCE_CLOSED_NOTE_LENGTH - footer.length;
-  return { title: truncate(title, TITLE_MAX), content: truncate(lines.join("\n"), room) + footer };
+  return { title: truncate(title, TITLE_MAX), content: truncate(lines.join("\n"), CONTENT_MAX - SOURCE_CLOSED_NOTE_LENGTH) };
 }

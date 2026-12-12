@@ -8,7 +8,7 @@ import { validatePostJudgements, type SkipReason } from "./judgement.ts";
 import { appendLedger, readJson, readJsonl, runFiles, writeJson } from "./runs.ts";
 import type { Candidate } from "./scrape.ts";
 import { imageDir } from "./scrape.ts";
-import { mirrorText } from "./text.ts";
+import { AUTHOR_MAX, mirrorText, truncate } from "./text.ts";
 
 export interface SyncDeps {
   api: MirrorApi;
@@ -81,7 +81,7 @@ export async function sync(dir: string, round: number, { api, resolveLocation }:
 
     try {
       const url = sourceUrl(sourceId);
-      const text = mirrorText(candidate.text, url);
+      const text = mirrorText(candidate.text);
       if (!text) throw new Error("the Source Post has too little text for a title");
 
       let location: MirroredPostLocation | null = null;
@@ -97,6 +97,7 @@ export async function sync(dir: string, round: number, { api, resolveLocation }:
       const stagingKeys = await uploadImages(api, dir, sourceId);
       const { created } = await api.mirror(sourceId, {
         sourceUrl: url,
+        ...(candidate.author && { sourceAuthor: truncate(candidate.author, AUTHOR_MAX) }),
         title: text.title,
         content: text.content,
         type: judgement.type,

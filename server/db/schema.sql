@@ -697,6 +697,7 @@ CREATE TABLE `post_sources` (
   `source_platform` enum('facebook_group') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'facebook_group',
   `source_id` varchar(32) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT 'Source Post 在來源平台的 ID',
   `source_url` varchar(500) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `source_author` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT 'Source Post 的作者名稱；NULL = 未擷取',
   `last_checked_at` datetime DEFAULT NULL COMMENT '最後一次回查 Source Post 的時間；NULL = 轉載後尚未回查',
   `closed_at` datetime DEFAULT NULL COMMENT 'Source Closed 的時間；NULL = 來源仍開放',
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '轉載時間',

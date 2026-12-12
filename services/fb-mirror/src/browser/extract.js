@@ -46,6 +46,17 @@ async (options) => {
     return COMMENT_LABEL.test(el.getAttribute("aria-label") || "") || Boolean(el.parentElement && el.parentElement.closest('[role="article"]'));
   }
 
+  function insideComment(el) {
+    const article = el.closest('[role="article"]');
+    return Boolean(article) && isComment(article);
+  }
+
+  // Outside a post's text and comments, where links are the post's own (its author, its
+  // permalink) rather than mentions of other people or posts
+  function outsideTextAndComments(el) {
+    return !el.closest(MESSAGE) && !insideComment(el);
+  }
+
   function withoutComments(card) {
     const clone = card.cloneNode(true);
     // Decided before removing any: removal changes what is nested in what
@@ -99,6 +110,22 @@ async (options) => {
     return { text: lines.join("\n"), seeMore };
   }
 
+  // The author's name: in a group post, the first link to a group member's page outside the
+  // text and comments (the post's heading names the group itself); in older markup, a heading's link
+  // that is not the group's.
+  function readAuthor(card) {
+    const nameOf = (a) => (a.innerText || a.textContent || "").replace(/\s+/g, " ").trim();
+    // A post without a message block has its text in div[dir=auto] blocks (readText): mentions
+    // there are not the author either
+    const links = Array.from(card.querySelectorAll("a[href]")).filter(
+      (a) => outsideTextAndComments(a) && !a.closest('div[dir="auto"]') && nameOf(a),
+    );
+    const member = links.find((a) => /\/groups\/[^/?#]+\/user\/\d+/.test(a.getAttribute("href")));
+    const heading = links.find((a) => a.closest("h2, h3, h4") && !/\/groups\/[^/?#]+\/?(?:[?#]|$)/.test(a.getAttribute("href")));
+    const author = member || heading;
+    return author ? nameOf(author).slice(0, 200) : null;
+  }
+
   function readImages(card) {
     const urls = Array.from(card.querySelectorAll("img"))
       .filter((img) => {
@@ -149,13 +176,16 @@ async (options) => {
 
   if (options.mode === "post") {
     if (UNAVAILABLE.test(document.body.innerText.slice(0, 5000))) return { available: false, url: location.href };
-    const insideComment = (el) => {
-      const article = el.closest('[role="article"]');
-      return Boolean(article) && isComment(article);
-    };
-    // Whether an element links to the requested post (its timestamp, its comments)
-    const linksToPost = (el) =>
-      Array.from(el.querySelectorAll("a[href]")).some((a) => postIdFrom(a.getAttribute("href")) === options.sourceId);
+    // The posts an element's own links point to (its permalink, a shared post), outside its text
+    // and comments, where links can point anywhere and prove nothing
+    const linkedPosts = (el) =>
+      new Set(
+        Array.from(el.querySelectorAll("a[href]"))
+          .filter(outsideTextAndComments)
+          .map((a) => postIdFrom(a.getAttribute("href")))
+          .filter((id) => id !== null),
+      );
+    const linksToPost = (el) => linkedPosts(el).has(options.sourceId);
     // A post's own parts, which Facebook marks even on a post without text; the notifications
     // panel and other dialogs have none
     const hasPostParts = (el) => Array.from(el.querySelectorAll(POST_PARTS)).some((part) => !insideComment(part));
@@ -171,13 +201,19 @@ async (options) => {
       // Without a dialog, only a post that is an article of its own has a known boundary. Any
       // other page could mix in other posts' text and images, so it is not read: reporting the
       // post unavailable only delays it, while misreading it could close the wrong one.
+      // The article must link to this post alone: one that shares this post links to its own
+      // permalink too, and two candidates mean the boundary is unknown after all.
       const main = document.querySelector('[role="main"]') || document.body;
-      card = Array.from(main.querySelectorAll('[role="article"]')).find((article) => !isComment(article) && linksToPost(article)) || null;
+      const articles = Array.from(main.querySelectorAll('[role="article"]')).filter((article) => {
+        const ids = linkedPosts(article);
+        return !isComment(article) && ids.size === 1 && ids.has(options.sourceId);
+      });
+      card = articles.length === 1 ? articles[0] : null;
     }
     if (!card) return { available: false, url: location.href };
     await expand(card);
     const { text, seeMore } = readText(card);
-    return { available: true, text, seeMore, images: readImages(card), url: location.href };
+    return { available: true, author: readAuthor(card), text, seeMore, images: readImages(card), url: location.href };
   }
 
   // ── mode "feed" ──
@@ -205,7 +241,13 @@ async (options) => {
       const previous = posts.get(sourceId);
       // A card scanned again after expanding keeps its longest text and most images
       if (!previous || text.length > previous.text.length || (previous.seeMore && !seeMore)) {
-        posts.set(sourceId, { sourceId, text, seeMore, images: previous && previous.images.length > images.length ? previous.images : images });
+        posts.set(sourceId, {
+          sourceId,
+          author: readAuthor(card),
+          text,
+          seeMore,
+          images: previous && previous.images.length > images.length ? previous.images : images,
+        });
       } else if (images.length > previous.images.length) {
         previous.images = images;
       }

@@ -34,6 +34,13 @@ import OverlayTour, { TourStep } from "@/app/components/OverlayTour";
 import { useUser } from "@/app/contexts/UserContext";
 // const AdSense = dynamic(() => import("@/components/AdSense"), { ssr: false });
 import IconGrid from "@/app/components/IconGrid";
+import { activeHolidayTheme } from "@/app/components/holiday/holidayThemes";
+import dynamic from "next/dynamic";
+
+// Random flake layouts would mismatch on hydration, so the snow renders client-only.
+const Snowfall = dynamic(() => import("@/app/components/holiday/Snowfall"), {
+  ssr: false,
+});
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -590,6 +597,7 @@ const PostsApp = () => {
         }}
       />
       <div className="fixed inset-0 -z-10 bg-[#F4F5F3]"></div>
+      {activeHolidayTheme.backgroundEffect === "snow" && <Snowfall />}
       <div className="min-h-screen">
         {/* <AdSense style={{ display: "block", minHeight: "250px" }} /> */}
         {/* === Desktop Head Area === */}

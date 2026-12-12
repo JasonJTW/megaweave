@@ -115,7 +115,11 @@ async (options) => {
   // that is not the group's.
   function readAuthor(card) {
     const nameOf = (a) => (a.innerText || a.textContent || "").replace(/\s+/g, " ").trim();
-    const links = Array.from(card.querySelectorAll("a[href]")).filter((a) => outsideTextAndComments(a) && nameOf(a));
+    // A post without a message block has its text in div[dir=auto] blocks (readText): mentions
+    // there are not the author either
+    const links = Array.from(card.querySelectorAll("a[href]")).filter(
+      (a) => outsideTextAndComments(a) && !a.closest('div[dir="auto"]') && nameOf(a),
+    );
     const member = links.find((a) => /\/groups\/[^/?#]+\/user\/\d+/.test(a.getAttribute("href")));
     const heading = links.find((a) => a.closest("h2, h3, h4") && !/\/groups\/[^/?#]+\/?(?:[?#]|$)/.test(a.getAttribute("href")));
     const author = member || heading;

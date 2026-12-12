@@ -197,3 +197,15 @@ test("without a dialog, an article that shares the post, or a second candidate, 
   //* Only the sharing article on the page: nothing is the post alone
   assert.deepEqual(await run(`<div role="main">${shared}</div>`, post("923")), { available: false, url: "about:blank" });
 });
+
+test("a member mentioned in the text of a post without a message block is not its author", async (t) => {
+  if (!browser) return t.skip("no local Chrome");
+  const mention = `<a href="/groups/1596603907320118/user/200003/">被標記的人</a>`;
+  //* Older markup without a message block: the author is the heading link, the text a dir=auto block
+  const page = `<div role="main"><div role="article">
+  <h3><a href="/u/1">作者</a></h3>
+  <a href="https://www.facebook.com/groups/1596603907320118/posts/924/">3小時</a>
+  <div dir="auto">路過看到 謝謝 ${mention}</div>
+</div></div>`;
+  assert.equal(((await run(page, post("924"))) as { author: string }).author, "作者");
+});

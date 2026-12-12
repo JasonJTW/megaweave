@@ -4,15 +4,27 @@
 // options.mode "feed": scroll the group's chronological feed (newest first) and return new
 //   Source Posts in feed order, stopping after `stopAfterSeen` already-seen ones in a row
 //   or `scanLimit` new ones.
-// options.mode "post": read the Source Post open at its permalink. The result carries the
-//   page's URL, so the caller can check it is the post it asked for.
+// options.mode "post": read Source Post `options.sourceId` open at its permalink, from the
+//   dialog holding it (or its own article). Any other page is reported unavailable. The result carries the page's URL,
+//   so the caller can check it is the post it asked for.
+//
+// options.messageSelector matches the block holding a post's own text (facebook.ts).
 //
 // A post's `seeMore` is true when an expand link ("查看更多", "顯示更多", "See more") was
 // still in its text after expanding: the text is incomplete.
+//
+// Facebook renders comments as role="article" elements. The post itself is either not an
+// article at all (comments then sit beside its text) or an article with the comments nested
+// inside it; both shapes are handled.
 async (options) => {
   const SEE_MORE_BUTTON = /^[…\.\s]*(?:查看更多|顯示更多|See\s*more|展開)[…\.\s]*$/i;
   const SEE_MORE_TAIL = /[…\.\s]*(?:查看更多|顯示更多|See\s*more)[…\.\s]*$/i;
-  const MESSAGE = '[data-ad-preview="message"], [data-ad-comet-preview="message"]';
+  // The "顯示較少" (show less) link an expanded post gets, which is not part of its text
+  const SEE_LESS = /^[…\.\s]*(?:顯示較少|查看較少|收起|See\s*less)[…\.\s]*$/i;
+  const SEE_LESS_TAIL = /\s+(?:顯示較少|查看較少|See\s*less)$/i;
+  const COMMENT_LABEL = /留言|回覆|comment|reply/i;
+  const POST_PARTS = '[data-ad-rendering-role="profile_name"], [data-ad-rendering-role="like_button"], [data-ad-rendering-role="comment_button"]';
+  const MESSAGE = options.messageSelector;
   const UNAVAILABLE = /(?:目前無法查看此內容|這個內容目前無法顯示|此內容目前無法使用|內容無法顯示|This content isn't available|content isn't available right now)/i;
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -27,6 +39,19 @@ async (options) => {
     if (match) return match[1];
     match = href.match(/(?:set=pcb\.|set=gm\.|multi_permalinks=)(\d+)/);
     return match ? match[1] : null;
+  }
+
+  // A comment or reply: labelled as one, or an article nested in the post's article
+  function isComment(el) {
+    return COMMENT_LABEL.test(el.getAttribute("aria-label") || "") || Boolean(el.parentElement && el.parentElement.closest('[role="article"]'));
+  }
+
+  function withoutComments(card) {
+    const clone = card.cloneNode(true);
+    // Decided before removing any: removal changes what is nested in what
+    const comments = Array.from(clone.querySelectorAll('[role="article"]')).filter(isComment);
+    comments.forEach((el) => el.remove());
+    return clone;
   }
 
   // innerText with <br> and block elements as line breaks
@@ -45,16 +70,18 @@ async (options) => {
     if (message) {
       sources = [message];
     } else {
-      const clone = card.cloneNode(true);
-      clone.querySelectorAll('[role="article"] [role="article"], ul, form, [role="dialog"]').forEach((el) => el.remove());
+      const clone = withoutComments(card);
+      clone.querySelectorAll('ul, form, [role="dialog"]').forEach((el) => el.remove());
       sources = Array.from(clone.querySelectorAll('div[dir="auto"]'));
     }
     const lines = [];
     let seeMore = false;
     for (const source of sources) {
       for (let line of textOf(source).split("\n")) {
-        line = line.trim();
-        if (!line) continue;
+        // U+FFFC stands in for an inline image or emoji Facebook could not render as text
+        line = line.replace(/\uFFFC/g, "").trim();
+        if (!line || SEE_LESS.test(line)) continue;
+        line = line.replace(SEE_LESS_TAIL, "");
         if (SEE_MORE_BUTTON.test(line)) {
           seeMore = true;
           continue;
@@ -74,7 +101,10 @@ async (options) => {
 
   function readImages(card) {
     const urls = Array.from(card.querySelectorAll("img"))
-      .filter((img) => !img.closest('[role="article"] [role="article"]'))
+      .filter((img) => {
+        const article = img.closest('[role="article"]');
+        return !article || !card.contains(article) || !isComment(article);
+      })
       .map((img) => img.currentSrc || img.src || img.getAttribute("data-src") || "")
       .filter((src) => src.startsWith("https://") && src.includes("scontent"))
       // Emoji, icons and profile pictures, which Facebook serves at small fixed sizes
@@ -119,13 +149,31 @@ async (options) => {
 
   if (options.mode === "post") {
     if (UNAVAILABLE.test(document.body.innerText.slice(0, 5000))) return { available: false, url: location.href };
-    const root = document.querySelector('[role="dialog"]') || document.querySelector('[role="main"]') || document.body;
-    const message = root.querySelector(MESSAGE);
-    let card = message;
-    for (let el = message; el && el !== root; el = el.parentElement) {
-      if (el.getAttribute("role") === "article") card = el;
+    const insideComment = (el) => {
+      const article = el.closest('[role="article"]');
+      return Boolean(article) && isComment(article);
+    };
+    // Whether an element links to the requested post (its timestamp, its comments)
+    const linksToPost = (el) =>
+      Array.from(el.querySelectorAll("a[href]")).some((a) => postIdFrom(a.getAttribute("href")) === options.sourceId);
+    // A post's own parts, which Facebook marks even on a post without text; the notifications
+    // panel and other dialogs have none
+    const hasPostParts = (el) => Array.from(el.querySelectorAll(POST_PARTS)).some((part) => !insideComment(part));
+    // Older markup, without the parts: the post is an article of its own
+    const hasPostArticle = (el) => Array.from(el.querySelectorAll('[role="article"]')).some((article) => !isComment(article));
+
+    // A permalink opens as a dialog over the home feed, beside others such as the notifications
+    // panel, which can link to the post too. The post's dialog holds that one post and its
+    // comments, and is told apart by the post's own parts.
+    const dialogs = Array.from(document.querySelectorAll('[role="dialog"]')).filter(linksToPost);
+    let card = dialogs.find(hasPostParts) || dialogs.find(hasPostArticle) || null;
+    if (!card) {
+      // Without a dialog, only a post that is an article of its own has a known boundary. Any
+      // other page could mix in other posts' text and images, so it is not read: reporting the
+      // post unavailable only delays it, while misreading it could close the wrong one.
+      const main = document.querySelector('[role="main"]') || document.body;
+      card = Array.from(main.querySelectorAll('[role="article"]')).find((article) => !isComment(article) && linksToPost(article)) || null;
     }
-    if (!card) card = root.querySelector('[role="article"]');
     if (!card) return { available: false, url: location.href };
     await expand(card);
     const { text, seeMore } = readText(card);

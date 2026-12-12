@@ -114,35 +114,21 @@ test("a permalink is read from its own dialog, not the notifications panel, with
   if (!browser) return t.skip("no local Chrome");
   const page = `<div role="main"><div>首頁動態</div></div>
 <div role="dialog" aria-label="通知"><div dir="auto">你已核可一次登入。</div></div>
-<div role="dialog">${currentCard("903", "<div>【贈物】設計系畢業</div><div>美沃奇工具包</div>", ["q.jpg", "r.jpg"])}</div>`;
+<div role="dialog">${currentCard("903", `<div>【贈物】設計系畢業</div><div>美沃奇工具包 <a href="https://www.facebook.com/groups/1596603907320118/posts/913/">上一篇</a></div>`, ["q.jpg", "r.jpg"])}</div>`;
   assert.deepEqual(await run(page, post("903")), {
     available: true,
-    text: "【贈物】設計系畢業\n美沃奇工具包",
+    text: "【贈物】設計系畢業\n美沃奇工具包 上一篇",
     seeMore: false,
     images: ["https://scontent.xx.fbcdn.net/q.jpg", "https://scontent.xx.fbcdn.net/r.jpg"],
     url: "about:blank",
   });
 });
 
-test("a full-page permalink takes no images from other posts on the page", async (t) => {
-  if (!browser) return t.skip("no local Chrome");
-  const page = `<div role="main">
-<div>${currentCard("904", `<div data-ad-preview="message"><div>贈送 書桌</div><div>永和自取</div></div>`, ["s.jpg"])}</div>
-<div><h2>更多社團貼文</h2>${currentCard("905", "<div>別的貼文</div>", ["other.jpg"])}</div>
-</div>`;
-  assert.deepEqual(await run(page, post("904")), {
-    available: true,
-    text: "贈送 書桌\n永和自取",
-    seeMore: false,
-    images: ["https://scontent.xx.fbcdn.net/s.jpg"],
-    url: "about:blank",
-  });
-});
 
 test("a permalink to a post without text never reads the feed behind its dialog", async (t) => {
   if (!browser) return t.skip("no local Chrome");
   const page = `<div role="main">${currentCard("907", "<div>背景動態的貼文</div>", ["bg.jpg"])}</div>
-<div role="dialog" aria-label="通知"><a href="https://www.facebook.com/groups/1596603907320118/posts/906/?comment_id=1">有人回應了貼文</a><a href="https://www.facebook.com/groups/1596603907320118/posts/912/">別的通知</a></div>
+<div role="dialog" aria-label="通知"><a href="https://www.facebook.com/groups/1596603907320118/posts/906/?comment_id=1"><img src="https://scontent.xx.fbcdn.net/notification.jpg">有人回應了貼文</a></div>
 <div role="dialog">${currentCard("906", null, ["t.jpg"])}</div>`;
   assert.deepEqual(await run(page, post("906")), {
     available: true,
@@ -156,30 +142,12 @@ test("a permalink to a post without text never reads the feed behind its dialog"
   assert.deepEqual(await run(feedOnly, post("906")), { available: false, url: "about:blank" });
 });
 
-test("on a full-page permalink, neighbouring posts lend nothing, with or without text", async (t) => {
+
+test("a permalink shown as a full page of current markup is not read: its boundary is unknown", async (t) => {
   if (!browser) return t.skip("no local Chrome");
-  //* A textless post beside the requested one: its images stay out
-  const besideTextless = `<div role="main">
-<div>${currentCard("908", "<div>贈送 書櫃</div>", ["u.jpg"])}</div>
-<div>${currentCard("909", null, ["neighbour.jpg"])}</div>
+  const page = `<div role="main">
+<div>${currentCard("914", null, ["w.jpg"])}</div>
+<div>${currentCard("915", "<div>【已結案】別的貼文</div>", ["neighbour.jpg"])}</div>
 </div>`;
-  assert.deepEqual(await run(besideTextless, post("908")), {
-    available: true,
-    text: "贈送 書櫃",
-    seeMore: false,
-    images: ["https://scontent.xx.fbcdn.net/u.jpg"],
-    url: "about:blank",
-  });
-  //* The requested post is textless: the neighbour's text is never taken as its own
-  const textlessTarget = `<div role="main">
-<div>${currentCard("910", null, ["v.jpg"])}</div>
-<div>${currentCard("911", "<div>【已結案】別的貼文</div>", ["neighbour.jpg"])}</div>
-</div>`;
-  assert.deepEqual(await run(textlessTarget, post("910")), {
-    available: true,
-    text: "路過看到 自行判斷",
-    seeMore: false,
-    images: ["https://scontent.xx.fbcdn.net/v.jpg"],
-    url: "about:blank",
-  });
+  assert.deepEqual(await run(page, post("914")), { available: false, url: "about:blank" });
 });

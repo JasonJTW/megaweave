@@ -4,8 +4,8 @@
 // options.mode "feed": scroll the group's chronological feed (newest first) and return new
 //   Source Posts in feed order, stopping after `stopAfterSeen` already-seen ones in a row
 //   or `scanLimit` new ones.
-// options.mode "post": read Source Post `options.sourceId` open at its permalink. What is read
-//   must link to that post, or it is reported unavailable. The result carries the page's URL,
+// options.mode "post": read Source Post `options.sourceId` open at its permalink, from the
+//   dialog holding it (or its own article). Any other page is reported unavailable. The result carries the page's URL,
 //   so the caller can check it is the post it asked for.
 //
 // options.messageSelector matches the block holding a post's own text (facebook.ts).
@@ -23,6 +23,7 @@ async (options) => {
   const SEE_LESS = /^[…\.\s]*(?:顯示較少|查看較少|收起|See\s*less)[…\.\s]*$/i;
   const SEE_LESS_TAIL = /\s+(?:顯示較少|查看較少|See\s*less)$/i;
   const COMMENT_LABEL = /留言|回覆|comment|reply/i;
+  const POST_PARTS = '[data-ad-rendering-role="profile_name"], [data-ad-rendering-role="like_button"], [data-ad-rendering-role="comment_button"]';
   const MESSAGE = options.messageSelector;
   const UNAVAILABLE = /(?:目前無法查看此內容|這個內容目前無法顯示|此內容目前無法使用|內容無法顯示|This content isn't available|content isn't available right now)/i;
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -148,40 +149,32 @@ async (options) => {
 
   if (options.mode === "post") {
     if (UNAVAILABLE.test(document.body.innerText.slice(0, 5000))) return { available: false, url: location.href };
-    const linkedPost = (a) => postIdFrom(a.getAttribute("href"));
     const insideComment = (el) => {
       const article = el.closest('[role="article"]');
       return Boolean(article) && isComment(article);
     };
     // Whether an element links to the requested post (its timestamp, its comments)
-    const linksToPost = (el) => Array.from(el.querySelectorAll("a[href]")).some((a) => linkedPost(a) === options.sourceId);
-    // Whether an element holds another post: its timestamp links elsewhere
-    const holdsOtherPost = (el) =>
-      Array.from(el.querySelectorAll("a[href]")).some((a) => {
-        const id = linkedPost(a);
-        return id !== null && id !== options.sourceId && !insideComment(a);
-      });
+    const linksToPost = (el) =>
+      Array.from(el.querySelectorAll("a[href]")).some((a) => postIdFrom(a.getAttribute("href")) === options.sourceId);
+    // A post's own parts, which Facebook marks even on a post without text; the notifications
+    // panel and other dialogs have none
+    const hasPostParts = (el) => Array.from(el.querySelectorAll(POST_PARTS)).some((part) => !insideComment(part));
+    // Older markup, without the parts: the post is an article of its own
+    const hasPostArticle = (el) => Array.from(el.querySelectorAll('[role="article"]')).some((article) => !isComment(article));
 
-    // A permalink opens as a dialog over the home feed, beside others such as the
-    // notifications panel. The post's dialog is found by its links, not by a text block: a post
-    // without text has none, and the feed behind it must never be read in its place. A dialog
-    // holds that one post and its comments. The notifications panel can link to the post too,
-    // but it also links to others and has no text block.
+    // A permalink opens as a dialog over the home feed, beside others such as the notifications
+    // panel, which can link to the post too. The post's dialog holds that one post and its
+    // comments, and is told apart by the post's own parts.
     const dialogs = Array.from(document.querySelectorAll('[role="dialog"]')).filter(linksToPost);
-    let card = dialogs.find((dialog) => dialog.querySelector(MESSAGE)) || dialogs.find((dialog) => !holdsOtherPost(dialog)) || null;
+    let card = dialogs.find(hasPostParts) || dialogs.find(hasPostArticle) || null;
     if (!card) {
-      // A full-page permalink can show other posts too. The post is bounded by its own link:
-      // the widest block around it that links to no other post, so that no other post lends
-      // it text or images, whether either has a text block or not.
+      // Without a dialog, only a post that is an article of its own has a known boundary. Any
+      // other page could mix in other posts' text and images, so it is not read: reporting the
+      // post unavailable only delays it, while misreading it could close the wrong one.
       const main = document.querySelector('[role="main"]') || document.body;
-      const anchor = Array.from(main.querySelectorAll("a[href]")).find((a) => linkedPost(a) === options.sourceId && !insideComment(a));
-      if (!anchor) return { available: false, url: location.href };
-      card = anchor;
-      for (let el = anchor.parentElement; el && main.contains(el); el = el.parentElement) {
-        if (holdsOtherPost(el)) break;
-        card = el;
-      }
+      card = Array.from(main.querySelectorAll('[role="article"]')).find((article) => !isComment(article) && linksToPost(article)) || null;
     }
+    if (!card) return { available: false, url: location.href };
     await expand(card);
     const { text, seeMore } = readText(card);
     return { available: true, text, seeMore, images: readImages(card), url: location.href };

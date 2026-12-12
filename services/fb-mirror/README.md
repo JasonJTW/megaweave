@@ -51,10 +51,11 @@ a Source Post is closed only once.
 `candidates.jsonl` (and `candidates.2.jsonl`), one Source Post per line, oldest first:
 
 ```json
-{"sourceId":"1234567890","text":"贈送 兒童繪本一箱\n約20本，八成新\n板橋車站自取","imageCount":3}
+{"sourceId":"1234567890","author":"王小明","text":"贈送 兒童繪本一箱\n約20本，八成新\n板橋車站自取","imageCount":3}
 ```
 
-`text` is the whole post as read, never cut: a closing or "still available" line can come last.
+`author` is the name on the post (or `null`), shown with the Mirrored Post's link; it is not for
+judging. `text` is the whole post as read, never cut: a closing or "still available" line can come last.
 `imageCount` is how many images were saved (at most 5). A post whose text still had an expand
 link ("查看更多", "顯示更多", "See more") after a permalink re-read never becomes a candidate; it
 is listed under `incomplete` in `scrape-report.json`.
@@ -103,7 +104,8 @@ Unknown fields, ids that are not candidates, and missing or duplicate lines are 
 accepted counts later: `refetch` re-reads the ids in `sync-report.json`, and a Source Post skipped
 as `closed`, `not_offer` or `other` is not shown again while its run folder is kept. Titles and
 content are never taken from the agent: `sync` derives them from `text` (the first line as the
-title, the whole text as the content, both truncated).
+title, the whole text as the content, both truncated). The Source Post's link and author are not
+added to the content: the platform keeps them in `post_sources` and shows them on the post.
 
 ## Tests
 

@@ -23,6 +23,8 @@ export interface Post extends LocationData {
   status: "active" | "inactive";
   /** Mirrored Posts only: the Source Post on Facebook (ADR 0015) */
   source_url?: string | null;
+  /** Mirrored Posts only: the Source Post's author, when it was read */
+  source_author?: string | null;
   /** null for personal posts (ADR 0003) */
   org_id?: number | null;
   audience_tier?: "internal" | "members" | "public";

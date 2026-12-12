@@ -1,11 +1,13 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import express from "express";
 import type { RowDataPacket } from "mysql2/promise";
 import mirrorRouter from "./mirror";
 import dbPool from "./utils/db";
 import { errorMiddleware } from "./utils/errorHandler";
 import { closeDatabase, resetDb } from "./testUtils/db/reset";
-import { createUser, type TestUser } from "./testUtils/db/fixtures";
+import { createPost, createUser, type TestUser } from "./testUtils/db/fixtures";
 import { request } from "./testUtils/testApi";
 import { mirrorService, SOURCE_CLOSED_NOTE } from "./services/mirror/mirrorService";
 import { postService } from "./services/postService";
@@ -142,10 +144,17 @@ describe("PUT /posts/:sourceId", () => {
     expect(rows).toHaveLength(0);
   });
 
-  it("exposes the Source Post URL on the Mirrored Post's detail", async () => {
-    const { body: created } = await mirror();
+  it("exposes the Source Post URL and author on the Mirrored Post's detail", async () => {
+    const { body: created } = await mirror(SOURCE_ID, { ...body, sourceAuthor: "  王小明 " });
     const detail = await postService.getPostByPublicId(created.source.postId);
     expect(detail?.source_url).toBe(SOURCE_URL);
+    expect(detail?.source_author).toBe("王小明");
+  });
+
+  it("leaves the author empty when the job did not read one", async () => {
+    const { body: created } = await mirror();
+    const detail = await postService.getPostByPublicId(created.source.postId);
+    expect(detail?.source_author).toBeNull();
   });
 
   it("accepts location fields at the column limits and rejects one character more", async () => {
@@ -317,5 +326,33 @@ describe("POST /image-uploads", () => {
       .set(auth)
       .send({ files: [{ filename: "x.svg", contentType: "image/svg+xml" }] });
     expect(response.status).toBe(400);
+  });
+});
+
+describe("source link cleanup (migration 20261212084047)", () => {
+  const migration = readFileSync(
+    path.resolve(__dirname, "../db/migrations/20261212084047_mirrored_posts_remove_link_line.sql"),
+    "utf8",
+  );
+  const cleanup = migration.slice(migration.indexOf("UPDATE `posts`"), migration.indexOf("-- migrate:down")).trim();
+  const urlOf = (sourceId: string) => `https://www.facebook.com/groups/1596603907320118/posts/${sourceId}/`;
+  const withLink = (text: string, url: string) => `${text}\n\n原文：${url}`;
+
+  it("removes each Mirrored Post's own link line, keeps the Source Closed note, and leaves other posts alone", async () => {
+    const open = await mirror("200001", { ...body, sourceUrl: urlOf("200001"), content: withLink("贈送 書櫃\n板橋自取", urlOf("200001")) });
+    const closed = await mirror("200002", { ...body, sourceUrl: urlOf("200002"), content: withLink("贈送 紙箱", urlOf("200002")) });
+    await request(makeApp()).patch("/api/mirror/posts/200002").set(auth).send({ sourceStatus: "closed" });
+    //* A link to some other Source Post is the author's text, not the footer
+    const otherLink = await mirror("200003", { ...body, sourceUrl: urlOf("200003"), content: withLink("贈送 椅子", urlOf("999999")) });
+    const ordinary = await createPost(bot);
+    await dbPool.execute("UPDATE posts SET content = ? WHERE id = ?", [withLink("自己的貼文", urlOf("200001")), ordinary.id]);
+
+    await dbPool.query(cleanup);
+
+    expect((await postRow(open.body.source.postId)).content).toBe("贈送 書櫃\n板橋自取");
+    expect((await postRow(closed.body.source.postId)).content).toBe(`贈送 紙箱\n\n${SOURCE_CLOSED_NOTE}`);
+    expect((await postRow(otherLink.body.source.postId)).content).toBe(withLink("贈送 椅子", urlOf("999999")));
+    const [rows] = await dbPool.execute<RowDataPacket[]>("SELECT content FROM posts WHERE id = ?", [ordinary.id]);
+    expect(rows[0].content).toBe(withLink("自己的貼文", urlOf("200001")));
   });
 });

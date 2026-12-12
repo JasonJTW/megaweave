@@ -37,6 +37,8 @@ export interface MirroredPostLocation {
 
 export interface MirrorPostInput {
   sourceUrl: string;
+  /** The Source Post author's name, shown with its link */
+  sourceAuthor?: string;
   title: string;
   content: string;
   type: "share" | "wish";
@@ -168,8 +170,8 @@ export const mirrorService = {
         {
           inTransaction: async (connection, postId) => {
             await connection.execute(
-              "INSERT INTO post_sources (post_id, source_platform, source_id, source_url) VALUES (?, ?, ?, ?)",
-              [postId, SOURCE_PLATFORM, sourceId, input.sourceUrl],
+              "INSERT INTO post_sources (post_id, source_platform, source_id, source_url, source_author) VALUES (?, ?, ?, ?, ?)",
+              [postId, SOURCE_PLATFORM, sourceId, input.sourceUrl, input.sourceAuthor ?? null],
             );
           },
         },

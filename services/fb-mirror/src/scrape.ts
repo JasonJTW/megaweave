@@ -29,6 +29,8 @@ export interface ScrapeDeps {
 /** One line of candidates.jsonl: what the agent judges */
 export interface Candidate {
   sourceId: string;
+  /** Shown with the Mirrored Post's link; not for the agent to judge */
+  author: string | null;
   text: string;
   imageCount: number;
 }
@@ -70,10 +72,6 @@ function startBatch(dir: string, round: number): void {
   for (const file of files) rmSync(path.join(dir, file), { force: true });
 }
 
-function toCandidate(sourceId: string, text: string, imageCount: number): Candidate {
-  return { sourceId, text, imageCount };
-}
-
 export async function scrape(
   dataDir: string,
   dir: string,
@@ -113,6 +111,7 @@ export async function scrape(
       if (read.available && !read.seeMore) {
         post.text = read.text;
         post.seeMore = false;
+        post.author ??= read.author;
         if (read.images.length > post.images.length) post.images = read.images;
       } else {
         incomplete.push(post.sourceId);
@@ -126,7 +125,7 @@ export async function scrape(
       const read = await tryReadPost(tab, sourceId);
       if (read.available && !read.seeMore) {
         //* Older than anything in the feed batch: last in newest-first order
-        posts.push({ sourceId, text: read.text, seeMore: false, images: read.images });
+        posts.push({ sourceId, author: read.author, text: read.text, seeMore: false, images: read.images });
         retried.push(sourceId);
       } else {
         incomplete.push(sourceId);
@@ -147,7 +146,7 @@ export async function scrape(
     }
     const { count, errors } = await saveImages(dir, post.sourceId, post.images, downloadImage);
     imageErrors.push(...errors);
-    candidates.push(toCandidate(post.sourceId, post.text, count));
+    candidates.push({ sourceId: post.sourceId, author: post.author, text: post.text, imageCount: count });
   }
   writeJsonl(path.join(dir, runFiles.candidates(1)), candidates);
   appendLedger(dir, [
@@ -191,7 +190,7 @@ export async function refetch(
         }
         const { count, errors } = await saveImages(dir, sourceId, read.images, downloadImage);
         imageErrors.push(...errors);
-        candidates.push(toCandidate(sourceId, read.text, count));
+        candidates.push({ sourceId, author: read.author, text: read.text, imageCount: count });
       }
     } finally {
       await tab.close();

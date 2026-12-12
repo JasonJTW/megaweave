@@ -53,13 +53,14 @@ test("scrape stops at Source Posts already mirrored or skipped, and re-reads tru
   const dir = runDir(dataDir, daysAgo(0));
   const { tab, feedOptions, visited } = fakeTab(
     [
-      { sourceId: "30003", text: "最新 贈送書桌", seeMore: false, images: ["https://scontent/x.jpg"] },
-      { sourceId: "20002", text: "贈送 衣櫃\n八成新…", seeMore: true, images: [] },
+      { sourceId: "30003", author: "王小明", text: "最新 贈送書桌", seeMore: false, images: ["https://scontent/x.jpg"] },
+      //* The feed card showed no author; the permalink does
+      { sourceId: "20002", author: null, text: "贈送 衣櫃\n八成新…", seeMore: true, images: [] },
       { sourceId: "10001", text: "徵求 紙箱…", seeMore: true, images: [] },
       { sourceId: "40004", text: "", seeMore: false, images: [] },
     ],
     {
-      "20002": { available: true, text: "贈送 衣櫃\n八成新，板橋自取", seeMore: false, images: ["https://scontent/y.jpg"] },
+      "20002": { available: true, author: "李小華", text: "贈送 衣櫃\n八成新，板橋自取", seeMore: false, images: ["https://scontent/y.jpg"] },
       "10001": { available: true, text: "徵求 紙箱…", seeMore: true, images: [] },
     },
   );
@@ -77,8 +78,8 @@ test("scrape stops at Source Posts already mirrored or skipped, and re-reads tru
   assert.deepEqual(result.empty, ["40004"]);
   //* Oldest first, with the permalink's full text and images
   assert.deepEqual(readJsonl(path.join(dir, runFiles.candidates(1))), [
-    { sourceId: "20002", text: "贈送 衣櫃\n八成新，板橋自取", imageCount: 1 },
-    { sourceId: "30003", text: "最新 贈送書桌", imageCount: 1 },
+    { sourceId: "20002", author: "李小華", text: "贈送 衣櫃\n八成新，板橋自取", imageCount: 1 },
+    { sourceId: "30003", author: "王小明", text: "最新 贈送書桌", imageCount: 1 },
   ]);
   assert.deepEqual(readdirSync(path.join(dir, runFiles.images, "30003")), ["1.jpg"]);
   assert.deepEqual(readJson(path.join(dir, runFiles.categories)), [{ id: 4, name_en: "Others", description: null }]);
@@ -89,7 +90,7 @@ test("refetch re-reads only the Source Posts sync accepted as refetch", async ()
   //* 66666 was written by the agent but rejected by sync, so it is not in the report
   writeJson(path.join(dir, runFiles.syncReport(1)), { refetch: ["55555", "77777"] });
   const { tab, visited } = fakeTab([], {
-    "55555": { available: true, text: "贈送 沙發\n三人座，完整內容", seeMore: false, images: [] },
+    "55555": { available: true, author: "陳大文", text: "贈送 沙發\n三人座，完整內容", seeMore: false, images: [] },
     "77777": { available: false },
   });
 
@@ -97,7 +98,7 @@ test("refetch re-reads only the Source Posts sync accepted as refetch", async ()
   assert.deepEqual(visited, ["55555", "77777"]);
   assert.deepEqual(result.incomplete, ["77777"]);
   assert.deepEqual(readJsonl(path.join(dir, runFiles.candidates(2))), [
-    { sourceId: "55555", text: "贈送 沙發\n三人座，完整內容", imageCount: 0 },
+    { sourceId: "55555", author: "陳大文", text: "贈送 沙發\n三人座，完整內容", imageCount: 0 },
   ]);
 });
 
@@ -112,8 +113,8 @@ test("scrape re-reads earlier unresolved Source Posts that the feed stop leaves 
   //* Read yesterday, never resolved (a failed sync, a missing judgement, a mirror since)
   appendLedger(runDir(dataDir, daysAgo(1)), ["50005", "60006", "70007"].map((sourceId) => ({ sourceId, event: "read" as const })));
   const dir = runDir(dataDir, daysAgo(0));
-  const { tab, visited } = fakeTab([{ sourceId: "30003", text: "最新 贈送書桌", seeMore: false, images: [] }], {
-    "50005": { available: true, text: "贈送 舊沙發\n板橋", seeMore: false, images: [] },
+  const { tab, visited } = fakeTab([{ sourceId: "30003", author: "王小明", text: "最新 贈送書桌", seeMore: false, images: [] }], {
+    "50005": { available: true, author: "林小美", text: "贈送 舊沙發\n板橋", seeMore: false, images: [] },
     "60006": { available: true, text: "贈送 舊椅子…", seeMore: true, images: [] },
   });
 
@@ -123,8 +124,8 @@ test("scrape re-reads earlier unresolved Source Posts that the feed stop leaves 
   assert.deepEqual(result.retried, ["50005"]);
   assert.deepEqual(result.incomplete, ["60006"]);
   assert.deepEqual(readJsonl(path.join(dir, runFiles.candidates(1))), [
-    { sourceId: "50005", text: "贈送 舊沙發\n板橋", imageCount: 0 },
-    { sourceId: "30003", text: "最新 贈送書桌", imageCount: 0 },
+    { sourceId: "50005", author: "林小美", text: "贈送 舊沙發\n板橋", imageCount: 0 },
+    { sourceId: "30003", author: "王小明", text: "最新 贈送書桌", imageCount: 0 },
   ]);
 });
 

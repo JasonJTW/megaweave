@@ -173,3 +173,14 @@ ${card("917", "<div>贈送 書櫃 還有</div>", ["x.jpg"])}
   )}</div>`;
   assert.deepEqual(await run(linkInComment, post("919")), { available: false, url: "about:blank" });
 });
+
+test("a member mentioned in a post's text is never taken for its author", async (t) => {
+  if (!browser) return t.skip("no local Chrome");
+  const mention = `<a href="/groups/1596603907320118/user/200002/">被標記的人</a>`;
+  //* Older markup: the author is a heading link that is not a member link
+  const older = `<div role="main">${card("920", `<div>謝謝 ${mention} 幫忙</div>`)}</div>`;
+  assert.equal(((await run(older, post("920"))) as { author: string }).author, "作者");
+  //* Current markup: the member link outside the text is the author
+  const current = `<div role="dialog">${currentCard("921", `<div>謝謝 ${mention} 幫忙</div>`)}</div>`;
+  assert.equal(((await run(current, post("921"))) as { author: string }).author, "作者");
+});

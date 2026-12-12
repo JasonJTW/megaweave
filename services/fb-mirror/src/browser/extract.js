@@ -105,11 +105,12 @@ async (options) => {
   }
 
   // The author's name: in a group post, the first link to a group member's page outside the
-  // comments (the post's heading names the group itself); in older markup, a heading's link
+  // text and comments (the post's heading names the group itself); in older markup, a heading's link
   // that is not the group's.
   function readAuthor(card) {
     const nameOf = (a) => (a.innerText || a.textContent || "").replace(/\s+/g, " ").trim();
-    const links = Array.from(card.querySelectorAll("a[href]")).filter((a) => !insideComment(a) && nameOf(a));
+    // Links in the post's text or comments are mentions of other people, never the author
+    const links = Array.from(card.querySelectorAll("a[href]")).filter((a) => !a.closest(MESSAGE) && !insideComment(a) && nameOf(a));
     const member = links.find((a) => /\/groups\/[^/?#]+\/user\/\d+/.test(a.getAttribute("href")));
     const heading = links.find((a) => a.closest("h2, h3, h4") && !/\/groups\/[^/?#]+\/?(?:[?#]|$)/.test(a.getAttribute("href")));
     const author = member || heading;

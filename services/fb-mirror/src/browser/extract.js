@@ -148,36 +148,40 @@ async (options) => {
 
   if (options.mode === "post") {
     if (UNAVAILABLE.test(document.body.innerText.slice(0, 5000))) return { available: false, url: location.href };
+    const linkedPost = (a) => postIdFrom(a.getAttribute("href"));
+    const insideComment = (el) => {
+      const article = el.closest('[role="article"]');
+      return Boolean(article) && isComment(article);
+    };
     // Whether an element links to the requested post (its timestamp, its comments)
-    const linksToPost = (el) =>
-      Array.from(el.querySelectorAll("a[href]")).some((a) => postIdFrom(a.getAttribute("href")) === options.sourceId);
+    const linksToPost = (el) => Array.from(el.querySelectorAll("a[href]")).some((a) => linkedPost(a) === options.sourceId);
+    // Whether an element holds another post: its timestamp links elsewhere
+    const holdsOtherPost = (el) =>
+      Array.from(el.querySelectorAll("a[href]")).some((a) => {
+        const id = linkedPost(a);
+        return id !== null && id !== options.sourceId && !insideComment(a);
+      });
+
     // A permalink opens as a dialog over the home feed, beside others such as the
-    // notifications panel. The post's dialog is found by its links, not its text block: a post
-    // without text has none, and the feed behind it must never be read in its place.
-    const dialogs = Array.from(document.querySelectorAll('[role="dialog"]'));
-    const dialog = dialogs.find(linksToPost) || null;
-    const root = dialog || document.querySelector('[role="main"]') || document.body;
-    const message = root.querySelector(MESSAGE);
-    // The post's article when it is one. Otherwise the widest block around its text that holds
-    // no other post's text, comments excluded later: on a full-page permalink, posts from the
-    // rest of the page must not lend it their images.
-    let card = null;
-    for (let el = message; el && el !== root; el = el.parentElement) {
-      if (el.getAttribute("role") === "article" && !isComment(el)) card = el;
-    }
-    if (!card && message) {
-      card = message;
-      for (let el = message.parentElement; el && root.contains(el); el = el.parentElement) {
-        // A post can carry two of the markers, one inside the other: only a separate one counts
-        const other = Array.from(el.querySelectorAll(MESSAGE)).some((m) => !message.contains(m) && !m.contains(message));
-        if (other) break;
+    // notifications panel. The post's dialog is found by its links, not by a text block: a post
+    // without text has none, and the feed behind it must never be read in its place. A dialog
+    // holds that one post and its comments. The notifications panel can link to the post too,
+    // but it also links to others and has no text block.
+    const dialogs = Array.from(document.querySelectorAll('[role="dialog"]')).filter(linksToPost);
+    let card = dialogs.find((dialog) => dialog.querySelector(MESSAGE)) || dialogs.find((dialog) => !holdsOtherPost(dialog)) || null;
+    if (!card) {
+      // A full-page permalink can show other posts too. The post is bounded by its own link:
+      // the widest block around it that links to no other post, so that no other post lends
+      // it text or images, whether either has a text block or not.
+      const main = document.querySelector('[role="main"]') || document.body;
+      const anchor = Array.from(main.querySelectorAll("a[href]")).find((a) => linkedPost(a) === options.sourceId && !insideComment(a));
+      if (!anchor) return { available: false, url: location.href };
+      card = anchor;
+      for (let el = anchor.parentElement; el && main.contains(el); el = el.parentElement) {
+        if (holdsOtherPost(el)) break;
         card = el;
       }
     }
-    // A post without text, such as one with only images, is its whole dialog
-    if (!card && dialog) card = dialog;
-    if (!card) card = Array.from(root.querySelectorAll('[role="article"]')).find((el) => !isComment(el));
-    if (!card || !linksToPost(card)) return { available: false, url: location.href };
     await expand(card);
     const { text, seeMore } = readText(card);
     return { available: true, text, seeMore, images: readImages(card), url: location.href };

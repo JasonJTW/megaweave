@@ -142,7 +142,7 @@ test("a full-page permalink takes no images from other posts on the page", async
 test("a permalink to a post without text never reads the feed behind its dialog", async (t) => {
   if (!browser) return t.skip("no local Chrome");
   const page = `<div role="main">${currentCard("907", "<div>背景動態的貼文</div>", ["bg.jpg"])}</div>
-<div role="dialog" aria-label="通知"><div dir="auto">你已核可一次登入。</div></div>
+<div role="dialog" aria-label="通知"><a href="https://www.facebook.com/groups/1596603907320118/posts/906/?comment_id=1">有人回應了貼文</a><a href="https://www.facebook.com/groups/1596603907320118/posts/912/">別的通知</a></div>
 <div role="dialog">${currentCard("906", null, ["t.jpg"])}</div>`;
   assert.deepEqual(await run(page, post("906")), {
     available: true,
@@ -154,4 +154,32 @@ test("a permalink to a post without text never reads the feed behind its dialog"
   //* Without its dialog, nothing on the page links to the post: it is not read at all
   const feedOnly = `<div role="main">${currentCard("907", "<div>背景動態的貼文</div>", ["bg.jpg"])}</div>`;
   assert.deepEqual(await run(feedOnly, post("906")), { available: false, url: "about:blank" });
+});
+
+test("on a full-page permalink, neighbouring posts lend nothing, with or without text", async (t) => {
+  if (!browser) return t.skip("no local Chrome");
+  //* A textless post beside the requested one: its images stay out
+  const besideTextless = `<div role="main">
+<div>${currentCard("908", "<div>贈送 書櫃</div>", ["u.jpg"])}</div>
+<div>${currentCard("909", null, ["neighbour.jpg"])}</div>
+</div>`;
+  assert.deepEqual(await run(besideTextless, post("908")), {
+    available: true,
+    text: "贈送 書櫃",
+    seeMore: false,
+    images: ["https://scontent.xx.fbcdn.net/u.jpg"],
+    url: "about:blank",
+  });
+  //* The requested post is textless: the neighbour's text is never taken as its own
+  const textlessTarget = `<div role="main">
+<div>${currentCard("910", null, ["v.jpg"])}</div>
+<div>${currentCard("911", "<div>【已結案】別的貼文</div>", ["neighbour.jpg"])}</div>
+</div>`;
+  assert.deepEqual(await run(textlessTarget, post("910")), {
+    available: true,
+    text: "路過看到 自行判斷",
+    seeMore: false,
+    images: ["https://scontent.xx.fbcdn.net/v.jpg"],
+    url: "about:blank",
+  });
 });

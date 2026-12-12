@@ -33,6 +33,7 @@ import PostFormModal, {
 import PostOwnerSidebar from "@/app/components/PostOwnerSidebar";
 import PostShareModal from "@/app/components/PostShareModal";
 import { isIndexablePost } from "@/lib/seo";
+import { postSource } from "@/lib/postSource";
 import LalamoveQuotation from "@/app/components/Lalamove/LalamoveQuotation";
 import { useNavbar } from "@/app/contexts/NavBarContext";
 import { useUser } from "@/app/contexts/UserContext";
@@ -51,34 +52,6 @@ interface OwnerProfile {
 type PostDetailProps = {
   postId: string;
 };
-
-/** 解析 seeded 貼文 footer，拆出主文與來源資訊 */
-function parsePostContent(content: string): {
-  body: string;
-  author?: string;
-  originalUrl?: string;
-  hasDisclaimer: boolean;
-} {
-  const SEPARATOR = "\n\n---\n";
-  const sepIndex = content.indexOf(SEPARATOR);
-  if (sepIndex === -1) {
-    return { body: content, hasDisclaimer: false };
-  }
-
-  const body = content.slice(0, sepIndex);
-  const footer = content.slice(sepIndex + SEPARATOR.length);
-
-  const authorMatch = footer.match(/^Author:\s*(.+)$/m);
-  const urlMatch = footer.match(/^Original Post:\s*(https?:\/\/\S+)$/m);
-  const hasDisclaimer = footer.includes("reposted from Facebook");
-
-  return {
-    body,
-    author: authorMatch?.[1]?.trim(),
-    originalUrl: urlMatch?.[1]?.trim(),
-    hasDisclaimer,
-  };
-}
 
 const PostDetail: React.FC<PostDetailProps> = ({ postId }) => {
   const router = useRouter();
@@ -555,8 +528,8 @@ const PostDetail: React.FC<PostDetailProps> = ({ postId }) => {
               </div>
               {/* 內容 */}
               {(() => {
-                const { body, author, originalUrl, hasDisclaimer } =
-                  parsePostContent(post.content);
+                const source = postSource(post);
+                const { body, author, originalUrl, hasDisclaimer } = source;
                 return (
                   <>
                     <div className="prose prose-gray mb-4 max-w-none">

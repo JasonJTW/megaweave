@@ -48,7 +48,8 @@ async function run(html: string, options: unknown) {
 //* Current markup: the post is no article; its comments are labelled articles beside its text
 const currentCard = (id: string, body: string | null, images: string[] = []) => `
 <div>
-  <span data-ad-rendering-role="profile_name"><a href="/u/2">作者</a></span>
+  <h3><span data-ad-rendering-role="profile_name"><a href="/groups/1596603907320118/?__cft__[0]=x">大量交織 Megaweaving</a></span></h3>
+  <a href="/groups/1596603907320118/user/100001/?__cft__[0]=x">作者</a>
   <a href="https://www.facebook.com/groups/1596603907320118/posts/${id}/">2天</a>
   ${body === null ? `<div dir="auto">路過看到 自行判斷</div>` : `<div data-ad-rendering-role="story_message">${body}</div>`}
   ${images.map((src) => `<img src="https://scontent.xx.fbcdn.net/${src}">`).join("")}
@@ -66,12 +67,13 @@ test("the feed is read down to a run of seen Source Posts, expanding truncated t
     posts: [
       {
         sourceId: "111",
+        author: "作者",
         text: "贈送 繪本一箱\n八成新，二十本\n板橋自取",
         seeMore: false,
         images: ["https://scontent.xx.fbcdn.net/a.jpg", "https://scontent.xx.fbcdn.net/b.jpg"],
       },
-      { sourceId: "222", text: "徵求 嬰兒推車\n台北", seeMore: false, images: [] },
-      { sourceId: "333", text: "送紙箱 十個\n還有很多…", seeMore: true, images: [] },
+      { sourceId: "222", author: "作者", text: "徵求 嬰兒推車\n台北", seeMore: false, images: [] },
+      { sourceId: "333", author: "作者", text: "送紙箱 十個\n還有很多…", seeMore: true, images: [] },
     ],
   });
 });
@@ -87,6 +89,7 @@ test("a permalink page is read, or reported unavailable or signed out", async (t
   if (!browser) return t.skip("no local Chrome");
   assert.deepEqual(await run(`<div role="main">${card("777", "<div>【已結案】贈送 書櫃</div><div>謝謝大家</div>", ["c.jpg"])}</div>`, post("777")), {
     available: true,
+    author: "作者",
     text: "【已結案】贈送 書櫃\n謝謝大家",
     seeMore: false,
     images: ["https://scontent.xx.fbcdn.net/c.jpg"],
@@ -104,9 +107,9 @@ ${currentCard("902", null)}
 </div>`;
   const result = (await run(feed, { ...feedOptions, seenIds: [] })) as { posts: unknown[] };
   assert.deepEqual(result.posts, [
-    { sourceId: "901", text: "贈送 球池\n大桶 四個", seeMore: false, images: ["https://scontent.xx.fbcdn.net/p.jpg"] },
+    { sourceId: "901", author: "作者", text: "贈送 球池\n大桶 四個", seeMore: false, images: ["https://scontent.xx.fbcdn.net/p.jpg"] },
     //* Without a message block every text block is read, still without the comment
-    { sourceId: "902", text: "路過看到 自行判斷", seeMore: false, images: [] },
+    { sourceId: "902", author: "作者", text: "路過看到 自行判斷", seeMore: false, images: [] },
   ]);
 });
 
@@ -117,6 +120,7 @@ test("a permalink is read from its own dialog, not the notifications panel, with
 <div role="dialog">${currentCard("903", `<div>【贈物】設計系畢業</div><div>美沃奇工具包 <a href="https://www.facebook.com/groups/1596603907320118/posts/913/">上一篇</a></div>`, ["q.jpg", "r.jpg"])}</div>`;
   assert.deepEqual(await run(page, post("903")), {
     available: true,
+    author: "作者",
     text: "【贈物】設計系畢業\n美沃奇工具包 上一篇",
     seeMore: false,
     images: ["https://scontent.xx.fbcdn.net/q.jpg", "https://scontent.xx.fbcdn.net/r.jpg"],
@@ -132,6 +136,7 @@ test("a permalink to a post without text never reads the feed behind its dialog"
 <div role="dialog">${currentCard("906", null, ["t.jpg"])}</div>`;
   assert.deepEqual(await run(page, post("906")), {
     available: true,
+    author: "作者",
     text: "路過看到 自行判斷",
     seeMore: false,
     images: ["https://scontent.xx.fbcdn.net/t.jpg"],

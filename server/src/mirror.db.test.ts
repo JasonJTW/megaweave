@@ -142,10 +142,17 @@ describe("PUT /posts/:sourceId", () => {
     expect(rows).toHaveLength(0);
   });
 
-  it("exposes the Source Post URL on the Mirrored Post's detail", async () => {
-    const { body: created } = await mirror();
+  it("exposes the Source Post URL and author on the Mirrored Post's detail", async () => {
+    const { body: created } = await mirror(SOURCE_ID, { ...body, sourceAuthor: "  王小明 " });
     const detail = await postService.getPostByPublicId(created.source.postId);
     expect(detail?.source_url).toBe(SOURCE_URL);
+    expect(detail?.source_author).toBe("王小明");
+  });
+
+  it("leaves the author empty when the job did not read one", async () => {
+    const { body: created } = await mirror();
+    const detail = await postService.getPostByPublicId(created.source.postId);
+    expect(detail?.source_author).toBeNull();
   });
 
   it("accepts location fields at the column limits and rejects one character more", async () => {

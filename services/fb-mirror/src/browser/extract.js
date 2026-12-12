@@ -46,6 +46,11 @@ async (options) => {
     return COMMENT_LABEL.test(el.getAttribute("aria-label") || "") || Boolean(el.parentElement && el.parentElement.closest('[role="article"]'));
   }
 
+  function insideComment(el) {
+    const article = el.closest('[role="article"]');
+    return Boolean(article) && isComment(article);
+  }
+
   function withoutComments(card) {
     const clone = card.cloneNode(true);
     // Decided before removing any: removal changes what is nested in what
@@ -99,6 +104,18 @@ async (options) => {
     return { text: lines.join("\n"), seeMore };
   }
 
+  // The author's name: in a group post, the first link to a group member's page outside the
+  // comments (the post's heading names the group itself); in older markup, a heading's link
+  // that is not the group's.
+  function readAuthor(card) {
+    const nameOf = (a) => (a.innerText || a.textContent || "").replace(/\s+/g, " ").trim();
+    const links = Array.from(card.querySelectorAll("a[href]")).filter((a) => !insideComment(a) && nameOf(a));
+    const member = links.find((a) => /\/groups\/[^/?#]+\/user\/\d+/.test(a.getAttribute("href")));
+    const heading = links.find((a) => a.closest("h2, h3, h4") && !/\/groups\/[^/?#]+\/?(?:[?#]|$)/.test(a.getAttribute("href")));
+    const author = member || heading;
+    return author ? nameOf(author).slice(0, 200) : null;
+  }
+
   function readImages(card) {
     const urls = Array.from(card.querySelectorAll("img"))
       .filter((img) => {
@@ -149,10 +166,6 @@ async (options) => {
 
   if (options.mode === "post") {
     if (UNAVAILABLE.test(document.body.innerText.slice(0, 5000))) return { available: false, url: location.href };
-    const insideComment = (el) => {
-      const article = el.closest('[role="article"]');
-      return Boolean(article) && isComment(article);
-    };
     // Whether an element links to the requested post (its timestamp, its comments)
     const linksToPost = (el) =>
       Array.from(el.querySelectorAll("a[href]")).some((a) => postIdFrom(a.getAttribute("href")) === options.sourceId);
@@ -177,7 +190,7 @@ async (options) => {
     if (!card) return { available: false, url: location.href };
     await expand(card);
     const { text, seeMore } = readText(card);
-    return { available: true, text, seeMore, images: readImages(card), url: location.href };
+    return { available: true, author: readAuthor(card), text, seeMore, images: readImages(card), url: location.href };
   }
 
   // ── mode "feed" ──
@@ -205,7 +218,13 @@ async (options) => {
       const previous = posts.get(sourceId);
       // A card scanned again after expanding keeps its longest text and most images
       if (!previous || text.length > previous.text.length || (previous.seeMore && !seeMore)) {
-        posts.set(sourceId, { sourceId, text, seeMore, images: previous && previous.images.length > images.length ? previous.images : images });
+        posts.set(sourceId, {
+          sourceId,
+          author: readAuthor(card) || (previous && previous.author) || null,
+          text,
+          seeMore,
+          images: previous && previous.images.length > images.length ? previous.images : images,
+        });
       } else if (images.length > previous.images.length) {
         previous.images = images;
       }

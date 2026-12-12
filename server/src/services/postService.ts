@@ -37,7 +37,8 @@ export const POST_COLUMNS_SQL = `
   p.title, p.content, p.location_id, p.type, p.status, p.tags,
   p.category_id, p.condition_level, p.expires_at, p.view_count, p.likes_count,
   p.created_at, p.updated_at, p.comment_count, p.hot_score,
-  (SELECT ps.source_url FROM post_sources ps WHERE ps.post_id = p.id) AS source_url
+  (SELECT ps.source_url FROM post_sources ps WHERE ps.post_id = p.id) AS source_url,
+  (SELECT ps.source_author FROM post_sources ps WHERE ps.post_id = p.id) AS source_author
 `;
 
 export interface CreatePostInput {

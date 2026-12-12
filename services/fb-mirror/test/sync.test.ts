@@ -17,7 +17,7 @@ function setUp(judgements: unknown[], { mirrored = [] as string[], putStatus = 2
     { id: 5, name_en: "Books", description: null },
   ]);
   writeJsonl(path.join(dir, runFiles.candidates(1)), [
-    { sourceId: "11111", text: "贈送 繪本十本\n板橋自取", imageCount: 2 },
+    { sourceId: "11111", author: "王小明", text: "贈送 繪本十本\n板橋自取", imageCount: 2 },
     { sourceId: "22222", text: "已送出 紙箱\n謝謝", imageCount: 0 },
     { sourceId: "33333", text: "徵求 嬰兒推車\n詳細內容在留言…", imageCount: 0 },
   ]);
@@ -82,8 +82,9 @@ test("sync uploads images and creates the approved Mirrored Post", async () => {
   const put = calls.find((c) => c.method === "PUT" && c.url === `${BASE}/api/mirror/posts/11111`)!;
   assert.deepEqual(put.body, {
     sourceUrl: "https://www.facebook.com/groups/1596603907320118/posts/11111/",
+    sourceAuthor: "王小明",
     title: "贈送 繪本十本",
-    content: "贈送 繪本十本\n板橋自取\n\n原文：https://www.facebook.com/groups/1596603907320118/posts/11111/",
+    content: "贈送 繪本十本\n板橋自取",
     type: "share",
     categoryId: 5,
     conditionLevel: 2,

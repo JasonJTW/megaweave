@@ -24,6 +24,8 @@ export interface MirroredPostLocation {
 
 export interface MirrorPostBody {
   sourceUrl: string;
+  /** The Source Post author's name, at most 100 characters */
+  sourceAuthor?: string;
   title: string;
   content: string;
   type: "share" | "wish";

@@ -36,6 +36,11 @@ pre-commit:
     test-scripts:
       glob: "scripts/**"
       run: node --test scripts/*.test.mjs
+    # services/fb-mirror is its own package, with its own node_modules and node --test suite
+    test-fb-mirror:
+      root: "services/fb-mirror/"
+      glob: "*.{ts,js,json}"
+      run: (test -d node_modules || npm ci --silent) && npm test && npm run type-check
     test-contribute-scripts:
       glob: ".agents/skills/contribute/scripts/**"
       run: node --test .agents/skills/contribute/scripts/*.test.mjs

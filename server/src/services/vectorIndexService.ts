@@ -90,16 +90,82 @@ export function getNumDocsFromFtInfo(rawInfo: unknown): number {
   return 0;
 }
 
+export interface StoredPostVector extends RowDataPacket {
+  id: number;
+  type: string | null;
+  org_id: number | null;
+  audience_tier: AudienceTier;
+  embedding: unknown;
+}
+
+function postVectorFields(row: StoredPostVector) {
+  let vector: unknown = row.embedding;
+  if (typeof vector === "string") {
+    try {
+      vector = JSON.parse(vector);
+    } catch {
+      return null;
+    }
+  }
+  if (!Array.isArray(vector) || vector.length === 0) return null;
+
+  const buffer = Buffer.alloc(vector.length * 4);
+  for (let idx = 0; idx < vector.length; idx++) {
+    buffer.writeFloatLE(vector[idx], idx * 4);
+  }
+  return {
+    v: buffer,
+    post_id: row.id,
+    status: row.type || "active",
+    scope: vectorScopeOf({
+      orgId: row.org_id === null ? null : Number(row.org_id),
+      audienceTier: row.audience_tier,
+    }),
+  };
+}
+
+/** Write the stored embedding and its search metadata; malformed embeddings are skipped. */
+export async function writePostVector(
+  redis: Pick<AppRedisClient, "hSet">,
+  row: StoredPostVector,
+): Promise<boolean> {
+  const fields = postVectorFields(row);
+  if (!fields) return false;
+  await redis.hSet(`post:${row.id}`, fields);
+  return true;
+}
+
+const RESTORE_POST_VECTOR = `
+if redis.call('EXISTS', KEYS[1]) == 1 then return 0 end
+redis.call('HSET', KEYS[1], unpack(ARGV))
+return 1
+`;
+
+/** Restore a missing hash atomically, preserving any newer embedding writer's hash. */
+export async function restorePostVector(
+  redis: Pick<AppRedisClient, "sendCommand">,
+  row: StoredPostVector,
+): Promise<boolean> {
+  const fields = postVectorFields(row);
+  if (!fields) return false;
+  const args = Object.entries(fields).flatMap(([key, value]) => [
+    key, Buffer.isBuffer(value) ? value : String(value),
+  ]);
+  return Number(await redis.sendCommand([
+    "EVAL", RESTORE_POST_VECTOR, "1", `post:${row.id}`, ...args,
+  ])) === 1;
+}
+
 /**
  * 從 MySQL posts 資料表批次讀取既有的向量 (Float32 array) 並同步灌入 Redis 向量實例
  * 適用於冷啟動、開機自檢或運維手動同步
  */
 export async function syncVectorsFromMySQL(): Promise<number> {
   const redis = getVectorRedisClient();
-  let rows: RowDataPacket[] = [];
+  let rows: StoredPostVector[] = [];
 
   try {
-    const [dbRows] = await dbPool.query<RowDataPacket[]>(
+    const [dbRows] = await dbPool.query<StoredPostVector[]>(
       `SELECT id, type, org_id, audience_tier, embedding
        FROM posts 
        WHERE embedding IS NOT NULL 
@@ -129,36 +195,7 @@ export async function syncVectorsFromMySQL(): Promise<number> {
     await Promise.all(
       chunk.map(async (row) => {
         try {
-          let vector: number[] | null = null;
-          if (typeof row.embedding === "string") {
-            try {
-              vector = JSON.parse(row.embedding);
-            } catch {
-              vector = null;
-            }
-          } else if (Array.isArray(row.embedding)) {
-            vector = row.embedding;
-          }
-
-          if (!vector || !Array.isArray(vector) || vector.length === 0) {
-            return;
-          }
-
-          const buffer = Buffer.alloc(vector.length * 4);
-          for (let idx = 0; idx < vector.length; idx++) {
-            buffer.writeFloatLE(vector[idx], idx * 4);
-          }
-
-          await redis.hSet(`post:${row.id}`, {
-            v: buffer,
-            post_id: row.id,
-            status: row.type || "active",
-            scope: vectorScopeOf({
-              orgId: row.org_id === null ? null : Number(row.org_id),
-              audienceTier: row.audience_tier as AudienceTier,
-            }),
-          });
-          synced++;
+          if (await writePostVector(redis, row)) synced++;
         } catch (itemErr) {
           console.warn(`⚠️ Failed to sync vector for post #${row.id}:`, itemErr);
         }

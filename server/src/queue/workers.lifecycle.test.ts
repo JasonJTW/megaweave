@@ -1,7 +1,11 @@
 import { startWorkers, stopWorkers, getActiveWorkers } from "./workers";
+import { Worker } from "bullmq";
+import { initPostReconcileCron } from "./queues";
+import { processPostReconciliation } from "./jobs/postReconcile";
 import { reportFailure } from "../utils/failureReporter";
 
 jest.mock("../utils/failureReporter");
+jest.mock("./jobs/postReconcile");
 
 jest.mock("bullmq", () => {
   const original = jest.requireActual("bullmq");
@@ -19,6 +23,7 @@ jest.mock("bullmq", () => {
 
 jest.mock("./queues", () => ({
   initUserVectorFlushCron: jest.fn().mockResolvedValue(undefined),
+  initPostReconcileCron: jest.fn().mockResolvedValue(undefined),
   initDeliveryReconcileCron: jest.fn().mockResolvedValue(undefined),
   initOrgAutoReleaseCron: jest.fn().mockResolvedValue(undefined),
   initOrgPendingPublicCron: jest.fn().mockResolvedValue(undefined),
@@ -40,13 +45,15 @@ describe("Worker Lifecycle & Graceful Shutdown (Slice 2)", () => {
     jest.restoreAllMocks();
   });
 
-  it("should start all 9 workers and track them in getActiveWorkers", async () => {
+  it("should start all 12 workers and track them in getActiveWorkers", async () => {
     await startWorkers();
     const workers = getActiveWorkers() as unknown as MockBullMQWorker[];
 
-    expect(workers.length).toBe(11);
+    expect(workers.length).toBe(12);
     const workerNames = workers.map((w) => w.name);
     expect(workerNames).toContain("post-image");
+    expect(workerNames).toContain("post-reconcile");
+    expect(initPostReconcileCron).toHaveBeenCalledTimes(1);
     expect(workerNames).toContain("email");
     expect(workerNames).toContain("post-embedding");
     expect(workerNames).toContain("user-vector");
@@ -59,10 +66,21 @@ describe("Worker Lifecycle & Graceful Shutdown (Slice 2)", () => {
     expect(workerNames).toContain("org-pending-public");
   });
 
+  it("runs post reconciliation through a worker with concurrency one", async () => {
+    await startWorkers();
+    const calls = jest.mocked(Worker).mock.calls;
+    const [, processor, options] = calls.find(([queue]) => queue === "post-reconcile")!;
+    expect(options).toEqual(expect.objectContaining({ concurrency: 1 }));
+    const process = processor as (job: { name: string }) => Promise<unknown>;
+    jest.mocked(processPostReconciliation).mockResolvedValue({ embeddingsRequeued: 2, vectorsRestored: 3 });
+    await expect(process({ name: "reconcile-posts" })).resolves.toEqual({ embeddingsRequeued: 2, vectorsRestored: 3 });
+    expect(processPostReconciliation).toHaveBeenCalledWith();
+  });
+
   it("should gracefully close all workers on stopWorkers() and empty active workers", async () => {
     await startWorkers();
     const workers = getActiveWorkers() as unknown as MockBullMQWorker[];
-    expect(workers.length).toBe(11);
+    expect(workers.length).toBe(12);
 
     const closeMocks = workers.map((w) => w.close);
 
@@ -82,7 +100,7 @@ describe("Worker Lifecycle & Graceful Shutdown (Slice 2)", () => {
 
   it.each([
     "post-image", "email", "post-embedding", "user-vector", "hot-score",
-    "user-vector-flush", "delivery-reconcile", "delivery-refund",
+    "user-vector-flush", "delivery-reconcile", "delivery-refund", "post-reconcile",
     "delivery-dispatch-check", "org-auto-release", "org-pending-public",
   ])("reports exhausted jobs from %s, but keeps intermediate failures local", async (queue) => {
     jest.spyOn(console, "error").mockImplementation(() => {});

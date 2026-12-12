@@ -1,25 +1,10 @@
 "use client";
 import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
-import WeavingIcon from "./icons/WeavingIcon";
-import ReuseIcon from "./icons/ReuseIcon";
-import ElfIcon from "./icons/ElfIcon";
-import CommonShareIcon from "./icons/CommonShareIcon";
-// import DragonBoatFestivalIcon1 from "./icons/DragonBoatFestivalIcon1";
-// import DragonBoatFestivalIcon2 from "./icons/DragonBoatFestivalIcon2";
-// import DragonBoatFestivalIcon3 from "./icons/DragonBoatFestivalIcon3";
-// import DragonBoatFestivalIcon4 from "./icons/DragonBoatFestivalIcon4";
-// import ChristmasStarIcon from "./icons/ChineseNewYearIcon2";
-// import ChristmasSock from "./icons/ChineseNewYearIcon1";
-// import ChristmasTreeIcon from "./icons/ChineseNewYearIcon3";
-// import ChristmasSnowmanIcon from "./icons/ChineseNewYearIcon4";
+import { activeHolidayTheme } from "./holiday/holidayThemes";
+
 export default function IconGrid() {
-  const icons = [
-    { id: "reuse", Icon: ReuseIcon },
-    { id: "elf", Icon: ElfIcon },
-    { id: "weaving", Icon: WeavingIcon },
-    { id: "common", Icon: CommonShareIcon },
-  ];
+  const icons = activeHolidayTheme.gridIcons;
 
   const [positions, setPositions] = useState([0, 1, 2, 3]);
   const [rotation, setRotation] = useState(0); // 🌀 累積旋轉角度
@@ -31,13 +16,6 @@ export default function IconGrid() {
     }, 2000);
     return () => clearInterval(interval);
   }, []);
-
-  const colorMap = [
-    "#FABE50", // 黃
-    "#C05421", // 紅
-    "#3B6232", // 綠
-    "#58A89B", // 藍
-  ];
 
   return (
     <div
@@ -56,8 +34,7 @@ export default function IconGrid() {
           className="grid w-full grid-cols-2 grid-rows-2 gap-0"
         >
           {positions.map((iconIndex) => {
-            const { id, Icon } = icons[iconIndex];
-            const color = colorMap[iconIndex];
+            const { id, Icon, color } = icons[iconIndex];
 
             return (
               <motion.div

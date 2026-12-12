@@ -39,9 +39,11 @@ Work test-first, following `AGENTS.md` and `<clone>/.agents/skills/tdd/SKILL.md`
   Co-Authored-By: <your harness's attribution line, if it has one>
   ```
 
-On `resume` with a PR: fix each failed check and each blocking review finding (the review bots' comments in `A show <pr>`), and resolve conflicts with `origin/main` (keep both sides' intent, rerun the tests).
+On `resume` with a PR: fix each failed check and each blocking review finding (the review bots' comments in `A show <pr>`), and resolve conflicts with `origin/main` (keep both sides' intent, rerun the tests). A finding names one instance of a class of bug (a race, an unchecked failure path, a missed scope rule): fix the class, checking every path of that kind in your diff, not only the cited line. Otherwise the next review round finds the next instance.
 
-The step is done when every acceptance criterion has a passing test, and `make lint`, `make typecheck` and `make test` pass.
+Before you report `done`, review your branch with `<clone>/.agents/skills/code-review/SKILL.md`: the fixed point is `origin/main` and the spec is your issue, so it has nothing to ask. When you cannot start subagents, run its two axes yourself, one after the other. Fix every finding that `docs/agents/code-review.md` calls blocking, and the judgement calls you agree with; a finding that needs something outside the acceptance criteria is a Decision point.
+
+The step is done when every acceptance criterion has a passing test, the code review leaves no blocking finding, and `make lint`, `make typecheck` and `make test` pass.
 
 ## 4. PR body
 

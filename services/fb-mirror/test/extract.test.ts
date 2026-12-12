@@ -156,3 +156,20 @@ test("a permalink shown as a full page of current markup is not read: its bounda
 </div>`;
   assert.deepEqual(await run(page, post("914")), { available: false, url: "about:blank" });
 });
+
+test("a permalink is never read from an earlier post whose text links to it", async (t) => {
+  if (!browser) return t.skip("no local Chrome");
+  //* Older markup without a dialog: article 916 links to 917 in its text and comes first
+  const linkInText = `<div role="main">
+${card("916", `<div>【已結案】請看 <a href="https://www.facebook.com/groups/1596603907320118/posts/917/">這篇</a></div>`)}
+${card("917", "<div>贈送 書櫃 還有</div>", ["x.jpg"])}
+</div>`;
+  const result = (await run(linkInText, post("917"))) as { text: string };
+  assert.equal(result.text, "贈送 書櫃 還有");
+  //* A comment linking to the post does not make another post's dialog its own
+  const linkInComment = `<div role="dialog">${currentCard("918", "<div>【已結案】別的貼文</div>").replace(
+    "您好 想要工具包",
+    `<a href="https://www.facebook.com/groups/1596603907320118/posts/919/">看這篇</a>`,
+  )}</div>`;
+  assert.deepEqual(await run(linkInComment, post("919")), { available: false, url: "about:blank" });
+});

@@ -166,9 +166,13 @@ async (options) => {
 
   if (options.mode === "post") {
     if (UNAVAILABLE.test(document.body.innerText.slice(0, 5000))) return { available: false, url: location.href };
-    // Whether an element links to the requested post (its timestamp, its comments)
+    // Whether an element is the requested post: its own permalink (the timestamp) links there.
+    // Links in a post's text or its comments can point anywhere, another post included, so
+    // they prove nothing.
     const linksToPost = (el) =>
-      Array.from(el.querySelectorAll("a[href]")).some((a) => postIdFrom(a.getAttribute("href")) === options.sourceId);
+      Array.from(el.querySelectorAll("a[href]")).some(
+        (a) => !a.closest(MESSAGE) && !insideComment(a) && postIdFrom(a.getAttribute("href")) === options.sourceId,
+      );
     // A post's own parts, which Facebook marks even on a post without text; the notifications
     // panel and other dialogs have none
     const hasPostParts = (el) => Array.from(el.querySelectorAll(POST_PARTS)).some((part) => !insideComment(part));

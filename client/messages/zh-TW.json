@@ -15,6 +15,8 @@
     "historyDescription": "您最近瀏覽過的貼文",
     "about": "關於我們",
     "aboutDescription": "認識 megaweaving",
+    "support": "支持我們",
+    "supportDescription": "贊助大量交織",
     "earthday": "Jumbo",
     "earthdayDescription": "世界地球日",
     "install": "安裝",
@@ -37,6 +39,7 @@
   "Footer": {
     "about": "關於我們",
     "team": "團隊介紹",
+    "support": "支持我們",
     "copyright": "© megaweaving 2025",
     "privacyPolicy": "隱私權政策",
     "termsOfService": "服務條款"
@@ -60,6 +63,10 @@
     "about": {
       "title": "關於我們",
       "description": "認識 megaweaving 團隊，以及我們為什麼打造這個免費的物品交換平台。"
+    },
+    "support": {
+      "title": "支持我們",
+      "description": "支持大量交織，讓資源共享與循環持續發生。"
     },
     "install": {
       "title": "安裝",
@@ -1568,5 +1575,40 @@
   },
   "Publisher": {
     "anonymous": "匿名"
+  },
+  "Support": {
+    "hero": {
+      "eyebrow": "SUPPORT MEGAWEAVING",
+      "title": "讓分享持續，<br></br><accent>讓交織發生。</accent>",
+      "body": "每一份閒置資源，都值得再次被需要。<br></br>支持大量交織，讓「許願」與「分享」持續相遇，<br></br>一起編織資源循環的更多可能。"
+    },
+    "pitch": {
+      "tag": "一起，支持共享的日常",
+      "heading": "你的一點心意，<br></br>是平台持續前進的力量。",
+      "body": "大量交織是一個促進資源共享與循環的平台。如果你認同我們的理念，歡迎透過 Web3 錢包自由贊助，陪伴平台繼續成長。",
+      "usesLabel": "贊助用途",
+      "useOperations": "支持平台日常營運與維護",
+      "useFeatures": "改善使用體驗、持續開發功能",
+      "useCommunity": "推動資源共享與社群連結"
+    },
+    "wallet": {
+      "heading": "用 Web3 支持我們",
+      "badge": "自由贊助",
+      "intro": "不論金額大小，謝謝你讓共享持續發生。",
+      "addressLabel": "收款錢包地址",
+      "addressPending": "錢包地址確認中，敬請期待",
+      "network": "轉帳網路",
+      "token": "支援幣種",
+      "pending": "待公布",
+      "copy": "複製錢包地址",
+      "comingSoon": "贊助資訊即將開放",
+      "copied": "已複製錢包地址",
+      "copyFailed": "無法自動複製，請手動選取上方錢包地址。",
+      "notice": "轉帳前，請確認收款地址、轉帳網路及幣種一致。轉帳手續費依使用的網路而定。"
+    },
+    "thanks": {
+      "heading": "謝謝你，成為交織的一部分。",
+      "body": "分享資源、邀請朋友，或給我們一份支持，<br></br>每一種參與，都讓循環更靠近生活。"
+    }
   }
 }

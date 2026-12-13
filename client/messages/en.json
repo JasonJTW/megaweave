@@ -15,6 +15,8 @@
     "historyDescription": "Posts you recently browsed",
     "about": "About Us",
     "aboutDescription": "About megaweaving",
+    "support": "Support Us",
+    "supportDescription": "Donate to megaweaving",
     "earthday": "Jumbo",
     "earthdayDescription": "Earth Day",
     "install": "Install",
@@ -37,6 +39,7 @@
   "Footer": {
     "about": "About Us",
     "team": "megaweaving Team",
+    "support": "Support Us",
     "copyright": "© megaweaving 2025",
     "privacyPolicy": "Privacy Policy",
     "termsOfService": "Terms of Service"
@@ -60,6 +63,10 @@
     "about": {
       "title": "About Us",
       "description": "Meet the megaweaving team and why we built this free item exchange platform."
+    },
+    "support": {
+      "title": "Support Us",
+      "description": "Support megaweaving and keep resources shared and circulating."
     },
     "install": {
       "title": "Install",
@@ -1568,5 +1575,40 @@
   },
   "Publisher": {
     "anonymous": "Anonymous"
+  },
+  "Support": {
+    "hero": {
+      "eyebrow": "SUPPORT MEGAWEAVING",
+      "title": "Keep sharing going,<br></br><accent>keep weaving together.</accent>",
+      "body": "Every idle resource deserves to be needed again.<br></br>Support megaweaving so wishes and shares keep finding each other,<br></br>and weave more ways for resources to circulate."
+    },
+    "pitch": {
+      "tag": "Supporting everyday sharing, together",
+      "heading": "A little from you<br></br>keeps the platform moving.",
+      "body": "megaweaving is a platform for sharing and circulating resources. If you believe in what we do, you can donate any amount from a Web3 wallet and help the platform grow.",
+      "usesLabel": "What donations support",
+      "useOperations": "Day-to-day operation and upkeep of the platform",
+      "useFeatures": "A better experience and new features",
+      "useCommunity": "Resource sharing and community connections"
+    },
+    "wallet": {
+      "heading": "Support us with Web3",
+      "badge": "Any amount",
+      "intro": "Whatever the amount, thank you for keeping sharing going.",
+      "addressLabel": "Wallet address",
+      "addressPending": "We are confirming the wallet address. Stay tuned.",
+      "network": "Network",
+      "token": "Token",
+      "pending": "Coming soon",
+      "copy": "Copy wallet address",
+      "comingSoon": "Donations open soon",
+      "copied": "Wallet address copied",
+      "copyFailed": "Couldn't copy automatically. Select the wallet address above and copy it by hand.",
+      "notice": "Before you transfer, check that the address, network and token all match. Transfer fees depend on the network you use."
+    },
+    "thanks": {
+      "heading": "Thank you for being part of the weave.",
+      "body": "Share resources, invite a friend or support us:<br></br>every way you take part brings circulation closer to everyday life."
+    }
   }
 }

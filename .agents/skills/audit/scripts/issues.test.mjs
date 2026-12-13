@@ -6,11 +6,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   HOLD_LABEL,
+  badRefs,
   blockedBy,
   citedPaths,
   fileIssues,
   findOverlaps,
   marker,
+  missingCriteria,
   overlapReason,
   parseSource,
   runId,
@@ -280,8 +282,23 @@ server/src/queue/jobs/postImage.ts:61
 {{pool}}
 `;
 
+describe("check", () => {
+  it("flags a {{key}} naming a candidate below it or none at all", () => {
+    const src = "=== a | bug | first\nsee {{b}}\n=== b | bug | second\nsee {{a}} and {{gone}}\n";
+    assert.deepEqual(badRefs(parseSource(src)), [
+      { key: "a", ref: "b" },
+      { key: "b", ref: "gone" },
+    ]);
+  });
+
+  it("flags an agent-ready candidate without acceptance criteria", () => {
+    const src = "=== a | bug,ready-for-agent | x\n## Problem\ny\n=== b | bug,ready-for-human | decide: z\n## Questions\n";
+    assert.deepEqual(missingCriteria(parseSource(src)), ["a"]);
+  });
+});
+
 describe("fileIssues", () => {
-  it("files every candidate, resolves placeholders and blockers, and lifts the hold", () => {
+  it("files candidates in order, resolving references and blockers, and lifts the hold", () => {
     const t = new FakeTracker();
     assert.equal(audit(t, TWO).file(), true);
     const [pool, retry] = t.issues;
@@ -293,88 +310,68 @@ describe("fileIssues", () => {
   it("files nothing when a duplicate was opened after the snapshot", () => {
     const t = new FakeTracker();
     const a = audit(t, TWO);
-    t.issues.push({ number: 50, title: "DB connection held", body: "server/src/services/postService.ts:250", state: "OPEN", labels: [], blockedBy: [] });
+    t.issues.push({ number: 50, title: "DB connection held", body: "server/src/services/postService.ts:250", labels: [], blockedBy: [], state: "OPEN" });
     assert.equal(a.file(), false);
     assert.equal(t.issues.length, 1);
   });
 
-  it("leaves an interrupted filing held, and a rerun finishes it without duplicates", () => {
+  it("files nothing while a reference points below its candidate or a criteria section is missing", () => {
     const t = new FakeTracker();
-    const a = audit(t, TWO);
-    t.failCreatesAfter = 1;
-    assert.throws(() => a.file(), /interrupted/);
-    assert.deepEqual(t.issues.map((i) => i.labels.includes(HOLD_LABEL)), [true]);
-    t.failCreatesAfter = Infinity;
-    assert.equal(a.file(), true);
-    assert.equal(t.issues.length, 2);
-    assert.deepEqual(t.issues.map((i) => i.labels.includes(HOLD_LABEL)), [false, false]);
-    assert.deepEqual(t.issues[1].blockedBy, [1]);
-  });
-
-  it("files nothing while a {{key}} names a candidate deleted during deduplication", () => {
-    const t = new FakeTracker();
-    const withoutPool = TWO.slice(TWO.indexOf("=== retry"));
-    assert.equal(audit(t, withoutPool).file(), false);
+    const retryFirst = TWO.slice(TWO.indexOf("=== retry")) + TWO.slice(0, TWO.indexOf("=== retry"));
+    assert.equal(audit(t, retryFirst).file(), false);
+    assert.equal(audit(t, TWO.replace("## Acceptance criteria", "## Checks")).file(), false);
     assert.equal(t.issues.length, 0);
   });
 
-  it("corrects a held issue's labels when the candidate was relabelled after an interruption", () => {
+  it("resumes after an interruption, adopting the half-filed issue instead of filing it twice", () => {
     const t = new FakeTracker();
     const a = audit(t, TWO);
-    t.failCreatesAfter = 1;
+    t.failWhen = (args) => args[1] === "--method" && args[3].includes("/issues/2/");
     assert.throws(() => a.file(), /interrupted/);
-    t.failCreatesAfter = Infinity;
-    a.edit(TWO.replace("=== pool | bug,ready-for-agent | fix(db)", "=== pool | bug,ready-for-human | decide(db)"));
-    assert.equal(a.file(), true);
-    assert.deepEqual(t.issues[0].labels, ["bug", "ready-for-human"]);
-    assert.deepEqual(t.issues[1].labels, ["bug", "ready-for-agent"]);
-  });
-
-  it("drops a blocker removed from the source before a retry", () => {
-    const t = new FakeTracker();
-    const a = audit(t, TWO);
-    t.failWhen = (args) => args.includes("--remove-label");
-    assert.throws(() => a.file(), /interrupted/);
-    assert.deepEqual(t.issues[1].blockedBy, [1]);
+    assert.deepEqual(t.issues.map((i) => i.labels.includes(HOLD_LABEL)), [false, true]);
     t.failWhen = () => false;
-    a.edit(TWO.replace("## Blocked by\n{{pool}}", "## Blocked by\nNone"));
     assert.equal(a.file(), true);
-    assert.deepEqual(t.issues[1].blockedBy, []);
+    assert.equal(t.issues.length, 2);
+    assert.deepEqual(t.issues[1].blockedBy, [1]);
     assert.equal(t.issues[1].labels.includes(HOLD_LABEL), false);
   });
 
-  it("reverses a dependency on retry without forming a cycle", () => {
+  it("adopts a half-filed issue whose hold was already lifted, and still adds its blockers", () => {
     const t = new FakeTracker();
     const a = audit(t, TWO);
-    t.failWhen = (args) => args.includes("--remove-label");
+    t.failWhen = (args) => args[1] === "--method" && args[3].includes("/issues/2/");
     assert.throws(() => a.file(), /interrupted/);
-    assert.deepEqual([t.issues[0].blockedBy, t.issues[1].blockedBy], [[], [1]]);
+    t.issues[1].labels = t.issues[1].labels.filter((l) => l !== HOLD_LABEL);
     t.failWhen = () => false;
-    a.edit(TWO.replace("## Blocked by\n{{pool}}", "## Blocked by\nNone").replace("## Blocked by\nNone\n=== retry", "## Blocked by\n{{retry}}\n=== retry"));
     assert.equal(a.file(), true);
-    assert.deepEqual([t.issues[0].blockedBy, t.issues[1].blockedBy], [[2], []]);
+    assert.deepEqual(t.issues[1].blockedBy, [1]);
   });
 
-  it("leaves an issue released before the interruption as the maintainer edited it", () => {
+  it("stops on a half-filed issue that no longer matches its candidate", () => {
     const t = new FakeTracker();
     const a = audit(t, TWO);
-    t.failWhen = (args) => args.includes("--remove-label") && args[2] === "2";
+    t.failWhen = (args) => args[1] === "--method" && args[3].includes("/issues/2/");
     assert.throws(() => a.file(), /interrupted/);
-    assert.equal(t.issues[0].labels.includes(HOLD_LABEL), false);
+    t.failWhen = () => false;
+    a.edit(TWO.replace("=== retry | bug,ready-for-agent", "=== retry | bug,ready-for-human"));
+    assert.throws(() => a.file(), /no longer matches/);
+    assert.equal(t.issues.length, 2);
+    assert.equal(t.issues[1].labels.includes(HOLD_LABEL), true);
+  });
+
+  it("never edits a filed issue again, whatever happens to it or the source", () => {
+    const t = new FakeTracker();
+    const a = audit(t, TWO);
+    t.failWhen = (args) => args[1] === "--method" && args[3].includes("/issues/2/");
+    assert.throws(() => a.file(), /interrupted/);
     const edited = t.issues[0].body.replace("- [ ] x", "- [ ] tightened by the maintainer");
     t.issues[0].body = edited;
+    t.issues[0].labels.push(HOLD_LABEL);
     t.failWhen = () => false;
+    a.edit(TWO.replace("server/src/services/postService.ts:240", "server/src/services/postService.ts:241"));
     assert.equal(a.file(), true);
     assert.equal(t.issues[0].body, edited);
-    assert.equal(t.issues[1].labels.includes(HOLD_LABEL), false);
-  });
-
-  it("files keys that shadow Object.prototype members", () => {
-    const t = new FakeTracker();
-    const src = "=== constructor | bug | first thing\nbody a\n=== toString | bug | second thing\nafter {{constructor}}\n";
-    assert.equal(audit(t, src).file(), true);
-    assert.deepEqual(t.issues.map((i) => i.number), [1, 2]);
-    assert.match(t.issues[1].body, /after #1\n/);
+    assert.deepEqual(t.issues[0].labels, ["bug", "ready-for-agent", HOLD_LABEL]);
   });
 
   it("gates an issue left under a key renamed after an interruption", () => {
@@ -388,88 +385,56 @@ describe("fileIssues", () => {
     assert.equal(t.issues.length, 1);
   });
 
-  it("ignores a copied marker on someone else's issue when recovering", () => {
+  it("gates a new candidate against evidence a maintainer added to a filed issue", () => {
+    const t = new FakeTracker();
+    const a = audit(t, TWO);
+    assert.equal(a.file(), true);
+    t.issues[0].body = t.issues[0].body.replace("- [ ] x", "- [ ] x\n\nAlso seen at server/src/utils/db.ts:30.");
+    a.edit(`${TWO}=== dbcfg | bug | fix(config): session time zone\nserver/src/utils/db.ts:35\n`);
+    assert.equal(a.file(), false);
+    assert.equal(t.issues.length, 2);
+  });
+
+  it("keeps an acknowledgement made with {{key}} once the reference has become #n", () => {
+    const t = new FakeTracker();
+    const src = "=== a | bug | fix(db): leak in pool\nserver/src/db.ts:10\n=== b | bug | fix(db): slow pool start\nserver/src/db.ts:12, unlike {{a}}\n";
+    const a = audit(t, src);
+    t.failCreatesAfter = 1;
+    assert.throws(() => a.file(), /interrupted/);
+    t.failCreatesAfter = Infinity;
+    assert.equal(a.file(), true);
+    assert.match(t.issues[1].body, /unlike #1/);
+  });
+
+  it("ignores a copied marker on someone else's issue", () => {
     const t = new FakeTracker();
     const a = audit(t, TWO);
     t.failCreatesAfter = 1;
     assert.throws(() => a.file(), /interrupted/);
     t.failCreatesAfter = Infinity;
-    t.issues.push({ number: 9, title: "hello", body: withMarker("hi", runId(a.dir), "retry"), state: "OPEN", stateReason: null, labels: [], blockedBy: [], author: "eve" });
+    const spoof = withMarker("hi", runId(a.dir), "retry");
+    t.issues.push({ number: 9, title: "hello", body: spoof, labels: [], blockedBy: [], author: "eve", state: "OPEN" });
     assert.equal(a.file(), true);
     const retry = t.issues.find((i) => i.author === "me" && marker(i.body)?.key === "retry");
     assert.equal(retry.number, 10);
     assert.deepEqual(retry.blockedBy, [1]);
-    assert.equal(t.get(9).body, withMarker("hi", runId(a.dir), "retry"));
+    assert.equal(t.get(9).body, spoof);
   });
 
   it("stops when two of your issues claim one key", () => {
     const t = new FakeTracker();
     const a = audit(t, TWO);
     const body = withMarker("x", runId(a.dir), "pool");
-    for (const number of [3, 4]) t.issues.push({ number, title: `t${number}`, body, state: "OPEN", stateReason: null, labels: [], blockedBy: [], author: "me" });
+    for (const number of [3, 4]) t.issues.push({ number, title: `t${number}`, body, labels: [], blockedBy: [], author: "me", state: "OPEN" });
     assert.throws(() => a.file(), /several issues carry/);
   });
 
-  it("gates a new candidate against evidence a maintainer added to a released issue", () => {
+  it("files keys that shadow Object.prototype members", () => {
     const t = new FakeTracker();
-    const a = audit(t, TWO);
-    t.failWhen = (args) => args.includes("--remove-label") && args[2] === "2";
-    assert.throws(() => a.file(), /interrupted/);
-    t.issues[0].body = t.issues[0].body.replace("- [ ] x", "- [ ] x\n\nAlso seen at server/src/utils/db.ts:30.");
-    t.failWhen = () => false;
-    a.edit(`${TWO}=== dbcfg | bug,ready-for-agent | fix(config): session time zone\nserver/src/utils/db.ts:35\n`);
-    assert.equal(a.file(), false);
-    assert.equal(t.issues.length, 2);
-  });
-
-  it("lets a retry through when a filed issue's candidate already named the overlapping one", () => {
-    const t = new FakeTracker();
-    const src = "=== a | bug | fix(db): leak in pool\nserver/src/db.ts:10, unlike {{b}}\n=== b | bug | fix(db): slow pool start\nserver/src/db.ts:12\n";
-    const a = audit(t, src);
-    t.failCreatesAfter = 1;
-    assert.throws(() => a.file(), /interrupted/);
-    t.failCreatesAfter = Infinity;
-    assert.equal(a.file(), true);
+    const src = "=== constructor | bug | first thing\nbody a\n=== toString | bug | second thing\nafter {{constructor}}\n";
+    assert.equal(audit(t, src).file(), true);
     assert.deepEqual(t.issues.map((i) => i.number), [1, 2]);
-    assert.match(t.issues[0].body, /unlike #2/);
-  });
-
-  it("resumes after bodies were resolved, keeping an acknowledgement made with {{key}}", () => {
-    const t = new FakeTracker();
-    const src = "=== a | bug | fix(db): leak in pool\nserver/src/db.ts:10, unlike {{b}}\n=== b | bug | fix(db): slow pool start\nserver/src/db.ts:12\n";
-    const a = audit(t, src);
-    t.failWhen = (args) => args.includes("--remove-label");
-    assert.throws(() => a.file(), /interrupted/);
-    assert.match(t.issues[0].body, /unlike #2/);
-    t.failWhen = () => false;
-    assert.equal(a.file(), true);
-    assert.deepEqual(t.issues.map((i) => i.labels.includes(HOLD_LABEL)), [false, false]);
-  });
-
-  it("leaves a released issue alone after a maintainer puts needs-triage back on it", () => {
-    const t = new FakeTracker();
-    const a = audit(t, TWO);
-    t.failWhen = (args) => args.includes("--remove-label") && args[2] === "2";
-    assert.throws(() => a.file(), /interrupted/);
-    const edited = t.issues[0].body.replace("- [ ] x", "- [ ] tightened by the maintainer");
-    t.issues[0].body = edited;
-    t.issues[0].labels.push(HOLD_LABEL);
-    t.failWhen = () => false;
-    a.edit(TWO.replace("fix(db): release the transaction connection", "fix(db): release the pooled connection"));
-    assert.equal(a.file(), true);
-    assert.equal(t.issues[0].body, edited);
-    assert.deepEqual(t.issues[0].labels, ["bug", "ready-for-agent", HOLD_LABEL]);
-    assert.equal(t.issues[1].labels.includes(HOLD_LABEL), false);
-  });
-
-  it("leaves a finished candidate that asked for needs-triage alone on a rerun", () => {
-    const t = new FakeTracker();
-    const a = audit(t, "=== q | enhancement,needs-triage | maybe\nbody\n");
-    a.file();
-    t.issues[0].body = t.issues[0].body.replace("body", "maintainer notes");
-    a.edit("=== q | enhancement,needs-triage | maybe\nnew body\n");
-    assert.equal(a.file(), true);
-    assert.match(t.issues[0].body, /^maintainer notes/);
+    assert.match(t.issues[1].body, /after #1\n/);
   });
 
   it("keeps the hold on a candidate that asked for needs-triage", () => {
@@ -480,7 +445,7 @@ describe("fileIssues", () => {
 
   it("never resolves a key to an earlier audit's issue", () => {
     const old = withMarker("old body", "2026-11-01-aaaaaa", "pool");
-    const t = new FakeTracker([{ number: 7, title: "unrelated old work", body: old, state: "CLOSED", stateReason: "COMPLETED" }]);
+    const t = new FakeTracker([{ number: 7, title: "unrelated old work", body: old, state: "CLOSED", stateReason: "COMPLETED", author: "me" }]);
     const a = audit(t, TWO);
     assert.notEqual(runId(a.dir), "2026-11-01-aaaaaa");
     assert.equal(a.file(), true);

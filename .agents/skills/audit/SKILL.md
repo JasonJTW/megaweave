@@ -51,7 +51,7 @@ Write all candidates to `<dir>/issues.md`, each starting with a header line:
 === <key> | <label>,<label> | <conventional-commit-style title>
 ```
 
-The body runs to the next header and has these sections: `## Problem` (evidence as `path:line`, plus the scenario), `## What to build` (behaviour, not code), `## Acceptance criteria` (checkboxes a contributor can turn red, then green, locally: jest, `*.db.test.ts` on real MySQL, E2E), `## Out of scope`, and `## Blocked by` (`{{key}}` for another candidate, `#n` for an existing issue, or `None`). The contributor picker takes only issues with an `Acceptance criteria` heading, opened by a repo collaborator.
+The body runs to the next header and has these sections: `## Problem` (evidence as `path:line`, plus the scenario), `## What to build` (behaviour, not code), `## Acceptance criteria` (checkboxes a contributor can turn red, then green, locally: jest, `*.db.test.ts` on real MySQL, E2E), `## Out of scope`, and `## Blocked by` (`{{key}}` for another candidate, `#n` for an existing issue, or `None`). A `{{key}}`, here or anywhere in a body, names a candidate written above it: filing goes top to bottom. The contributor picker takes only issues with an `Acceptance criteria` heading, opened by a repo collaborator.
 
 Labels: `bug` or `enhancement`, plus one triage state (`docs/agents/triage-labels.md`):
 
@@ -59,7 +59,7 @@ Labels: `bug` or `enhancement`, plus one triage state (`docs/agents/triage-label
 - `ready-for-human`: the fix needs the maintainer, or would change an accepted ADR. Prefix the title `decide:` and list numbered questions, each with your recommended answer.
 - A small product choice you made so the issue can stay `ready-for-agent` goes in the body as a line starting `Triage decision:`, so the maintainer can overturn it before an agent claims the issue.
 
-Sequence candidates that edit the same code: the riskier fix first, a refactor after the fixes it touches.
+Order the file so blockers come first: the riskier fix before the code it shares, a refactor after the fixes it touches.
 
 Exploitable vulnerabilities are filed as public issues like the rest (the maintainer's standing choice); the report in step 7 puts them first.
 
@@ -77,7 +77,7 @@ Every `!!` line is an overlap with an existing issue (`#n`) or another candidate
 - **Same problem, two candidates**: merge them into one.
 - **Different problem**: keep it, and add one sentence naming `#n` (or `{{key}}`) and the difference.
 
-A mention of the number or key in the body marks the overlap resolved. `check` also flags a `{{key}}` that names no candidate, left behind when you deleted or merged one: point it at the candidate that survived, or at the existing `#n`. Done when `check` exits 0.
+A mention of the number or key in the body marks the overlap resolved (between two candidates, the lower one names the upper). `check` also flags a `{{key}}` naming no candidate above it (one you deleted, merged or moved) and an agent-ready candidate without `## Acceptance criteria`. Done when `check` exits 0.
 
 ## 6. File
 
@@ -85,9 +85,11 @@ A mention of the number or key in the body marks the overlap resolved. `check` a
 node .agents/skills/audit/scripts/issues.mjs file <dir>/issues.md <dir>
 ```
 
-It refreshes the snapshot and reruns the gate, so an issue opened while the auditors worked still counts; a new `!!` sends you back to step 5. Then it creates each issue held with `needs-triage`, swaps `{{key}}` for its number, adds the native blocked-by edges from each `## Blocked by` section, and lifts the hold last, so no contributor agent can claim a half-filed issue. Each body carries an `<!-- audit-key: <run>/<key> -->` marker, the run id, the issues filed so far and those finished living in `<dir>/run.json`, `<dir>/filed.json` and `<dir>/done.json` (keep `<dir>` until filing is done; on a retry, only issues you opened can claim a marker): fix `issues.md` if needed and rerun the command after any failure: it finishes what was started without filing twice, and still-held issues take the body, labels and blockers the file now gives them; an issue already released is left as it is, even if someone puts `needs-triage` back on it. Then post the evidence comments noted in step 5 (`gh issue comment <n>`).
+It refreshes the snapshot and reruns the gate, so an issue opened while the auditors worked still counts; a new `!!` sends you back to step 5. Then it files the candidates top to bottom, each one created under `needs-triage`, given its blocked-by edges, released, and recorded in `<dir>/filed.json`, so no contributor agent can claim a half-filed issue. Keep `<dir>` until filing is done.
 
-Done when the script prints `Filed:` with every candidate's number.
+After a failure, rerun it: it resumes with the next unrecorded candidate and never edits a recorded one. If it stops on an issue it started before the failure that no longer matches its candidate, finish or close that issue by hand and record it in `filed.json`. Correct a filed issue with `gh issue edit`, not through `issues.md`.
+
+Then post the evidence comments noted in step 5 (`gh issue comment <n>`). Done when the script has printed `Filed:` with every candidate's number and each evidence comment is posted.
 
 ## 7. Report
 

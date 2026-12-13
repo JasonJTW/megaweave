@@ -126,15 +126,23 @@ export function mentions(body, ref) {
 
 // Overlaps of every candidate with known issues and with the other candidates.
 // known: [{ number, title, state, stateReason, paths }]
-export function findOverlaps(candidates, known) {
+// own: key → issue number this audit already filed for that candidate. Each such issue is compared,
+// as it stands on the tracker, with every candidate but its own; naming its key in either body
+// acknowledges it like naming its number.
+export function findOverlaps(candidates, known, own = {}) {
   const items = candidates.map((c) => ({ ...c, paths: citedPaths(c.body) }));
+  const ownerOf = new Map(Object.entries(own).map(([key, n]) => [n, key]));
   return items.map((c) => {
     const hits = [];
     for (const k of known) {
+      const owner = ownerOf.get(k.number);
+      if (owner === c.key) continue;
       const reason = overlapReason(c, k);
       if (reason) {
         const ref = `#${k.number}`;
-        hits.push({ ref, title: k.title, state: stateLabel(k), reason, acknowledged: mentions(c.body, ref) });
+        const acknowledged =
+          mentions(c.body, ref) || (owner !== undefined && (mentions(c.body, `{{${owner}}}`) || (k.keyRefs ?? []).includes(c.key)));
+        hits.push({ ref, title: k.title, state: stateLabel(k), reason, acknowledged });
       }
     }
     for (const o of items) {
@@ -219,6 +227,8 @@ export function snapshot({ gh, dir, log = console.log }) {
     stateReason: i.stateReason,
     labels: i.labels.map((l) => l.name),
     paths: citedPaths(i.body),
+    // {{key}} placeholders still in the body: a held issue names candidates not yet filed this way.
+    keyRefs: [...(i.body ?? "").matchAll(/\{\{([\w-]+)\}\}/g)].map((m) => m[1]),
   }));
   writeFileSync(join(dir, "known.json"), JSON.stringify(known, null, 2));
   const lines = known.map((k) => {
@@ -244,11 +254,12 @@ function writeFiled(dir, filed) {
 export function check({ dir, source, log = console.log }) {
   const known = JSON.parse(readFileSync(join(dir, "known.json"), "utf8"));
   const candidates = parseSource(readFileSync(source, "utf8"));
-  // A candidate's own issue, filed by this audit, would overlap with it; only that one is exempt.
-  // An issue filed under a key the source no longer has (renamed, deleted) is checked like any other.
+  // A candidate's own issue, filed by this audit, would overlap with it: only that pair is exempt.
+  // Every other candidate meets the issue as it stands, maintainer edits included, and an issue
+  // filed under a key the source no longer has (renamed, deleted) is checked like any other.
   const filed = readFiled(dir);
-  const own = new Set(candidates.filter((c) => Object.hasOwn(filed, c.key)).map((c) => filed[c.key]));
-  const report = findOverlaps(candidates, known.filter((k) => !own.has(k.number)));
+  const own = Object.fromEntries(candidates.filter((c) => Object.hasOwn(filed, c.key)).map((c) => [c.key, filed[c.key]]));
+  const report = findOverlaps(candidates, known, own);
   let open = 0;
   for (const r of report) {
     if (!r.hits.length) continue;

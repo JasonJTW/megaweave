@@ -410,6 +410,30 @@ describe("fileIssues", () => {
     assert.throws(() => a.file(), /several issues carry/);
   });
 
+  it("gates a new candidate against evidence a maintainer added to a released issue", () => {
+    const t = new FakeTracker();
+    const a = audit(t, TWO);
+    t.failWhen = (args) => args.includes("--remove-label") && args[2] === "2";
+    assert.throws(() => a.file(), /interrupted/);
+    t.issues[0].body = t.issues[0].body.replace("- [ ] x", "- [ ] x\n\nAlso seen at server/src/utils/db.ts:30.");
+    t.failWhen = () => false;
+    a.edit(`${TWO}=== dbcfg | bug,ready-for-agent | fix(config): session time zone\nserver/src/utils/db.ts:35\n`);
+    assert.equal(a.file(), false);
+    assert.equal(t.issues.length, 2);
+  });
+
+  it("lets a retry through when a filed issue's candidate already named the overlapping one", () => {
+    const t = new FakeTracker();
+    const src = "=== a | bug | fix(db): leak in pool\nserver/src/db.ts:10, unlike {{b}}\n=== b | bug | fix(db): slow pool start\nserver/src/db.ts:12\n";
+    const a = audit(t, src);
+    t.failCreatesAfter = 1;
+    assert.throws(() => a.file(), /interrupted/);
+    t.failCreatesAfter = Infinity;
+    assert.equal(a.file(), true);
+    assert.deepEqual(t.issues.map((i) => i.number), [1, 2]);
+    assert.match(t.issues[0].body, /unlike #2/);
+  });
+
   it("keeps the hold on a candidate that asked for needs-triage", () => {
     const t = new FakeTracker();
     audit(t, "=== q | enhancement,needs-triage | maybe\nbody\n").file();

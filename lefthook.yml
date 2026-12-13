@@ -44,6 +44,9 @@ pre-commit:
     test-contribute-scripts:
       glob: ".agents/skills/contribute/scripts/**"
       run: node --test .agents/skills/contribute/scripts/*.test.mjs
+    test-audit-scripts:
+      glob: ".agents/skills/audit/scripts/**"
+      run: node --test .agents/skills/audit/scripts/*.test.mjs
 
 pre-push:
   piped: true # stop at the first failure, in order

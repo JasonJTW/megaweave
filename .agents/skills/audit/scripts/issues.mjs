@@ -39,6 +39,9 @@ const STOPWORDS = new Set(
 // A directory segment may be hidden (.agents), dynamic ([locale]) or a route group ((auth)).
 const PATH_RE =
   /(?<![\w/.-])((?:(?:\([\w.-]+\)|[\w.[\]@-]+)\/)+[\w.[\]@-]+\.[a-z]{1,5})(?::(\d+)(?:[-,]\s*(\d+))*)?/g;
+// A root-level file (AGENTS.md, lefthook.yml) counts when it carries a line number or sits alone in
+// backticks, so prose like "Next.js" or "e.g." is not taken for a file.
+const ROOT_RE = /(?<![\w/.:-])([\w-][\w.@-]*\.[a-z]{1,5})(?::(\d+)(?:[-,]\s*(\d+))*)?(?![\w/.-])/g;
 const MARKER_RE = /<!-- audit-key: ([\w-]+)\/([\w-]+) -->/;
 // Held on every issue until its body and blockers are complete; the contributor picker skips it.
 export const HOLD_LABEL = "needs-triage";
@@ -70,10 +73,15 @@ export function parseSource(text) {
 // a line number gets an empty list.
 export function citedPaths(text) {
   const paths = {};
-  for (const m of (text ?? "").matchAll(PATH_RE)) {
-    const file = m[1].replace(/^\.\//, "");
+  const add = (m, file) => {
     paths[file] ??= [];
     for (const n of m[0].slice(m[1].length).matchAll(/[:,-]\s*(\d+)/g)) paths[file].push(Number(n[1]));
+  };
+  const src = text ?? "";
+  for (const m of src.matchAll(PATH_RE)) add(m, m[1].replace(/^\.\//, ""));
+  for (const m of src.matchAll(ROOT_RE)) {
+    const quoted = src[m.index - 1] === "`" && src[m.index + m[0].length] === "`";
+    if (m[2] || quoted) add(m, m[1]);
   }
   return paths;
 }
@@ -269,42 +277,50 @@ export function fileIssues({ gh, dir, source, log = console.log }) {
     log(`#${filed[c.key]} ${c.title}`);
   }
 
-  // Pass 2: placeholders → issue numbers. A still-held issue is the audit's alone, so its labels
-  // follow the source too: a candidate relabelled after an interrupted run is corrected here.
-  const labels = {};
-  for (const c of candidates) {
-    const n = filed[c.key];
-    const current = JSON.parse(gh(["issue", "view", String(n), "--json", "body,labels"]));
-    const have = current.labels.map((l) => l.name);
-    labels[c.key] = have;
-    if (have.includes(HOLD_LABEL)) {
-      const want = new Set([...c.labels, HOLD_LABEL]);
-      const edits = [
-        ...[...want].filter((l) => !have.includes(l)).flatMap((l) => ["--add-label", l]),
-        ...have.filter((l) => !want.has(l)).flatMap((l) => ["--remove-label", l]),
-      ];
-      if (edits.length) gh(["issue", "edit", String(n), ...edits]);
-    }
+  // Only a still-held issue is the audit's alone: passes 2 and 3 make it match the source (body,
+  // labels, blockers), so a retry carries corrections made to issues.md after an interruption.
+  // A released issue belongs to the tracker and is left as it is, maintainer edits included.
+  const held = candidates.filter((c) => {
+    const current = JSON.parse(gh(["issue", "view", String(filed[c.key]), "--json", "body,labels"]));
+    c.current = { body: current.body, labels: current.labels.map((l) => l.name) };
+    return c.current.labels.includes(HOLD_LABEL);
+  });
+
+  // Pass 2: labels, and placeholders → issue numbers.
+  for (const c of held) {
+    const n = String(filed[c.key]);
+    const have = c.current.labels;
+    const want = new Set([...c.labels, HOLD_LABEL]);
+    const edits = [
+      ...[...want].filter((l) => !have.includes(l)).flatMap((l) => ["--add-label", l]),
+      ...have.filter((l) => !want.has(l)).flatMap((l) => ["--remove-label", l]),
+    ];
+    if (edits.length) gh(["issue", "edit", n, ...edits]);
     const body = withMarker(substitute(c.body, filed), run, c.key);
-    if (current.body.trim() !== body.trim()) gh(["issue", "edit", String(n), "--body-file", "-"], body);
+    if (c.current.body.trim() !== body.trim()) gh(["issue", "edit", n, "--body-file", "-"], body);
   }
 
-  // Pass 3: native blocked_by edges.
-  for (const c of candidates) {
+  // Pass 3: native blocked_by edges, added and removed.
+  for (const c of held) {
     const n = filed[c.key];
-    const have = new Set(JSON.parse(gh(["api", `repos/${repo}/issues/${n}/dependencies/blocked_by`])).map((i) => i.number));
-    for (const b of blockedBy(substitute(c.body, filed))) {
-      if (have.has(b)) continue;
+    const path = `repos/${repo}/issues/${n}/dependencies/blocked_by`;
+    const have = JSON.parse(gh(["api", path]));
+    const want = blockedBy(substitute(c.body, filed));
+    for (const b of want) {
+      if (have.some((i) => i.number === b)) continue;
       const { id } = JSON.parse(gh(["api", `repos/${repo}/issues/${b}`]));
-      gh(["api", "--method", "POST", `repos/${repo}/issues/${n}/dependencies/blocked_by`, "-F", `issue_id=${id}`]);
+      gh(["api", "--method", "POST", path, "-F", `issue_id=${id}`]);
       log(`#${n} blocked by #${b}`);
+    }
+    for (const i of have.filter((i) => !want.includes(i.number))) {
+      gh(["api", "--method", "DELETE", `${path}/${i.id}`]);
+      log(`#${n} no longer blocked by #${i.number}`);
     }
   }
 
   // Pass 4: every body and edge is in place; lift the hold unless the candidate asked for it.
-  for (const c of candidates) {
-    if (c.labels.includes(HOLD_LABEL) || !labels[c.key].includes(HOLD_LABEL)) continue;
-    gh(["issue", "edit", String(filed[c.key]), "--remove-label", HOLD_LABEL]);
+  for (const c of held) {
+    if (!c.labels.includes(HOLD_LABEL)) gh(["issue", "edit", String(filed[c.key]), "--remove-label", HOLD_LABEL]);
   }
   log(`\nFiled: ${candidates.map((c) => `#${filed[c.key]}`).join(" ")}`);
   return true;

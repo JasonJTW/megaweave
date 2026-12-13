@@ -75,6 +75,14 @@ describe("citedPaths", () => {
     assert.deepEqual(citedPaths("(server/src/a.ts:3) and [link](server/b.ts)"), { "server/src/a.ts": [3], "server/b.ts": [] });
   });
 
+  it("takes a root-level file with a line number or alone in backticks, not prose", () => {
+    assert.deepEqual(citedPaths("`AGENTS.md:20`, lefthook.yml:44 and `README.md`; Next.js, e.g. this, example.com/x"), {
+      "AGENTS.md": [20],
+      "lefthook.yml": [44],
+      "README.md": [],
+    });
+  });
+
   it("ignores URLs' hosts and bare words", () => {
     assert.deepEqual(citedPaths("see https://github.com/o/r/blob/x.md and the queue, then ./server/src/queue/queues.ts:302-326"), {
       "server/src/queue/queues.ts": [302, 326],
@@ -174,6 +182,7 @@ class FakeTracker {
     this.issues = issues.map((i) => ({ state: "OPEN", stateReason: null, labels: [], blockedBy: [], ...i }));
     this.creates = 0;
     this.failCreatesAfter = Infinity;
+    this.failWhen = () => false;
     this.gh = this.gh.bind(this);
   }
   get(n) {
@@ -181,6 +190,7 @@ class FakeTracker {
   }
   gh(args, input) {
     const [a, b, c] = args;
+    if (this.failWhen(args)) throw new Error("interrupted");
     if (a === "repo") return JSON.stringify({ nameWithOwner: "o/r" });
     if (a === "issue" && b === "list") {
       return JSON.stringify(this.issues.map(({ blockedBy, labels, ...i }) => ({ ...i, labels: labels.map((name) => ({ name })) })));
@@ -207,13 +217,15 @@ class FakeTracker {
       return "";
     }
     if (a === "api" && b === "--method") {
-      const n = Number(/issues\/(\d+)\//.exec(args[3])[1]);
-      this.get(n).blockedBy.push(Number(args[5].split("=")[1]) - 1000);
+      const [, n, id] = /issues\/(\d+)\/dependencies\/blocked_by(?:\/(\d+))?$/.exec(args[3]);
+      const issue = this.get(n);
+      if (c === "POST") issue.blockedBy.push(Number(args[5].split("=")[1]) - 1000);
+      if (c === "DELETE") issue.blockedBy = issue.blockedBy.filter((x) => x !== Number(id) - 1000);
       return "{}";
     }
     if (a === "api") {
       const dep = /issues\/(\d+)\/dependencies\/blocked_by$/.exec(b);
-      if (dep) return JSON.stringify(this.get(dep[1]).blockedBy.map((number) => ({ number })));
+      if (dep) return JSON.stringify(this.get(dep[1]).blockedBy.map((number) => ({ number, id: number + 1000 })));
       return JSON.stringify({ id: Number(/issues\/(\d+)$/.exec(b)[1]) + 1000 });
     }
     throw new Error(`unexpected gh ${args.join(" ")}`);
@@ -297,6 +309,33 @@ describe("fileIssues", () => {
     assert.equal(a.file(), true);
     assert.deepEqual(t.issues[0].labels, ["bug", "ready-for-human"]);
     assert.deepEqual(t.issues[1].labels, ["bug", "ready-for-agent"]);
+  });
+
+  it("drops a blocker removed from the source before a retry", () => {
+    const t = new FakeTracker();
+    const a = audit(t, TWO);
+    t.failWhen = (args) => args.includes("--remove-label");
+    assert.throws(() => a.file(), /interrupted/);
+    assert.deepEqual(t.issues[1].blockedBy, [1]);
+    t.failWhen = () => false;
+    a.edit(TWO.replace("## Blocked by\n{{pool}}", "## Blocked by\nNone"));
+    assert.equal(a.file(), true);
+    assert.deepEqual(t.issues[1].blockedBy, []);
+    assert.equal(t.issues[1].labels.includes(HOLD_LABEL), false);
+  });
+
+  it("leaves an issue released before the interruption as the maintainer edited it", () => {
+    const t = new FakeTracker();
+    const a = audit(t, TWO);
+    t.failWhen = (args) => args.includes("--remove-label") && args[2] === "2";
+    assert.throws(() => a.file(), /interrupted/);
+    assert.equal(t.issues[0].labels.includes(HOLD_LABEL), false);
+    const edited = t.issues[0].body.replace("- [ ] x", "- [ ] tightened by the maintainer");
+    t.issues[0].body = edited;
+    t.failWhen = () => false;
+    assert.equal(a.file(), true);
+    assert.equal(t.issues[0].body, edited);
+    assert.equal(t.issues[1].labels.includes(HOLD_LABEL), false);
   });
 
   it("keeps the hold on a candidate that asked for needs-triage", () => {

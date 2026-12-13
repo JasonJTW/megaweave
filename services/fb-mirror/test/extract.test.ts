@@ -85,6 +85,45 @@ test("the feed stops at scanLimit new Source Posts", async (t) => {
   assert.deepEqual(result.posts.map((p) => p.sourceId), ["111", "222"]);
 });
 
+test("the feed is scrolled card by card, reading cards whose links exist only while on screen", async (t) => {
+  if (!browser) return t.skip("no local Chrome");
+  //* Like Facebook: a card's permalink is filled in only while the card is on screen
+  const ids = ["701", "702", "703", "704", "705", "706"];
+  const feed = `<div role="feed">${ids
+    .map((id) => `<div style="height:900px" data-id="${id}"><a>2天</a><div data-ad-rendering-role="story_message"><div>贈送 物品 ${id}，板橋車站自取</div></div></div>`)
+    .join("")}</div>
+<script>
+  const observer = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      const link = entry.target.querySelector("a");
+      if (entry.isIntersecting) link.href = "/groups/1596603907320118/posts/" + entry.target.dataset.id + "/";
+      else link.removeAttribute("href");
+    }
+  });
+  for (const card of document.querySelectorAll("[data-id]")) observer.observe(card);
+</script>`;
+  const result = (await run(feed, { ...feedOptions, seenIds: [], scanLimit: ids.length, maxScrolls: 10 })) as { stoppedBy: string; posts: { sourceId: string }[] };
+  assert.equal(result.stoppedBy, "scanLimit");
+  assert.deepEqual(result.posts.map((p) => p.sourceId), ids);
+});
+
+test("the feed loads more past a last card taller than the screen", async (t) => {
+  if (!browser) return t.skip("no local Chrome");
+  //* Like Facebook: the next card is added once the feed's bottom is on screen
+  const tallCard = (id: string) =>
+    `<div style="height:1500px"><a href="/groups/1596603907320118/posts/${id}/">2天</a><div data-ad-rendering-role="story_message"><div>贈送 物品 ${id}，板橋車站自取</div></div></div>`;
+  const html = `<div role="feed">${tallCard("801")}</div><div id="end" style="height:1px"></div>
+<script>
+  const more = ["802", "803"];
+  new IntersectionObserver((entries) => {
+    if (entries.some((e) => e.isIntersecting) && more.length) document.querySelector('[role="feed"]').insertAdjacentHTML("beforeend", ${JSON.stringify(tallCard("ID"))}.replaceAll("ID", more.shift()));
+  }).observe(document.getElementById("end"));
+</script>`;
+  const result = (await run(html, { ...feedOptions, seenIds: [], scanLimit: 3, maxScrolls: 10 })) as { stoppedBy: string; posts: { sourceId: string }[] };
+  assert.equal(result.stoppedBy, "scanLimit");
+  assert.deepEqual(result.posts.map((p) => p.sourceId), ["801", "802", "803"]);
+});
+
 test("a permalink page is read, or reported unavailable or signed out", async (t) => {
   if (!browser) return t.skip("no local Chrome");
   assert.deepEqual(await run(`<div role="main">${card("777", "<div>【已結案】贈送 書櫃</div><div>謝謝大家</div>", ["c.jpg"])}</div>`, post("777")), {

@@ -34,6 +34,7 @@ describe("sitemap", () => {
     for (const path of [
       "",
       "/about",
+      "/support",
       "/install",
       "/earthday",
       "/promote",

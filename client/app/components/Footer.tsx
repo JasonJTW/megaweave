@@ -64,6 +64,14 @@ const Footer: FC = () => {
                     </Link>
                   </li>
                   <li>
+                    <Link
+                      href="/support"
+                      className="inline-block transition-all duration-200 hover:underline"
+                    >
+                      {t("support")}
+                    </Link>
+                  </li>
+                  <li>
                     <LanguageSwitcher
                       className="transition-all duration-200 hover:underline"
                       iconClassName="h-3 w-3 sm:h-4 sm:w-4"

@@ -29,7 +29,7 @@ export interface HolidayTheme {
   backgroundEffect?: "snow";
 }
 
-const YELLOW = "#FABE50";
+const YELLOW = "#FABE50"; // Tailwind megaweave-yellow
 const RED = "#C05421";
 const GREEN = "#3B6232";
 const BLUE = "#58A89B";

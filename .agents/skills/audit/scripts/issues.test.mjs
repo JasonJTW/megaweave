@@ -1,13 +1,20 @@
 // node --test .agents/skills/audit/scripts/*.test.mjs
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
+  HOLD_LABEL,
   blockedBy,
   citedPaths,
+  fileIssues,
   findOverlaps,
-  markerKey,
+  marker,
   overlapReason,
   parseSource,
+  runId,
+  snapshot,
   substitute,
   titleSimilarity,
   withMarker,
@@ -54,6 +61,18 @@ describe("citedPaths", () => {
 
   it("reads no line number out of the file name itself", () => {
     assert.deepEqual(citedPaths("docs/adr/0011-db-tests.md"), { "docs/adr/0011-db-tests.md": [] });
+  });
+
+  it("keeps hidden, dynamic and route-group directory segments", () => {
+    assert.deepEqual(citedPaths("`client/app/[locale]/page.tsx:20`, client/app/(auth)/login/page.tsx and .agents/skills/x.md"), {
+      "client/app/[locale]/page.tsx": [20],
+      "client/app/(auth)/login/page.tsx": [],
+      ".agents/skills/x.md": [],
+    });
+  });
+
+  it("leaves surrounding parentheses and Markdown link text out of the path", () => {
+    assert.deepEqual(citedPaths("(server/src/a.ts:3) and [link](server/b.ts)"), { "server/src/a.ts": [3], "server/b.ts": [] });
   });
 
   it("ignores URLs' hosts and bare words", () => {
@@ -142,8 +161,134 @@ describe("filing helpers", () => {
     assert.deepEqual(blockedBy("## Blocked by\n#3"), [3]);
   });
 
-  it("round-trips the audit-key marker", () => {
-    assert.equal(markerKey(withMarker("body", "staging-keys")), "staging-keys");
-    assert.equal(markerKey("no marker"), null);
+  it("round-trips the audit-key marker with its run", () => {
+    assert.deepEqual(marker(withMarker("body", "2026-12-14-abc123", "staging-keys")), { run: "2026-12-14-abc123", key: "staging-keys" });
+    assert.equal(marker("no marker"), null);
+  });
+});
+
+// An in-memory GitHub: just the gh calls issues.mjs makes. `failCreatesAfter` makes the next
+// create past that count throw, as an interrupted run would.
+class FakeTracker {
+  constructor(issues = []) {
+    this.issues = issues.map((i) => ({ state: "OPEN", stateReason: null, labels: [], blockedBy: [], ...i }));
+    this.creates = 0;
+    this.failCreatesAfter = Infinity;
+    this.gh = this.gh.bind(this);
+  }
+  get(n) {
+    return this.issues.find((i) => i.number === Number(n));
+  }
+  gh(args, input) {
+    const [a, b, c] = args;
+    if (a === "repo") return JSON.stringify({ nameWithOwner: "o/r" });
+    if (a === "issue" && b === "list") {
+      return JSON.stringify(this.issues.map(({ blockedBy, labels, ...i }) => ({ ...i, labels: labels.map((name) => ({ name })) })));
+    }
+    if (a === "issue" && b === "create") {
+      if (this.creates >= this.failCreatesAfter) throw new Error("interrupted");
+      this.creates++;
+      const labels = args.flatMap((x, i) => (args[i - 1] === "--label" ? [x] : []));
+      const number = Math.max(0, ...this.issues.map((i) => i.number)) + 1;
+      this.issues.push({ number, title: args[3], body: input, state: "OPEN", stateReason: null, labels, blockedBy: [] });
+      return `https://github.com/o/r/issues/${number}\n`;
+    }
+    if (a === "issue" && b === "view") {
+      const i = this.get(c);
+      return JSON.stringify({ body: i.body, labels: i.labels.map((name) => ({ name })) });
+    }
+    if (a === "issue" && b === "edit") {
+      const i = this.get(c);
+      if (args[3] === "--body-file") i.body = input;
+      if (args[3] === "--remove-label") i.labels = i.labels.filter((l) => l !== args[4]);
+      return "";
+    }
+    if (a === "api" && b === "--method") {
+      const n = Number(/issues\/(\d+)\//.exec(args[3])[1]);
+      this.get(n).blockedBy.push(Number(args[5].split("=")[1]) - 1000);
+      return "{}";
+    }
+    if (a === "api") {
+      const dep = /issues\/(\d+)\/dependencies\/blocked_by$/.exec(b);
+      if (dep) return JSON.stringify(this.get(dep[1]).blockedBy.map((number) => ({ number })));
+      return JSON.stringify({ id: Number(/issues\/(\d+)$/.exec(b)[1]) + 1000 });
+    }
+    throw new Error(`unexpected gh ${args.join(" ")}`);
+  }
+}
+
+function audit(tracker, source) {
+  const dir = mkdtempSync(join(tmpdir(), "audit-"));
+  writeFileSync(join(dir, "issues.md"), source);
+  const run = (fn) => fn({ gh: tracker.gh, dir, source: join(dir, "issues.md"), log: () => {} });
+  run(snapshot);
+  return { dir, file: () => run(fileIssues) };
+}
+
+const TWO = `=== pool | bug,ready-for-agent | fix(db): release the transaction connection
+## Problem
+server/src/services/postService.ts:240
+
+## Acceptance criteria
+- [ ] x
+
+## Blocked by
+None
+=== retry | bug,ready-for-agent | fix(queue): retry failed image jobs
+## Problem
+server/src/queue/jobs/postImage.ts:61
+
+## Acceptance criteria
+- [ ] x
+
+## Blocked by
+{{pool}}
+`;
+
+describe("fileIssues", () => {
+  it("files every candidate, resolves placeholders and blockers, and lifts the hold", () => {
+    const t = new FakeTracker();
+    assert.equal(audit(t, TWO).file(), true);
+    const [pool, retry] = t.issues;
+    assert.match(retry.body, /## Blocked by\n#1\n/);
+    assert.deepEqual(retry.blockedBy, [1]);
+    assert.deepEqual([pool.labels, retry.labels], [["bug", "ready-for-agent"], ["bug", "ready-for-agent"]]);
+  });
+
+  it("files nothing when a duplicate was opened after the snapshot", () => {
+    const t = new FakeTracker();
+    const a = audit(t, TWO);
+    t.issues.push({ number: 50, title: "DB connection held", body: "server/src/services/postService.ts:250", state: "OPEN", labels: [], blockedBy: [] });
+    assert.equal(a.file(), false);
+    assert.equal(t.issues.length, 1);
+  });
+
+  it("leaves an interrupted filing held, and a rerun finishes it without duplicates", () => {
+    const t = new FakeTracker();
+    const a = audit(t, TWO);
+    t.failCreatesAfter = 1;
+    assert.throws(() => a.file(), /interrupted/);
+    assert.deepEqual(t.issues.map((i) => i.labels.includes(HOLD_LABEL)), [true]);
+    t.failCreatesAfter = Infinity;
+    assert.equal(a.file(), true);
+    assert.equal(t.issues.length, 2);
+    assert.deepEqual(t.issues.map((i) => i.labels.includes(HOLD_LABEL)), [false, false]);
+    assert.deepEqual(t.issues[1].blockedBy, [1]);
+  });
+
+  it("keeps the hold on a candidate that asked for needs-triage", () => {
+    const t = new FakeTracker();
+    audit(t, "=== q | enhancement,needs-triage | maybe\nbody\n").file();
+    assert.deepEqual(t.issues[0].labels, ["enhancement", "needs-triage"]);
+  });
+
+  it("never resolves a key to an earlier audit's issue", () => {
+    const old = withMarker("old body", "2026-11-01-aaaaaa", "pool");
+    const t = new FakeTracker([{ number: 7, title: "unrelated old work", body: old, state: "CLOSED", stateReason: "COMPLETED" }]);
+    const a = audit(t, TWO);
+    assert.notEqual(runId(a.dir), "2026-11-01-aaaaaa");
+    assert.equal(a.file(), true);
+    assert.equal(t.get(7).body, old);
+    assert.deepEqual(t.issues.slice(1).map((i) => marker(i.body).key), ["pool", "retry"]);
   });
 });

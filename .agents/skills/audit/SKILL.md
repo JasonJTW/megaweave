@@ -85,7 +85,7 @@ A mention of the number or key in the body marks the overlap resolved. Done when
 node .agents/skills/audit/scripts/issues.mjs file <dir>/issues.md <dir>
 ```
 
-It reruns the gate, creates each issue, swaps `{{key}}` for its number, and adds the native blocked-by edges from each `## Blocked by` section. Each body carries an `<!-- audit-key: <key> -->` marker, so a rerun after any failure skips what was already filed. Then post the evidence comments noted in step 5 (`gh issue comment <n>`).
+It refreshes the snapshot and reruns the gate, so an issue opened while the auditors worked still counts; a new `!!` sends you back to step 5. Then it creates each issue held with `needs-triage`, swaps `{{key}}` for its number, adds the native blocked-by edges from each `## Blocked by` section, and lifts the hold last, so no contributor agent can claim a half-filed issue. Each body carries an `<!-- audit-key: <run>/<key> -->` marker, the run id living in `<dir>/run.json`: rerun the command after any failure and it finishes what was started without filing twice. Then post the evidence comments noted in step 5 (`gh issue comment <n>`).
 
 Done when the script prints `Filed:` with every candidate's number.
 

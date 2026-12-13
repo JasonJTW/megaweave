@@ -162,7 +162,7 @@ export function unknownRefs(candidates) {
 }
 
 export function substitute(body, numbers) {
-  return body.replace(/\{\{([\w-]+)\}\}/g, (whole, key) => (key in numbers ? `#${numbers[key]}` : whole));
+  return body.replace(/\{\{([\w-]+)\}\}/g, (whole, key) => (Object.hasOwn(numbers, key) ? `#${numbers[key]}` : whole));
 }
 
 export function blockedBy(body) {
@@ -204,7 +204,7 @@ export function runId(dir) {
 }
 
 function listIssues(gh) {
-  const fields = "number,title,state,stateReason,labels,body";
+  const fields = "number,title,state,stateReason,labels,body,author";
   return JSON.parse(gh(["issue", "list", "--state", "all", "--limit", "5000", "--json", fields]));
 }
 
@@ -216,7 +216,6 @@ export function snapshot({ gh, dir, log = console.log }) {
     state: i.state,
     stateReason: i.stateReason,
     labels: i.labels.map((l) => l.name),
-    audit: marker(i.body),
     paths: citedPaths(i.body),
   }));
   writeFileSync(join(dir, "known.json"), JSON.stringify(known, null, 2));
@@ -229,12 +228,25 @@ export function snapshot({ gh, dir, log = console.log }) {
   return known;
 }
 
+// key → issue number of what this audit filed, written the moment each issue is created. A
+// null-prototype object, so keys such as `constructor` are never taken for filed.
+export function readFiled(dir) {
+  const file = join(dir, "filed.json");
+  return Object.assign(Object.create(null), existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {});
+}
+
+function writeFiled(dir, filed) {
+  writeFileSync(join(dir, "filed.json"), JSON.stringify(filed, null, 2));
+}
+
 export function check({ dir, source, log = console.log }) {
   const known = JSON.parse(readFileSync(join(dir, "known.json"), "utf8"));
   const candidates = parseSource(readFileSync(source, "utf8"));
-  const run = runId(dir);
-  // Issues this audit already filed would otherwise overlap with their own candidates.
-  const report = findOverlaps(candidates, known.filter((k) => k.audit?.run !== run));
+  // A candidate's own issue, filed by this audit, would overlap with it; only that one is exempt.
+  // An issue filed under a key the source no longer has (renamed, deleted) is checked like any other.
+  const filed = readFiled(dir);
+  const own = new Set(candidates.filter((c) => Object.hasOwn(filed, c.key)).map((c) => filed[c.key]));
+  const report = findOverlaps(candidates, known.filter((k) => !own.has(k.number)));
   let open = 0;
   for (const r of report) {
     if (!r.hits.length) continue;
@@ -252,19 +264,36 @@ export function check({ dir, source, log = console.log }) {
   return open === 0;
 }
 
+// filed.json, checked against the tracker, plus any issue created but not recorded before an
+// interruption. Markers are visible and copyable, so only an issue opened by the account running
+// the audit can claim one, and two such issues claiming the same key stop the run.
+function recoverFiled({ gh, dir, run, candidates }) {
+  const me = JSON.parse(gh(["api", "user"])).login;
+  const issues = listIssues(gh);
+  const filed = readFiled(dir);
+  for (const [key, n] of Object.entries(filed)) {
+    const m = marker(issues.find((i) => i.number === n)?.body);
+    if (m?.run !== run || m.key !== key) throw new Error(`filed.json maps ${key} to #${n}, which does not carry ${run}/${key}`);
+  }
+  for (const c of candidates) {
+    if (Object.hasOwn(filed, c.key)) continue;
+    const claims = issues.filter((i) => i.author?.login === me && marker(i.body)?.run === run && marker(i.body).key === c.key);
+    if (claims.length > 1) throw new Error(`several issues carry ${run}/${c.key}: ${claims.map((i) => `#${i.number}`).join(" ")}`);
+    if (claims.length) filed[c.key] = claims[0].number;
+  }
+  writeFiled(dir, filed);
+  return filed;
+}
+
 // Returns false, filing nothing, while the refreshed gate finds an unacknowledged overlap.
 export function fileIssues({ gh, dir, source, log = console.log }) {
   // Issues opened while the auditors worked count too.
   snapshot({ gh, dir, log });
-  if (!check({ dir, source, log })) return false;
   const run = runId(dir);
   const candidates = parseSource(readFileSync(source, "utf8"));
+  const filed = recoverFiled({ gh, dir, run, candidates });
+  if (!check({ dir, source, log })) return false;
   const repo = JSON.parse(gh(["repo", "view", "--json", "nameWithOwner"])).nameWithOwner;
-  const filed = {};
-  for (const i of listIssues(gh)) {
-    const m = marker(i.body);
-    if (m?.run === run) filed[m.key] = i.number;
-  }
 
   // Pass 1: create every candidate not yet filed, held. Bodies keep their {{key}} placeholders,
   // since a candidate may reference one filed after it.
@@ -274,6 +303,7 @@ export function fileIssues({ gh, dir, source, log = console.log }) {
     for (const l of new Set([...c.labels, HOLD_LABEL])) args.push("--label", l);
     const url = gh(args, withMarker(c.body, run, c.key)).trim();
     filed[c.key] = Number(url.split("/").pop());
+    writeFiled(dir, filed);
     log(`#${filed[c.key]} ${c.title}`);
   }
 

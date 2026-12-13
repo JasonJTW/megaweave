@@ -179,7 +179,7 @@ describe("filing helpers", () => {
 // create past that count throw, as an interrupted run would.
 class FakeTracker {
   constructor(issues = []) {
-    this.issues = issues.map((i) => ({ state: "OPEN", stateReason: null, labels: [], blockedBy: [], ...i }));
+    this.issues = issues.map((i) => ({ state: "OPEN", stateReason: null, labels: [], blockedBy: [], author: "someone", ...i }));
     this.creates = 0;
     this.failCreatesAfter = Infinity;
     this.failWhen = () => false;
@@ -192,15 +192,18 @@ class FakeTracker {
     const [a, b, c] = args;
     if (this.failWhen(args)) throw new Error("interrupted");
     if (a === "repo") return JSON.stringify({ nameWithOwner: "o/r" });
+    if (a === "api" && b === "user") return JSON.stringify({ login: "me" });
     if (a === "issue" && b === "list") {
-      return JSON.stringify(this.issues.map(({ blockedBy, labels, ...i }) => ({ ...i, labels: labels.map((name) => ({ name })) })));
+      return JSON.stringify(
+        this.issues.map(({ blockedBy, labels, author, ...i }) => ({ ...i, author: { login: author }, labels: labels.map((name) => ({ name })) })),
+      );
     }
     if (a === "issue" && b === "create") {
       if (this.creates >= this.failCreatesAfter) throw new Error("interrupted");
       this.creates++;
       const labels = args.flatMap((x, i) => (args[i - 1] === "--label" ? [x] : []));
       const number = Math.max(0, ...this.issues.map((i) => i.number)) + 1;
-      this.issues.push({ number, title: args[3], body: input, state: "OPEN", stateReason: null, labels, blockedBy: [] });
+      this.issues.push({ number, title: args[3], body: input, state: "OPEN", stateReason: null, labels, blockedBy: [], author: "me" });
       return `https://github.com/o/r/issues/${number}\n`;
     }
     if (a === "issue" && b === "view") {
@@ -336,6 +339,47 @@ describe("fileIssues", () => {
     assert.equal(a.file(), true);
     assert.equal(t.issues[0].body, edited);
     assert.equal(t.issues[1].labels.includes(HOLD_LABEL), false);
+  });
+
+  it("files keys that shadow Object.prototype members", () => {
+    const t = new FakeTracker();
+    const src = "=== constructor | bug | first thing\nbody a\n=== toString | bug | second thing\nafter {{constructor}}\n";
+    assert.equal(audit(t, src).file(), true);
+    assert.deepEqual(t.issues.map((i) => i.number), [1, 2]);
+    assert.match(t.issues[1].body, /after #1\n/);
+  });
+
+  it("gates an issue left under a key renamed after an interruption", () => {
+    const t = new FakeTracker();
+    const a = audit(t, TWO);
+    t.failCreatesAfter = 1;
+    assert.throws(() => a.file(), /interrupted/);
+    t.failCreatesAfter = Infinity;
+    a.edit(TWO.replaceAll("pool", "conn"));
+    assert.equal(a.file(), false);
+    assert.equal(t.issues.length, 1);
+  });
+
+  it("ignores a copied marker on someone else's issue when recovering", () => {
+    const t = new FakeTracker();
+    const a = audit(t, TWO);
+    t.failCreatesAfter = 1;
+    assert.throws(() => a.file(), /interrupted/);
+    t.failCreatesAfter = Infinity;
+    t.issues.push({ number: 9, title: "hello", body: withMarker("hi", runId(a.dir), "retry"), state: "OPEN", stateReason: null, labels: [], blockedBy: [], author: "eve" });
+    assert.equal(a.file(), true);
+    const retry = t.issues.find((i) => i.author === "me" && marker(i.body)?.key === "retry");
+    assert.equal(retry.number, 10);
+    assert.deepEqual(retry.blockedBy, [1]);
+    assert.equal(t.get(9).body, withMarker("hi", runId(a.dir), "retry"));
+  });
+
+  it("stops when two of your issues claim one key", () => {
+    const t = new FakeTracker();
+    const a = audit(t, TWO);
+    const body = withMarker("x", runId(a.dir), "pool");
+    for (const number of [3, 4]) t.issues.push({ number, title: `t${number}`, body, state: "OPEN", stateReason: null, labels: [], blockedBy: [], author: "me" });
+    assert.throws(() => a.file(), /several issues carry/);
   });
 
   it("keeps the hold on a candidate that asked for needs-triage", () => {

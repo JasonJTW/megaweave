@@ -145,6 +145,14 @@ export function stateLabel(issue) {
   return issue.stateReason === "NOT_PLANNED" ? "closed: not planned" : "closed: completed";
 }
 
+// {{key}} references that name no candidate, e.g. one deleted or merged during deduplication.
+export function unknownRefs(candidates) {
+  const keys = new Set(candidates.map((c) => c.key));
+  return candidates.flatMap((c) =>
+    [...c.body.matchAll(/\{\{([\w-]+)\}\}/g)].filter((m) => !keys.has(m[1])).map((m) => ({ key: c.key, ref: m[1] })),
+  );
+}
+
 export function substitute(body, numbers) {
   return body.replace(/\{\{([\w-]+)\}\}/g, (whole, key) => (key in numbers ? `#${numbers[key]}` : whole));
 }
@@ -228,7 +236,11 @@ export function check({ dir, source, log = console.log }) {
       log(`  ${h.acknowledged ? "ok " : "!! "} ${h.ref} [${h.state}] ${h.title} — ${h.reason}`);
     }
   }
-  log(`\n${candidates.length} candidates, ${open} unacknowledged overlap(s).`);
+  const dangling = unknownRefs(candidates);
+  if (dangling.length) log("");
+  for (const d of dangling) log(`!!  {{${d.ref}}} in ${d.key} names no candidate: point it at the one that survived, or at #n`);
+  open += dangling.length;
+  log(`\n${candidates.length} candidates, ${open} unresolved problem(s).`);
   return open === 0;
 }
 
@@ -257,12 +269,22 @@ export function fileIssues({ gh, dir, source, log = console.log }) {
     log(`#${filed[c.key]} ${c.title}`);
   }
 
-  // Pass 2: placeholders → issue numbers.
+  // Pass 2: placeholders → issue numbers. A still-held issue is the audit's alone, so its labels
+  // follow the source too: a candidate relabelled after an interrupted run is corrected here.
   const labels = {};
   for (const c of candidates) {
     const n = filed[c.key];
     const current = JSON.parse(gh(["issue", "view", String(n), "--json", "body,labels"]));
-    labels[c.key] = current.labels.map((l) => l.name);
+    const have = current.labels.map((l) => l.name);
+    labels[c.key] = have;
+    if (have.includes(HOLD_LABEL)) {
+      const want = new Set([...c.labels, HOLD_LABEL]);
+      const edits = [
+        ...[...want].filter((l) => !have.includes(l)).flatMap((l) => ["--add-label", l]),
+        ...have.filter((l) => !want.has(l)).flatMap((l) => ["--remove-label", l]),
+      ];
+      if (edits.length) gh(["issue", "edit", String(n), ...edits]);
+    }
     const body = withMarker(substitute(c.body, filed), run, c.key);
     if (current.body.trim() !== body.trim()) gh(["issue", "edit", String(n), "--body-file", "-"], body);
   }

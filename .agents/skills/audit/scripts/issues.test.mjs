@@ -199,8 +199,11 @@ class FakeTracker {
     }
     if (a === "issue" && b === "edit") {
       const i = this.get(c);
-      if (args[3] === "--body-file") i.body = input;
-      if (args[3] === "--remove-label") i.labels = i.labels.filter((l) => l !== args[4]);
+      args.forEach((flag, k) => {
+        if (flag === "--body-file") i.body = input;
+        if (flag === "--add-label" && !i.labels.includes(args[k + 1])) i.labels.push(args[k + 1]);
+        if (flag === "--remove-label") i.labels = i.labels.filter((l) => l !== args[k + 1]);
+      });
       return "";
     }
     if (a === "api" && b === "--method") {
@@ -219,10 +222,11 @@ class FakeTracker {
 
 function audit(tracker, source) {
   const dir = mkdtempSync(join(tmpdir(), "audit-"));
-  writeFileSync(join(dir, "issues.md"), source);
-  const run = (fn) => fn({ gh: tracker.gh, dir, source: join(dir, "issues.md"), log: () => {} });
+  const path = join(dir, "issues.md");
+  writeFileSync(path, source);
+  const run = (fn) => fn({ gh: tracker.gh, dir, source: path, log: () => {} });
   run(snapshot);
-  return { dir, file: () => run(fileIssues) };
+  return { dir, file: () => run(fileIssues), edit: (next) => writeFileSync(path, next) };
 }
 
 const TWO = `=== pool | bug,ready-for-agent | fix(db): release the transaction connection
@@ -274,6 +278,25 @@ describe("fileIssues", () => {
     assert.equal(t.issues.length, 2);
     assert.deepEqual(t.issues.map((i) => i.labels.includes(HOLD_LABEL)), [false, false]);
     assert.deepEqual(t.issues[1].blockedBy, [1]);
+  });
+
+  it("files nothing while a {{key}} names a candidate deleted during deduplication", () => {
+    const t = new FakeTracker();
+    const withoutPool = TWO.slice(TWO.indexOf("=== retry"));
+    assert.equal(audit(t, withoutPool).file(), false);
+    assert.equal(t.issues.length, 0);
+  });
+
+  it("corrects a held issue's labels when the candidate was relabelled after an interruption", () => {
+    const t = new FakeTracker();
+    const a = audit(t, TWO);
+    t.failCreatesAfter = 1;
+    assert.throws(() => a.file(), /interrupted/);
+    t.failCreatesAfter = Infinity;
+    a.edit(TWO.replace("=== pool | bug,ready-for-agent | fix(db)", "=== pool | bug,ready-for-human | decide(db)"));
+    assert.equal(a.file(), true);
+    assert.deepEqual(t.issues[0].labels, ["bug", "ready-for-human"]);
+    assert.deepEqual(t.issues[1].labels, ["bug", "ready-for-agent"]);
   });
 
   it("keeps the hold on a candidate that asked for needs-triage", () => {

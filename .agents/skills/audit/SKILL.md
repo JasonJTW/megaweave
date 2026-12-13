@@ -77,7 +77,7 @@ Every `!!` line is an overlap with an existing issue (`#n`) or another candidate
 - **Same problem, two candidates**: merge them into one.
 - **Different problem**: keep it, and add one sentence naming `#n` (or `{{key}}`) and the difference.
 
-A mention of the number or key in the body marks the overlap resolved. Done when `check` exits 0.
+A mention of the number or key in the body marks the overlap resolved. `check` also flags a `{{key}}` that names no candidate, left behind when you deleted or merged one: point it at the candidate that survived, or at the existing `#n`. Done when `check` exits 0.
 
 ## 6. File
 
@@ -85,7 +85,7 @@ A mention of the number or key in the body marks the overlap resolved. Done when
 node .agents/skills/audit/scripts/issues.mjs file <dir>/issues.md <dir>
 ```
 
-It refreshes the snapshot and reruns the gate, so an issue opened while the auditors worked still counts; a new `!!` sends you back to step 5. Then it creates each issue held with `needs-triage`, swaps `{{key}}` for its number, adds the native blocked-by edges from each `## Blocked by` section, and lifts the hold last, so no contributor agent can claim a half-filed issue. Each body carries an `<!-- audit-key: <run>/<key> -->` marker, the run id living in `<dir>/run.json`: rerun the command after any failure and it finishes what was started without filing twice. Then post the evidence comments noted in step 5 (`gh issue comment <n>`).
+It refreshes the snapshot and reruns the gate, so an issue opened while the auditors worked still counts; a new `!!` sends you back to step 5. Then it creates each issue held with `needs-triage`, swaps `{{key}}` for its number, adds the native blocked-by edges from each `## Blocked by` section, and lifts the hold last, so no contributor agent can claim a half-filed issue. Each body carries an `<!-- audit-key: <run>/<key> -->` marker, the run id living in `<dir>/run.json`: fix `issues.md` if needed and rerun the command after any failure: it finishes what was started without filing twice, and still-held issues take the labels the file now gives them. Then post the evidence comments noted in step 5 (`gh issue comment <n>`).
 
 Done when the script prints `Filed:` with every candidate's number.
 

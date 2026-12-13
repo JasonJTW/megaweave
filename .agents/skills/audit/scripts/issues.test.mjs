@@ -434,6 +434,18 @@ describe("fileIssues", () => {
     assert.match(t.issues[0].body, /unlike #2/);
   });
 
+  it("resumes after bodies were resolved, keeping an acknowledgement made with {{key}}", () => {
+    const t = new FakeTracker();
+    const src = "=== a | bug | fix(db): leak in pool\nserver/src/db.ts:10, unlike {{b}}\n=== b | bug | fix(db): slow pool start\nserver/src/db.ts:12\n";
+    const a = audit(t, src);
+    t.failWhen = (args) => args.includes("--remove-label");
+    assert.throws(() => a.file(), /interrupted/);
+    assert.match(t.issues[0].body, /unlike #2/);
+    t.failWhen = () => false;
+    assert.equal(a.file(), true);
+    assert.deepEqual(t.issues.map((i) => i.labels.includes(HOLD_LABEL)), [false, false]);
+  });
+
   it("keeps the hold on a candidate that asked for needs-triage", () => {
     const t = new FakeTracker();
     audit(t, "=== q | enhancement,needs-triage | maybe\nbody\n").file();

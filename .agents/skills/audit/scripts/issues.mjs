@@ -127,8 +127,9 @@ export function mentions(body, ref) {
 // Overlaps of every candidate with known issues and with the other candidates.
 // known: [{ number, title, state, stateReason, paths }]
 // own: key → issue number this audit already filed for that candidate. Each such issue is compared,
-// as it stands on the tracker, with every candidate but its own; naming its key in either body
-// acknowledges it like naming its number.
+// as it stands on the tracker, with every candidate but its own. The two candidates naming each
+// other's key in the source acknowledges it like naming its number; the source, not the issue,
+// since filing turns {{key}} into #n.
 export function findOverlaps(candidates, known, own = {}) {
   const items = candidates.map((c) => ({ ...c, paths: citedPaths(c.body) }));
   const ownerOf = new Map(Object.entries(own).map(([key, n]) => [n, key]));
@@ -140,8 +141,9 @@ export function findOverlaps(candidates, known, own = {}) {
       const reason = overlapReason(c, k);
       if (reason) {
         const ref = `#${k.number}`;
+        const ownerBody = items.find((o) => o.key === owner)?.body ?? "";
         const acknowledged =
-          mentions(c.body, ref) || (owner !== undefined && (mentions(c.body, `{{${owner}}}`) || (k.keyRefs ?? []).includes(c.key)));
+          mentions(c.body, ref) || (owner !== undefined && (mentions(c.body, `{{${owner}}}`) || mentions(ownerBody, `{{${c.key}}}`)));
         hits.push({ ref, title: k.title, state: stateLabel(k), reason, acknowledged });
       }
     }
@@ -227,8 +229,6 @@ export function snapshot({ gh, dir, log = console.log }) {
     stateReason: i.stateReason,
     labels: i.labels.map((l) => l.name),
     paths: citedPaths(i.body),
-    // {{key}} placeholders still in the body: a held issue names candidates not yet filed this way.
-    keyRefs: [...(i.body ?? "").matchAll(/\{\{([\w-]+)\}\}/g)].map((m) => m[1]),
   }));
   writeFileSync(join(dir, "known.json"), JSON.stringify(known, null, 2));
   const lines = known.map((k) => {

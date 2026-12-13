@@ -282,11 +282,15 @@ async (options) => {
       stoppedBy = "scanLimit";
       break;
     }
-    const last = feed.lastElementChild;
-    if (last) last.scrollIntoView({ block: "end" });
-    window.scrollBy(0, 1000);
+    // One card at a time: Facebook fills a card's links (the only place its id is) only once it
+    // is on screen, so jumping to the feed's end skipped about half the cards in between. The
+    // first card still below the screen is brought up; past the loaded ones, the last card,
+    // which makes Facebook load more. (window.scrollBy does not move this page.)
+    const cards = Array.from(feed.children);
+    const next = cards.find((card) => card.getBoundingClientRect().top > window.innerHeight * 0.5) || feed.lastElementChild;
+    if (next) next.scrollIntoView({ block: "start" });
     window.dispatchEvent(new Event("scroll"));
-    await sleep(1800);
+    await sleep(1200);
   }
 
   const end = seenRunEnd();

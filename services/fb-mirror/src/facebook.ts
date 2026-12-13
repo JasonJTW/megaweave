@@ -58,7 +58,7 @@ const LOGIN = `location.pathname.startsWith("/login")`;
 
 /**
  * New Source Posts in feed order (newest first). The feed is scrolled until `stopAfterSeen`
- * already-seen Source Posts appear in a row ("seen"), `scanLimit` new ones are read, or 60 scrolls.
+ * already-seen Source Posts appear in a row ("seen"), `scanLimit` new ones are read, or 400 scrolls (each less than a screen, so no card is skipped).
  */
 export async function readFeed(
   tab: Tab,
@@ -75,7 +75,7 @@ export async function readFeed(
     ignoredIds: IGNORED_IDS,
     stopAfterSeen,
     scanLimit,
-    maxScrolls: 60,
+    maxScrolls: 400,
   });
   if (result.loginRequired) throw new LoginRequiredError();
   return { stoppedBy: result.stoppedBy, posts: result.posts };

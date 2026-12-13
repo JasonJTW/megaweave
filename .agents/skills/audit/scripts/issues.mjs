@@ -39,9 +39,11 @@ const STOPWORDS = new Set(
 // A directory segment may be hidden (.agents), dynamic ([locale]) or a route group ((auth)).
 const PATH_RE =
   /(?<![\w/.-])((?:(?:\([\w.-]+\)|[\w.[\]@-]+)\/)+[\w.[\]@-]+\.[a-z]{1,5})(?::(\d+)(?:[-,]\s*(\d+))*)?/g;
-// A root-level file (AGENTS.md, lefthook.yml) counts when it carries a line number or sits alone in
-// backticks, so prose like "Next.js" or "e.g." is not taken for a file.
-const ROOT_RE = /(?<![\w/.:-])([\w-][\w.@-]*\.[a-z]{1,5})(?::(\d+)(?:[-,]\s*(\d+))*)?(?![\w/.-])/g;
+// A root-level file counts when it carries a line number or sits alone in backticks, so prose like
+// "Next.js" or "e.g." is not taken for a file: one with an extension (AGENTS.md), a hidden one
+// (.gitignore), or an extensionless one named like a file (Makefile, Dockerfile, LICENSE).
+const ROOT_RE = /(?<![\w/.:-])(\.?[\w-][\w.@-]*)(?::(\d+)(?:[-,]\s*(\d+))*)?(?![\w/.-])/g;
+const ROOT_NAME = /^(?:\.[\w-].*|.*\.[a-z]{1,5}|[A-Z][a-z]*file|[A-Z][A-Z_]+)$/;
 const MARKER_RE = /<!-- audit-key: ([\w-]+)\/([\w-]+) -->/;
 // Held on every issue until its body and blockers are complete; the contributor picker skips it.
 export const HOLD_LABEL = "needs-triage";
@@ -81,7 +83,7 @@ export function citedPaths(text) {
   for (const m of src.matchAll(PATH_RE)) add(m, m[1].replace(/^\.\//, ""));
   for (const m of src.matchAll(ROOT_RE)) {
     const quoted = src[m.index - 1] === "`" && src[m.index + m[0].length] === "`";
-    if (m[2] || quoted) add(m, m[1]);
+    if ((m[2] || quoted) && ROOT_NAME.test(m[1])) add(m, m[1]);
   }
   return paths;
 }
@@ -330,21 +332,25 @@ export function fileIssues({ gh, dir, source, log = console.log }) {
     if (c.current.body.trim() !== body.trim()) gh(["issue", "edit", n, "--body-file", "-"], body);
   }
 
-  // Pass 3: native blocked_by edges, added and removed.
-  for (const c of held) {
+  // Pass 3: native blocked_by edges. Every obsolete edge goes before any new one is added, since
+  // GitHub rejects a cycle: a dependency reversed in the source would otherwise form one.
+  const edges = held.map((c) => {
     const n = filed[c.key];
     const path = `repos/${repo}/issues/${n}/dependencies/blocked_by`;
-    const have = JSON.parse(gh(["api", path]));
-    const want = blockedBy(substitute(c.body, filed));
+    return { n, path, have: JSON.parse(gh(["api", path])), want: blockedBy(substitute(c.body, filed)) };
+  });
+  for (const { n, path, have, want } of edges) {
+    for (const i of have.filter((i) => !want.includes(i.number))) {
+      gh(["api", "--method", "DELETE", `${path}/${i.id}`]);
+      log(`#${n} no longer blocked by #${i.number}`);
+    }
+  }
+  for (const { n, path, have, want } of edges) {
     for (const b of want) {
       if (have.some((i) => i.number === b)) continue;
       const { id } = JSON.parse(gh(["api", `repos/${repo}/issues/${b}`]));
       gh(["api", "--method", "POST", path, "-F", `issue_id=${id}`]);
       log(`#${n} blocked by #${b}`);
-    }
-    for (const i of have.filter((i) => !want.includes(i.number))) {
-      gh(["api", "--method", "DELETE", `${path}/${i.id}`]);
-      log(`#${n} no longer blocked by #${i.number}`);
     }
   }
 

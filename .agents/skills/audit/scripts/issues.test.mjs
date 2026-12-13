@@ -83,6 +83,15 @@ describe("citedPaths", () => {
     });
   });
 
+  it("takes hidden and extensionless root files when cited explicitly", () => {
+    assert.deepEqual(citedPaths("`Makefile:62`, Makefile:70, `.gitignore`, .env.example:3, `LICENSE`; port:3000, localhost:3000, Error:500, Makefile"), {
+      Makefile: [62, 70],
+      ".gitignore": [],
+      ".env.example": [3],
+      LICENSE: [],
+    });
+  });
+
   it("ignores URLs' hosts and bare words", () => {
     assert.deepEqual(citedPaths("see https://github.com/o/r/blob/x.md and the queue, then ./server/src/queue/queues.ts:302-326"), {
       "server/src/queue/queues.ts": [302, 326],
@@ -222,7 +231,14 @@ class FakeTracker {
     if (a === "api" && b === "--method") {
       const [, n, id] = /issues\/(\d+)\/dependencies\/blocked_by(?:\/(\d+))?$/.exec(args[3]);
       const issue = this.get(n);
-      if (c === "POST") issue.blockedBy.push(Number(args[5].split("=")[1]) - 1000);
+      if (c === "POST") {
+        const blocker = Number(args[5].split("=")[1]) - 1000;
+        // Like GitHub, refuse an edge that closes a cycle.
+        const reaches = (from, seen = new Set()) =>
+          from === issue.number || (!seen.has(from) && (seen.add(from), this.get(from).blockedBy.some((x) => reaches(x, seen))));
+        if (reaches(blocker)) throw new Error("dependency cycle");
+        issue.blockedBy.push(blocker);
+      }
       if (c === "DELETE") issue.blockedBy = issue.blockedBy.filter((x) => x !== Number(id) - 1000);
       return "{}";
     }
@@ -325,6 +341,18 @@ describe("fileIssues", () => {
     assert.equal(a.file(), true);
     assert.deepEqual(t.issues[1].blockedBy, []);
     assert.equal(t.issues[1].labels.includes(HOLD_LABEL), false);
+  });
+
+  it("reverses a dependency on retry without forming a cycle", () => {
+    const t = new FakeTracker();
+    const a = audit(t, TWO);
+    t.failWhen = (args) => args.includes("--remove-label");
+    assert.throws(() => a.file(), /interrupted/);
+    assert.deepEqual([t.issues[0].blockedBy, t.issues[1].blockedBy], [[], [1]]);
+    t.failWhen = () => false;
+    a.edit(TWO.replace("## Blocked by\n{{pool}}", "## Blocked by\nNone").replace("## Blocked by\nNone\n=== retry", "## Blocked by\n{{retry}}\n=== retry"));
+    assert.equal(a.file(), true);
+    assert.deepEqual([t.issues[0].blockedBy, t.issues[1].blockedBy], [[2], []]);
   });
 
   it("leaves an issue released before the interruption as the maintainer edited it", () => {

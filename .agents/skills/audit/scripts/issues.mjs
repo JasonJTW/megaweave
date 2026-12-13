@@ -205,10 +205,14 @@ export function marker(body) {
 // --- gh side -------------------------------------------------------------------------------
 // Every function below takes `gh(args, stdin?) -> stdout`, so the tests can swap in a fake tracker.
 
-export function realGh(args, input) {
-  return execFileSync("gh", args, {
+// Listing every issue with its body runs to megabytes, past execFileSync's 1 MiB default.
+export const GH_MAX_BUFFER = 512 * 1024 * 1024;
+
+export function realGh(args, input, bin = "gh") {
+  return execFileSync(bin, args, {
     encoding: "utf8",
     input,
+    maxBuffer: GH_MAX_BUFFER,
     stdio: [input === undefined ? "ignore" : "pipe", "pipe", "inherit"],
   });
 }

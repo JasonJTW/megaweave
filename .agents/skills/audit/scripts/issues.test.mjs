@@ -15,6 +15,7 @@ import {
   missingCriteria,
   overlapReason,
   parseSource,
+  realGh,
   runId,
   snapshot,
   substitute,
@@ -281,6 +282,13 @@ server/src/queue/jobs/postImage.ts:61
 ## Blocked by
 {{pool}}
 `;
+
+describe("realGh", () => {
+  it("returns output past execFileSync's 1 MiB default buffer", () => {
+    const out = realGh(["-e", "process.stdout.write('x'.repeat(3 * 1024 * 1024))"], undefined, process.execPath);
+    assert.equal(out.length, 3 * 1024 * 1024);
+  });
+});
 
 describe("check", () => {
   it("flags a {{key}} naming a candidate below it or none at all", () => {

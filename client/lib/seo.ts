@@ -26,6 +26,7 @@ export const DYNAMIC_PUBLIC_PATHS = ["/item", "/profile", "/members"] as const;
 export const STATIC_PUBLIC_PATHS = [
   "/",
   "/about",
+  "/support",
   "/install",
   "/earthday",
   "/promote",

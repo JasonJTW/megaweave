@@ -123,6 +123,8 @@ describe("Middleware Route Guard & Route Taxonomy", () => {
       const publicPaths = [
         "/",
         "/about",
+        "/support",
+        "/en/support",
         "/install",
         "/earthday",
         "/item/some-id",

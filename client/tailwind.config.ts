@@ -63,6 +63,7 @@ export default {
           },
 
           // Accent colors
+          yellow: "#FABE50",
           red: {
             dark: "#C05421",
             light: "#FAA06C",

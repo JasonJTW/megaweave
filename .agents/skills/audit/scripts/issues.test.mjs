@@ -446,6 +446,32 @@ describe("fileIssues", () => {
     assert.deepEqual(t.issues.map((i) => i.labels.includes(HOLD_LABEL)), [false, false]);
   });
 
+  it("leaves a released issue alone after a maintainer puts needs-triage back on it", () => {
+    const t = new FakeTracker();
+    const a = audit(t, TWO);
+    t.failWhen = (args) => args.includes("--remove-label") && args[2] === "2";
+    assert.throws(() => a.file(), /interrupted/);
+    const edited = t.issues[0].body.replace("- [ ] x", "- [ ] tightened by the maintainer");
+    t.issues[0].body = edited;
+    t.issues[0].labels.push(HOLD_LABEL);
+    t.failWhen = () => false;
+    a.edit(TWO.replace("fix(db): release the transaction connection", "fix(db): release the pooled connection"));
+    assert.equal(a.file(), true);
+    assert.equal(t.issues[0].body, edited);
+    assert.deepEqual(t.issues[0].labels, ["bug", "ready-for-agent", HOLD_LABEL]);
+    assert.equal(t.issues[1].labels.includes(HOLD_LABEL), false);
+  });
+
+  it("leaves a finished candidate that asked for needs-triage alone on a rerun", () => {
+    const t = new FakeTracker();
+    const a = audit(t, "=== q | enhancement,needs-triage | maybe\nbody\n");
+    a.file();
+    t.issues[0].body = t.issues[0].body.replace("body", "maintainer notes");
+    a.edit("=== q | enhancement,needs-triage | maybe\nnew body\n");
+    assert.equal(a.file(), true);
+    assert.match(t.issues[0].body, /^maintainer notes/);
+  });
+
   it("keeps the hold on a candidate that asked for needs-triage", () => {
     const t = new FakeTracker();
     audit(t, "=== q | enhancement,needs-triage | maybe\nbody\n").file();

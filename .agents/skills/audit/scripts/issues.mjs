@@ -251,6 +251,17 @@ function writeFiled(dir, filed) {
   writeFileSync(join(dir, "filed.json"), JSON.stringify(filed, null, 2));
 }
 
+// Keys whose issue this audit has finished and handed to the tracker (<dir>/done.json). A finished
+// issue is never touched again, whatever labels it carries later.
+function readDone(dir) {
+  const file = join(dir, "done.json");
+  return new Set(existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : []);
+}
+
+function writeDone(dir, done) {
+  writeFileSync(join(dir, "done.json"), JSON.stringify([...done], null, 2));
+}
+
 export function check({ dir, source, log = console.log }) {
   const known = JSON.parse(readFileSync(join(dir, "known.json"), "utf8"));
   const candidates = parseSource(readFileSync(source, "utf8"));
@@ -320,14 +331,21 @@ export function fileIssues({ gh, dir, source, log = console.log }) {
     log(`#${filed[c.key]} ${c.title}`);
   }
 
-  // Only a still-held issue is the audit's alone: passes 2 and 3 make it match the source (body,
-  // labels, blockers), so a retry carries corrections made to issues.md after an interruption.
-  // A released issue belongs to the tracker and is left as it is, maintainer edits included.
+  // Only an issue the audit has not finished is its alone: passes 2 and 3 make it match the source
+  // (body, labels, blockers), so a retry carries corrections made to issues.md after an
+  // interruption. A finished issue belongs to the tracker and is left as it is, maintainer edits
+  // and a re-applied needs-triage included. Finished means recorded in done.json, or found without
+  // the hold (released just before an interruption kept it from being recorded).
+  const done = readDone(dir);
   const held = candidates.filter((c) => {
+    if (done.has(c.key)) return false;
     const current = JSON.parse(gh(["issue", "view", String(filed[c.key]), "--json", "body,labels"]));
     c.current = { body: current.body, labels: current.labels.map((l) => l.name) };
-    return c.current.labels.includes(HOLD_LABEL);
+    if (c.current.labels.includes(HOLD_LABEL)) return true;
+    done.add(c.key);
+    return false;
   });
+  writeDone(dir, done);
 
   // Pass 2: labels, and placeholders → issue numbers.
   for (const c of held) {
@@ -368,6 +386,8 @@ export function fileIssues({ gh, dir, source, log = console.log }) {
   // Pass 4: every body and edge is in place; lift the hold unless the candidate asked for it.
   for (const c of held) {
     if (!c.labels.includes(HOLD_LABEL)) gh(["issue", "edit", String(filed[c.key]), "--remove-label", HOLD_LABEL]);
+    done.add(c.key);
+    writeDone(dir, done);
   }
   log(`\nFiled: ${candidates.map((c) => `#${filed[c.key]}`).join(" ")}`);
   return true;

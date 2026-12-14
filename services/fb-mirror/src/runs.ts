@@ -71,7 +71,7 @@ export function readJson<T>(file: string): T {
  * never rewritten, so a same-day re-run that replaces candidates or reports loses nothing.
  *   read       handed to the agent as a candidate
  *   deferred   new in the feed, but past what one run takes
- *   incomplete its text could not be fully expanded
+ *   incomplete its text could not be fully expanded, or its permalink could not be read
  *   mirrored   sync created it, or found it already mirrored
  *   skipped    sync accepted the agent's skip, with its reason
  */
@@ -118,7 +118,7 @@ export const RETRY_DAYS = 7;
 
 /**
  * Source Posts met in the last RETRY_DAYS days that no sync resolved (mirrored, or skipped for
- * a lasting reason): deferred, incomplete, failed, or judged invalidly or not at all. The feed's
+ * a lasting reason): deferred, incomplete or unreadable, failed, or judged invalidly or not at all. The feed's
  * stop rule can leave them below where it stops, so scrape re-reads them at their permalinks.
  * Least recently attempted first. The caller removes those mirrored meanwhile.
  */

@@ -89,6 +89,7 @@ export async function scrape(
 
   const tab = await openTab();
   const incomplete: string[] = [];
+  const unreadable: string[] = [];
   const empty: string[] = [];
   const retried: string[] = [];
   let deferred: string[] = [];
@@ -108,27 +109,27 @@ export async function scrape(
     for (const post of posts.filter((p) => p.seeMore)) {
       await pause(...pauseMs);
       const read = await tryReadPost(tab, post.sourceId);
-      if (read.available && !read.seeMore) {
+      if (!read.available) unreadable.push(post.sourceId);
+      else if (read.seeMore) incomplete.push(post.sourceId);
+      else {
         post.text = read.text;
         post.seeMore = false;
         post.author ??= read.author;
         if (read.images.length > post.images.length) post.images = read.images;
-      } else {
-        incomplete.push(post.sourceId);
       }
     }
-    //* Source Posts read on an earlier day but never mirrored or skipped (incomplete, failed,
+    //* Source Posts read on an earlier day but never mirrored or skipped (incomplete, unreadable, failed,
     //* or judged invalidly) can sit below the feed's stop point: re-read them at their permalinks
     const feedIds = new Set(posts.map((p) => p.sourceId));
     for (const sourceId of unresolved.filter((id) => !feedIds.has(id) && !deferred.includes(id)).slice(0, RETRY_LIMIT)) {
       await pause(...pauseMs);
       const read = await tryReadPost(tab, sourceId);
-      if (read.available && !read.seeMore) {
+      if (!read.available) unreadable.push(sourceId);
+      else if (read.seeMore) incomplete.push(sourceId);
+      else {
         //* Older than anything in the feed batch: last in newest-first order
         posts.push({ sourceId, author: read.author, text: read.text, seeMore: false, images: read.images });
         retried.push(sourceId);
-      } else {
-        incomplete.push(sourceId);
       }
     }
   } finally {
@@ -139,7 +140,7 @@ export async function scrape(
   const imageErrors: string[] = [];
   //* Oldest first, so Mirrored Posts are created in the order they were posted
   for (const post of [...posts].reverse()) {
-    if (incomplete.includes(post.sourceId)) continue;
+    if (incomplete.includes(post.sourceId) || unreadable.includes(post.sourceId)) continue;
     if (!post.text.trim()) {
       empty.push(post.sourceId);
       continue;
@@ -152,18 +153,19 @@ export async function scrape(
   appendLedger(dir, [
     ...candidates.map((c) => ({ sourceId: c.sourceId, event: "read" as const })),
     ...deferred.map((sourceId) => ({ sourceId, event: "deferred" as const })),
-    //* A post read without text is retried like an incomplete one, behind the others
-    ...[...incomplete, ...empty].map((sourceId) => ({ sourceId, event: "incomplete" as const })),
+    //* A post read without text, or not read at all, is retried like an incomplete one
+    ...[...incomplete, ...unreadable, ...empty].map((sourceId) => ({ sourceId, event: "incomplete" as const })),
   ]);
 
-  const report = { stoppedBy, seen: seenIds.length, read: posts.length, deferred: deferred.length, retried, candidates: candidates.length, incomplete, empty, imageErrors, pruned };
+  const report = { stoppedBy, seen: seenIds.length, read: posts.length, deferred: deferred.length, retried, candidates: candidates.length, incomplete, unreadable, empty, imageErrors, pruned };
   writeJson(path.join(dir, runFiles.scrapeReport), report);
   return { dir, ...report };
 }
 
 /**
  * Re-reads, at their permalinks, the Source Posts round 1's sync accepted as `refetch`, and
- * writes the complete ones as round 2 candidates. One that is still incomplete is reported.
+ * writes the complete ones as round 2 candidates. One that is still incomplete, or whose
+ * permalink could not be read, is reported.
  * Only validated judgements count: the ids come from sync-report.json, not judgements.jsonl.
  */
 export async function refetch(
@@ -177,6 +179,7 @@ export async function refetch(
 
   const candidates: Candidate[] = [];
   const incomplete: string[] = [];
+  const unreadable: string[] = [];
   const imageErrors: string[] = [];
   if (ids.length > 0) {
     const tab = await openTab();
@@ -184,7 +187,11 @@ export async function refetch(
       for (const [index, sourceId] of ids.entries()) {
         if (index > 0) await pause(...pauseMs);
         const read = await tryReadPost(tab, sourceId);
-        if (!read.available || read.seeMore || !read.text.trim()) {
+        if (!read.available) {
+          unreadable.push(sourceId);
+          continue;
+        }
+        if (read.seeMore || !read.text.trim()) {
           incomplete.push(sourceId);
           continue;
         }
@@ -199,9 +206,9 @@ export async function refetch(
   writeJsonl(path.join(dir, runFiles.candidates(2)), candidates);
   appendLedger(dir, [
     ...candidates.map((c) => ({ sourceId: c.sourceId, event: "read" as const })),
-    ...incomplete.map((sourceId) => ({ sourceId, event: "incomplete" as const })),
+    ...[...incomplete, ...unreadable].map((sourceId) => ({ sourceId, event: "incomplete" as const })),
   ]);
-  const report = { refetched: ids.length, candidates: candidates.length, incomplete, imageErrors };
+  const report = { refetched: ids.length, candidates: candidates.length, incomplete, unreadable, imageErrors };
   writeJson(path.join(dir, runFiles.refetchReport), report);
   return { dir, ...report };
 }

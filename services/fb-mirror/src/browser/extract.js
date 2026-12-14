@@ -198,11 +198,13 @@ async (options) => {
     // comments, and is told apart by the post's own parts.
     const dialogs = Array.from(document.querySelectorAll('[role="dialog"]')).filter(linksToPost);
     let card = dialogs.find(hasPostParts) || dialogs.find(hasPostArticle) || null;
-    if (!card && postIdFrom(location.href) === options.sourceId) {
+    const onPermalink = (location.pathname.match(/\/(?:posts|permalink)\/(\d+)/) || [])[1] === options.sourceId;
+    if (!card && onPermalink) {
       // A post without images can have no link to itself outside its comments: its timestamp
-      // link gets its permalink only on hover. The tab is on this post's permalink, so the one
+      // link gets its permalink only on hover. Here the URL is the evidence instead: the tab
+      // loaded this post's permalink (a photo viewer's set=pcb URL does not count), so the one
       // dialog with a post's own parts that links to no other post is it. Dialogs can nest,
-      // and the post's is the innermost.
+      // and the post's is the innermost; two candidates leave it unknown.
       const own = Array.from(document.querySelectorAll('[role="dialog"]')).filter(
         (dialog) => hasPostParts(dialog) && Array.from(linkedPosts(dialog)).every((id) => id === options.sourceId),
       );

@@ -118,7 +118,7 @@ export async function scrape(
         if (read.images.length > post.images.length) post.images = read.images;
       }
     }
-    //* Source Posts read on an earlier day but never mirrored or skipped (incomplete, failed,
+    //* Source Posts read on an earlier day but never mirrored or skipped (incomplete, unreadable, failed,
     //* or judged invalidly) can sit below the feed's stop point: re-read them at their permalinks
     const feedIds = new Set(posts.map((p) => p.sourceId));
     for (const sourceId of unresolved.filter((id) => !feedIds.has(id) && !deferred.includes(id)).slice(0, RETRY_LIMIT)) {

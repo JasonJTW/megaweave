@@ -234,10 +234,10 @@ test("at its permalink, a post without images is read from its dialog though onl
   const textOnly = currentCard("930", "<div>請問有人型模特兒要贈送的嗎？</div><div>感謝幫忙</div>")
     .replace("https://www.facebook.com/groups/1596603907320118/posts/930/", "?__cft__[0]=x")
     .replace("您好 想要工具包", `<a href="https://www.facebook.com/groups/1596603907320118/posts/930/?comment_id=1">我有</a>`);
-  const page = `<div role="main"><div>首頁動態</div></div>
+  const html = `<div role="main"><div>首頁動態</div></div>
 <div role="dialog" aria-label="通知"><div dir="auto">你已核可一次登入。</div></div>
 <div role="dialog"><div role="dialog">${textOnly}</div></div>`;
-  assert.deepEqual(await runAtPermalink("930", page, post("930")), {
+  assert.deepEqual(await runAtPermalink("930", html, post("930")), {
     available: true,
     author: "作者",
     text: "請問有人型模特兒要贈送的嗎？\n感謝幫忙",
@@ -246,7 +246,7 @@ test("at its permalink, a post without images is read from its dialog though onl
     url: "https://www.facebook.com/groups/1596603907320118/posts/930/",
   });
   //* Away from its permalink, the same page proves nothing about which post the dialog holds
-  assert.deepEqual(await run(page, post("930")), { available: false, url: "about:blank" });
+  assert.deepEqual(await run(html, post("930")), { available: false, url: "about:blank" });
 });
 
 test("at its permalink, a dialog of another post, or two post dialogs, are not read as the post", async (t) => {

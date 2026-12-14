@@ -149,37 +149,70 @@ it.each([["a string", "x"], ["a fraction", 1.5], ["zero", 0]])(
   },
 );
 
-it("waits for a weave being declined, then removes its item, instead of deadlocking", async () => {
-  const { receiver, post, chairId, deskId } = await setup();
-  const [weave] = await dbPool.execute<ResultSetHeader>(
-    "INSERT INTO weaves (post_id, giver_id, receiver_id, status) VALUES (?, ?, ?, 'requested')",
-    [post.id, viewer.id, receiver.id],
-  );
-  await dbPool.execute("INSERT INTO weave_items (weave_id, item_id, quantity) VALUES (?, ?, 1)", [
-    weave.insertId, chairId,
-  ]);
-
-  // A weave action (actOnWeave) locks the weave first, then the post
-  const action = await dbPool.getConnection();
-  try {
-    await action.beginTransaction();
-    await action.execute("SELECT id FROM weaves WHERE id = ? FOR UPDATE", [weave.insertId]);
-
-    const edit = request(makeApp())
-      .put(`/api/posts/${post.publicId}`)
-      .send({ items: [{ id: deskId, title: "Desk", quantity: 2 }] })
-      .then((res) => res);
-    await new Promise((resolve) => setTimeout(resolve, 300));
-
-    // Had the edit locked the post before the weave, this would deadlock
-    await action.execute("SELECT id FROM posts WHERE id = ? FOR UPDATE", [post.id]);
-    await action.execute("UPDATE weaves SET status = 'declined' WHERE id = ?", [weave.insertId]);
-    await action.commit();
-
-    expect((await edit).status).toBe(200);
-  } finally {
-    action.release();
+//* 編輯只鎖貼文與 items：Weave 流程不論先鎖 weave（actOnWeave）還是先鎖貼文（層級變更、移交），都不會互鎖
+describe("an edit running alongside a weave transaction on the same post", () => {
+  async function requestedWeaveOn(post: { id: number }, receiver: TestUser, itemId: number) {
+    const [weave] = await dbPool.execute<ResultSetHeader>(
+      "INSERT INTO weaves (post_id, giver_id, receiver_id, status) VALUES (?, ?, ?, 'requested')",
+      [post.id, viewer.id, receiver.id],
+    );
+    await dbPool.execute("INSERT INTO weave_items (weave_id, item_id, quantity) VALUES (?, ?, 1)", [
+      weave.insertId, itemId,
+    ]);
+    return weave.insertId;
   }
-  const [rows] = await dbPool.execute<RowDataPacket[]>("SELECT id FROM items WHERE post_id = ?", [post.id]);
-  expect(rows.map((r) => Number(r.id))).toEqual([deskId]);
+
+  const pause = () => new Promise((resolve) => setTimeout(resolve, 300));
+
+  it("weave first, then post (actOnWeave): the edit still sees the weave in progress", async () => {
+    const { receiver, post, chairId, deskId } = await setup();
+    const weaveId = await requestedWeaveOn(post, receiver, chairId);
+
+    const action = await dbPool.getConnection();
+    try {
+      await action.beginTransaction();
+      await action.execute("SELECT id FROM weaves WHERE id = ? FOR UPDATE", [weaveId]);
+
+      const edit = request(makeApp())
+        .put(`/api/posts/${post.publicId}`)
+        .send({ items: [{ id: deskId, title: "Desk", quantity: 2 }] })
+        .then((res) => res);
+      await pause();
+
+      await action.execute("SELECT id FROM posts WHERE id = ? FOR UPDATE", [post.id]);
+      await action.execute("UPDATE weaves SET status = 'declined' WHERE id = ?", [weaveId]);
+      await action.commit();
+
+      expect((await edit).body.code).toBe("ITEM_IN_ACTIVE_WEAVE");
+    } finally {
+      action.release();
+    }
+  });
+
+  it("post first, then weave (tier change, handover): the edit waits, then sees the weave ended", async () => {
+    const { receiver, post, chairId, deskId } = await setup();
+    const weaveId = await requestedWeaveOn(post, receiver, chairId);
+
+    const tierChange = await dbPool.getConnection();
+    try {
+      await tierChange.beginTransaction();
+      await tierChange.execute("SELECT id FROM posts WHERE id = ? FOR UPDATE", [post.id]);
+
+      const edit = request(makeApp())
+        .put(`/api/posts/${post.publicId}`)
+        .send({ items: [{ id: deskId, title: "Desk", quantity: 2 }] })
+        .then((res) => res);
+      await pause();
+
+      await tierChange.execute("SELECT id FROM weaves WHERE id = ? FOR UPDATE", [weaveId]);
+      await tierChange.execute("UPDATE weaves SET status = 'declined' WHERE id = ?", [weaveId]);
+      await tierChange.commit();
+
+      expect((await edit).status).toBe(200);
+    } finally {
+      tierChange.release();
+    }
+    const [rows] = await dbPool.execute<RowDataPacket[]>("SELECT id FROM items WHERE post_id = ?", [post.id]);
+    expect(rows.map((r) => Number(r.id))).toEqual([deskId]);
+  });
 });

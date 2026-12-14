@@ -679,17 +679,11 @@ export class PostService {
 
     const connection = await dbPool.getConnection();
     try {
+      //* 編輯只鎖貼文與 items，不鎖 weave：各 Weave 流程鎖 weave 與貼文的順序不一（actOnWeave 先 weave，
+      //* 層級變更與移交先貼文），編輯若也鎖 weave，不論先後都會與其中一邊互鎖。
+      //* READ COMMITTED 讓 applyItemEdits 不加鎖也讀得到最新已提交的 weave（見該處）
+      await connection.query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
       await connection.beginTransaction();
-
-      // 鎖的順序與 Weave 動作（actOnWeave：weave → post → items）一致：先鎖這篇進行中的 weave，
-      // 再鎖貼文與 items，否則編輯拿著貼文等 weave、Weave 動作拿著 weave 等貼文，會互鎖
-      if (incoming.items !== undefined) {
-        await connection.execute(
-          `SELECT id FROM weaves WHERE post_id = ? AND status IN ('requested', 'approved')
-           ORDER BY id FOR SHARE`,
-          [postId],
-        );
-      }
 
       // 在交易內鎖住這一列再合併：不在這次編輯裡的欄位以鎖定後的現值為準，
       // 不會把交易外讀到的舊值寫回去，蓋掉同時提交的編輯或下架（例如 Source Closed）
@@ -866,7 +860,8 @@ export class PostService {
     postId: number,
     items: EditPostItemInput[],
   ): Promise<void> {
-    // Weave 核准／完成時也鎖 items 列；先鎖再檢查，引用檢查與刪除之間不會插進新的核准
+    // 先鎖 items 再檢查引用：新的 weave_items 寫入要對 items 列做外鍵檢查（共享鎖），
+    // 拿到這把鎖時，引用這些 items 的 weave_items 都已提交，之後也插不進來
     const [existingRows] = await connection.execute<RowDataPacket[]>(
       "SELECT id, reserved_quantity FROM items WHERE post_id = ? ORDER BY id FOR UPDATE",
       [postId],
@@ -898,13 +893,13 @@ export class PostService {
     const removedIds = [...existingIds].filter((id) => !sentIds.has(id));
     if (removedIds.length > 0) {
       const ph = removedIds.map(() => "?").join(", ");
-      // 引用檢查用 locking read：讀最新已提交的 weave，不用交易較早建立的 snapshot
+      // 不加鎖的讀（READ COMMITTED，讀最新已提交）：weave 只會從進行中變成結束，
+      // 讀到稍舊的狀態只會多擋一次刪除，不會漏擋
       const [active] = await connection.execute<RowDataPacket[]>(
         `SELECT 1 FROM weave_items wi
          JOIN weaves w ON w.id = wi.weave_id
          WHERE wi.item_id IN (${ph}) AND w.status IN ('requested', 'approved')
-         LIMIT 1
-         FOR SHARE`,
+         LIMIT 1`,
         removedIds,
       );
       if (active.length > 0) {

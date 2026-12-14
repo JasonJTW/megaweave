@@ -36,6 +36,28 @@ const ItemSchema = z.object({
   quantity: z.number().int().min(1, "Quantity must be at least 1"),
 });
 
+/// 同篇貼文的物品：最多 20 件，標題 trim 後不分大小寫唯一（使用者輸入錯誤 → VALIDATION_FAILED）
+function itemListSchema<T extends z.ZodType<{ title: string }>>(item: T) {
+  return z
+    .array(item)
+    .max(20, "At most 20 items are allowed")
+    .refine(
+      (items) => {
+        const titles = items.map((i) => i.title.trim().toLowerCase());
+        return new Set(titles).size === titles.length;
+      },
+      { message: "Item titles must be unique" },
+    );
+}
+
+/// 編輯時帶 id 的物品就地更新，沒有 id 的是新增（#120）
+const EditItemSchema = ItemSchema.extend({
+  id: z.number().int().positive().optional(),
+});
+
+/// 物品 id 是 client 帶回的，不是使用者輸入：格式不對是 client bug → INVALID_REQUEST，不是 VALIDATION_FAILED
+const EditItemIdsSchema = z.array(z.looseObject({ id: EditItemSchema.shape.id })).optional();
+
 const CreatePostSchema = z.object({
   title: z
     .string()
@@ -62,18 +84,7 @@ const CreatePostSchema = z.object({
   categoryId: z.number().int().positive("Invalid category ID"),
   conditionLevel: z.number().int().min(1).max(5, "Condition level must be 1-5"),
   expiresAt: z.string().datetime(),
-  items: z
-    .array(ItemSchema)
-    .min(1, "At least one item is required")
-    .max(20, "At most 20 items are allowed")
-    .refine(
-      (items) => {
-        const titles = items.map((i) => i.title.trim().toLowerCase());
-        return new Set(titles).size === titles.length;
-      },
-      { message: "Item titles must be unique" },
-    )
-    .optional(),
+  items: itemListSchema(ItemSchema).min(1, "At least one item is required").optional(),
   stagingKeys: z.array(z.string()).max(parseInt(UPLOAD_IMAGE_LIMIT)).optional(),
 });
 
@@ -303,6 +314,7 @@ router.get("/feed", async (req: Request, res: Response, next: NextFunction) => {
 
 //* Edit post API (PUT /:id using public_id)
 const EditPostSchema = CreatePostSchema.partial().extend({
+  items: itemListSchema(EditItemSchema).min(1, "At least one item is required").optional(),
   expiresAt: z.string().datetime().optional().nullable(),
   deleteImageIds: z.array(z.number().int().positive()).optional(),
   stagingKeys: z.array(z.string()).max(parseInt(UPLOAD_IMAGE_LIMIT)).optional(),
@@ -364,6 +376,9 @@ router.put(
               : req.body.stagingKeys,
         }),
       };
+      if (!EditItemIdsSchema.safeParse(raw.items).success) {
+        return next(new HttpError(400, "INVALID_REQUEST", "Invalid item ids"));
+      }
       incoming = EditPostSchema.parse(raw);
     } catch (error) {
       console.error("Edit post validation error:", error);

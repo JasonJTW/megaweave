@@ -1,4 +1,4 @@
-import type { RowDataPacket } from "mysql2";
+import type { ResultSetHeader, RowDataPacket } from "mysql2";
 import dbPool from "../utils/db";
 import { getCacheRedisClient, getVectorRedisClient } from "../utils/redis";
 import { postService } from "./postService";
@@ -239,5 +239,196 @@ describe("updatePost concurrency", () => {
       post.id,
     ]);
     expect(row).toMatchObject({ title: "Edited title here", status: "inactive", content: "[closed]" });
+  });
+});
+
+describe("updatePost items", () => {
+  type WeaveStatus = "requested" | "approved" | "completed" | "cancelled" | "declined" | "withdrawn";
+
+  async function setup() {
+    const author = await createUser("author");
+    const receiver = await createUser("receiver");
+    const post = await createPost(author, {
+      items: [{ title: "Chair", quantity: 1 }, { title: "Desk", quantity: 2 }],
+    });
+    const [chairId, deskId] = post.itemIds;
+    return { author, receiver, post, chairId, deskId };
+  }
+
+  async function weaveOn(
+    postId: number, giverId: number, receiverId: number, itemId: number, status: WeaveStatus,
+  ): Promise<number> {
+    const [weave] = await dbPool.execute<ResultSetHeader>(
+      "INSERT INTO weaves (post_id, giver_id, receiver_id, status) VALUES (?, ?, ?, ?)",
+      [postId, giverId, receiverId, status],
+    );
+    const [line] = await dbPool.execute<ResultSetHeader>(
+      "INSERT INTO weave_items (weave_id, item_id, quantity) VALUES (?, ?, 1)",
+      [weave.insertId, itemId],
+    );
+    return line.insertId;
+  }
+
+  async function itemsOf(postId: number) {
+    const [rows] = await dbPool.execute<RowDataPacket[]>(
+      "SELECT id, title, quantity FROM items WHERE post_id = ? ORDER BY id", [postId],
+    );
+    return rows.map((r) => ({ id: Number(r.id), title: r.title, quantity: r.quantity }));
+  }
+
+  async function weaveItemOf(lineId: number) {
+    const [[row]] = await dbPool.execute<RowDataPacket[]>(
+      "SELECT item_id FROM weave_items WHERE id = ?", [lineId],
+    );
+    return row.item_id === null ? null : Number(row.item_id);
+  }
+
+  async function postTitleOf(postId: number) {
+    const [[row]] = await dbPool.execute<RowDataPacket[]>("SELECT title FROM posts WHERE id = ?", [postId]);
+    return row.title;
+  }
+
+  it("keeps every item id when an edit resends the same items", async () => {
+    const { author, receiver, post, chairId, deskId } = await setup();
+    const line = await weaveOn(post.id, author.id, receiver.id, chairId, "approved");
+
+    await postService.updatePost(post.publicId, author.id, {
+      title: "Edited title here", content: "Edited content",
+      items: [{ id: chairId, title: "Chair", quantity: 1 }, { id: deskId, title: "Desk", quantity: 2 }],
+    });
+
+    expect(await itemsOf(post.id)).toEqual([
+      { id: chairId, title: "Chair", quantity: 1 },
+      { id: deskId, title: "Desk", quantity: 2 },
+    ]);
+    expect(await weaveItemOf(line)).toBe(chairId);
+  });
+
+  it("renames an item in place, also one in a requested weave", async () => {
+    const { author, receiver, post, chairId, deskId } = await setup();
+    const line = await weaveOn(post.id, author.id, receiver.id, chairId, "requested");
+
+    await postService.updatePost(post.publicId, author.id, {
+      items: [{ id: chairId, title: "Stool", quantity: 1 }, { id: deskId, title: "Desk", quantity: 2 }],
+    });
+
+    expect(await itemsOf(post.id)).toEqual([
+      { id: chairId, title: "Stool", quantity: 1 },
+      { id: deskId, title: "Desk", quantity: 2 },
+    ]);
+    expect(await weaveItemOf(line)).toBe(chairId);
+  });
+
+  it("changes an item's quantity in place and leaves the others alone", async () => {
+    const { author, post, chairId, deskId } = await setup();
+
+    await postService.updatePost(post.publicId, author.id, {
+      items: [{ id: chairId, title: "Chair", quantity: 4 }, { id: deskId, title: "Desk", quantity: 2 }],
+    });
+
+    expect(await itemsOf(post.id)).toEqual([
+      { id: chairId, title: "Chair", quantity: 4 },
+      { id: deskId, title: "Desk", quantity: 2 },
+    ]);
+  });
+
+  it("adds an item sent without an id", async () => {
+    const { author, post, chairId, deskId } = await setup();
+
+    await postService.updatePost(post.publicId, author.id, {
+      items: [
+        { id: chairId, title: "Chair", quantity: 1 },
+        { id: deskId, title: "Desk", quantity: 2 },
+        { title: "Lamp", quantity: 3 },
+      ],
+    });
+
+    const items = await itemsOf(post.id);
+    expect(items).toHaveLength(3);
+    expect(items.slice(0, 2)).toEqual([
+      { id: chairId, title: "Chair", quantity: 1 },
+      { id: deskId, title: "Desk", quantity: 2 },
+    ]);
+    expect(items[2]).toMatchObject({ title: "Lamp", quantity: 3 });
+  });
+
+  it("deletes an item left out of the edit", async () => {
+    const { author, post, chairId, deskId } = await setup();
+
+    await postService.updatePost(post.publicId, author.id, {
+      items: [{ id: deskId, title: "Desk", quantity: 2 }],
+    });
+
+    expect(await itemsOf(post.id)).toEqual([{ id: deskId, title: "Desk", quantity: 2 }]);
+    expect(chairId).not.toBe(deskId);
+  });
+
+  it.each(["requested", "approved"] as const)(
+    "rejects removing an item in a %s weave and rolls the whole edit back",
+    async (status) => {
+      const { author, receiver, post, chairId, deskId } = await setup();
+      const line = await weaveOn(post.id, author.id, receiver.id, chairId, status);
+      const before = await itemsOf(post.id);
+
+      await expect(
+        postService.updatePost(post.publicId, author.id, {
+          title: "Edited title here",
+          items: [{ id: deskId, title: "Desk", quantity: 5 }, { title: "Lamp", quantity: 1 }],
+        }),
+      ).rejects.toMatchObject({ statusCode: 409, code: "ITEM_IN_ACTIVE_WEAVE" });
+
+      expect(await postTitleOf(post.id)).toBe("share post");
+      expect(await itemsOf(post.id)).toEqual(before);
+      expect(await weaveItemOf(line)).toBe(chairId);
+    },
+  );
+
+  it("deletes an item referenced only by closed weaves", async () => {
+    const { author, receiver, post, chairId, deskId } = await setup();
+    for (const status of ["completed", "cancelled", "declined", "withdrawn"] as const) {
+      await weaveOn(post.id, author.id, receiver.id, chairId, status);
+    }
+
+    await postService.updatePost(post.publicId, author.id, {
+      items: [{ id: deskId, title: "Desk", quantity: 2 }],
+    });
+
+    expect(await itemsOf(post.id)).toEqual([{ id: deskId, title: "Desk", quantity: 2 }]);
+  });
+
+  it("rejects an item id from another post and changes neither post", async () => {
+    const { author, post, chairId, deskId } = await setup();
+    const other = await createPost(author, { items: [{ title: "Sofa", quantity: 1 }] });
+    const before = await itemsOf(post.id);
+
+    await expect(
+      postService.updatePost(post.publicId, author.id, {
+        title: "Edited title here",
+        items: [
+          { id: chairId, title: "Chair", quantity: 1 },
+          { id: deskId, title: "Desk", quantity: 2 },
+          { id: other.itemIds[0], title: "Sofa", quantity: 9 },
+        ],
+      }),
+    ).rejects.toMatchObject({ statusCode: 400, code: "INVALID_REQUEST" });
+
+    expect(await postTitleOf(post.id)).toBe("share post");
+    expect(await itemsOf(post.id)).toEqual(before);
+    expect(await itemsOf(other.id)).toEqual([{ id: other.itemIds[0], title: "Sofa", quantity: 1 }]);
+  });
+
+  it("rejects an item id sent twice and rolls back", async () => {
+    const { author, post, chairId } = await setup();
+    const before = await itemsOf(post.id);
+
+    await expect(
+      postService.updatePost(post.publicId, author.id, {
+        title: "Edited title here",
+        items: [{ id: chairId, title: "Chair", quantity: 3 }, { id: chairId, title: "Stool", quantity: 1 }],
+      }),
+    ).rejects.toMatchObject({ statusCode: 400, code: "INVALID_REQUEST" });
+
+    expect(await postTitleOf(post.id)).toBe("share post");
+    expect(await itemsOf(post.id)).toEqual(before);
   });
 });

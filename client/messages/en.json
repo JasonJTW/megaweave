@@ -1117,6 +1117,7 @@
     "WEAVE_CLOSED": "This weave has already ended.",
     "INVALID_STATUS_TRANSITION": "This action isn't available for the weave's current status.",
     "ITEM_IN_ACTIVE_WEAVE": "This item is in an ongoing weave and can't be removed. Try again once the weave is completed or cancelled.",
+    "ITEM_QUANTITY_BELOW_RESERVED": "Ongoing weaves have reserved {reserved} of \"{title}\", so its quantity can't be lower than that.",
     "DELIVERY_ORDER_NOT_FOUND": "This delivery order couldn't be found.",
     "ORDER_NOT_CANCELLABLE": "This delivery order can't be cancelled at this stage.",
     "DELIVERY_PROVIDER_ERROR": "The delivery service is temporarily unavailable. Please try again later.",

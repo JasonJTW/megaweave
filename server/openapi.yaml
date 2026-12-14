@@ -3407,7 +3407,9 @@ components:
                 The post's full item list, matched to its items by id: an item with `id` is
                 updated in place (a rename keeps the id), one without is added, and an existing
                 item left out is deleted. An id of another post or one sent twice responds 400;
-                leaving out an item in a requested or approved weave responds 409 and changes nothing.
+                leaving out an item in a requested or approved weave, or lowering a kept item's quantity
+                below what approved weaves reserved, responds 409 and changes nothing. A malformed id
+                responds 400 INVALID_REQUEST.
               items: { $ref: "#/components/schemas/UpdatePostItem" }
             deleteImageIds: { type: array, items: { type: integer, minimum: 1 } }
             stagingKeys: { type: array, items: { type: string } }

@@ -106,3 +106,80 @@ it("keeps the ids of items sent back with them", async () => {
   );
   expect(rows.map((r) => [Number(r.id), r.title])).toEqual([[chairId, "Stool"], [deskId, "Desk"]]);
 });
+
+it("responds 409 ITEM_QUANTITY_BELOW_RESERVED when a kept item drops below what approved weaves reserved", async () => {
+  const { post, chairId, deskId } = await setup();
+  await dbPool.execute("UPDATE items SET reserved_quantity = 2 WHERE id = ?", [deskId]);
+
+  const res = await request(makeApp())
+    .put(`/api/posts/${post.publicId}`)
+    .send({ items: [{ id: chairId, title: "Chair", quantity: 1 }, { id: deskId, title: "Desk", quantity: 1 }] });
+
+  expect(res.status).toBe(409);
+  expect(res.body).toMatchObject({
+    code: "ITEM_QUANTITY_BELOW_RESERVED",
+    params: { title: "Desk", reserved: 2 },
+  });
+  const [rows] = await dbPool.execute<RowDataPacket[]>("SELECT quantity FROM items WHERE id = ?", [deskId]);
+  expect(Number(rows[0].quantity)).toBe(2);
+});
+
+it("keeps a kept item's quantity at exactly what approved weaves reserved", async () => {
+  const { post, chairId, deskId } = await setup();
+  await dbPool.execute("UPDATE items SET reserved_quantity = 1 WHERE id = ?", [deskId]);
+
+  const res = await request(makeApp())
+    .put(`/api/posts/${post.publicId}`)
+    .send({ items: [{ id: chairId, title: "Chair", quantity: 1 }, { id: deskId, title: "Desk", quantity: 1 }] });
+
+  expect(res.status).toBe(200);
+});
+
+it.each([["a string", "x"], ["a fraction", 1.5], ["zero", 0]])(
+  "responds 400 INVALID_REQUEST for an item id that is %s",
+  async (_label, id) => {
+    const { post } = await setup();
+
+    const res = await request(makeApp())
+      .put(`/api/posts/${post.publicId}`)
+      .send({ items: [{ id, title: "Chair", quantity: 1 }] });
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("INVALID_REQUEST");
+  },
+);
+
+it("waits for a weave being declined, then removes its item, instead of deadlocking", async () => {
+  const { receiver, post, chairId, deskId } = await setup();
+  const [weave] = await dbPool.execute<ResultSetHeader>(
+    "INSERT INTO weaves (post_id, giver_id, receiver_id, status) VALUES (?, ?, ?, 'requested')",
+    [post.id, viewer.id, receiver.id],
+  );
+  await dbPool.execute("INSERT INTO weave_items (weave_id, item_id, quantity) VALUES (?, ?, 1)", [
+    weave.insertId, chairId,
+  ]);
+
+  // A weave action (actOnWeave) locks the weave first, then the post
+  const action = await dbPool.getConnection();
+  try {
+    await action.beginTransaction();
+    await action.execute("SELECT id FROM weaves WHERE id = ? FOR UPDATE", [weave.insertId]);
+
+    const edit = request(makeApp())
+      .put(`/api/posts/${post.publicId}`)
+      .send({ items: [{ id: deskId, title: "Desk", quantity: 2 }] })
+      .then((res) => res);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
+    // Had the edit locked the post before the weave, this would deadlock
+    await action.execute("SELECT id FROM posts WHERE id = ? FOR UPDATE", [post.id]);
+    await action.execute("UPDATE weaves SET status = 'declined' WHERE id = ?", [weave.insertId]);
+    await action.commit();
+
+    expect((await edit).status).toBe(200);
+  } finally {
+    action.release();
+  }
+  const [rows] = await dbPool.execute<RowDataPacket[]>("SELECT id FROM items WHERE post_id = ?", [post.id]);
+  expect(rows.map((r) => Number(r.id))).toEqual([deskId]);
+});

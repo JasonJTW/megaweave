@@ -1117,6 +1117,7 @@
     "WEAVE_CLOSED": "這次交織已經結束了。",
     "INVALID_STATUS_TRANSITION": "目前的交織狀態無法執行這個操作。",
     "ITEM_IN_ACTIVE_WEAVE": "這件物品正在交織中，無法刪除。請等交織完成或取消後再試。",
+    "ITEM_QUANTITY_BELOW_RESERVED": "進行中的交織已預留「{title}」{reserved} 個，數量不能少於這個數字。",
     "DELIVERY_ORDER_NOT_FOUND": "找不到這筆配送訂單。",
     "ORDER_NOT_CANCELLABLE": "這筆配送訂單目前無法取消。",
     "DELIVERY_PROVIDER_ERROR": "配送服務暫時無法使用，請稍後再試。",

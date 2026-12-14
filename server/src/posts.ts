@@ -55,6 +55,9 @@ const EditItemSchema = ItemSchema.extend({
   id: z.number().int().positive().optional(),
 });
 
+/// 物品 id 是 client 帶回的，不是使用者輸入：格式不對是 client bug → INVALID_REQUEST，不是 VALIDATION_FAILED
+const EditItemIdsSchema = z.array(z.looseObject({ id: EditItemSchema.shape.id })).optional();
+
 const CreatePostSchema = z.object({
   title: z
     .string()
@@ -373,6 +376,9 @@ router.put(
               : req.body.stagingKeys,
         }),
       };
+      if (!EditItemIdsSchema.safeParse(raw.items).success) {
+        return next(new HttpError(400, "INVALID_REQUEST", "Invalid item ids"));
+      }
       incoming = EditPostSchema.parse(raw);
     } catch (error) {
       console.error("Edit post validation error:", error);

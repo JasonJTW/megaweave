@@ -36,3 +36,17 @@ describe("server translation catalogs", () => {
     }
   });
 });
+
+// zh-TW addresses the user as 「您」, never 「你」 (GLOSSARY.md, zh-TW 用語).
+// List a full key path here only for a 「你」 that does not address the user,
+// such as a quote of someone else's words.
+const INFORMAL_YOU_ALLOWLIST: ReadonlySet<string> = new Set([]);
+
+describe("zh-TW form of address", () => {
+  it("addresses the user as 您 in every message", () => {
+    const offenders = [...flatten(catalogs["zh-TW"])]
+      .filter(([key, message]) => message.includes("你") && !INFORMAL_YOU_ALLOWLIST.has(key))
+      .map(([key]) => key);
+    expect(offenders).toEqual([]);
+  });
+});

@@ -121,7 +121,6 @@ test.describe("edit post", () => {
   }, testInfo) => {
     const copy = zhTW.PostForm;
     const unique = `${testInfo.project.name} ${Date.now()}`;
-    // The edit form needs a location, so the post is created with an address
     const createRes = await page.request.post(`${API_URL}/api/posts`, {
       data: {
         title: `E2E edit ${unique}`,
@@ -161,6 +160,8 @@ test.describe("edit post", () => {
     await form
       .getByPlaceholder(copy.titlePlaceholder)
       .fill(`E2E edited ${unique}`);
+    // The edit form starts with an empty city field, and the form requires one
+    await form.getByPlaceholder(copy.locationPlaceholder).fill("台北市信義區");
 
     const update = page.waitForRequest(
       (req) =>

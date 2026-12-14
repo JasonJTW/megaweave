@@ -96,7 +96,10 @@ for (const { locale, home, messages, heading } of LOCALES) {
       await expect(page.getByText(title).first()).toBeVisible();
       // Post detail chrome is translated; the title the user typed is not
       await expect(
-        page.getByRole("button", { name: messages.PostDetail.edit }),
+        page.getByRole("button", {
+          name: messages.PostDetail.edit,
+          exact: true,
+        }),
       ).toBeVisible();
 
       // The worker moves the photo out of staging asynchronously; under load the queue
@@ -123,7 +126,7 @@ test.describe("edit post", () => {
     const unique = `${testInfo.project.name} ${Date.now()}`;
     const createRes = await page.request.post(`${API_URL}/api/posts`, {
       data: {
-        title: `E2E edit ${unique}`,
+        title: `E2E item ids ${unique}`,
         content: "Created by Playwright",
         type: "share",
         categoryId: 1,
@@ -159,7 +162,7 @@ test.describe("edit post", () => {
     await form.locator("#image-upload").setInputFiles(SAMPLE_IMAGE);
     await form
       .getByPlaceholder(copy.titlePlaceholder)
-      .fill(`E2E edited ${unique}`);
+      .fill(`E2E renamed ${unique}`);
     // The edit form starts with an empty city field, and the form requires one
     await form.getByPlaceholder(copy.locationPlaceholder).fill("台北市信義區");
 

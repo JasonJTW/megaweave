@@ -84,6 +84,8 @@ export interface Item {
 }
 
 export interface ItemInput {
+  /** 既有物品的 id；編輯時帶回讓後端就地更新，新增的物品沒有 */
+  id?: number;
   title: string;
   quantity: number | "";
 }

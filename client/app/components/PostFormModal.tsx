@@ -110,10 +110,7 @@ export default function PostFormModal({
     categoryId: null as number | null,
     conditionLevel: null as number | null,
     expires_at: undefined as Date | undefined,
-    items: [{ title: "", quantity: "" }] as {
-      title: string;
-      quantity: number | "";
-    }[],
+    items: [{ title: "", quantity: "" }] as ItemInput[],
     status: "active" as Post["status"],
     place_id: undefined as string | undefined,
     location_name: undefined as string | undefined,
@@ -175,6 +172,7 @@ export default function PostFormModal({
         items:
           initialData?.items && initialData.items.length > 0
             ? initialData.items.map((it) => ({
+                id: it.id,
                 title: it.title,
                 quantity: it.quantity,
               }))
@@ -508,6 +506,7 @@ export default function PostFormModal({
             item.quantity !== undefined),
       )
       .map((item) => ({
+        id: item.id,
         title: item.title.trim(),
         quantity: item.quantity === "" ? "" : Number(item.quantity),
       })) as ItemInput[];

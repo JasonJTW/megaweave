@@ -58,10 +58,12 @@ a Source Post is closed only once.
 judging. `text` is the whole post as read, never cut: a closing or "still available" line can come last.
 `imageCount` is how many images were saved (at most 5). A post whose text still had an expand
 link ("查看更多", "顯示更多", "See more") after a permalink re-read never becomes a candidate; it
-is listed under `incomplete` in `scrape-report.json`.
+is listed under `incomplete` in `scrape-report.json`; one whose permalink could not be read
+(deleted, hidden, failed to load, or no part of the page provably that post) is listed under
+`unreadable`.
 
 `scrape` also re-reads, at their permalinks, up to 10 Source Posts from the last 7 days that no
-sync resolved: deferred, incomplete, failed, or judged invalidly or not at all. The feed's stop
+sync resolved: deferred, incomplete, unreadable, failed, or judged invalidly or not at all. The feed's stop
 rule can leave them below where it stops. The least recently tried go first, so one that never
 loads cannot hold the others back. They are listed under `retried` in `scrape-report.json`.
 What happened to each Source Post is appended to `ledger.jsonl` in the run folder, which is

@@ -5,7 +5,8 @@
 //   Source Posts in feed order, stopping after `stopAfterSeen` already-seen ones in a row
 //   or `scanLimit` new ones.
 // options.mode "post": read Source Post `options.sourceId` open at its permalink, from the
-//   dialog holding it (or its own article). Any other page is reported unavailable. The result carries the page's URL,
+//   dialog holding it (or its own article). Any other page is reported unavailable, as is a
+//   page whose boundary around the post is unknown. The result carries the page's URL,
 //   so the caller can check it is the post it asked for.
 //
 // options.messageSelector matches the block holding a post's own text (facebook.ts).
@@ -197,6 +198,19 @@ async (options) => {
     // comments, and is told apart by the post's own parts.
     const dialogs = Array.from(document.querySelectorAll('[role="dialog"]')).filter(linksToPost);
     let card = dialogs.find(hasPostParts) || dialogs.find(hasPostArticle) || null;
+    const onPermalink = (location.pathname.match(/\/(?:posts|permalink)\/(\d+)/) || [])[1] === options.sourceId;
+    if (!card && onPermalink) {
+      // A post without images can have no link to itself outside its comments: its timestamp
+      // link gets its permalink only on hover. Here the URL is the evidence instead: the tab
+      // loaded this post's permalink (a photo viewer's set=pcb URL does not count), so the one
+      // dialog with a post's own parts that links to no other post is it. Dialogs can nest,
+      // and the post's is the innermost; two candidates leave it unknown.
+      const own = Array.from(document.querySelectorAll('[role="dialog"]')).filter(
+        (dialog) => hasPostParts(dialog) && Array.from(linkedPosts(dialog)).every((id) => id === options.sourceId),
+      );
+      const innermost = own.filter((dialog) => !own.some((other) => other !== dialog && dialog.contains(other)));
+      if (innermost.length === 1) card = innermost[0];
+    }
     if (!card) {
       // Without a dialog, only a post that is an article of its own has a known boundary. Any
       // other page could mix in other posts' text and images, so it is not read: reporting the

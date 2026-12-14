@@ -346,17 +346,18 @@ describe("POST /webhook handler", () => {
     expect(reportFailure).not.toHaveBeenCalled();
   });
 
-  it("records the driver of a DRIVER_ASSIGNED event", async () => {
-    (dbPool.query as jest.Mock)
-      .mockResolvedValueOnce([[{ id: 7 }]]) // SELECT id
-      .mockResolvedValueOnce([{ affectedRows: 1 }]) // UPDATE driver
-      .mockResolvedValueOnce([{}]); // INSERT event
+  //* 司機欄位寫進 DB 的結果在 lalamoveWebhook.db.test.ts（真的 MySQL）；這裡只驗 null 與壞座標不會擋下狀態轉移
+  it("applies the status of an event whose optional fields are null", async () => {
+    (dbPool.query as jest.Mock).mockResolvedValue([[{ id: 7 }]]);
+    transition.mockResolvedValueOnce({ applied: true, deliveryOrderId: 7, lalamoveOrderId: "O1" });
     const raw = JSON.stringify({
-      eventType: "DRIVER_ASSIGNED",
-      eventId: "E4",
+      eventType: "ORDER_STATUS_CHANGED",
+      eventId: null,
+      timestamp: null,
       data: {
-        order: { orderId: "O1" },
-        driver: { name: "Wang", phone: "+886900000000", plateNumber: "ABC-123", extra: 1 },
+        order: { orderId: "O1", status: "ON_GOING", quotationId: null, shareLink: null },
+        driver: { name: null, phone: null, plateNumber: null },
+        location: null,
       },
     });
     const ts = String(Date.now());
@@ -367,11 +368,35 @@ describe("POST /webhook handler", () => {
       jest.fn(),
     );
 
-    const calls = (dbPool.query as jest.Mock).mock.calls;
-    expect(calls[1][1]).toEqual(["Wang", "+886900000000", "ABC-123", raw, "O1"]);
-    expect(calls[2][1]).toEqual([7, "E4", raw]);
+    expect(transition).toHaveBeenCalledWith(
+      dbPool,
+      { lalamoveOrderId: "O1" },
+      "ON_GOING",
+      expect.objectContaining({ eventId: null }),
+    );
     expect(reportFailure).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(200);
+  });
+
+  it("applies the status of an event whose location is malformed, leaving the location out", async () => {
+    (dbPool.query as jest.Mock).mockResolvedValueOnce([[{ id: 7 }]]);
+    transition.mockResolvedValueOnce({ applied: true, deliveryOrderId: 7, lalamoveOrderId: "O1" });
+    const raw = JSON.stringify({
+      eventType: "ORDER_STATUS_CHANGED",
+      data: { order: { orderId: "O1", status: "PICKED_UP" }, location: { lat: "25.03" } },
+    });
+    const ts = String(Date.now());
+    const emit = jest.fn();
+    const req = makeReq(raw, { "x-llm-signature": sign(raw, ts), "x-llm-timestamp": ts });
+    (req.app.get as jest.Mock).mockReturnValue({ to: jest.fn().mockReturnValue({ emit }) });
+    await handler(req, mockRes(), jest.fn());
+
+    expect(transition).toHaveBeenCalledWith(dbPool, { lalamoveOrderId: "O1" }, "PICKED_UP", expect.anything());
+    expect(reportFailure).not.toHaveBeenCalled();
+    expect(emit).toHaveBeenCalledWith(
+      "delivery_update",
+      expect.not.objectContaining({ coordinates: expect.anything() }),
+    );
   });
 
   function signedStatusReq(status: string, updatedAt = "2026-10-15T08:00:00.000Z") {

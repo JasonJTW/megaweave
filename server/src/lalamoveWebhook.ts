@@ -20,7 +20,7 @@ import { reportFailure } from "./utils/failureReporter";
  * 將 Lalamove 官方狀態字串對應至資料庫 delivery_orders.status ENUM
  */
 export function mapLalamoveStatusToDbStatus(
-  status?: string,
+  status?: string | null,
 ): DeliveryStatus | null {
   if (!status) return null;
   const upper = String(status).replace(/[\s-]/g, "_").toUpperCase();
@@ -89,33 +89,38 @@ const EVENTS_REQUIRING_ORDER_ID = new Set([
 ]);
 
 const CoordinateSchema = z.union([z.string(), z.number()]);
-const LocationSchema = z.looseObject({ lat: CoordinateSchema, lng: CoordinateSchema });
+//* 座標只用於推播；形狀不對就當沒帶，不讓它擋下同一包事件的狀態轉移
+const LocationSchema = z
+  .looseObject({ lat: CoordinateSchema, lng: CoordinateSchema })
+  .nullish()
+  .catch(undefined);
 
 //* 只列用到的欄位；未知欄位保留，但寫進 DB 的仍是原始 payload（不經 schema 改寫）
+//* 選填欄位用 nullish：Lalamove 不保證省略空欄位，送 null 不能讓整包事件被丟掉
 const LalamoveWebhookSchema = z
   .looseObject({
     eventType: z.string().min(1),
-    eventId: z.string().optional(),
-    timestamp: z.union([z.string(), z.number()]).optional(),
+    eventId: z.string().nullish(),
+    timestamp: z.union([z.string(), z.number()]).nullish(),
     data: z.looseObject({
       updatedAt: z.unknown().optional(),
       order: z
         .looseObject({
           orderId: z.string().min(1),
-          status: z.string().optional(),
-          quotationId: z.string().optional(),
-          shareLink: z.string().optional(),
+          status: z.string().nullish(),
+          quotationId: z.string().nullish(),
+          shareLink: z.string().nullish(),
         })
-        .optional(),
+        .nullish(),
       driver: z
         .looseObject({
-          name: z.string().optional(),
-          phone: z.string().optional(),
-          plateNumber: z.string().optional(),
+          name: z.string().nullish(),
+          phone: z.string().nullish(),
+          plateNumber: z.string().nullish(),
           coordinates: z.unknown().optional(),
         })
-        .optional(),
-      location: LocationSchema.optional(),
+        .nullish(),
+      location: LocationSchema,
     }),
   })
   .superRefine((payload, ctx) => {

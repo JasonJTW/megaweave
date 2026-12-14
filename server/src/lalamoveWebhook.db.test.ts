@@ -18,7 +18,7 @@ jest.mock("./utils/failureReporter", () => ({ reportFailure: jest.fn() }));
 const SECRET = "test-secret";
 const originalEnv = { ...process.env };
 
-beforeAll(resetDb);
+beforeEach(resetDb);
 beforeEach(() => {
   process.env.LALAMOVE_API_SECRET = SECRET;
   process.env.NODE_ENV = "test";

@@ -5,6 +5,7 @@ import dbPool from "./utils/db";
 import { verifyLalamoveWebhookSignature } from "./services/lalamove";
 import { adoptLalamoveOrder } from "./services/deliveryRecovery";
 import { transitionDeliveryOrder } from "./services/delivery";
+import { reportFailure } from "./utils/failureReporter";
 
 jest.mock("./utils/db", () => ({
   query: jest.fn(),
@@ -24,6 +25,8 @@ jest.mock("./services/delivery", () => ({
 jest.mock("./services/deliveryRecovery", () => ({
   adoptLalamoveOrder: jest.fn().mockResolvedValue({ result: "ADOPTED", deliveryOrderId: 7 }),
 }));
+
+jest.mock("./utils/failureReporter", () => ({ reportFailure: jest.fn() }));
 
 jest.mock("./middleware/auth", () => ({
   requireAuth: (_req: Request, _res: Response, next: () => void) => next(),
@@ -199,6 +202,175 @@ describe("POST /webhook handler", () => {
     );
     expect(res.status).not.toHaveBeenCalledWith(401);
     expect(res.status).not.toHaveBeenCalledWith(400);
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(reportFailure).not.toHaveBeenCalled();
+    expect(console.warn).not.toHaveBeenCalled();
+  });
+
+  describe("a correctly signed payload of an unexpected shape", () => {
+    function signedReq(body: unknown) {
+      const raw = JSON.stringify(body);
+      const ts = String(Date.now());
+      const emit = jest.fn();
+      const req = makeReq(raw, { "x-llm-signature": sign(raw, ts), "x-llm-timestamp": ts });
+      (req.app.get as jest.Mock).mockReturnValue({ to: jest.fn().mockReturnValue({ emit }) });
+      return { req, emit };
+    }
+
+    async function expectIgnoredWithAlert(body: unknown) {
+      const { req, emit } = signedReq(body);
+      const res = mockRes();
+      await handler(req, res, jest.fn());
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith({ received: true });
+      expect(dbPool.query).not.toHaveBeenCalled();
+      expect(dbPool.execute).not.toHaveBeenCalled();
+      expect(transitionDeliveryOrder).not.toHaveBeenCalled();
+      expect(adoptLalamoveOrder).not.toHaveBeenCalled();
+      expect(emit).not.toHaveBeenCalled();
+      const warnings = (console.warn as jest.Mock).mock.calls.filter((args) =>
+        String(args[0]).includes("Unexpected payload"),
+      );
+      expect(warnings).toHaveLength(1);
+      expect(reportFailure).toHaveBeenCalledTimes(1);
+      const [event, , context] = (reportFailure as jest.Mock).mock.calls[0];
+      expect(event).toBe("LALAMOVE_WEBHOOK_INVALID_PAYLOAD");
+      return { warning: warnings[0], context: context as Record<string, unknown> };
+    }
+
+    it("ORDER_STATUS_CHANGED without data.order.orderId: alerts and leaves the order alone", async () => {
+      const { warning, context } = await expectIgnoredWithAlert({
+        eventType: "ORDER_STATUS_CHANGED",
+        eventId: "E5",
+        data: {
+          order: { status: "PICKED_UP" },
+          driver: { name: "Driver Wang", phone: "+886912345678" },
+        },
+      });
+
+      expect(JSON.stringify(warning)).toContain("ORDER_STATUS_CHANGED");
+      expect(context).toMatchObject({ eventType: "ORDER_STATUS_CHANGED", eventId: "E5" });
+      expect(JSON.stringify(context.issues)).toContain("data.order.orderId");
+      expect(context).not.toHaveProperty("data");
+      expect(context).not.toHaveProperty("payload");
+      expect(JSON.stringify(context)).not.toContain("+886912345678");
+      expect(JSON.stringify(context)).not.toContain("Driver Wang");
+      expect(JSON.stringify(context)).not.toContain("PICKED_UP");
+    });
+
+    it("a numeric order status", async () => {
+      const { context } = await expectIgnoredWithAlert({
+        eventType: "ORDER_STATUS_CHANGED",
+        data: { order: { orderId: "O1", status: 123 } },
+      });
+      expect(JSON.stringify(context.issues)).toContain("data.order.status");
+    });
+
+    it("a missing eventType", async () => {
+      await expectIgnoredWithAlert({ data: { order: { orderId: "O1", status: "PICKED_UP" } } });
+    });
+
+    it("data that is not an object", async () => {
+      await expectIgnoredWithAlert({ eventType: "ORDER_STATUS_CHANGED", data: "x" });
+    });
+
+    it("DRIVER_LOCATION_UPDATED without an orderId: does not broadcast the location", async () => {
+      await expectIgnoredWithAlert({
+        eventType: "DRIVER_LOCATION_UPDATED",
+        data: { location: { lat: "25.03", lng: "121.56" } },
+      });
+    });
+
+    it("a wrong signature is still rejected first, without an alert", async () => {
+      const raw = JSON.stringify({ eventType: "ORDER_STATUS_CHANGED", data: "x" });
+      const res = mockRes();
+      await handler(
+        makeReq(raw, { "x-llm-signature": "bad", "x-llm-timestamp": String(Date.now()) }),
+        res,
+        jest.fn(),
+      );
+      expect(res.status).toHaveBeenCalledWith(401);
+      expect(reportFailure).not.toHaveBeenCalled();
+    });
+  });
+
+  it("broadcasts a driver location update for a known order", async () => {
+    const raw = JSON.stringify({
+      eventType: "DRIVER_LOCATION_UPDATED",
+      data: { order: { orderId: "O1" }, location: { lat: "25.03", lng: 121.56 } },
+    });
+    const ts = String(Date.now());
+    const emit = jest.fn();
+    const to = jest.fn().mockReturnValue({ emit });
+    const req = makeReq(raw, { "x-llm-signature": sign(raw, ts), "x-llm-timestamp": ts });
+    (req.app.get as jest.Mock).mockReturnValue({ to });
+    const res = mockRes();
+    await handler(req, res, jest.fn());
+
+    expect(to).toHaveBeenCalledWith("delivery_O1");
+    expect(emit).toHaveBeenCalledWith(
+      "delivery_update",
+      expect.objectContaining({ orderId: "O1", coordinates: { lat: "25.03", lng: 121.56 } }),
+    );
+    expect(dbPool.query).not.toHaveBeenCalled();
+    expect(reportFailure).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
+
+  it("stores the payload with fields the schema does not list", async () => {
+    (dbPool.query as jest.Mock).mockResolvedValueOnce([[{ id: 7 }]]);
+    transition.mockResolvedValueOnce({ applied: true, deliveryOrderId: 7, lalamoveOrderId: "O1" });
+    const raw = JSON.stringify({
+      eventType: "ORDER_STATUS_CHANGED",
+      eventId: "E3",
+      market: "TW",
+      data: {
+        order: { orderId: "O1", status: "PICKED_UP", previousStatus: "ON_GOING" },
+        updatedAt: "2026-10-15T08:00:00.000Z",
+      },
+    });
+    const ts = String(Date.now());
+    await handler(
+      makeReq(raw, { "x-llm-signature": sign(raw, ts), "x-llm-timestamp": ts }),
+      mockRes(),
+      jest.fn(),
+    );
+
+    expect(transition).toHaveBeenCalledWith(
+      dbPool,
+      { lalamoveOrderId: "O1" },
+      "PICKED_UP",
+      expect.objectContaining({ payload: JSON.parse(raw) }),
+    );
+    expect(reportFailure).not.toHaveBeenCalled();
+  });
+
+  it("records the driver of a DRIVER_ASSIGNED event", async () => {
+    (dbPool.query as jest.Mock)
+      .mockResolvedValueOnce([[{ id: 7 }]]) // SELECT id
+      .mockResolvedValueOnce([{ affectedRows: 1 }]) // UPDATE driver
+      .mockResolvedValueOnce([{}]); // INSERT event
+    const raw = JSON.stringify({
+      eventType: "DRIVER_ASSIGNED",
+      eventId: "E4",
+      data: {
+        order: { orderId: "O1" },
+        driver: { name: "Wang", phone: "+886900000000", plateNumber: "ABC-123", extra: 1 },
+      },
+    });
+    const ts = String(Date.now());
+    const res = mockRes();
+    await handler(
+      makeReq(raw, { "x-llm-signature": sign(raw, ts), "x-llm-timestamp": ts }),
+      res,
+      jest.fn(),
+    );
+
+    const calls = (dbPool.query as jest.Mock).mock.calls;
+    expect(calls[1][1]).toEqual(["Wang", "+886900000000", "ABC-123", raw, "O1"]);
+    expect(calls[2][1]).toEqual([7, "E4", raw]);
+    expect(reportFailure).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(200);
   });
 

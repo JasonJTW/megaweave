@@ -752,7 +752,7 @@ export class PostService {
       );
 
       if (incoming.items?.length) {
-        await this.replaceItems(connection, postId, incoming.items);
+        await this.applyItemEdits(connection, postId, incoming.items);
       }
 
       // 先刪 DB 關聯，commit 成功後才能排入 S3 清理工作。
@@ -850,7 +850,7 @@ export class PostService {
    * an id of another post or one sent twice, and ITEM_IN_ACTIVE_WEAVE when a left-out item is in a
    * requested or approved Weave (deleting it would SET NULL that Weave's item_id).
    */
-  private async replaceItems(
+  private async applyItemEdits(
     connection: PoolConnection,
     postId: number,
     items: EditPostItemInput[],
@@ -871,10 +871,10 @@ export class PostService {
       sentIds.add(item.id);
     }
 
-    // 引用檢查用 locking read：讀最新已提交的 weave，不用交易較早建立的 snapshot
     const removedIds = [...existingIds].filter((id) => !sentIds.has(id));
     if (removedIds.length > 0) {
       const ph = removedIds.map(() => "?").join(", ");
+      // 引用檢查用 locking read：讀最新已提交的 weave，不用交易較早建立的 snapshot
       const [active] = await connection.execute<RowDataPacket[]>(
         `SELECT 1 FROM weave_items wi
          JOIN weaves w ON w.id = wi.weave_id

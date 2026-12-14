@@ -1793,6 +1793,8 @@ paths:
         `Authorization: hmac <key>:<timestamp>:<signature>`, or `payload.signature`/`payload.timestamp`,
         or the `x-llm-signature`/`x-signature`/`x-lalamove-signature` and `x-llm-timestamp` headers.
         Responses are the Lalamove protocol replies below, not `ApiError`.
+        A correctly signed payload that does not match the expected shape is answered 200 and not processed
+        (no order update, adoption or broadcast); the server logs and reports it instead.
       requestBody:
         required: true
         content:

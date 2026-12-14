@@ -96,7 +96,8 @@ test("refetch re-reads only the Source Posts sync accepted as refetch", async ()
 
   const result = await refetch(dir, { openTab: async () => tab, downloadImage, pauseMs: [0, 0] });
   assert.deepEqual(visited, ["55555", "77777"]);
-  assert.deepEqual(result.incomplete, ["77777"]);
+  assert.deepEqual(result.incomplete, []);
+  assert.deepEqual(result.unreadable, ["77777"]);
   assert.deepEqual(readJsonl(path.join(dir, runFiles.candidates(2))), [
     { sourceId: "55555", author: "陳大文", text: "贈送 沙發\n三人座，完整內容", imageCount: 0 },
   ]);
@@ -159,7 +160,7 @@ test("deferred Source Posts are recorded, and retried by permalink on the next r
   assert.deepEqual(result.retried.sort(), ["30003", "40004"]);
 });
 
-test("a permalink that fails to load is reported incomplete and the run goes on", async () => {
+test("a permalink that fails to load is reported unreadable and the run goes on", async () => {
   const dataDir = tempDir();
   const dir = runDir(dataDir, daysAgo(0));
   const { tab } = fakeTab([
@@ -172,7 +173,10 @@ test("a permalink that fails to load is reported incomplete and the run goes on"
     return run(script, options);
   };
   const result = await scrape(dataDir, dir, { maxPosts: 40 }, { api: api([]), openTab: async () => tab, downloadImage, pauseMs: [0, 0] });
-  assert.deepEqual(result.incomplete, ["20002"]);
+  assert.deepEqual(result.incomplete, []);
+  assert.deepEqual(result.unreadable, ["20002"]);
+  //* Retried on a later run like an incomplete one
+  assert.ok(unresolvedSourceIds(dataDir).includes("20002"));
   assert.deepEqual(readJsonl<{ sourceId: string }>(path.join(dir, runFiles.candidates(1))).map((c) => c.sourceId), ["10001"]);
 });
 
@@ -187,14 +191,14 @@ test("a same-day scrape starts a new batch: the earlier batch's judgements and r
   assert.deepEqual(readdirSync(dir).filter((f) => /judgements|sync-report|candidates\.2/.test(f)), []);
 });
 
-test("a permalink read that lands on another post is reported incomplete", async () => {
+test("a permalink read that lands on another post is reported unreadable", async () => {
   const dataDir = tempDir();
   const dir = runDir(dataDir, daysAgo(0));
   const { tab } = fakeTab([{ sourceId: "20002", text: "贈送 衣櫃…", seeMore: true, images: [] }], {
     "20002": { available: true, text: "別篇貼文的內容", seeMore: false, images: [], url: postUrl("99999") },
   });
   const result = await scrape(dataDir, dir, { maxPosts: 40 }, { api: api([]), openTab: async () => tab, downloadImage, pauseMs: [0, 0] });
-  assert.deepEqual(result.incomplete, ["20002"]);
+  assert.deepEqual(result.unreadable, ["20002"]);
   assert.deepEqual(readJsonl(path.join(dir, runFiles.candidates(1))), []);
 });
 

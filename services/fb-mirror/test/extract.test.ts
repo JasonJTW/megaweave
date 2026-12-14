@@ -213,6 +213,57 @@ ${card("917", "<div>贈送 書櫃 還有</div>", ["x.jpg"])}
   assert.deepEqual(await run(linkInComment, post("919")), { available: false, url: "about:blank" });
 });
 
+/** Runs the extractor on `html` served at Source Post `sourceId`'s permalink */
+async function runAtPermalink(sourceId: string, html: string, options: unknown) {
+  const url = `https://www.facebook.com/groups/1596603907320118/posts/${sourceId}/`;
+  await page.route(url, (route) => route.fulfill({ contentType: "text/html; charset=utf-8", body: `<html><body>${html}</body></html>` }));
+  try {
+    await page.goto(url);
+    return await page.evaluate(`(${extractScript})(${JSON.stringify(options)})`);
+  } finally {
+    await page.unroute(url);
+    //* setContent keeps the page's URL: later runs expect about:blank
+    await page.goto("about:blank");
+  }
+}
+
+test("at its permalink, a post without images is read from its dialog though only comments link to it", async (t) => {
+  if (!browser) return t.skip("no local Chrome");
+  //* Facebook's markup for a text-only post: its timestamp link carries no post id, the post's
+  //* dialog is nested in another, and only a comment links to the post
+  const textOnly = currentCard("930", "<div>請問有人型模特兒要贈送的嗎？</div><div>感謝幫忙</div>")
+    .replace("https://www.facebook.com/groups/1596603907320118/posts/930/", "?__cft__[0]=x")
+    .replace("您好 想要工具包", `<a href="https://www.facebook.com/groups/1596603907320118/posts/930/?comment_id=1">我有</a>`);
+  const page = `<div role="main"><div>首頁動態</div></div>
+<div role="dialog" aria-label="通知"><div dir="auto">你已核可一次登入。</div></div>
+<div role="dialog"><div role="dialog">${textOnly}</div></div>`;
+  assert.deepEqual(await runAtPermalink("930", page, post("930")), {
+    available: true,
+    author: "作者",
+    text: "請問有人型模特兒要贈送的嗎？\n感謝幫忙",
+    seeMore: false,
+    images: [],
+    url: "https://www.facebook.com/groups/1596603907320118/posts/930/",
+  });
+  //* Away from its permalink, the same page proves nothing about which post the dialog holds
+  assert.deepEqual(await run(page, post("930")), { available: false, url: "about:blank" });
+});
+
+test("at its permalink, a dialog of another post, or two post dialogs, are not read as the post", async (t) => {
+  if (!browser) return t.skip("no local Chrome");
+  const other = `<div role="dialog">${currentCard("931", "<div>【已結案】別的貼文</div>")}</div>`;
+  assert.deepEqual(await runAtPermalink("932", other, post("932")), {
+    available: false,
+    url: "https://www.facebook.com/groups/1596603907320118/posts/932/",
+  });
+  const withoutLink = (id: string, text: string) =>
+    `<div role="dialog">${currentCard(id, `<div>${text}</div>`).replace(`https://www.facebook.com/groups/1596603907320118/posts/${id}/`, "?__cft__[0]=x")}</div>`;
+  assert.deepEqual(await runAtPermalink("933", withoutLink("933", "贈送 書櫃") + withoutLink("934", "贈送 椅子"), post("933")), {
+    available: false,
+    url: "https://www.facebook.com/groups/1596603907320118/posts/933/",
+  });
+});
+
 test("a member mentioned in a post's text is never taken for its author", async (t) => {
   if (!browser) return t.skip("no local Chrome");
   const mention = `<a href="/groups/1596603907320118/user/200002/">被標記的人</a>`;

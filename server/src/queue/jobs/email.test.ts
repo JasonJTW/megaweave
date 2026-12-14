@@ -71,7 +71,7 @@ describe("email worker", () => {
     expect(to).toBe("alice@example.com");
     expect(subject).toBe("交織請求已同意");
     expect(html).toContain('lang="zh-TW"');
-    expect(html).toContain("Bob 同意了你對「Rice cooker」的交織請求");
+    expect(html).toContain("Bob 同意了您對「Rice cooker」的交織請求");
     expect(html).toContain("Alice 您好，");
     expect(html).toContain("收到的物品");
     expect(html).toContain("交織中");

@@ -165,3 +165,7 @@ _Avoid_: Auto Publish
 
 **Pending Public (待公開)**:
 Org Admin 按下升級到 Public 後的 10 分鐘緩衝期，期間可一鍵取消，不進排行、不發通知。
+
+## zh-TW 用語
+
+zh-TW 翻譯（`client/messages/zh-TW.json`、`server/src/messages/zh-TW.json`）稱呼使用者一律用「您／您的」，不用「你」。只有不是稱呼使用者的「你」（例如引述別人說的話）可以例外，並列入兩邊翻譯測試的 allowlist。

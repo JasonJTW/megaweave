@@ -39,11 +39,11 @@
     },
     "approved": {
       "title": "交織請求已同意",
-      "content": "{actorName} 同意了你對「{postTitle}」的交織請求"
+      "content": "{actorName} 同意了您對「{postTitle}」的交織請求"
     },
     "declined": {
       "title": "交織請求已婉拒",
-      "content": "{actorName} 婉拒了你對「{postTitle}」的交織請求"
+      "content": "{actorName} 婉拒了您對「{postTitle}」的交織請求"
     },
     "cancelled": {
       "title": "交織已取消",
@@ -55,7 +55,7 @@
     },
     "confirmed": {
       "title": "對方已確認交織",
-      "content": "{actorName} 已確認「{postTitle}」的交織，等待你確認。"
+      "content": "{actorName} 已確認「{postTitle}」的交織，等待您確認。"
     },
     "completed": {
       "title": "交織成功",

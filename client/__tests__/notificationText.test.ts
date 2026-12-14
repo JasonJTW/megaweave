@@ -45,7 +45,7 @@ describe("notificationText", () => {
 
     assert.deepEqual(notificationText(tZh, n), {
       title: "新的按讚",
-      content: "Alice 對你的貼文「Wooden chair」按讚",
+      content: "Alice 對您的貼文「Wooden chair」按讚",
     });
     assert.deepEqual(notificationText(tEn, n), {
       title: "New Like",
@@ -64,7 +64,7 @@ describe("notificationText", () => {
     {
       type: "COMMENT",
       params: { actorName, postTitle },
-      zh: { title: "新的留言", content: "Bob 在你的貼文「Desk lamp」留言" },
+      zh: { title: "新的留言", content: "Bob 在您的貼文「Desk lamp」留言" },
       en: {
         title: "New Comment",
         content: 'Bob commented on your post "Desk lamp"',
@@ -73,7 +73,7 @@ describe("notificationText", () => {
     {
       type: "COMMENT_REPLY",
       params: { actorName },
-      zh: { title: "新的回覆", content: "Bob 回覆了你的留言" },
+      zh: { title: "新的回覆", content: "Bob 回覆了您的留言" },
       en: { title: "New Reply", content: "Bob replied to your comment" },
     },
     {
@@ -90,7 +90,7 @@ describe("notificationText", () => {
       params: { actorName, postTitle },
       zh: {
         title: "交織請求已同意",
-        content: "Bob 同意了你對「Desk lamp」的交織請求",
+        content: "Bob 同意了您對「Desk lamp」的交織請求",
       },
       en: {
         title: "Weave Request Approved",
@@ -102,7 +102,7 @@ describe("notificationText", () => {
       params: { actorName, postTitle },
       zh: {
         title: "交織請求已婉拒",
-        content: "Bob 婉拒了你對「Desk lamp」的交織請求",
+        content: "Bob 婉拒了您對「Desk lamp」的交織請求",
       },
       en: {
         title: "Weave Request Declined",
@@ -135,7 +135,7 @@ describe("notificationText", () => {
       params: { actorName, postTitle },
       zh: {
         title: "對方已確認交織",
-        content: "Bob 已確認「Desk lamp」的交織，等待你確認。",
+        content: "Bob 已確認「Desk lamp」的交織，等待您確認。",
       },
       en: {
         title: "Weave Confirmed",
@@ -226,7 +226,7 @@ describe("notificationText", () => {
     };
     assert.equal(
       notificationText(tZh, n).content,
-      "你已接手「總務部」的 2 件物品與 1 筆進行中的申請",
+      "您已接手「總務部」的 2 件物品與 1 筆進行中的申請",
     );
     assert.equal(
       notificationText(tEn, n).content,

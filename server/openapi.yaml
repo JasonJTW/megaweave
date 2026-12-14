@@ -3294,6 +3294,13 @@ components:
       properties:
         title: { type: string, minLength: 1, maxLength: 20 }
         quantity: { type: integer, minimum: 1 }
+    UpdatePostItem:
+      type: object
+      required: [title, quantity]
+      properties:
+        id: { type: integer, minimum: 1, description: "existing item id; omit to add a new item" }
+        title: { type: string, minLength: 1, maxLength: 20 }
+        quantity: { type: integer, minimum: 1 }
     Post:
       type: object
       description: |
@@ -3396,7 +3403,12 @@ components:
               type: array
               minItems: 1
               maxItems: 20
-              items: { $ref: "#/components/schemas/PostItem" }
+              description: |
+                The post's full item list, matched to its items by id: an item with `id` is
+                updated in place (a rename keeps the id), one without is added, and an existing
+                item left out is deleted. An id of another post or one sent twice responds 400;
+                leaving out an item in a requested or approved weave responds 409 and changes nothing.
+              items: { $ref: "#/components/schemas/UpdatePostItem" }
             deleteImageIds: { type: array, items: { type: integer, minimum: 1 } }
             stagingKeys: { type: array, items: { type: string } }
     Category:

@@ -114,3 +114,69 @@ for (const { locale, home, messages, heading } of LOCALES) {
     });
   });
 }
+
+test.describe("edit post", () => {
+  test("sends the items back with their ids, so they keep them", async ({
+    page,
+  }, testInfo) => {
+    const copy = zhTW.PostForm;
+    const unique = `${testInfo.project.name} ${Date.now()}`;
+    // The edit form needs a location, so the post is created with an address
+    const createRes = await page.request.post(`${API_URL}/api/posts`, {
+      data: {
+        title: `E2E edit ${unique}`,
+        content: "Created by Playwright",
+        type: "share",
+        categoryId: 1,
+        conditionLevel: 2,
+        expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+        full_address: "台北市信義區信義路五段7號",
+        items: [
+          { title: "Chair", quantity: 1 },
+          { title: "Desk", quantity: 2 },
+        ],
+      },
+    });
+    expect(createRes.ok(), await createRes.text()).toBeTruthy();
+    const publicId: string = (await createRes.json()).post.public_id;
+    const itemIds = async () => {
+      const res = await page.request.get(`${API_URL}/api/posts/${publicId}`);
+      const { post } = await res.json();
+      return post.items
+        .map((item: { id: number }) => Number(item.id))
+        .sort((a: number, b: number) => a - b);
+    };
+    const before = await itemIds();
+    expect(before).toHaveLength(2);
+
+    await page.goto(`/item/${publicId}`);
+    await page
+      .getByRole("button", { name: zhTW.PostDetail.edit, exact: true })
+      .filter({ visible: true })
+      .first()
+      .click();
+    const form = page.getByRole("dialog", { name: copy.titleEdit });
+    // A post created through the API has no photo and the edit form needs one
+    await form.locator("#image-upload").setInputFiles(SAMPLE_IMAGE);
+    await form
+      .getByPlaceholder(copy.titlePlaceholder)
+      .fill(`E2E edited ${unique}`);
+
+    const update = page.waitForRequest(
+      (req) =>
+        req.method() === "PUT" &&
+        new URL(req.url()).pathname === `/api/posts/${publicId}`,
+    );
+    await form
+      .getByRole("button", { name: copy.submitEdit, exact: true })
+      .click();
+    const sent = (await update).postDataJSON();
+    expect(
+      sent.items
+        .map((item: { id: number }) => item.id)
+        .sort((a: number, b: number) => a - b),
+    ).toEqual(before);
+
+    await expect.poll(itemIds).toEqual(before);
+  });
+});

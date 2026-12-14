@@ -407,6 +407,7 @@ const PostDetail: React.FC<PostDetailProps> = ({ postId }) => {
     items:
       post.items && post.items.length > 0
         ? post.items.map((item) => ({
+            id: item.id,
             title: item.title,
             quantity: item.quantity,
           }))

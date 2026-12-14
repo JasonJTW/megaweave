@@ -71,11 +71,18 @@ export interface CreatePostInput {
  */
 export type InPostTransaction = (connection: PoolConnection, postId: number) => Promise<void>;
 
+/** An edited item: one with `id` updates that existing item in place, one without is added. */
+export interface EditPostItemInput extends PostItemData {
+  id?: number;
+}
+
 export interface EditPostInput extends Omit<
   Partial<CreatePostInput>,
-  "expiresAt"
+  "expiresAt" | "items"
 > {
   expiresAt?: string | null;
+  /** Non-empty: the post's full item list; an existing item left out is deleted. Empty or absent: items stay. */
+  items?: EditPostItemInput[];
   deleteImageIds?: number[];
   stagingKeys?: string[];
 }
@@ -745,21 +752,7 @@ export class PostService {
       );
 
       if (incoming.items?.length) {
-        await connection.execute("DELETE FROM items WHERE post_id = ?", [
-          postId,
-        ]);
-        const placeholders = incoming.items
-          .map(() => "(?, ?, ?, NOW(), NOW())")
-          .join(", ");
-        const values = incoming.items.flatMap((item) => [
-          postId,
-          item.title,
-          item.quantity,
-        ]);
-        await connection.execute(
-          `INSERT INTO items (post_id, title, quantity, created_at, updated_at) VALUES ${placeholders}`,
-          values,
-        );
+        await this.replaceItems(connection, postId, incoming.items);
       }
 
       // 先刪 DB 關聯，commit 成功後才能排入 S3 清理工作。
@@ -847,6 +840,72 @@ export class PostService {
       throw error;
     } finally {
       connection.release();
+    }
+  }
+
+  /**
+   * Diffs the edited items against the post's items by id, inside the caller's transaction:
+   * an item with `id` is updated in place (so a Weave's weave_items.item_id keeps pointing at it),
+   * one without is inserted, and an existing item left out is deleted. Throws INVALID_REQUEST for
+   * an id of another post or one sent twice, and ITEM_IN_ACTIVE_WEAVE when a left-out item is in a
+   * requested or approved Weave (deleting it would SET NULL that Weave's item_id).
+   */
+  private async replaceItems(
+    connection: PoolConnection,
+    postId: number,
+    items: EditPostItemInput[],
+  ): Promise<void> {
+    // Weave 核准／完成時也鎖 items 列；先鎖再檢查，引用檢查與刪除之間不會插進新的核准
+    const [existingRows] = await connection.execute<RowDataPacket[]>(
+      "SELECT id FROM items WHERE post_id = ? ORDER BY id FOR UPDATE",
+      [postId],
+    );
+    const existingIds = new Set(existingRows.map((row) => Number(row.id)));
+
+    const sentIds = new Set<number>();
+    for (const item of items) {
+      if (item.id === undefined) continue;
+      if (!existingIds.has(item.id) || sentIds.has(item.id)) {
+        throw new HttpError(400, "INVALID_REQUEST", "Item ids must belong to this post and be unique");
+      }
+      sentIds.add(item.id);
+    }
+
+    // 引用檢查用 locking read：讀最新已提交的 weave，不用交易較早建立的 snapshot
+    const removedIds = [...existingIds].filter((id) => !sentIds.has(id));
+    if (removedIds.length > 0) {
+      const ph = removedIds.map(() => "?").join(", ");
+      const [active] = await connection.execute<RowDataPacket[]>(
+        `SELECT 1 FROM weave_items wi
+         JOIN weaves w ON w.id = wi.weave_id
+         WHERE wi.item_id IN (${ph}) AND w.status IN ('requested', 'approved')
+         LIMIT 1
+         FOR SHARE`,
+        removedIds,
+      );
+      if (active.length > 0) {
+        throw new HttpError(409, "ITEM_IN_ACTIVE_WEAVE", "An item in an in-progress weave cannot be removed");
+      }
+      await connection.execute(`DELETE FROM items WHERE id IN (${ph})`, removedIds);
+    }
+
+    for (const item of items) {
+      if (item.id !== undefined) {
+        await connection.execute(
+          "UPDATE items SET title = ?, quantity = ?, updated_at = NOW() WHERE id = ?",
+          [item.title, item.quantity, item.id],
+        );
+      }
+    }
+
+    const added = items.filter((item) => item.id === undefined);
+    if (added.length > 0) {
+      await connection.execute(
+        `INSERT INTO items (post_id, title, quantity, created_at, updated_at) VALUES ${added
+          .map(() => "(?, ?, ?, NOW(), NOW())")
+          .join(", ")}`,
+        added.flatMap((item) => [postId, item.title, item.quantity]),
+      );
     }
   }
 

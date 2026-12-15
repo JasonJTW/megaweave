@@ -12,8 +12,9 @@ One daily run of the Facebook mirror (ADR 0015, vocabulary in the 轉載 section
 
 ## Steps
 
-Run every command from `services/fb-mirror/`. Each prints a JSON summary; keep them for the report. Stop and report on any command that fails: a login error means Chrome on port 9222 has to be signed in to Facebook again, which only the user can do.
+Run every command from `services/fb-mirror/`. Each prints a JSON summary; keep them for the report. Each also appends a line to the run folder's `run-log.jsonl` (its arguments, duration, summary or error, and a copy of the candidates or judgements it read or wrote), so a run can be reviewed later. Stop and report on any command that fails: a login error means Chrome on port 9222 has to be signed in to Facebook again, which only the user can do.
 
+0. Note the start time: `date -u +%Y-%m-%dT%H:%M:%SZ`.
 1. `node src/cli.ts scrape`. Done when its summary is printed.
 2. Judge every line of `candidates.jsonl` into `judgements.jsonl` (rules below). Done when the file has exactly one valid line per candidate.
 3. `node src/cli.ts sync`. Done when `invalid` in its summary is empty; otherwise fix those lines and run `sync` again.
@@ -21,7 +22,8 @@ Run every command from `services/fb-mirror/`. Each prints a JSON summary; keep t
 5. `node src/cli.ts recheck`. It paces page loads 8 to 20 seconds apart and can take about 20 minutes: run it in the background and wait for it to exit.
 6. Judge every line of `recheck.jsonl` into `recheck-judgements.jsonl` (skip this when the file is empty).
 7. `node src/cli.ts recheck-apply`.
-8. Write the report (below).
+8. `node src/cli.ts usage --since <start time>`: the tokens this session spent on the run. Also run it when a step failed and the run stops there.
+9. Write the report (below), and append it to `report.md` in the run folder under a heading with the start time, so a same-day re-run keeps both.
 
 ## Judging a candidate
 
@@ -43,6 +45,8 @@ Run every command from `services/fb-mirror/`. Each prints a JSON summary; keep t
 The run's final message, in Traditional Chinese, short enough to read on a phone:
 
 - counts: mirrored, skipped (by reason), refetched, failed, re-checked, closed;
+- how long the run took (start time to now) and its tokens from `usage` (`total`: input, cache creation, cache read, output);
 - every post that failed or had an invalid line, with its id and the error;
 - every `warnings` line from `sync` (places not found);
+- the run folder, where `run-log.jsonl` and `report.md` are;
 - anything that needs the user: a login, a command that kept failing, an unusual count (no new posts at all, or most posts skipped).

@@ -43,6 +43,16 @@ deleted at the start of `scrape`.
 Every permalink page load is paced 8 to 20 seconds apart (ADR 0015), so 60 re-checks take
 about 20 minutes.
 
+8. `node src/cli.ts usage --since <ISO>` sums the tokens the agent's Claude Code session spent
+   since the run started, from its transcript (`CLAUDE_CODE_SESSION_ID` under `CLAUDE_CONFIG_DIR`
+   or `~/.claude`, with its subagents'; `--transcript FILE` for another one).
+
+Every command appends one line to `run-log.jsonl` in its run folder, also when it fails: when it
+started, its arguments, how long it took, its summary or error, and a copy of the agent's file it
+read or wrote (`candidates*.jsonl`, `judgements*.jsonl`, `recheck.jsonl`,
+`recheck-judgements.jsonl`), which a same-day re-run would otherwise replace. The agent appends
+its report to `report.md` there. Both go with the run folder after 30 days.
+
 `sync` and `recheck-apply` are safe to re-run: a Source Post already mirrored is left alone, and
 a Source Post is closed only once.
 

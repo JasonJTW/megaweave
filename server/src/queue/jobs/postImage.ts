@@ -58,9 +58,17 @@ async function processStagedImage(
     await job.log(
       `📥 [Worker] Fetching staging image from S3: ${file.stagingKey}`,
     );
-    const rawBuffer = await defaultImageStorage.getObjectBuffer(
-      file.stagingKey,
-    );
+    let rawBuffer: Buffer;
+    try {
+      rawBuffer = await defaultImageStorage.getObjectBuffer(file.stagingKey);
+    } catch (stagingError) {
+      // A previous attempt may have uploaded this image and deleted its staging object.
+      if (await defaultImageStorage.exists(file.s3Key)) {
+        await job.log(`✅ [S3] Image already uploaded: ${file.s3Key}`);
+        return;
+      }
+      throw stagingError;
+    }
 
     let uploadBuffer: Buffer;
     try {

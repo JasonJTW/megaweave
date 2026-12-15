@@ -3,6 +3,8 @@ import {
   PutObjectCommand,
   DeleteObjectCommand,
   GetObjectCommand,
+  HeadObjectCommand,
+  S3ServiceException,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import dotenv from "dotenv";
@@ -26,6 +28,7 @@ export interface ImageStorage {
     expiresInSeconds?: number,
   ): Promise<string>;
   getObjectBuffer(key: string): Promise<Buffer>;
+  exists(key: string): Promise<boolean>;
 }
 
 export class S3ImageStorage implements ImageStorage {
@@ -102,6 +105,24 @@ export class S3ImageStorage implements ImageStorage {
     }
     const byteArray = await response.Body.transformToByteArray();
     return Buffer.from(byteArray);
+  }
+
+  async exists(key: string): Promise<boolean> {
+    try {
+      await this.s3Client.send(new HeadObjectCommand({
+        Bucket: this.bucketName,
+        Key: key,
+      }));
+      return true;
+    } catch (error) {
+      if (
+        error instanceof S3ServiceException &&
+        (error.name === "NotFound" || error.$metadata.httpStatusCode === 404)
+      ) {
+        return false;
+      }
+      throw error;
+    }
   }
 
   async delete(fileKeys: string[]): Promise<void> {
@@ -184,6 +205,10 @@ export class InMemoryImageStorage implements ImageStorage {
       throw new Error(`Object not found in memory storage: ${key}`);
     }
     return buffer;
+  }
+
+  async exists(key: string): Promise<boolean> {
+    return this.storage.has(key);
   }
 
   setFile(key: string, buffer: Buffer): void {

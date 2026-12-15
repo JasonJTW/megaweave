@@ -31,7 +31,10 @@ afterEach(() => {
 });
 afterAll(closeDatabase);
 
-async function insert(sql: string, params: Array<string | number | null | Date>) {
+async function insert(
+  sql: string,
+  params: Array<string | number | null | Date>,
+) {
   const [result] = await dbPool.execute<ResultSetHeader>(sql, params);
   return result.insertId;
 }
@@ -43,9 +46,10 @@ async function deliveryOrder() {
     [user.id, `MW${randomUUID().replace(/-/g, "").slice(0, 16)}`],
   );
   const location = () =>
-    insert("INSERT INTO locations (place_id, full_address, lat, lng) VALUES (?, 'Taipei', 25.03, 121.56)", [
-      `place-${randomUUID()}`,
-    ]);
+    insert(
+      "INSERT INTO locations (place_id, full_address, lat, lng) VALUES (?, 'Taipei', 25.03, 121.56)",
+      [`place-${randomUUID()}`],
+    );
   const lalamoveOrderId = `LL-${randomUUID().slice(0, 8)}`;
   const id = await insert(
     `INSERT INTO delivery_orders (
@@ -79,7 +83,11 @@ async function deliver(payload: unknown) {
     headers: { "x-llm-signature": signature, "x-llm-timestamp": ts },
     app: { get: jest.fn() },
   } as unknown as Request;
-  const res = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis(), locals: {} };
+  const res = {
+    status: jest.fn().mockReturnThis(),
+    json: jest.fn().mockReturnThis(),
+    locals: {},
+  };
   await handleLalamoveWebhook(req, res as unknown as Response);
   return { raw, res };
 }
@@ -109,7 +117,12 @@ describe("a signed DRIVER_ASSIGNED event", () => {
       eventId,
       data: {
         order: { orderId: lalamoveOrderId },
-        driver: { name: "Wang", phone: "+886900000000", plateNumber: "ABC-123", extra: 1 },
+        driver: {
+          name: "Wang",
+          phone: "+886900000000",
+          plateNumber: "ABC-123",
+          extra: 1,
+        },
       },
     });
 
@@ -121,7 +134,9 @@ describe("a signed DRIVER_ASSIGNED event", () => {
       driver_plate_number: "ABC-123",
     });
     expect(stored.raw_webhook_payload).toEqual(JSON.parse(raw));
-    expect(await auditRows(id)).toEqual([{ event_id: eventId, event_status: "DRIVER_ASSIGNED" }]);
+    expect(await auditRows(id)).toEqual([
+      { event_id: eventId, event_status: "DRIVER_ASSIGNED" },
+    ]);
   });
 
   it("keeps the stored driver fields that a later event sends as null", async () => {
@@ -131,7 +146,11 @@ describe("a signed DRIVER_ASSIGNED event", () => {
       eventId: `E-${randomUUID()}`,
       data: {
         order: { orderId: lalamoveOrderId },
-        driver: { name: "Wang", phone: "+886900000000", plateNumber: "ABC-123" },
+        driver: {
+          name: "Wang",
+          phone: "+886900000000",
+          plateNumber: "ABC-123",
+        },
       },
     });
     await deliver({

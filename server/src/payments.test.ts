@@ -1,6 +1,11 @@
 import { createPaymentRouter, derivePaymentOutcome } from "./payments";
 import { PaymentService } from "./services/payment/paymentService";
-import express, { Request, Response, NextFunction, RequestHandler } from "express";
+import express, {
+  Request,
+  Response,
+  NextFunction,
+  RequestHandler,
+} from "express";
 
 interface RouterLayer {
   route?: {
@@ -36,7 +41,8 @@ describe("Payment Routes (Seam 4: HTTP Endpoints & Webhook)", () => {
       mockPaymentService.createCheckoutOrder.mockResolvedValue({
         provider: "ECPAY_AIO",
         paymentMethod: "Credit",
-        checkoutActionUrl: "https://payment-stage.ecpay.com.tw/Cashier/AioCheckOut/V5",
+        checkoutActionUrl:
+          "https://payment-stage.ecpay.com.tw/Cashier/AioCheckOut/V5",
         formData: { MerchantTradeNo: "MW12345" },
         htmlForm: "<form>...</form>",
       });
@@ -98,7 +104,8 @@ describe("Payment Routes (Seam 4: HTTP Endpoints & Webhook)", () => {
         expect.objectContaining({
           success: true,
           session: expect.objectContaining({
-            checkoutActionUrl: "https://payment-stage.ecpay.com.tw/Cashier/AioCheckOut/V5",
+            checkoutActionUrl:
+              "https://payment-stage.ecpay.com.tw/Cashier/AioCheckOut/V5",
           }),
         }),
       );
@@ -136,18 +143,25 @@ describe("Payment Routes (Seam 4: HTTP Endpoints & Webhook)", () => {
     it.each(["PROCESSED", "IGNORED"] as const)(
       "responds 200 '1|OK' when the callback is %s",
       async (status) => {
-        mockPaymentService.handlePaymentCallback.mockResolvedValue({ status, message: "ok" });
+        mockPaymentService.handlePaymentCallback.mockResolvedValue({
+          status,
+          message: "ok",
+        });
 
         const res = await invokeCallback();
 
-        expect(mockPaymentService.handlePaymentCallback).toHaveBeenCalledWith(req.body);
+        expect(mockPaymentService.handlePaymentCallback).toHaveBeenCalledWith(
+          req.body,
+        );
         expect(res.status).toHaveBeenCalledWith(200);
         expect(res.send).toHaveBeenCalledWith("1|OK");
       },
     );
 
     it("responds 500 (so ECPay retries) when processing throws", async () => {
-      mockPaymentService.handlePaymentCallback.mockRejectedValue(new Error("DB down"));
+      mockPaymentService.handlePaymentCallback.mockRejectedValue(
+        new Error("DB down"),
+      );
 
       const res = await invokeCallback();
 
@@ -183,7 +197,12 @@ describe("derivePaymentOutcome", () => {
     ["PAID", "FAILED", "L1", "REFUNDING"],
     ["REFUNDED", "FAILED", null, "REFUNDED"],
     ["PARTIAL_REFUNDED", "FAILED", null, "REFUNDED"],
-  ])("payment=%s delivery=%s lalamove=%s → %s", (payment, delivery, lalamoveId, expected) => {
-    expect(derivePaymentOutcome(payment, delivery, lalamoveId)).toBe(expected);
-  });
+  ])(
+    "payment=%s delivery=%s lalamove=%s → %s",
+    (payment, delivery, lalamoveId, expected) => {
+      expect(derivePaymentOutcome(payment, delivery, lalamoveId)).toBe(
+        expected,
+      );
+    },
+  );
 });

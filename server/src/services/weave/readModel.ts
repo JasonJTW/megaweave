@@ -133,7 +133,10 @@ export interface WeaveViewer {
   commands: WeaveCommand[];
 }
 
-async function viewerOf(row: WeaveOutput, viewerUserId: number): Promise<WeaveViewer> {
+async function viewerOf(
+  row: WeaveOutput,
+  viewerUserId: number,
+): Promise<WeaveViewer> {
   const status = row.status as WeaveStatus;
   const roles = await rolesOf(
     dbPool,
@@ -143,7 +146,8 @@ async function viewerOf(row: WeaveOutput, viewerUserId: number): Promise<WeaveVi
       receiverId: Number(row.receiver_id),
       postAuthorId: Number(row.post_user_id),
       postOrgId: row.post_org_id == null ? null : Number(row.post_org_id),
-      postOrgUnitId: row.post_org_unit_id == null ? null : Number(row.post_org_unit_id),
+      postOrgUnitId:
+        row.post_org_unit_id == null ? null : Number(row.post_org_unit_id),
     },
     viewerUserId,
   );
@@ -192,7 +196,11 @@ export async function processWeaveRows(
   });
 
   const orgIds = [
-    ...new Set(weaveRows.flatMap((r) => (r.post_org_id == null ? [] : [Number(r.post_org_id)]))),
+    ...new Set(
+      weaveRows.flatMap((r) =>
+        r.post_org_id == null ? [] : [Number(r.post_org_id)],
+      ),
+    ),
   ];
   const memberOf = await memberOrgIds(dbPool, viewerUserId, orgIds);
   const masked = (row: WeaveOutput) =>

@@ -40,7 +40,9 @@ const metadata: BenchmarkEnvironmentMetadata = {
   cost: { currency: "USD", hourlyEstimate: "unknown" },
 };
 
-function createProfile(overrides: Partial<BenchmarkProfile> = {}): BenchmarkProfile {
+function createProfile(
+  overrides: Partial<BenchmarkProfile> = {},
+): BenchmarkProfile {
   return {
     name: "fixture-profile",
     description: "Test fixture profile",
@@ -171,7 +173,9 @@ describe("benchmark runner", () => {
     const summary = await readFile(result.summaryPath, "utf8");
     expect(artifact.host).toEqual(fakeHost);
     expect(artifact.services).toEqual({ mysql: "8.0.46" });
-    expect(summary).toContain("- Host: AWS t3.small (ap-northeast-1), linux 6.1.0 x64");
+    expect(summary).toContain(
+      "- Host: AWS t3.small (ap-northeast-1), linux 6.1.0 x64",
+    );
     expect(summary).toContain('- Services: {"mysql":"8.0.46"}');
   });
 
@@ -199,13 +203,24 @@ describe("benchmark runner", () => {
   });
 
   it("refuses an unreachable target", async () => {
-    await expectRefused(createProfile({ touchesTarget: true }), "http://127.0.0.1:1");
+    await expectRefused(
+      createProfile({ touchesTarget: true }),
+      "http://127.0.0.1:1",
+    );
   });
 
   it.each([
     ["does not advertise the marker", 200, JSON.stringify({ status: "OK" })],
-    ["advertises a different marker", 200, JSON.stringify({ benchmarkEnvironment: "production" })],
-    ["returns a non-2xx status", 503, JSON.stringify({ benchmarkEnvironment: "isolated" })],
+    [
+      "advertises a different marker",
+      200,
+      JSON.stringify({ benchmarkEnvironment: "production" }),
+    ],
+    [
+      "returns a non-2xx status",
+      503,
+      JSON.stringify({ benchmarkEnvironment: "isolated" }),
+    ],
     ["returns invalid JSON", 200, "not json"],
   ])("refuses a target that %s", async (_label, status, body) => {
     const target = await startHealthServer(status, body);
@@ -248,7 +263,9 @@ describe("benchmark runner", () => {
   });
 
   it("refuses a real-service probe without explicit confirmation", async () => {
-    await expectRefused(createProfile({ dependencies: { openai: "real-probe" } }));
+    await expectRefused(
+      createProfile({ dependencies: { openai: "real-probe" } }),
+    );
   });
 
   it("records a confirmed real-service probe distinctly from mocks", async () => {
@@ -263,7 +280,10 @@ describe("benchmark runner", () => {
     });
 
     const artifact = JSON.parse(await readFile(result.jsonPath, "utf8"));
-    expect(artifact.dependencies).toEqual({ openai: "real-probe", mysql: "benchmark" });
+    expect(artifact.dependencies).toEqual({
+      openai: "real-probe",
+      mysql: "benchmark",
+    });
   });
 
   it("refuses an unsupported dependency mode", async () => {
@@ -302,7 +322,11 @@ describe("benchmark runner", () => {
   it("disposes the profile after a successful run", async () => {
     const dispose = jest.fn(async () => {});
 
-    await runBenchmark({ profile: createProfile({ dispose }), outputDirectory, metadata });
+    await runBenchmark({
+      profile: createProfile({ dispose }),
+      outputDirectory,
+      metadata,
+    });
 
     expect(dispose).toHaveBeenCalledTimes(1);
   });
@@ -333,7 +357,11 @@ describe("benchmark runner", () => {
           dataset: { version: "fixture-v1", counts: {} },
           result: { errors: 3 },
           invariants: [
-            { name: "no-http-errors", ok: false, detail: "3 of 120 requests failed" },
+            {
+              name: "no-http-errors",
+              ok: false,
+              detail: "3 of 120 requests failed",
+            },
           ],
         })),
       }),

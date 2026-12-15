@@ -32,13 +32,21 @@ export function summarizeTrafficPhases(
   phases: readonly TrafficPhase[],
 ): PhaseSummary[] {
   const summaries = phases.map((phase) => {
-    const inPhase = samples.filter((s) => s.startedAtMs >= phase.startMs && s.startedAtMs < phase.endMs);
+    const inPhase = samples.filter(
+      (s) => s.startedAtMs >= phase.startMs && s.startedAtMs < phase.endMs,
+    );
     const durationMs = phase.endMs - phase.startMs;
     return {
       name: phase.name,
       durationMs,
       groups: Object.fromEntries(
-        TRAFFIC_GROUPS.map((group) => [group, summarizeRun(inPhase.filter((s) => s.group === group), durationMs)]),
+        TRAFFIC_GROUPS.map((group) => [
+          group,
+          summarizeRun(
+            inPhase.filter((s) => s.group === group),
+            durationMs,
+          ),
+        ]),
       ) as Record<TrafficGroup, RunSummary>,
     };
   });
@@ -50,7 +58,12 @@ export function summarizeTrafficPhases(
       TRAFFIC_GROUPS.map((group) => {
         const baseline = before?.groups[group].latencyMs?.p95;
         const current = summary.groups[group].latencyMs?.p95;
-        return [group, baseline && current !== undefined ? round(((current - baseline) / baseline) * 100) : null];
+        return [
+          group,
+          baseline && current !== undefined
+            ? round(((current - baseline) / baseline) * 100)
+            : null,
+        ];
       }),
     ) as Record<TrafficGroup, number | null>,
   }));

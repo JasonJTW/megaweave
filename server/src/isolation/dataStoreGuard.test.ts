@@ -11,24 +11,39 @@ describe("isolated data store guard", () => {
   });
 
   it.each<[string, FakeStoreOptions]>([
-    ["MySQL has no marker table", { mysqlMarker: { errorCode: "ER_NO_SUCH_TABLE" } }],
+    [
+      "MySQL has no marker table",
+      { mysqlMarker: { errorCode: "ER_NO_SUCH_TABLE" } },
+    ],
     ["MySQL cannot be queried", { mysqlMarker: { errorCode: "ECONNREFUSED" } }],
     ["the MySQL marker table is empty", { mysqlMarker: { rows: [] } }],
-    ["the MySQL marker has another value", { mysqlMarker: { rows: [{ marker: "production" }] } }],
+    [
+      "the MySQL marker has another value",
+      { mysqlMarker: { rows: [{ marker: "production" }] } },
+    ],
     [
       "the MySQL marker table has extra rows",
-      { mysqlMarker: { rows: [{ marker: "megaweave-isolated" }, { marker: "production" }] } },
+      {
+        mysqlMarker: {
+          rows: [{ marker: "megaweave-isolated" }, { marker: "production" }],
+        },
+      },
     ],
     ["cache Redis has no marker", { cacheMarker: null }],
     ["vector Redis has another marker", { vectorMarker: "production" }],
   ])("refuses when %s", async (_label, options) => {
     const { stores } = createFakeStores(options);
 
-    await expect(assertIsolatedDataStores(stores)).rejects.toBeInstanceOf(IsolationSafetyError);
+    await expect(assertIsolatedDataStores(stores)).rejects.toBeInstanceOf(
+      IsolationSafetyError,
+    );
   });
 
   it.each<[string, FakeStoreOptions]>([
-    ["MySQL is not an isolated database", { mysqlMarker: { errorCode: "ER_NO_SUCH_TABLE" } }],
+    [
+      "MySQL is not an isolated database",
+      { mysqlMarker: { errorCode: "ER_NO_SUCH_TABLE" } },
+    ],
     ["cache Redis is not an isolated instance", { cacheMarker: null }],
     ["vector Redis is not an isolated instance", { vectorMarker: null }],
     ["queue Redis is not an isolated instance", { queueMarker: null }],
@@ -36,9 +51,9 @@ describe("isolated data store guard", () => {
   ])("resets nothing when %s", async (_label, options) => {
     const { stores, queueRedis, writes } = createFakeStores(options);
 
-    await expect(resetIsolatedStores(stores, queueRedis)).rejects.toBeInstanceOf(
-      IsolationSafetyError,
-    );
+    await expect(
+      resetIsolatedStores(stores, queueRedis),
+    ).rejects.toBeInstanceOf(IsolationSafetyError);
     expect(writes()).toEqual([]);
   });
 });

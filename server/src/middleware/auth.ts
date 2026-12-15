@@ -33,51 +33,57 @@ declare global {
  * 驗證用戶身份的中間件
  * 如果驗證失敗，直接返回 401 錯誤
  */
-export const requireAuth: RequestHandler = asyncHandler(async (req, res, next) => {
-  try {
-    const user = await authenticateRequest(req, res);
+export const requireAuth: RequestHandler = asyncHandler(
+  async (req, res, next) => {
+    try {
+      const user = await authenticateRequest(req, res);
 
-    if (!user) {
-      return next(new HttpError(401, "UNAUTHENTICATED", "Please login first"));
+      if (!user) {
+        return next(
+          new HttpError(401, "UNAUTHENTICATED", "Please login first"),
+        );
+      }
+
+      // 驗證用戶數據的完整性
+      if (!user.userId || !user.email) {
+        return next(
+          new HttpError(
+            401,
+            "UNAUTHENTICATED",
+            "Invalid session data. Please login again.",
+          ),
+        );
+      }
+
+      // 將用戶信息附加到 request 對象
+      req.user = user;
+      next();
+    } catch (error) {
+      return next(sessionStoreError(error));
     }
-
-    // 驗證用戶數據的完整性
-    if (!user.userId || !user.email) {
-      return next(
-        new HttpError(
-          401,
-          "UNAUTHENTICATED",
-          "Invalid session data. Please login again.",
-        ),
-      );
-    }
-
-    // 將用戶信息附加到 request 對象
-    req.user = user;
-    next();
-  } catch (error) {
-    return next(sessionStoreError(error));
-  }
-});
+  },
+);
 
 /**
  * 可選的身份驗證中間件
  * 如果有 session 則附加用戶信息，沒有也不會阻擋請求
  */
-export const optionalAuth: RequestHandler = asyncHandler(async (req, res, next) => {
-  try {
-    const user = await authenticateRequest(req, res);
-    if (user) {
-      req.user = user;
-    }
+export const optionalAuth: RequestHandler = asyncHandler(
+  async (req, res, next) => {
+    try {
+      const user = await authenticateRequest(req, res);
+      if (user) {
+        req.user = user;
+      }
 
-    next();
-  } catch (error) {
-    console.error("Optional auth middleware error:", error);
-    // 對於可選驗證，錯誤不應該阻擋請求
-    next();
-  }
-});
+      next();
+    } catch (error) {
+      console.error("Optional auth middleware error:", error);
+      // 對於可選驗證，錯誤不應該阻擋請求
+      next();
+    }
+  },
+);
 
 /**
  * 角色驗證中間件工廠函數

@@ -115,7 +115,9 @@ describe("GET /api/posts/:id for an org item (#140, ADR 0004)", () => {
 
   it("shows the org, not the Unit Contact, to the public", async () => {
     (sessionModule.getUserFromCookie as jest.Mock).mockResolvedValue(null);
-    (postService.getPostByPublicId as jest.Mock).mockResolvedValueOnce(orgPost());
+    (postService.getPostByPublicId as jest.Mock).mockResolvedValueOnce(
+      orgPost(),
+    );
 
     const res = await request(makeApp()).get(`/api/posts/${VALID_ID}`);
 
@@ -130,8 +132,12 @@ describe("GET /api/posts/:id for an org item (#140, ADR 0004)", () => {
   });
 
   it("still shows the contact their own item as theirs", async () => {
-    (sessionModule.getUserFromCookie as jest.Mock).mockResolvedValue({ userId: 2 });
-    (postService.getPostByPublicId as jest.Mock).mockResolvedValueOnce(orgPost());
+    (sessionModule.getUserFromCookie as jest.Mock).mockResolvedValue({
+      userId: 2,
+    });
+    (postService.getPostByPublicId as jest.Mock).mockResolvedValueOnce(
+      orgPost(),
+    );
 
     const res = await request(makeApp()).get(`/api/posts/${VALID_ID}`);
     expect(res.body.post.username).toBe("王小明");

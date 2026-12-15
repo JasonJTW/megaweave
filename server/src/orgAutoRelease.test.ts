@@ -115,7 +115,12 @@ async function listItem(title = "27 吋螢幕") {
 }
 
 /** 一筆申請的時間軸：from 天送出，to 天結束（婉拒、撤回、取消、完成）；to 為 null 表示仍在進行 */
-function seedWeave(postId: number, status: string, from: number, to: number | null) {
+function seedWeave(
+  postId: number,
+  status: string,
+  from: number,
+  to: number | null,
+) {
   const id = Math.max(0, ...fakeDb.weaves.map((w) => w.id)) + 1;
   fakeDb.weaves.push({
     id,
@@ -143,9 +148,15 @@ async function setOrgSettings(body: Record<string, unknown>, as = ORG_ADMIN) {
   return api().patch(`/api/org-admin/orgs/${ORG}/settings`).send(body);
 }
 
-async function setOverride(publicId: string, body: Record<string, unknown>, as = GA_CONTACT) {
+async function setOverride(
+  publicId: string,
+  body: Record<string, unknown>,
+  as = GA_CONTACT,
+) {
   signInAs(as);
-  return api().patch(`/api/orgs/${ORG}/items/${publicId}/auto-release`).send(body);
+  return api()
+    .patch(`/api/orgs/${ORG}/items/${publicId}/auto-release`)
+    .send(body);
 }
 
 beforeEach(() => {
@@ -168,10 +179,34 @@ beforeEach(() => {
       },
     ],
     memberships: [
-      { id: 101, org_id: 10, user_id: ORG_ADMIN, org_role: "admin", access_level: "internal" },
-      { id: 102, org_id: 10, user_id: GA_CONTACT, org_role: "member", access_level: "internal" },
-      { id: 103, org_id: 10, user_id: IT_CONTACT, org_role: "member", access_level: "internal" },
-      { id: 104, org_id: 10, user_id: ORG_MEMBER, org_role: "member", access_level: "member" },
+      {
+        id: 101,
+        org_id: 10,
+        user_id: ORG_ADMIN,
+        org_role: "admin",
+        access_level: "internal",
+      },
+      {
+        id: 102,
+        org_id: 10,
+        user_id: GA_CONTACT,
+        org_role: "member",
+        access_level: "internal",
+      },
+      {
+        id: 103,
+        org_id: 10,
+        user_id: IT_CONTACT,
+        org_role: "member",
+        access_level: "internal",
+      },
+      {
+        id: 104,
+        org_id: 10,
+        user_id: ORG_MEMBER,
+        org_role: "member",
+        access_level: "member",
+      },
     ],
     units: [
       { id: GENERAL_AFFAIRS, org_id: 10, name: "總務部" },
@@ -210,7 +245,9 @@ describe("the Auto Release job", () => {
     await runAutoRelease(day(31));
 
     signInAs(GA_CONTACT);
-    const res = await api().get(`/api/orgs/${ORG}/items/${publicId}/tier-events`);
+    const res = await api().get(
+      `/api/orgs/${ORG}/items/${publicId}/tier-events`,
+    );
     expect(res.body.events).toEqual([
       {
         fromTier: "internal",
@@ -345,11 +382,20 @@ describe("Org Admin settings", () => {
     signInAs(ORG_ADMIN);
     const before = await api().get(`/api/org-admin/orgs/${ORG}/settings`);
     expect(before.status).toBe(200);
-    expect(before.body.settings).toMatchObject({ autoReleaseEnabled: true, autoReleaseDays: 30 });
+    expect(before.body.settings).toMatchObject({
+      autoReleaseEnabled: true,
+      autoReleaseDays: 30,
+    });
 
-    const res = await setOrgSettings({ autoReleaseEnabled: true, autoReleaseDays: 14 });
+    const res = await setOrgSettings({
+      autoReleaseEnabled: true,
+      autoReleaseDays: 14,
+    });
     expect(res.status).toBe(200);
-    expect(res.body.settings).toMatchObject({ autoReleaseEnabled: true, autoReleaseDays: 14 });
+    expect(res.body.settings).toMatchObject({
+      autoReleaseEnabled: true,
+      autoReleaseDays: 14,
+    });
   });
 
   it("lets the Org Admin choose how Public items show the publisher (#140)", async () => {
@@ -392,12 +438,15 @@ describe("Org Admin settings", () => {
     expect(tierOf(postId)).toBe("internal");
   });
 
-  it.each([0, 366, 1.5])("rejects %p days as VALIDATION_FAILED", async (days) => {
-    const res = await setOrgSettings({ autoReleaseDays: days });
+  it.each([0, 366, 1.5])(
+    "rejects %p days as VALIDATION_FAILED",
+    async (days) => {
+      const res = await setOrgSettings({ autoReleaseDays: days });
 
-    expect(res.status).toBe(400);
-    expect(res.body.code).toBe("VALIDATION_FAILED");
-  });
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe("VALIDATION_FAILED");
+    },
+  );
 
   it.each([
     ["a Unit Contact", GA_CONTACT],
@@ -423,7 +472,10 @@ describe("overriding one item", () => {
 
     const res = await setOverride(publicId, { mode: "manual" });
     expect(res.status).toBe(200);
-    expect(res.body.item.autoRelease).toEqual({ override: "manual", days: null });
+    expect(res.body.item.autoRelease).toEqual({
+      override: "manual",
+      days: null,
+    });
 
     await runAutoRelease(day(365));
     expect(tierOf(postId)).toBe("internal");
@@ -433,7 +485,11 @@ describe("overriding one item", () => {
     const { postId, publicId } = await listItem();
     await setOrgSettings({ autoReleaseEnabled: false });
 
-    const res = await setOverride(publicId, { mode: "auto", days: 7 }, ORG_ADMIN);
+    const res = await setOverride(
+      publicId,
+      { mode: "auto", days: 7 },
+      ORG_ADMIN,
+    );
     expect(res.status).toBe(200);
     expect(res.body.item.autoRelease).toEqual({ override: "auto", days: 7 });
 
@@ -459,7 +515,10 @@ describe("overriding one item", () => {
     signInAs(GA_CONTACT);
     const res = await api().get(`/api/orgs/${ORG}/items`);
 
-    expect(res.body.items[0].autoRelease).toEqual({ override: null, days: null });
+    expect(res.body.items[0].autoRelease).toEqual({
+      override: null,
+      days: null,
+    });
   });
 
   it.each([
@@ -473,13 +532,16 @@ describe("overriding one item", () => {
     expect(res.body.code).toBe("ORG_UNIT_NOT_MANAGED");
   });
 
-  it.each([0, 366, 2.5])("rejects %p days as VALIDATION_FAILED", async (days) => {
-    const { publicId } = await listItem();
-    const res = await setOverride(publicId, { mode: "auto", days });
+  it.each([0, 366, 2.5])(
+    "rejects %p days as VALIDATION_FAILED",
+    async (days) => {
+      const { publicId } = await listItem();
+      const res = await setOverride(publicId, { mode: "auto", days });
 
-    expect(res.status).toBe(400);
-    expect(res.body.code).toBe("VALIDATION_FAILED");
-  });
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe("VALIDATION_FAILED");
+    },
+  );
 
   it.each([
     ["an unknown mode", { mode: "sometimes" }],

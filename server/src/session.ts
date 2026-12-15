@@ -1,7 +1,11 @@
 import { z } from "zod";
 import { UserSession } from "./schema";
 import crypto from "crypto";
-import { getCacheRedisClient, connectRedis, isRedisConnected } from "./utils/redis";
+import {
+  getCacheRedisClient,
+  connectRedis,
+  isRedisConnected,
+} from "./utils/redis";
 import { CookieOptions, Request, Response } from "express";
 import { sessionSchema } from "./schema";
 import { COMPARE_AND_SET_SCRIPT } from "./utils/sessionScripts";
@@ -193,7 +197,11 @@ async function compareAndSet(
 ): Promise<boolean> {
   const result = await redisClient.eval(COMPARE_AND_SET_SCRIPT, {
     keys: [key],
-    arguments: [expected, next, ttlSeconds === undefined ? "" : String(ttlSeconds)],
+    arguments: [
+      expected,
+      next,
+      ttlSeconds === undefined ? "" : String(ttlSeconds),
+    ],
   });
   return result === 1;
 }

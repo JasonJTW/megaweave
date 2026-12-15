@@ -30,7 +30,8 @@ jest.mock("./middleware/auth", () => ({
     next: () => void,
   ) => {
     const raw = req.header("x-test-user");
-    if (!raw) return res.status(401).json({ errorMessage: "Please login first" });
+    if (!raw)
+      return res.status(401).json({ errorMessage: "Please login first" });
     req.user = JSON.parse(raw);
     next();
   },
@@ -113,7 +114,10 @@ class FakeDb {
         releaseLocks();
       },
       rollback: async () => {
-        undo.splice(0).reverse().forEach((fn) => fn());
+        undo
+          .splice(0)
+          .reverse()
+          .forEach((fn) => fn());
         releaseLocks();
       },
       release: () => {
@@ -132,9 +136,14 @@ class FakeDb {
           )
         ) {
           const post = this.posts.get(params[0] as string);
-          if (!post || !fakePostVisible(post, params.slice(1))) return [[], undefined];
-          if (sql.endsWith("FOR UPDATE")) held.push(await this.acquire(post.id));
-          return [[{ id: post.id, user_id: post.user_id, title: post.title }], undefined];
+          if (!post || !fakePostVisible(post, params.slice(1)))
+            return [[], undefined];
+          if (sql.endsWith("FOR UPDATE"))
+            held.push(await this.acquire(post.id));
+          return [
+            [{ id: post.id, user_id: post.user_id, title: post.title }],
+            undefined,
+          ];
         }
 
         if (
@@ -144,9 +153,7 @@ class FakeDb {
           return [exists ? [{ 1: 1 }] : [], undefined];
         }
 
-        if (
-          sql === "INSERT INTO post_likes (user_id, post_id) VALUES (?, ?)"
-        ) {
+        if (sql === "INSERT INTO post_likes (user_id, post_id) VALUES (?, ?)") {
           const key = `${params[0]}:${params[1]}`;
           if (this.likes.has(key)) {
             throw Object.assign(new Error("Duplicate entry"), {
@@ -158,7 +165,9 @@ class FakeDb {
           return [{ affectedRows: 1 }, undefined];
         }
 
-        if (sql === "DELETE FROM post_likes WHERE user_id = ? AND post_id = ?") {
+        if (
+          sql === "DELETE FROM post_likes WHERE user_id = ? AND post_id = ?"
+        ) {
           const key = `${params[0]}:${params[1]}`;
           const existed = this.likes.delete(key);
           if (existed) undo.push(() => this.likes.add(key));
@@ -187,7 +196,9 @@ class FakeDb {
         }
 
         if (sql === "SELECT likes_count FROM posts WHERE id = ?") {
-          const post = [...this.posts.values()].find((p) => p.id === params[0])!;
+          const post = [...this.posts.values()].find(
+            (p) => p.id === params[0],
+          )!;
           return [[{ likes_count: post.likes_count }], undefined];
         }
 
@@ -209,8 +220,12 @@ class FakeDb {
       )
     ) {
       const post = this.posts.get(params[1] as string);
-      if (!post || !fakePostVisible(post, params.slice(2))) return [[], undefined];
-      return [[{ liked: this.likes.has(`${params[0]}:${post.id}`) ? 1 : 0 }], undefined];
+      if (!post || !fakePostVisible(post, params.slice(2)))
+        return [[], undefined];
+      return [
+        [{ liked: this.likes.has(`${params[0]}:${post.id}`) ? 1 : 0 }],
+        undefined,
+      ];
     }
     throw new Error(`FakeDb: unexpected pool SQL: ${sql}`);
   }
@@ -358,16 +373,19 @@ describe("PUT /like (declarative)", () => {
     ["string instead of boolean", { liked: "true" }],
     ["number instead of boolean", { liked: 1 }],
     ["null", { liked: null }],
-  ])("rejects invalid payload (%s) with 400 and no writes", async (_name, body) => {
-    seed({ aliceLiked: false });
+  ])(
+    "rejects invalid payload (%s) with 400 and no writes",
+    async (_name, body) => {
+      seed({ aliceLiked: false });
 
-    const res = await send("put", ALICE, body);
+      const res = await send("put", ALICE, body);
 
-    expect(res.status).toBe(400);
-    expect(mockDb.likes.has(`${ALICE.userId}:${POST_ID}`)).toBe(false);
-    expect(post().likes_count).toBe(2);
-    expect(mockDb.released).toBe(0); // rejected before taking a connection
-  });
+      expect(res.status).toBe(400);
+      expect(mockDb.likes.has(`${ALICE.userId}:${POST_ID}`)).toBe(false);
+      expect(post().likes_count).toBe(2);
+      expect(mockDb.released).toBe(0); // rejected before taking a connection
+    },
+  );
 
   it("returns 404 for an unknown post and releases the connection", async () => {
     seed({ aliceLiked: false });
@@ -513,7 +531,11 @@ describe("org posts below Public", () => {
     async (method) => {
       seedOrgPost("internal");
 
-      const res = await send(method, ALICE, method === "put" ? { liked: true } : undefined);
+      const res = await send(
+        method,
+        ALICE,
+        method === "put" ? { liked: true } : undefined,
+      );
 
       expect(res.status).toBe(404);
       expect(res.body.code).toBe("POST_NOT_FOUND");
@@ -534,13 +556,17 @@ describe("org posts below Public", () => {
 
   it("a Members-tier post is not visible to an Org Member of another org", async () => {
     seedOrgPost("members");
-    mockDb.memberships.set(ALICE.userId, [{ org_id: ORG_ID + 1, access_level: "internal" }]);
+    mockDb.memberships.set(ALICE.userId, [
+      { org_id: ORG_ID + 1, access_level: "internal" },
+    ]);
 
     expect((await send("put", ALICE, { liked: true })).status).toBe(404);
   });
 
   it("an Org Member can like a Members-tier post but not an Internal one", async () => {
-    mockDb.memberships.set(ALICE.userId, [{ org_id: ORG_ID, access_level: "member" }]);
+    mockDb.memberships.set(ALICE.userId, [
+      { org_id: ORG_ID, access_level: "member" },
+    ]);
 
     seedOrgPost("members");
     const members = await send("put", ALICE, { liked: true });
@@ -552,7 +578,9 @@ describe("org posts below Public", () => {
   });
 
   it("Internal access sees the Internal tier", async () => {
-    mockDb.memberships.set(ALICE.userId, [{ org_id: ORG_ID, access_level: "internal" }]);
+    mockDb.memberships.set(ALICE.userId, [
+      { org_id: ORG_ID, access_level: "internal" },
+    ]);
     seedOrgPost("internal");
 
     const res = await send("get", ALICE);

@@ -26,7 +26,11 @@ const UPLOAD_IMAGE_LIMIT = parseInt(process.env.UPLOAD_IMAGE_LIMIT || "5", 10);
 
 //* 使用者打字的欄位 → 失敗時 next(zodError) 回 VALIDATION_FAILED
 const ItemFormSchema = z.object({
-  title: z.string().trim().min(1, "Title is required").max(60, "Title too long"),
+  title: z
+    .string()
+    .trim()
+    .min(1, "Title is required")
+    .max(60, "Title too long"),
   content: z.string().trim().max(1000, "Content too long").default(""),
   quantity: z.number().int().min(1, "Quantity must be at least 1").max(10000),
   //* 必填；有預設重量的類別由 client 預填，沒有的（如塑膠製品）要使用者自己填
@@ -212,7 +216,9 @@ router.patch(
       const itemId = ItemIdSchema.safeParse(req.params.itemId);
       const body = TierChangeSchema.safeParse(req.body ?? {});
       if (!itemId.success || !body.success) {
-        return next(new HttpError(400, "INVALID_REQUEST", "Invalid tier change"));
+        return next(
+          new HttpError(400, "INVALID_REQUEST", "Invalid tier change"),
+        );
       }
       const item = await orgItemService.changeItemTier(
         orgAccess(res),
@@ -247,7 +253,10 @@ router.get(
       if (!itemId.success) {
         return next(new HttpError(400, "INVALID_REQUEST", "Invalid item id"));
       }
-      const listing = await orgItemService.getPublicListing(orgAccess(res), itemId.data);
+      const listing = await orgItemService.getPublicListing(
+        orgAccess(res),
+        itemId.data,
+      );
       return res.status(200).json({ listing });
     } catch (error) {
       return next(error);
@@ -268,7 +277,13 @@ router.post(
       const itemId = ItemIdSchema.safeParse(req.params.itemId);
       const body = PendingPublicSchema.safeParse(req.body ?? {});
       if (!itemId.success || !body.success) {
-        return next(new HttpError(400, "INVALID_REQUEST", "Invalid pending public request"));
+        return next(
+          new HttpError(
+            400,
+            "INVALID_REQUEST",
+            "Invalid pending public request",
+          ),
+        );
       }
       const listing = PublicListingSchema.safeParse(body.data.listing);
       if (!listing.success) return next(listing.error);
@@ -276,7 +291,10 @@ router.post(
         orgAccess(res),
         req.user!.userId,
         itemId.data,
-        { assetDisposalConfirmed: body.data.assetDisposalConfirmed, listing: listing.data },
+        {
+          assetDisposalConfirmed: body.data.assetDisposalConfirmed,
+          listing: listing.data,
+        },
       );
       return res.status(200).json({ item });
     } catch (error) {
@@ -337,10 +355,17 @@ router.post(
 //* 模式是選單（client bug → INVALID_REQUEST），天數是使用者打字（VALIDATION_FAILED）
 //* `days` 只在 auto 模式出現：其他模式帶了天數是 client bug
 const AutoReleaseModeSchema = z
-  .object({ mode: z.enum(["org", "auto", "manual"]), days: z.unknown().optional() })
+  .object({
+    mode: z.enum(["org", "auto", "manual"]),
+    days: z.unknown().optional(),
+  })
   .refine((body) => body.mode === "auto" || body.days === undefined);
 const AutoReleaseDaysSchema = z.object({
-  days: z.number({ error: "Days is required" }).int().min(1).max(AUTO_RELEASE_MAX_DAYS),
+  days: z
+    .number({ error: "Days is required" })
+    .int()
+    .min(1)
+    .max(AUTO_RELEASE_MAX_DAYS),
 });
 
 /**
@@ -356,7 +381,9 @@ router.patch(
       const itemId = ItemIdSchema.safeParse(req.params.itemId);
       const mode = AutoReleaseModeSchema.safeParse(body);
       if (!itemId.success || !mode.success) {
-        return next(new HttpError(400, "INVALID_REQUEST", "Invalid auto release setting"));
+        return next(
+          new HttpError(400, "INVALID_REQUEST", "Invalid auto release setting"),
+        );
       }
       let input: ItemAutoReleaseInput;
       if (mode.data.mode === "auto") {
@@ -366,7 +393,11 @@ router.patch(
       } else {
         input = { mode: mode.data.mode };
       }
-      const item = await orgItemService.setItemAutoRelease(orgAccess(res), itemId.data, input);
+      const item = await orgItemService.setItemAutoRelease(
+        orgAccess(res),
+        itemId.data,
+        input,
+      );
       return res.status(200).json({ item });
     } catch (error) {
       return next(error);
@@ -432,7 +463,9 @@ router.post(
       const body = req.body ?? {};
       const selection = ItemSelectionSchema.safeParse(body);
       if (!selection.success) {
-        return next(new HttpError(400, "INVALID_REQUEST", "Invalid item selection"));
+        return next(
+          new HttpError(400, "INVALID_REQUEST", "Invalid item selection"),
+        );
       }
       const form = ItemFormSchema.safeParse(body);
       if (!form.success) return next(form.error);

@@ -23,7 +23,9 @@ jest.mock("./services/delivery", () => ({
 }));
 
 jest.mock("./services/deliveryRecovery", () => ({
-  adoptLalamoveOrder: jest.fn().mockResolvedValue({ result: "ADOPTED", deliveryOrderId: 7 }),
+  adoptLalamoveOrder: jest
+    .fn()
+    .mockResolvedValue({ result: "ADOPTED", deliveryOrderId: 7 }),
 }));
 
 jest.mock("./utils/failureReporter", () => ({ reportFailure: jest.fn() }));
@@ -59,12 +61,16 @@ describe("verifyLalamoveWebhookSignature", () => {
   });
 
   it("accepts a valid signature over the raw body", () => {
-    expect(verifyLalamoveWebhookSignature(body, sign(body, ts), ts, NOW)).toBe(true);
+    expect(verifyLalamoveWebhookSignature(body, sign(body, ts), ts, NOW)).toBe(
+      true,
+    );
   });
 
   it("accepts t=...,v1=... header format", () => {
     const header = `t=${ts},v1=${sign(body, ts)}`;
-    expect(verifyLalamoveWebhookSignature(body, header, undefined, NOW)).toBe(true);
+    expect(verifyLalamoveWebhookSignature(body, header, undefined, NOW)).toBe(
+      true,
+    );
   });
 
   it("rejects a tampered body", () => {
@@ -80,7 +86,9 @@ describe("verifyLalamoveWebhookSignature", () => {
   });
 
   it("rejects a missing signature", () => {
-    expect(verifyLalamoveWebhookSignature(body, undefined, ts, NOW)).toBe(false);
+    expect(verifyLalamoveWebhookSignature(body, undefined, ts, NOW)).toBe(
+      false,
+    );
   });
 
   it("rejects a signature of different length without throwing", () => {
@@ -89,23 +97,31 @@ describe("verifyLalamoveWebhookSignature", () => {
 
   it("rejects stale timestamps (replay)", () => {
     const old = String(NOW - 10 * 60 * 1000);
-    expect(verifyLalamoveWebhookSignature(body, sign(body, old), old, NOW)).toBe(false);
+    expect(
+      verifyLalamoveWebhookSignature(body, sign(body, old), old, NOW),
+    ).toBe(false);
   });
 
   it("rejects a non-numeric timestamp", () => {
-    expect(verifyLalamoveWebhookSignature(body, sign(body, "x"), "x", NOW)).toBe(false);
+    expect(
+      verifyLalamoveWebhookSignature(body, sign(body, "x"), "x", NOW),
+    ).toBe(false);
   });
 
   it("allows missing secret outside production", () => {
     delete process.env.LALAMOVE_API_SECRET;
     process.env.NODE_ENV = "development";
-    expect(verifyLalamoveWebhookSignature(body, undefined, undefined, NOW)).toBe(true);
+    expect(
+      verifyLalamoveWebhookSignature(body, undefined, undefined, NOW),
+    ).toBe(true);
   });
 
   it("rejects missing secret in production", () => {
     delete process.env.LALAMOVE_API_SECRET;
     process.env.NODE_ENV = "production";
-    expect(verifyLalamoveWebhookSignature(body, undefined, undefined, NOW)).toBe(false);
+    expect(
+      verifyLalamoveWebhookSignature(body, undefined, undefined, NOW),
+    ).toBe(false);
   });
 });
 
@@ -114,12 +130,17 @@ describe("POST /webhook handler", () => {
   const layers = (
     lalamoveRouter as unknown as {
       stack: {
-        route?: { path: string; methods: Record<string, boolean>; stack: { handle: RequestHandler }[] };
+        route?: {
+          path: string;
+          methods: Record<string, boolean>;
+          stack: { handle: RequestHandler }[];
+        };
       }[];
     }
   ).stack;
-  const handler = layers.find((l) => l.route?.path === "/webhook" && l.route.methods.post)!
-    .route!.stack[0].handle;
+  const handler = layers.find(
+    (l) => l.route?.path === "/webhook" && l.route.methods.post,
+  )!.route!.stack[0].handle;
 
   function mockRes() {
     const res = {
@@ -158,7 +179,14 @@ describe("POST /webhook handler", () => {
       data: { order: { orderId: "O1", status: "COMPLETED" } },
     });
     const res = mockRes();
-    await handler(makeReq(raw, { "x-llm-signature": "bad", "x-llm-timestamp": String(Date.now()) }), res, jest.fn());
+    await handler(
+      makeReq(raw, {
+        "x-llm-signature": "bad",
+        "x-llm-timestamp": String(Date.now()),
+      }),
+      res,
+      jest.fn(),
+    );
     expect(res.status).toHaveBeenCalledWith(401);
     expect(dbPool.query).not.toHaveBeenCalled();
     expect(dbPool.execute).not.toHaveBeenCalled();
@@ -180,7 +208,11 @@ describe("POST /webhook handler", () => {
 
   it("returns 400 when body was not parsed as raw Buffer", async () => {
     const res = mockRes();
-    const req = { body: { eventType: "X" }, headers: {}, app: { get: jest.fn() } } as unknown as Request;
+    const req = {
+      body: { eventType: "X" },
+      headers: {},
+      app: { get: jest.fn() },
+    } as unknown as Request;
     await handler(req, res, jest.fn());
     expect(res.status).toHaveBeenCalledWith(400);
   });
@@ -212,8 +244,13 @@ describe("POST /webhook handler", () => {
       const raw = JSON.stringify(body);
       const ts = String(Date.now());
       const emit = jest.fn();
-      const req = makeReq(raw, { "x-llm-signature": sign(raw, ts), "x-llm-timestamp": ts });
-      (req.app.get as jest.Mock).mockReturnValue({ to: jest.fn().mockReturnValue({ emit }) });
+      const req = makeReq(raw, {
+        "x-llm-signature": sign(raw, ts),
+        "x-llm-timestamp": ts,
+      });
+      (req.app.get as jest.Mock).mockReturnValue({
+        to: jest.fn().mockReturnValue({ emit }),
+      });
       return { req, emit };
     }
 
@@ -236,7 +273,10 @@ describe("POST /webhook handler", () => {
       expect(reportFailure).toHaveBeenCalledTimes(1);
       const [event, , context] = (reportFailure as jest.Mock).mock.calls[0];
       expect(event).toBe("LALAMOVE_WEBHOOK_INVALID_PAYLOAD");
-      return { warning: warnings[0], context: context as Record<string, unknown> };
+      return {
+        warning: warnings[0],
+        context: context as Record<string, unknown>,
+      };
     }
 
     it("ORDER_STATUS_CHANGED without data.order.orderId: alerts and leaves the order alone", async () => {
@@ -250,7 +290,10 @@ describe("POST /webhook handler", () => {
       });
 
       expect(JSON.stringify(warning)).toContain("ORDER_STATUS_CHANGED");
-      expect(context).toMatchObject({ eventType: "ORDER_STATUS_CHANGED", eventId: "E5" });
+      expect(context).toMatchObject({
+        eventType: "ORDER_STATUS_CHANGED",
+        eventId: "E5",
+      });
       expect(JSON.stringify(context.issues)).toContain("data.order.orderId");
       expect(context).not.toHaveProperty("data");
       expect(context).not.toHaveProperty("payload");
@@ -268,11 +311,16 @@ describe("POST /webhook handler", () => {
     });
 
     it("a missing eventType", async () => {
-      await expectIgnoredWithAlert({ data: { order: { orderId: "O1", status: "PICKED_UP" } } });
+      await expectIgnoredWithAlert({
+        data: { order: { orderId: "O1", status: "PICKED_UP" } },
+      });
     });
 
     it("data that is not an object", async () => {
-      await expectIgnoredWithAlert({ eventType: "ORDER_STATUS_CHANGED", data: "x" });
+      await expectIgnoredWithAlert({
+        eventType: "ORDER_STATUS_CHANGED",
+        data: "x",
+      });
     });
 
     it("DRIVER_LOCATION_UPDATED without an orderId: does not broadcast the location", async () => {
@@ -283,10 +331,16 @@ describe("POST /webhook handler", () => {
     });
 
     it("a wrong signature is still rejected first, without an alert", async () => {
-      const raw = JSON.stringify({ eventType: "ORDER_STATUS_CHANGED", data: "x" });
+      const raw = JSON.stringify({
+        eventType: "ORDER_STATUS_CHANGED",
+        data: "x",
+      });
       const res = mockRes();
       await handler(
-        makeReq(raw, { "x-llm-signature": "bad", "x-llm-timestamp": String(Date.now()) }),
+        makeReq(raw, {
+          "x-llm-signature": "bad",
+          "x-llm-timestamp": String(Date.now()),
+        }),
         res,
         jest.fn(),
       );
@@ -298,12 +352,18 @@ describe("POST /webhook handler", () => {
   it("broadcasts a driver location update for a known order", async () => {
     const raw = JSON.stringify({
       eventType: "DRIVER_LOCATION_UPDATED",
-      data: { order: { orderId: "O1" }, location: { lat: "25.03", lng: 121.56 } },
+      data: {
+        order: { orderId: "O1" },
+        location: { lat: "25.03", lng: 121.56 },
+      },
     });
     const ts = String(Date.now());
     const emit = jest.fn();
     const to = jest.fn().mockReturnValue({ emit });
-    const req = makeReq(raw, { "x-llm-signature": sign(raw, ts), "x-llm-timestamp": ts });
+    const req = makeReq(raw, {
+      "x-llm-signature": sign(raw, ts),
+      "x-llm-timestamp": ts,
+    });
     (req.app.get as jest.Mock).mockReturnValue({ to });
     const res = mockRes();
     await handler(req, res, jest.fn());
@@ -311,7 +371,10 @@ describe("POST /webhook handler", () => {
     expect(to).toHaveBeenCalledWith("delivery_O1");
     expect(emit).toHaveBeenCalledWith(
       "delivery_update",
-      expect.objectContaining({ orderId: "O1", coordinates: { lat: "25.03", lng: 121.56 } }),
+      expect.objectContaining({
+        orderId: "O1",
+        coordinates: { lat: "25.03", lng: 121.56 },
+      }),
     );
     expect(dbPool.query).not.toHaveBeenCalled();
     expect(reportFailure).not.toHaveBeenCalled();
@@ -320,13 +383,21 @@ describe("POST /webhook handler", () => {
 
   it("stores the payload with fields the schema does not list", async () => {
     (dbPool.query as jest.Mock).mockResolvedValueOnce([[{ id: 7 }]]);
-    transition.mockResolvedValueOnce({ applied: true, deliveryOrderId: 7, lalamoveOrderId: "O1" });
+    transition.mockResolvedValueOnce({
+      applied: true,
+      deliveryOrderId: 7,
+      lalamoveOrderId: "O1",
+    });
     const raw = JSON.stringify({
       eventType: "ORDER_STATUS_CHANGED",
       eventId: "E3",
       market: "TW",
       data: {
-        order: { orderId: "O1", status: "PICKED_UP", previousStatus: "ON_GOING" },
+        order: {
+          orderId: "O1",
+          status: "PICKED_UP",
+          previousStatus: "ON_GOING",
+        },
         updatedAt: "2026-10-15T08:00:00.000Z",
       },
     });
@@ -349,13 +420,22 @@ describe("POST /webhook handler", () => {
   //* 司機欄位寫進 DB 的結果在 lalamoveWebhook.db.test.ts（真的 MySQL）；這裡只驗 null 與壞座標不會擋下狀態轉移
   it("applies the status of an event whose optional fields are null", async () => {
     (dbPool.query as jest.Mock).mockResolvedValue([[{ id: 7 }]]);
-    transition.mockResolvedValueOnce({ applied: true, deliveryOrderId: 7, lalamoveOrderId: "O1" });
+    transition.mockResolvedValueOnce({
+      applied: true,
+      deliveryOrderId: 7,
+      lalamoveOrderId: "O1",
+    });
     const raw = JSON.stringify({
       eventType: "ORDER_STATUS_CHANGED",
       eventId: null,
       timestamp: null,
       data: {
-        order: { orderId: "O1", status: "ON_GOING", quotationId: null, shareLink: null },
+        order: {
+          orderId: "O1",
+          status: "ON_GOING",
+          quotationId: null,
+          shareLink: null,
+        },
         driver: { name: null, phone: null, plateNumber: null },
         location: null,
       },
@@ -380,18 +460,35 @@ describe("POST /webhook handler", () => {
 
   it("applies the status of an event whose location is malformed, leaving the location out", async () => {
     (dbPool.query as jest.Mock).mockResolvedValueOnce([[{ id: 7 }]]);
-    transition.mockResolvedValueOnce({ applied: true, deliveryOrderId: 7, lalamoveOrderId: "O1" });
+    transition.mockResolvedValueOnce({
+      applied: true,
+      deliveryOrderId: 7,
+      lalamoveOrderId: "O1",
+    });
     const raw = JSON.stringify({
       eventType: "ORDER_STATUS_CHANGED",
-      data: { order: { orderId: "O1", status: "PICKED_UP" }, location: { lat: "25.03" } },
+      data: {
+        order: { orderId: "O1", status: "PICKED_UP" },
+        location: { lat: "25.03" },
+      },
     });
     const ts = String(Date.now());
     const emit = jest.fn();
-    const req = makeReq(raw, { "x-llm-signature": sign(raw, ts), "x-llm-timestamp": ts });
-    (req.app.get as jest.Mock).mockReturnValue({ to: jest.fn().mockReturnValue({ emit }) });
+    const req = makeReq(raw, {
+      "x-llm-signature": sign(raw, ts),
+      "x-llm-timestamp": ts,
+    });
+    (req.app.get as jest.Mock).mockReturnValue({
+      to: jest.fn().mockReturnValue({ emit }),
+    });
     await handler(req, mockRes(), jest.fn());
 
-    expect(transition).toHaveBeenCalledWith(dbPool, { lalamoveOrderId: "O1" }, "PICKED_UP", expect.anything());
+    expect(transition).toHaveBeenCalledWith(
+      dbPool,
+      { lalamoveOrderId: "O1" },
+      "PICKED_UP",
+      expect.anything(),
+    );
     expect(reportFailure).not.toHaveBeenCalled();
     expect(emit).toHaveBeenCalledWith(
       "delivery_update",
@@ -399,7 +496,10 @@ describe("POST /webhook handler", () => {
     );
   });
 
-  function signedStatusReq(status: string, updatedAt = "2026-10-15T08:00:00.000Z") {
+  function signedStatusReq(
+    status: string,
+    updatedAt = "2026-10-15T08:00:00.000Z",
+  ) {
     const raw = JSON.stringify({
       eventType: "ORDER_STATUS_CHANGED",
       eventId: "E1",
@@ -407,8 +507,13 @@ describe("POST /webhook handler", () => {
     });
     const ts = String(Date.now());
     const emit = jest.fn();
-    const req = makeReq(raw, { "x-llm-signature": sign(raw, ts), "x-llm-timestamp": ts });
-    (req.app.get as jest.Mock).mockReturnValue({ to: jest.fn().mockReturnValue({ emit }) });
+    const req = makeReq(raw, {
+      "x-llm-signature": sign(raw, ts),
+      "x-llm-timestamp": ts,
+    });
+    (req.app.get as jest.Mock).mockReturnValue({
+      to: jest.fn().mockReturnValue({ emit }),
+    });
     return { req, emit };
   }
 
@@ -416,25 +521,41 @@ describe("POST /webhook handler", () => {
 
   it("hands the status to the DeliveryOrder module with the event time and id, then broadcasts it", async () => {
     (dbPool.query as jest.Mock).mockResolvedValueOnce([[{ id: 7 }]]); // SELECT id
-    transition.mockResolvedValueOnce({ applied: true, deliveryOrderId: 7, lalamoveOrderId: "O1" });
+    transition.mockResolvedValueOnce({
+      applied: true,
+      deliveryOrderId: 7,
+      lalamoveOrderId: "O1",
+    });
     const { req, emit } = signedStatusReq("PICKED_UP");
     const res = mockRes();
     await handler(req, res, jest.fn());
 
-    expect(transition).toHaveBeenCalledWith(dbPool, { lalamoveOrderId: "O1" }, "PICKED_UP", {
-      source: "lalamove_webhook",
-      eventTime: new Date("2026-10-15T08:00:00.000Z"),
-      eventId: "E1",
-      payload: expect.objectContaining({ eventId: "E1" }),
-      failureReason: null,
-    });
-    expect(emit).toHaveBeenCalledWith("delivery_update", expect.objectContaining({ status: "PICKED_UP" }));
+    expect(transition).toHaveBeenCalledWith(
+      dbPool,
+      { lalamoveOrderId: "O1" },
+      "PICKED_UP",
+      {
+        source: "lalamove_webhook",
+        eventTime: new Date("2026-10-15T08:00:00.000Z"),
+        eventId: "E1",
+        payload: expect.objectContaining({ eventId: "E1" }),
+        failureReason: null,
+      },
+    );
+    expect(emit).toHaveBeenCalledWith(
+      "delivery_update",
+      expect.objectContaining({ status: "PICKED_UP" }),
+    );
     expect(res.status).toHaveBeenCalledWith(200);
   });
 
   it("REJECTED: maps to FAILED with the Lalamove failure reason", async () => {
     (dbPool.query as jest.Mock).mockResolvedValueOnce([[{ id: 7 }]]);
-    transition.mockResolvedValueOnce({ applied: true, deliveryOrderId: 7, lalamoveOrderId: "O1" });
+    transition.mockResolvedValueOnce({
+      applied: true,
+      deliveryOrderId: 7,
+      lalamoveOrderId: "O1",
+    });
     const { req } = signedStatusReq("REJECTED");
     await handler(req, mockRes(), jest.fn());
 
@@ -455,7 +576,12 @@ describe("POST /webhook handler", () => {
       eventType: "ORDER_CREATED",
       eventId: "E2",
       data: {
-        order: { orderId: "O9", quotationId: "Q9", status: "ASSIGNING_DRIVER", shareLink: "https://s" },
+        order: {
+          orderId: "O9",
+          quotationId: "Q9",
+          status: "ASSIGNING_DRIVER",
+          shareLink: "https://s",
+        },
         updatedAt: "2026-10-15T08:00:00.000Z",
       },
     });
@@ -467,11 +593,15 @@ describe("POST /webhook handler", () => {
       jest.fn(),
     );
 
-    expect(adoptLalamoveOrder).toHaveBeenCalledWith(dbPool, expect.any(Function), {
-      lalamoveOrderId: "O9",
-      quotationId: "Q9",
-      shareLink: "https://s",
-    });
+    expect(adoptLalamoveOrder).toHaveBeenCalledWith(
+      dbPool,
+      expect.any(Function),
+      {
+        lalamoveOrderId: "O9",
+        quotationId: "Q9",
+        shareLink: "https://s",
+      },
+    );
     expect(res.status).toHaveBeenCalledWith(200);
   });
 
@@ -523,6 +653,8 @@ describe("getWebhookEventTime", () => {
   });
 
   it("falls back to receive time when no usable timestamp", () => {
-    expect(getWebhookEventTime({ data: { updatedAt: "garbage" } }, now)).toBe(now);
+    expect(getWebhookEventTime({ data: { updatedAt: "garbage" } }, now)).toBe(
+      now,
+    );
   });
 });

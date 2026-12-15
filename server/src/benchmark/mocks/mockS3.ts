@@ -3,7 +3,12 @@
 // 讓 benchmark 執行真實的 AWS SDK 與 sharp 路徑，而不存取任何真實 bucket。
 // API 與 worker 透過 benchmark.env 的 AWS_ENDPOINT_URL_S3 連到此 server。
 
-import { createLatency, LatencyRange, listenLoopback, readBody } from "./mockHttp";
+import {
+  createLatency,
+  LatencyRange,
+  listenLoopback,
+  readBody,
+} from "./mockHttp";
 
 export interface MockS3Options {
   port: number;
@@ -72,10 +77,17 @@ export async function startMockS3(options: MockS3Options): Promise<MockS3> {
         const object = objects.get(id);
         if (!object) {
           counters.notFound++;
-          res.writeHead(404, { "content-type": "application/xml" }).end(noSuchKey(key));
+          res
+            .writeHead(404, { "content-type": "application/xml" })
+            .end(noSuchKey(key));
           return;
         }
-        res.writeHead(200, { "content-length": String(object.length), etag: '"benchmark"' }).end(object);
+        res
+          .writeHead(200, {
+            "content-length": String(object.length),
+            etag: '"benchmark"',
+          })
+          .end(object);
         return;
       }
       case "PUT": {

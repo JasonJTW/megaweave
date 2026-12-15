@@ -6,7 +6,10 @@
  */
 import type { Express } from "express";
 import { request } from "./testUtils/testApi";
-import { fakeOnPublicSurface, POSTS_BY_TIER } from "./testUtils/fakePostVisibility";
+import {
+  fakeOnPublicSurface,
+  POSTS_BY_TIER,
+} from "./testUtils/fakePostVisibility";
 
 const normalize = (sql: string) => sql.replace(/\s+/g, " ").trim();
 
@@ -40,10 +43,14 @@ const fullPostRow = (post: (typeof POSTS_BY_TIER)[number]) => ({
 
 //* 模擬 MySQL 的 SELECT 清單：p.* 回整列，否則只回列出的 p.<column> 與別名
 function project(sql: string, row: Record<string, unknown>) {
-  const selectList = sql.slice(sql.indexOf("SELECT") + 6, sql.indexOf(" FROM posts p"));
+  const selectList = sql.slice(
+    sql.indexOf("SELECT") + 6,
+    sql.indexOf(" FROM posts p"),
+  );
   if (/\bp\.\*/.test(selectList)) return row;
   const out: Record<string, unknown> = {};
-  for (const [, column] of selectList.matchAll(/\bp\.(\w+)/g)) out[column] = row[column];
+  for (const [, column] of selectList.matchAll(/\bp\.(\w+)/g))
+    out[column] = row[column];
   if (/\bas s3_keys\b/i.test(selectList)) out.s3_keys = row.s3_keys;
   return out;
 }
@@ -53,14 +60,17 @@ jest.mock("./utils/db", () => ({
   default: {
     execute: jest.fn(async (rawSql: string) => {
       const sql = normalize(rawSql);
-      if (sql.startsWith("SELECT id FROM users WHERE public_id = ?")) return [[{ id: 10 }]];
+      if (sql.startsWith("SELECT id FROM users WHERE public_id = ?"))
+        return [[{ id: 10 }]];
       if (sql.includes("FROM user_stats")) return [[]];
       if (sql.includes("FROM posts p")) {
         //* 個人頁只列個人貼文（#140）：組織物品屬於組織，列在窗口個人頁會曝光經手的人
         const personalOnly = sql.includes("p.org_id IS NULL AND");
         return [
           POSTS_BY_TIER.filter(
-            (post) => fakeOnPublicSurface(sql, post) && (!personalOnly || post.org_id === null),
+            (post) =>
+              fakeOnPublicSurface(sql, post) &&
+              (!personalOnly || post.org_id === null),
           ).map((post) => project(sql, fullPostRow(post))),
         ];
       }
@@ -75,7 +85,8 @@ describe("GET /api/user/stats/public/:uuid", () => {
   let app: Express;
 
   beforeAll(async () => {
-    process.env.GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID ?? "test-client-id";
+    process.env.GOOGLE_CLIENT_ID =
+      process.env.GOOGLE_CLIENT_ID ?? "test-client-id";
     const { createApp } = await import("./app");
     app = createApp({ corsOrigins: [], enableHttps: false });
   });
@@ -84,7 +95,9 @@ describe("GET /api/user/stats/public/:uuid", () => {
     const res = await request(app).get(`/api/user/stats/public/${USER_UUID}`);
 
     expect(res.status).toBe(200);
-    expect(res.body.posts.map((p: { title: string }) => p.title)).toEqual(["personal"]);
+    expect(res.body.posts.map((p: { title: string }) => p.title)).toEqual([
+      "personal",
+    ]);
   });
 
   it("does not return internal post columns such as the embedding or location_id", async () => {

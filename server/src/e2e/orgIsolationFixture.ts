@@ -38,7 +38,9 @@ const orgViewerSchema = z.object({
   E2E_ORG_VIEWER_PASSWORD: z.string().min(8),
 });
 
-export function resolveOrgViewer(env: NodeJS.ProcessEnv = process.env): E2eUser {
+export function resolveOrgViewer(
+  env: NodeJS.ProcessEnv = process.env,
+): E2eUser {
   const parsed = orgViewerSchema.safeParse(env);
   if (!parsed.success) {
     throw new Error(
@@ -118,18 +120,20 @@ export async function seedOrgIsolationFixture(
     );
     // 組織物品一定要按品項申請（requestWeave），跟上架 API 一樣建一個品項
     if (post.org) {
-      await mysql.query("INSERT INTO items (post_id, title, quantity) VALUES (?, ?, ?)", [
-        result.insertId,
-        `${ORG_ISOLATION_TITLE_PREFIX} ${post.label}`,
-        1,
-      ]);
+      await mysql.query(
+        "INSERT INTO items (post_id, title, quantity) VALUES (?, ?, ?)",
+        [result.insertId, `${ORG_ISOLATION_TITLE_PREFIX} ${post.label}`, 1],
+      );
     }
     // 與 postEmbedding job 相同的索引格式（含 scope TAG）。非公開貼文照樣進索引：隔離要在讀取端成立
     await vectorRedis.hSet(`post:${result.insertId}`, {
       v: toFloat32Buffer(vector),
       post_id: result.insertId,
       status: "share",
-      scope: vectorScopeOf({ orgId: post.org ? orgId : null, audienceTier: post.tier }),
+      scope: vectorScopeOf({
+        orgId: post.org ? orgId : null,
+        audienceTier: post.tier,
+      }),
     });
   }
 
@@ -162,11 +166,10 @@ export async function seedOrgIsolationFixture(
       "Seeded by the E2E org claim fixture",
     ],
   );
-  await mysql.query("INSERT INTO items (post_id, title, quantity) VALUES (?, ?, ?)", [
-    claimPost.insertId,
-    ORG_CLAIM_TITLE,
-    2,
-  ]);
+  await mysql.query(
+    "INSERT INTO items (post_id, title, quantity) VALUES (?, ?, ?)",
+    [claimPost.insertId, ORG_CLAIM_TITLE, 2],
+  );
 
   // #138：檢視者單位的 Internal 物品（待升到 Members），與只有 Org Member 身分的帳號
   const [tierPost] = await mysql.query<ResultSetHeader>(
@@ -183,11 +186,10 @@ export async function seedOrgIsolationFixture(
       "Seeded by the E2E org tier fixture",
     ],
   );
-  await mysql.query("INSERT INTO items (post_id, title, quantity) VALUES (?, ?, ?)", [
-    tierPost.insertId,
-    ORG_TIER_TITLE,
-    1,
-  ]);
+  await mysql.query(
+    "INSERT INTO items (post_id, title, quantity) VALUES (?, ?, ?)",
+    [tierPost.insertId, ORG_TIER_TITLE, 1],
+  );
   const memberId = await seedE2eUser(mysql, ORG_MEMBER);
   await mysql.query(
     `INSERT INTO org_memberships (org_id, user_id, access_level, org_role)
@@ -195,8 +197,8 @@ export async function seedOrgIsolationFixture(
     [orgId, memberId],
   );
 
-  await mysql.query("UPDATE user_profiles SET interest_vector = ? WHERE user_id = ?", [
-    vectorJson,
-    viewerId,
-  ]);
+  await mysql.query(
+    "UPDATE user_profiles SET interest_vector = ? WHERE user_id = ?",
+    [vectorJson, viewerId],
+  );
 }

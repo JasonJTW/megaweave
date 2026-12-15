@@ -44,7 +44,11 @@ export class ResilientRedisStore implements Store {
     // Check readiness on every call: while the client is disconnected node-redis
     // queues commands offline until reconnect (up to ~55s with our
     // reconnectStrategy), which would stall every request behind the limiter.
-    if (!cacheRedisClient || !cacheRedisClient.isOpen || !cacheRedisClient.isReady) {
+    if (
+      !cacheRedisClient ||
+      !cacheRedisClient.isOpen ||
+      !cacheRedisClient.isReady
+    ) {
       return null;
     }
     if (this.redisStore) {
@@ -59,7 +63,10 @@ export class ResilientRedisStore implements Store {
         this.redisStore.init(this.options);
       }
     } catch (err) {
-      console.warn(`[RateLimit] Failed to instantiate RedisStore for prefix ${this.prefix}:`, err);
+      console.warn(
+        `[RateLimit] Failed to instantiate RedisStore for prefix ${this.prefix}:`,
+        err,
+      );
       this.redisStore = null;
     }
     return this.redisStore;
@@ -71,7 +78,10 @@ export class ResilientRedisStore implements Store {
       try {
         return await redis.get(key);
       } catch (err) {
-        console.warn(`[RateLimit] Redis get failed for prefix ${this.prefix}, falling back to memory:`, err);
+        console.warn(
+          `[RateLimit] Redis get failed for prefix ${this.prefix}, falling back to memory:`,
+          err,
+        );
       }
     }
     return this.memoryStore.get(key);
@@ -83,7 +93,10 @@ export class ResilientRedisStore implements Store {
       try {
         return await redis.increment(key);
       } catch (err) {
-        console.warn(`[RateLimit] Redis increment failed for prefix ${this.prefix}, falling back to memory:`, err);
+        console.warn(
+          `[RateLimit] Redis increment failed for prefix ${this.prefix}, falling back to memory:`,
+          err,
+        );
       }
     }
     return this.incrementMemory(key);
@@ -113,7 +126,10 @@ export class ResilientRedisStore implements Store {
       try {
         await redis.decrement(key);
       } catch (err) {
-        console.warn(`[RateLimit] Redis decrement failed for prefix ${this.prefix}:`, err);
+        console.warn(
+          `[RateLimit] Redis decrement failed for prefix ${this.prefix}:`,
+          err,
+        );
       }
     }
     return this.memoryStore.decrement(key);
@@ -125,7 +141,10 @@ export class ResilientRedisStore implements Store {
       try {
         await redis.resetKey(key);
       } catch (err) {
-        console.warn(`[RateLimit] Redis resetKey failed for prefix ${this.prefix}:`, err);
+        console.warn(
+          `[RateLimit] Redis resetKey failed for prefix ${this.prefix}:`,
+          err,
+        );
       }
     }
     return this.memoryStore.resetKey(key);
@@ -137,7 +156,10 @@ export class ResilientRedisStore implements Store {
       try {
         await redis.resetAll();
       } catch (err) {
-        console.warn(`[RateLimit] Redis resetAll failed for prefix ${this.prefix}:`, err);
+        console.warn(
+          `[RateLimit] Redis resetAll failed for prefix ${this.prefix}:`,
+          err,
+        );
       }
     }
     return this.memoryStore.resetAll();
@@ -172,14 +194,16 @@ export interface RateLimiterOptions {
  * Creates a rate limiting middleware with standard 429 response, Retry-After headers,
  * distributed Redis store, and configurable development/test environment bypass.
  */
-export function createRateLimiter(options: RateLimiterOptions): RateLimitRequestHandler {
+export function createRateLimiter(
+  options: RateLimiterOptions,
+): RateLimitRequestHandler {
   const store = new ResilientRedisStore(options.prefix);
 
   return rateLimit({
     windowMs: options.windowMs,
     limit: options.limit,
     standardHeaders: true, // Adds RateLimit-* and Retry-After headers
-    legacyHeaders: false,  // Disables deprecated X-RateLimit-* headers
+    legacyHeaders: false, // Disables deprecated X-RateLimit-* headers
     store,
     statusCode: options.statusCode || 429,
     message: {
@@ -237,7 +261,8 @@ export const authSustainedLimiter = createRateLimiter({
   windowMs: Number(process.env.AUTH_RATE_LIMIT_WINDOW_MS || 60 * 1000),
   limit: Number(process.env.AUTH_RATE_LIMIT_MAX || 10),
   prefix: "rl:auth:sustained:",
-  errorMessage: "Too many login attempts from this IP, please try again after 1 minute.",
+  errorMessage:
+    "Too many login attempts from this IP, please try again after 1 minute.",
   bypassInDev: true,
   bypassInTest: true,
 });

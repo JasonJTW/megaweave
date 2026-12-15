@@ -5,14 +5,18 @@
 import { isBenchmarkTarget } from "./targetMarker";
 
 export const FEED_STRATEGY_HEADER = "x-benchmark-feed-strategy";
-export const FEED_STRATEGIES = ["late-materialization", "full-hydration"] as const;
+export const FEED_STRATEGIES = [
+  "late-materialization",
+  "full-hydration",
+] as const;
 export type FeedStrategy = (typeof FEED_STRATEGIES)[number];
 
 /** 結果與摘要中的對照組名稱 */
-export const FEED_STRATEGY_LABEL: Record<FeedStrategy, "current" | "baseline"> = {
-  "late-materialization": "current",
-  "full-hydration": "baseline",
-};
+export const FEED_STRATEGY_LABEL: Record<FeedStrategy, "current" | "baseline"> =
+  {
+    "late-materialization": "current",
+    "full-hydration": "baseline",
+  };
 
 /** 非 benchmark 目標回傳 null（不改變行為也不回應標頭）；否則回傳實際採用的策略。 */
 export function resolveFeedStrategy(
@@ -20,5 +24,7 @@ export function resolveFeedStrategy(
   env: NodeJS.ProcessEnv = process.env,
 ): FeedStrategy | null {
   if (!isBenchmarkTarget(env)) return null;
-  return headerValue === "full-hydration" ? "full-hydration" : "late-materialization";
+  return headerValue === "full-hydration"
+    ? "full-hydration"
+    : "late-materialization";
 }

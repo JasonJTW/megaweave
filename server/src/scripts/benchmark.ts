@@ -105,13 +105,19 @@ function getEnvironmentMetadata(): BenchmarkEnvironmentMetadata {
       workerConcurrency: env.BENCHMARK_WORKER_CONCURRENCY ?? {},
       resourceLimits: env.BENCHMARK_RESOURCE_LIMITS ?? {},
     },
-    cost: env.BENCHMARK_COST ?? { currency: "unknown", hourlyEstimate: "unknown" },
+    cost: env.BENCHMARK_COST ?? {
+      currency: "unknown",
+      hourlyEstimate: "unknown",
+    },
   };
 }
 
 async function main(): Promise<void> {
-  const { profile: profileName, outputDirectory, targetUrl } =
-    parseCliArguments(process.argv.slice(2));
+  const {
+    profile: profileName,
+    outputDirectory,
+    targetUrl,
+  } = parseCliArguments(process.argv.slice(2));
 
   const profile = benchmarkProfiles[profileName];
   if (!profile) {

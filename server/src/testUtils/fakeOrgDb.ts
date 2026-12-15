@@ -216,7 +216,10 @@ export function createFakeOrgDb(
     }
 
     if (/^SELECT public_id, name FROM organizations ORDER BY name$/.test(sql)) {
-      const rows = db.organizations.map((o) => ({ public_id: o.public_id, name: o.name }));
+      const rows = db.organizations.map((o) => ({
+        public_id: o.public_id,
+        name: o.name,
+      }));
       return [rows, []];
     }
 
@@ -318,7 +321,10 @@ export function createFakeOrgDb(
       "SELECT org_unit_id FROM org_unit_contacts WHERE org_id = ? AND membership_id = ? FOR UPDATE"
     ) {
       const rows = db.unitContacts
-        .filter((c) => c.org_id === params[0] && c.membership_id === Number(params[1]))
+        .filter(
+          (c) =>
+            c.org_id === params[0] && c.membership_id === Number(params[1]),
+        )
         .map((c) => ({ org_unit_id: c.org_unit_id }));
       return [rows, []];
     }
@@ -378,7 +384,8 @@ export function createFakeOrgDb(
     ) {
       const before = db.unitContacts.length;
       db.unitContacts = db.unitContacts.filter(
-        (c) => !(c.org_id === params[0] && c.membership_id === Number(params[1])),
+        (c) =>
+          !(c.org_id === params[0] && c.membership_id === Number(params[1])),
       );
       return [{ affectedRows: before - db.unitContacts.length }, []];
     }

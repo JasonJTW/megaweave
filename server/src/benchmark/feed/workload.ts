@@ -29,8 +29,16 @@ export interface WorkloadCatalog {
  * 固定順序而非隨機抽樣，讓 5 / 10 / 20 VU 的身分比例一致且可比較。
  */
 const PERSONA_PATTERN: readonly PersonaKind[] = [
-  "returning", "anonymous", "cold-start", "returning", "anonymous",
-  "returning", "cold-start", "returning", "anonymous", "returning",
+  "returning",
+  "anonymous",
+  "cold-start",
+  "returning",
+  "anonymous",
+  "returning",
+  "cold-start",
+  "returning",
+  "anonymous",
+  "returning",
 ];
 
 export function personaKindFor(virtualUserIndex: number): PersonaKind {
@@ -71,7 +79,10 @@ export function createVirtualUserScript(
   random: Random,
 ): () => FeedRequest {
   const location: Record<string, string> = persona.coordinates
-    ? { lat: String(persona.coordinates.lat), lng: String(persona.coordinates.lng) }
+    ? {
+        lat: String(persona.coordinates.lat),
+        lng: String(persona.coordinates.lng),
+      }
     : {};
   let view: View | null = null;
 
@@ -85,29 +96,50 @@ export function createVirtualUserScript(
         const radius = random.pick(TINDER_RADII_KM);
         return {
           requestClass: "tinder",
-          query: { limit: TINDER_PAGE_LIMIT, mode: "tinder", ...location, ...(radius ? { radius } : {}) },
+          query: {
+            limit: TINDER_PAGE_LIMIT,
+            mode: "tinder",
+            ...location,
+            ...(radius ? { radius } : {}),
+          },
           page: 1,
         };
       }
       case "filter-category":
         return {
           requestClass: "filter-category",
-          query: { limit: HOME_PAGE_LIMIT, category_id: String(random.pick(catalog.categoryIds)), ...location },
+          query: {
+            limit: HOME_PAGE_LIMIT,
+            category_id: String(random.pick(catalog.categoryIds)),
+            ...location,
+          },
           page: 1,
         };
       case "filter-type":
         return {
           requestClass: "filter-type",
-          query: { limit: HOME_PAGE_LIMIT, type: random.pick(["share", "wish"]), ...location },
+          query: {
+            limit: HOME_PAGE_LIMIT,
+            type: random.pick(["share", "wish"]),
+            ...location,
+          },
           page: 1,
         };
       default:
-        return { requestClass: homeRequestClass(persona), query: { limit: HOME_PAGE_LIMIT, ...location }, page: 1 };
+        return {
+          requestClass: homeRequestClass(persona),
+          query: { limit: HOME_PAGE_LIMIT, ...location },
+          page: 1,
+        };
     }
   };
 
   return () => {
-    if (view && view.page < MAX_SCROLL_PAGES && random.chance(SCROLL_PROBABILITY)) {
+    if (
+      view &&
+      view.page < MAX_SCROLL_PAGES &&
+      random.chance(SCROLL_PROBABILITY)
+    ) {
       view.page++;
     } else {
       view = openView();

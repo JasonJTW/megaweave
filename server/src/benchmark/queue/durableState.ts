@@ -8,10 +8,15 @@ import type { MockS3 } from "../mocks/mockS3";
 import type { ConsistencyInput, ObservedState } from "./consistency";
 
 /** 分批送出，讓同時等待回覆的 Redis 指令低於應用程式 client 的 commandsQueueMaxLength */
-async function mapInBatches<T, R>(values: readonly T[], read: (value: T) => Promise<R>): Promise<R[]> {
+async function mapInBatches<T, R>(
+  values: readonly T[],
+  read: (value: T) => Promise<R>,
+): Promise<R[]> {
   const results: R[] = [];
   for (let i = 0; i < values.length; i += REDIS_BATCH_SIZE) {
-    results.push(...(await Promise.all(values.slice(i, i + REDIS_BATCH_SIZE).map(read))));
+    results.push(
+      ...(await Promise.all(values.slice(i, i + REDIS_BATCH_SIZE).map(read))),
+    );
   }
   return results;
 }
@@ -35,10 +40,19 @@ export async function observeDurableState(
     "SELECT post_id, s3_key FROM images WHERE post_id IN (?) ORDER BY id",
     [postIds],
   );
-  const vectorBytes = await mapInBatches(postIds, (id) => stores.vectorRedis.hStrLen(`post:${id}`, "v"));
-  const userUpdatedAt = await mapInBatches(userIds, (id) => stores.vectorRedis.hGet(`user:${id}:vector`, "updated_at"));
+  const vectorBytes = await mapInBatches(postIds, (id) =>
+    stores.vectorRedis.hStrLen(`post:${id}`, "v"),
+  );
+  const userUpdatedAt = await mapInBatches(userIds, (id) =>
+    stores.vectorRedis.hGet(`user:${id}:vector`, "updated_at"),
+  );
 
-  const dimensions = new Map(embeddingRows.map((row) => [Number(row.id), row.dimensions === null ? null : Number(row.dimensions)]));
+  const dimensions = new Map(
+    embeddingRows.map((row) => [
+      Number(row.id),
+      row.dimensions === null ? null : Number(row.dimensions),
+    ]),
+  );
   const imageKeysByPost = new Map<number, string[]>();
   for (const row of imageRows) {
     const keys = imageKeysByPost.get(Number(row.post_id)) ?? [];
@@ -47,13 +61,26 @@ export async function observeDurableState(
   }
   return {
     embeddings: new Map(
-      postIds.map((id, index) => [id, { mysqlDimensions: dimensions.get(id) ?? null, redisVectorBytes: Number(vectorBytes[index]) }]),
+      postIds.map((id, index) => [
+        id,
+        {
+          mysqlDimensions: dimensions.get(id) ?? null,
+          redisVectorBytes: Number(vectorBytes[index]),
+        },
+      ]),
     ),
     imageKeysByPost,
     storage: {
       uploadsByKey: s3.uploads(buckets.bucket),
-      remainingStagingKeys: new Set(stagingKeys.filter((key) => s3.hasObject(buckets.stagingBucket, key))),
+      remainingStagingKeys: new Set(
+        stagingKeys.filter((key) => s3.hasObject(buckets.stagingBucket, key)),
+      ),
     },
-    userVectorUpdatedAtMs: new Map(userIds.map((id, index) => [id, userUpdatedAt[index] ? Number(userUpdatedAt[index]) : null])),
+    userVectorUpdatedAtMs: new Map(
+      userIds.map((id, index) => [
+        id,
+        userUpdatedAt[index] ? Number(userUpdatedAt[index]) : null,
+      ]),
+    ),
   };
 }

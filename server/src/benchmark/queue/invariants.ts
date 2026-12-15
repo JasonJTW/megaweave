@@ -21,18 +21,31 @@ export interface QueueBurstInvariantInput {
   samples: readonly TrafficSample[];
 }
 
-const invariant = (name: string, ok: boolean, detail: string): BenchmarkInvariant => (ok ? { name, ok } : { name, ok, detail });
+const invariant = (
+  name: string,
+  ok: boolean,
+  detail: string,
+): BenchmarkInvariant => (ok ? { name, ok } : { name, ok, detail });
 
-export function evaluateQueueBurstInvariants(input: QueueBurstInvariantInput): BenchmarkInvariant[] {
+export function evaluateQueueBurstInvariants(
+  input: QueueBurstInvariantInput,
+): BenchmarkInvariant[] {
   const burst = input.accounting.byOrigin.burst.total;
   const traffic = input.accounting.byOrigin.traffic.total;
   const failures = burst.terminalFailed + traffic.terminalFailed;
-  const failedRequests = input.samples.filter((sample) => !isSuccess(sample)).length;
+  const failedRequests = input.samples.filter(
+    (sample) => !isSuccess(sample),
+  ).length;
   const unserved = input.phases.flatMap((phase) =>
-    TRAFFIC_GROUPS.filter((group) => (phase.groups[group].latencyMs?.count ?? 0) === 0).map((group) => `${group} in ${phase.name}`),
+    TRAFFIC_GROUPS.filter(
+      (group) => (phase.groups[group].latencyMs?.count ?? 0) === 0,
+    ).map((group) => `${group} in ${phase.name}`),
   );
   const burstComplete =
-    input.drained && input.deduplicated === 0 && burst.submitted === input.plannedJobs && isSettled(burst);
+    input.drained &&
+    input.deduplicated === 0 &&
+    burst.submitted === input.plannedJobs &&
+    isSettled(burst);
 
   return [
     invariant(
@@ -47,7 +60,11 @@ export function evaluateQueueBurstInvariants(input: QueueBurstInvariantInput): B
       isSettled(traffic),
       `${traffic.unfinished} of ${traffic.submitted} jobs enqueued by the API did not finish`,
     ),
-    invariant("no-terminal-failures", failures === 0, `${failures} jobs exhausted their attempts with mocked dependencies`),
+    invariant(
+      "no-terminal-failures",
+      failures === 0,
+      `${failures} jobs exhausted their attempts with mocked dependencies`,
+    ),
     invariant(
       "durable-effects-consistent",
       input.consistency.checks.every((check) => check.ok),
@@ -56,7 +73,15 @@ export function evaluateQueueBurstInvariants(input: QueueBurstInvariantInput): B
         .map((check) => `${check.name}: ${check.actual}/${check.expected}`)
         .join("; "),
     ),
-    invariant("traffic-throughout-burst", unserved.length === 0, `no successful requests for ${unserved.join(", ")}`),
-    invariant("no-http-errors", failedRequests === 0, `${failedRequests} failed requests out of ${input.samples.length}`),
+    invariant(
+      "traffic-throughout-burst",
+      unserved.length === 0,
+      `no successful requests for ${unserved.join(", ")}`,
+    ),
+    invariant(
+      "no-http-errors",
+      failedRequests === 0,
+      `${failedRequests} failed requests out of ${input.samples.length}`,
+    ),
   ];
 }

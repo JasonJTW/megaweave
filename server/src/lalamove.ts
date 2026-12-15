@@ -31,7 +31,10 @@ import {
   mapLalamoveStatusToDbStatus,
 } from "./lalamoveWebhook";
 
-export { mapLalamoveStatusToDbStatus, getWebhookEventTime } from "./lalamoveWebhook";
+export {
+  mapLalamoveStatusToDbStatus,
+  getWebhookEventTime,
+} from "./lalamoveWebhook";
 
 const router = express.Router();
 
@@ -40,11 +43,7 @@ const router = express.Router();
 function deliveryProviderError(context: string, error: unknown) {
   if (error instanceof HttpError) return error;
   console.error(`Lalamove ${context} error:`, error);
-  return new HttpError(
-    502,
-    "DELIVERY_PROVIDER_ERROR",
-    `Failed to ${context}`,
-  );
+  return new HttpError(502, "DELIVERY_PROVIDER_ERROR", `Failed to ${context}`);
 }
 
 export const ALL_SUPPORTED_SERVICE_TYPES = [
@@ -120,21 +119,37 @@ router.post(
 
       const parsedTypes = QuotationServiceTypesSchema.safeParse(req.body);
       if (!parsedTypes.success) {
-        return next(new HttpError(400, "INVALID_REQUEST", "Invalid service types"));
+        return next(
+          new HttpError(400, "INVALID_REQUEST", "Invalid service types"),
+        );
       }
       const { serviceType, serviceTypes } = parsedTypes.data;
 
       if (!stops || !Array.isArray(stops) || stops.length < 2) {
-        return next(new HttpError(400, "INVALID_REQUEST", "Stops are required and must have at least 2 locations (pickup and drop-off)"));
+        return next(
+          new HttpError(
+            400,
+            "INVALID_REQUEST",
+            "Stops are required and must have at least 2 locations (pickup and drop-off)",
+          ),
+        );
       }
 
       const [origin, destination] = stops;
       if (!origin?.address || !destination?.address) {
-        return next(new HttpError(400, "INVALID_REQUEST", "Both pickup and drop-off must provide an address"));
+        return next(
+          new HttpError(
+            400,
+            "INVALID_REQUEST",
+            "Both pickup and drop-off must provide an address",
+          ),
+        );
       }
 
       // Determine target service types
-      const typesToFetch: string[] = serviceTypes ?? [serviceType ?? "MOTORCYCLE"];
+      const typesToFetch: string[] = serviceTypes ?? [
+        serviceType ?? "MOTORCYCLE",
+      ];
 
       const quotations = await Promise.all(
         typesToFetch.map(async (st: string) => {
@@ -182,7 +197,9 @@ router.get(
 
       const { orderId } = req.params;
       if (!orderId) {
-        return next(new HttpError(400, "INVALID_REQUEST", "orderId is required"));
+        return next(
+          new HttpError(400, "INVALID_REQUEST", "orderId is required"),
+        );
       }
 
       // ─── 檢查本地 DB 關聯與權限（限買方 d.user_id、賣方 p.user_id 或管理員）───
@@ -206,13 +223,30 @@ router.get(
       );
 
       if (!dbRows || dbRows.length === 0) {
-        return next(new HttpError(404, "DELIVERY_ORDER_NOT_FOUND", "Delivery order not found"));
+        return next(
+          new HttpError(
+            404,
+            "DELIVERY_ORDER_NOT_FOUND",
+            "Delivery order not found",
+          ),
+        );
       }
 
       const row = dbRows[0];
       //* 下單的人、Weave 的兩造（ADR 0001）或 Platform Admin（DeliveryOrder module）
-      if (!canViewDeliveryOrder(row as DeliveryAccessRow, { userId, role: userRole })) {
-        return next(new HttpError(403, "FORBIDDEN", "Forbidden: You do not have permission to view this order"));
+      if (
+        !canViewDeliveryOrder(row as DeliveryAccessRow, {
+          userId,
+          role: userRole,
+        })
+      ) {
+        return next(
+          new HttpError(
+            403,
+            "FORBIDDEN",
+            "Forbidden: You do not have permission to view this order",
+          ),
+        );
       }
 
       // 從 DB 組裝回前端需要的 OrderDetail 格式
@@ -236,7 +270,8 @@ router.get(
         stops: [
           {
             // 優先用 locations 表的 full_address，fallback 到 snapshot
-            address: row.pickup_full_address ?? row.pickup_address_snapshot ?? "",
+            address:
+              row.pickup_full_address ?? row.pickup_address_snapshot ?? "",
             coordinates: {
               lat: String(row.pickup_lat ?? ""),
               lng: String(row.pickup_lng ?? ""),
@@ -245,7 +280,8 @@ router.get(
             phone: row.sender_phone,
           },
           {
-            address: row.dropoff_full_address ?? row.dropoff_address_snapshot ?? "",
+            address:
+              row.dropoff_full_address ?? row.dropoff_address_snapshot ?? "",
             coordinates: {
               lat: String(row.dropoff_lat ?? ""),
               lng: String(row.dropoff_lng ?? ""),
@@ -293,12 +329,24 @@ async function handleCancelOrder(
     );
 
     if (!orderRows || orderRows.length === 0) {
-      return next(new HttpError(404, "DELIVERY_ORDER_NOT_FOUND", "Delivery order not found"));
+      return next(
+        new HttpError(
+          404,
+          "DELIVERY_ORDER_NOT_FOUND",
+          "Delivery order not found",
+        ),
+      );
     }
 
     const orderRecord = orderRows[0];
     if (orderRecord.user_id !== userId && userRole !== "admin") {
-      return next(new HttpError(403, "FORBIDDEN", "Forbidden: You cannot cancel this order"));
+      return next(
+        new HttpError(
+          403,
+          "FORBIDDEN",
+          "Forbidden: You cannot cancel this order",
+        ),
+      );
     }
 
     // 已送達、司機已取件或已終止狀態不可取消（依狀態機判斷）
@@ -317,11 +365,16 @@ async function handleCancelOrder(
 
     //* 還沒向 Lalamove 下單（例如還在等付款）：本機取消即可，沒有款要退
     if (!lalamoveOrderId) {
-      await transitionDeliveryOrder(dbPool, { id: Number(orderRecord.id) }, "CANCELLED", {
-        source: "user",
-        payload: { source: "user", userId },
-        io,
-      });
+      await transitionDeliveryOrder(
+        dbPool,
+        { id: Number(orderRecord.id) },
+        "CANCELLED",
+        {
+          source: "user",
+          payload: { source: "user", userId },
+          io,
+        },
+      );
       res.json({ success: true, result: { success: true, orderId } });
       return;
     }
@@ -336,10 +389,17 @@ async function handleCancelOrder(
         throw deliveryProviderError(`cancel order ${lalamoveOrderId}`, error);
       }
       await syncFromLalamove(lalamoveOrderId, io).catch((e) =>
-        console.warn(`[Lalamove] Status sync after refused cancel failed for ${lalamoveOrderId}:`, e),
+        console.warn(
+          `[Lalamove] Status sync after refused cancel failed for ${lalamoveOrderId}:`,
+          e,
+        ),
       );
       return next(
-        new HttpError(400, "ORDER_NOT_CANCELLABLE", "Lalamove no longer allows cancelling this order"),
+        new HttpError(
+          400,
+          "ORDER_NOT_CANCELLABLE",
+          "Lalamove no longer allows cancelling this order",
+        ),
       );
     }
 
@@ -361,7 +421,10 @@ async function handleCancelOrder(
 }
 
 /** 向 Lalamove 重拿一張單的狀態並套用（取消被拒時，本機狀態可能落後） */
-async function syncFromLalamove(lalamoveOrderId: string, io: Server | null): Promise<void> {
+async function syncFromLalamove(
+  lalamoveOrderId: string,
+  io: Server | null,
+): Promise<void> {
   const detail = await getLalamoveOrderDetail(lalamoveOrderId);
   const remote = mapLalamoveStatusToDbStatus(detail?.status);
   if (!remote) return;
@@ -405,7 +468,13 @@ router.get(
       const driverId = req.query.driverId as string;
 
       if (!orderId || !driverId) {
-        return next(new HttpError(400, "INVALID_REQUEST", "orderId and driverId query param are required"));
+        return next(
+          new HttpError(
+            400,
+            "INVALID_REQUEST",
+            "orderId and driverId query param are required",
+          ),
+        );
       }
 
       // 與 GET /orders/:orderId 相同的權限（DeliveryOrder module）
@@ -420,12 +489,29 @@ router.get(
       );
 
       if (!orderRows || orderRows.length === 0) {
-        return next(new HttpError(404, "DELIVERY_ORDER_NOT_FOUND", "Delivery order not found"));
+        return next(
+          new HttpError(
+            404,
+            "DELIVERY_ORDER_NOT_FOUND",
+            "Delivery order not found",
+          ),
+        );
       }
 
       const orderRecord = orderRows[0];
-      if (!canViewDeliveryOrder(orderRecord as DeliveryAccessRow, { userId, role: userRole })) {
-        return next(new HttpError(403, "FORBIDDEN", "Forbidden: You do not have permission to view this order"));
+      if (
+        !canViewDeliveryOrder(orderRecord as DeliveryAccessRow, {
+          userId,
+          role: userRole,
+        })
+      ) {
+        return next(
+          new HttpError(
+            403,
+            "FORBIDDEN",
+            "Forbidden: You do not have permission to view this order",
+          ),
+        );
       }
 
       const realLalamoveOrderId = orderRecord.lalamove_order_id || orderId;
@@ -467,11 +553,9 @@ router.put(
   "/sandbox/driver-location",
   async (req: Request, res: Response): Promise<void> => {
     if (!isSandboxMode) {
-      res
-        .status(403)
-        .json({
-          error: "Sandbox endpoints are only available in development mode",
-        });
+      res.status(403).json({
+        error: "Sandbox endpoints are only available in development mode",
+      });
       return;
     }
     try {
@@ -514,11 +598,9 @@ router.put(
   "/sandbox/match-driver",
   async (req: Request, res: Response): Promise<void> => {
     if (!isSandboxMode) {
-      res
-        .status(403)
-        .json({
-          error: "Sandbox endpoints are only available in development mode",
-        });
+      res.status(403).json({
+        error: "Sandbox endpoints are only available in development mode",
+      });
       return;
     }
     try {
@@ -529,11 +611,16 @@ router.put(
       }
 
       //* 與真實事件同一條轉移（守衛、稽核、推播）
-      await transitionDeliveryOrder(dbPool, { lalamoveOrderId: orderId }, "ON_GOING", {
-        source: "sandbox",
-        payload: { source: "sandbox", status: "ON_GOING" },
-        io: res.locals.io || req.app.get("io") || null,
-      });
+      await transitionDeliveryOrder(
+        dbPool,
+        { lalamoveOrderId: orderId },
+        "ON_GOING",
+        {
+          source: "sandbox",
+          payload: { source: "sandbox", status: "ON_GOING" },
+          io: res.locals.io || req.app.get("io") || null,
+        },
+      );
 
       res.json({ success: true, message: "Driver matched (ON_GOING)" });
     } catch (error: unknown) {
@@ -552,11 +639,9 @@ router.put(
   "/sandbox/pickup",
   async (req: Request, res: Response): Promise<void> => {
     if (!isSandboxMode) {
-      res
-        .status(403)
-        .json({
-          error: "Sandbox endpoints are only available in development mode",
-        });
+      res.status(403).json({
+        error: "Sandbox endpoints are only available in development mode",
+      });
       return;
     }
     try {
@@ -568,11 +653,16 @@ router.put(
       const result = await sandboxPickup(orderId);
 
       //* 與真實事件同一條轉移（守衛、稽核、推播）
-      await transitionDeliveryOrder(dbPool, { lalamoveOrderId: orderId }, "PICKED_UP", {
-        source: "sandbox",
-        payload: { source: "sandbox", status: "PICKED_UP" },
-        io: res.locals.io || req.app.get("io") || null,
-      });
+      await transitionDeliveryOrder(
+        dbPool,
+        { lalamoveOrderId: orderId },
+        "PICKED_UP",
+        {
+          source: "sandbox",
+          payload: { source: "sandbox", status: "PICKED_UP" },
+          io: res.locals.io || req.app.get("io") || null,
+        },
+      );
 
       res.json({ success: true, result });
     } catch (error: unknown) {
@@ -591,11 +681,9 @@ router.put(
   "/sandbox/deliver",
   async (req: Request, res: Response): Promise<void> => {
     if (!isSandboxMode) {
-      res
-        .status(403)
-        .json({
-          error: "Sandbox endpoints are only available in development mode",
-        });
+      res.status(403).json({
+        error: "Sandbox endpoints are only available in development mode",
+      });
       return;
     }
     try {
@@ -607,11 +695,16 @@ router.put(
       const result = await sandboxDeliver(orderId);
 
       //* 與真實事件同一條轉移（守衛、稽核、推播）
-      await transitionDeliveryOrder(dbPool, { lalamoveOrderId: orderId }, "COMPLETED", {
-        source: "sandbox",
-        payload: { source: "sandbox", status: "COMPLETED" },
-        io: res.locals.io || req.app.get("io") || null,
-      });
+      await transitionDeliveryOrder(
+        dbPool,
+        { lalamoveOrderId: orderId },
+        "COMPLETED",
+        {
+          source: "sandbox",
+          payload: { source: "sandbox", status: "COMPLETED" },
+          io: res.locals.io || req.app.get("io") || null,
+        },
+      );
 
       res.json({ success: true, result });
     } catch (error: unknown) {

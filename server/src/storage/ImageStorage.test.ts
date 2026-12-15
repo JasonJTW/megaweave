@@ -38,8 +38,13 @@ describe("ImageStorage Module Tests", () => {
 
     it("should generate mock presigned upload URL and retrieve buffer", async () => {
       const stagingKey = "staging/posts/mock-id.jpg";
-      const presignedUrl = await storage.getPresignedUploadUrl(stagingKey, "image/jpeg");
-      expect(presignedUrl).toBe(`https://cdn.megaweaving.net/mock-upload/${stagingKey}`);
+      const presignedUrl = await storage.getPresignedUploadUrl(
+        stagingKey,
+        "image/jpeg",
+      );
+      expect(presignedUrl).toBe(
+        `https://cdn.megaweaving.net/mock-upload/${stagingKey}`,
+      );
 
       storage.setFile(stagingKey, Buffer.from("raw-image-bytes"));
       const retrieved = await storage.getObjectBuffer(stagingKey);

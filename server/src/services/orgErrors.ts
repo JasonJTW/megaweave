@@ -2,9 +2,17 @@
 import { HttpError } from "../utils/httpError";
 
 export function unitNotManaged(): HttpError {
-  return new HttpError(403, "ORG_UNIT_NOT_MANAGED", "You are not a Unit Contact of this unit");
+  return new HttpError(
+    403,
+    "ORG_UNIT_NOT_MANAGED",
+    "You are not a Unit Contact of this unit",
+  );
 }
 
 export function tierNotAllowed(): HttpError {
-  return new HttpError(403, "ORG_TIER_NOT_ALLOWED", "You cannot move this item to that tier");
+  return new HttpError(
+    403,
+    "ORG_TIER_NOT_ALLOWED",
+    "You cannot move this item to that tier",
+  );
 }

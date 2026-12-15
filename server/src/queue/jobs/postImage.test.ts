@@ -42,9 +42,11 @@ describe("processPostUploadImages", () => {
 
     await processPostUploadImages(makeJob(5));
 
-    expect(storage.upload.mock.calls.map(([, folder, name]) => `${folder}/${name}`).sort()).toEqual(
-      [0, 1, 2, 3, 4].map((i) => `posts/1/image-${i}.webp`),
-    );
+    expect(
+      storage.upload.mock.calls
+        .map(([, folder, name]) => `${folder}/${name}`)
+        .sort(),
+    ).toEqual([0, 1, 2, 3, 4].map((i) => `posts/1/image-${i}.webp`));
     expect(storage.delete.mock.calls.map(([keys]) => keys[0]).sort()).toEqual(
       [0, 1, 2, 3, 4].map((i) => `staging/posts/1-${i}.jpg`),
     );
@@ -73,7 +75,9 @@ describe("processPostUploadImages", () => {
       return Buffer.from("not-an-image");
     });
 
-    await expect(processPostUploadImages(makeJob(3))).rejects.toThrow("S3 unavailable");
+    await expect(processPostUploadImages(makeJob(3))).rejects.toThrow(
+      "S3 unavailable",
+    );
     expect(storage.upload).toHaveBeenCalledTimes(2);
   });
 });

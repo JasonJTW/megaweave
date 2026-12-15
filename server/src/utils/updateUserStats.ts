@@ -183,7 +183,7 @@ export async function updateUserStats(userId: string): Promise<UpdateResult> {
 
     // 最終積分
     const points = Math.round(
-      interactionPoints * qualityMultiplier + activityBonus
+      interactionPoints * qualityMultiplier + activityBonus,
     );
 
     // 給予成功率

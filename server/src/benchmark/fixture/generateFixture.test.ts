@@ -38,14 +38,18 @@ describe("benchmark fixture generator", () => {
     it("keeps the default 10k fixture stable across machines and commits", () => {
       // 若刻意修改產生規則，必須同時調升 FIXTURE_GENERATOR_VERSION 並更新此值，
       // 否則不同 commit 的 benchmark 結果會在不同資料上比較
-      expect(fixture10k.version).toBe("megaweave-fixture-v1-posts10000-seed20260922");
+      expect(fixture10k.version).toBe(
+        "megaweave-fixture-v1-posts10000-seed20260922",
+      );
       expect(fixture10k.fingerprint).toBe(
         "44275d1b05615c9319e1db1ca3185d3f5bb7fc15d39bec4ed50f8563a79aef09",
       );
     });
 
     it("rejects fixtures too small to cover every product state", () => {
-      expect(() => generateFixture({ seed: 1, posts: 10 })).toThrow("at least 100 posts");
+      expect(() => generateFixture({ seed: 1, posts: 10 })).toThrow(
+        "at least 100 posts",
+      );
     });
   });
 
@@ -71,10 +75,13 @@ describe("benchmark fixture generator", () => {
       expect(counts.weaves).toBe(fixture10k.weaves.length);
       expect(counts.deletedPosts).toBe(posts.length - live.length);
       expect(counts.redisPostVectors).toBe(live.length);
-      expect(counts.activePosts).toBe(live.filter((post) => post.status === "active").length);
+      expect(counts.activePosts).toBe(
+        live.filter((post) => post.status === "active").length,
+      );
       expect(counts.trendingPosts).toBe(counts.activePosts);
       expect(counts.userInterestVectors).toBe(
-        fixture10k.userProfiles.filter((profile) => profile.has_interest_vector).length,
+        fixture10k.userProfiles.filter((profile) => profile.has_interest_vector)
+          .length,
       );
     });
   });
@@ -82,7 +89,9 @@ describe("benchmark fixture generator", () => {
   describe("relationships", () => {
     it("references only existing users, locations, categories, and conditions", () => {
       const userIds = new Set(fixture10k.users.map((user) => user.id));
-      const locationIds = new Set(fixture10k.locations.map((location) => location.id));
+      const locationIds = new Set(
+        fixture10k.locations.map((location) => location.id),
+      );
 
       const invalidPosts = fixture10k.posts.filter(
         (post) =>
@@ -95,7 +104,11 @@ describe("benchmark fixture generator", () => {
       );
 
       expect(invalidPosts).toEqual([]);
-      expect(fixture10k.userProfiles.filter((profile) => !userIds.has(profile.user_id))).toEqual([]);
+      expect(
+        fixture10k.userProfiles.filter(
+          (profile) => !userIds.has(profile.user_id),
+        ),
+      ).toEqual([]);
     });
 
     it("attaches items, images, likes, comments, and weaves to existing posts", () => {
@@ -115,9 +128,12 @@ describe("benchmark fixture generator", () => {
       const likes = new Map<number, number>();
       const comments = new Map<number, number>();
       const weaves = new Map<number, number>();
-      for (const like of fixture10k.postLikes) likes.set(like.post_id, (likes.get(like.post_id) ?? 0) + 1);
-      for (const comment of fixture10k.comments) comments.set(comment.post_id, (comments.get(comment.post_id) ?? 0) + 1);
-      for (const weave of fixture10k.weaves) weaves.set(weave.post_id, (weaves.get(weave.post_id) ?? 0) + 1);
+      for (const like of fixture10k.postLikes)
+        likes.set(like.post_id, (likes.get(like.post_id) ?? 0) + 1);
+      for (const comment of fixture10k.comments)
+        comments.set(comment.post_id, (comments.get(comment.post_id) ?? 0) + 1);
+      for (const weave of fixture10k.weaves)
+        weaves.set(weave.post_id, (weaves.get(weave.post_id) ?? 0) + 1);
 
       const inconsistent = fixture10k.posts.filter(
         (post) =>
@@ -130,29 +146,52 @@ describe("benchmark fixture generator", () => {
     });
 
     it("satisfies database uniqueness and business rules", () => {
-      const likeKeys = fixture10k.postLikes.map((like) => `${like.user_id}:${like.post_id}`);
+      const likeKeys = fixture10k.postLikes.map(
+        (like) => `${like.user_id}:${like.post_id}`,
+      );
       expect(new Set(likeKeys).size).toBe(likeKeys.length);
-      expect(new Set(fixture10k.posts.map((post) => post.public_id)).size).toBe(10_000);
-      expect(new Set(fixture10k.users.map((user) => user.email)).size).toBe(2_000);
-      expect(new Set(fixture10k.locations.map((location) => location.place_id)).size).toBe(400);
-
-      const postsById = new Map(fixture10k.posts.map((post) => [post.id, post]));
+      expect(new Set(fixture10k.posts.map((post) => post.public_id)).size).toBe(
+        10_000,
+      );
+      expect(new Set(fixture10k.users.map((user) => user.email)).size).toBe(
+        2_000,
+      );
       expect(
-        fixture10k.postLikes.filter((like) => like.user_id === postsById.get(like.post_id)!.user_id),
+        new Set(fixture10k.locations.map((location) => location.place_id)).size,
+      ).toBe(400);
+
+      const postsById = new Map(
+        fixture10k.posts.map((post) => [post.id, post]),
+      );
+      expect(
+        fixture10k.postLikes.filter(
+          (like) => like.user_id === postsById.get(like.post_id)!.user_id,
+        ),
       ).toEqual([]);
       expect(
         fixture10k.weaves.filter((weave) => {
           const post = postsById.get(weave.post_id)!;
-          return weave.giver_id !== post.user_id || weave.receiver_id === weave.giver_id || post.type === "wish";
+          return (
+            weave.giver_id !== post.user_id ||
+            weave.receiver_id === weave.giver_id ||
+            post.type === "wish"
+          );
         }),
       ).toEqual([]);
     });
 
     it("never dates an interaction before its post", () => {
-      const postsById = new Map(fixture10k.posts.map((post) => [post.id, post]));
+      const postsById = new Map(
+        fixture10k.posts.map((post) => [post.id, post]),
+      );
       // offset 越大代表越早；互動不可早於貼文建立
-      const earlierThanPost = [...fixture10k.postLikes, ...fixture10k.comments, ...fixture10k.weaves].filter(
-        (row) => row.created_offset_s > postsById.get(row.post_id)!.created_offset_s,
+      const earlierThanPost = [
+        ...fixture10k.postLikes,
+        ...fixture10k.comments,
+        ...fixture10k.weaves,
+      ].filter(
+        (row) =>
+          row.created_offset_s > postsById.get(row.post_id)!.created_offset_s,
       );
 
       expect(earlierThanPost).toEqual([]);
@@ -163,8 +202,12 @@ describe("benchmark fixture generator", () => {
     it("covers every post type, status, category, and condition", () => {
       const { posts } = fixture10k;
 
-      expect(new Set(posts.map((post) => post.type))).toEqual(new Set(["share", "wish", "commons"]));
-      expect(new Set(posts.map((post) => post.status))).toEqual(new Set(["active", "inactive"]));
+      expect(new Set(posts.map((post) => post.type))).toEqual(
+        new Set(["share", "wish", "commons"]),
+      );
+      expect(new Set(posts.map((post) => post.status))).toEqual(
+        new Set(["active", "inactive"]),
+      );
       expect(new Set(posts.map((post) => post.category_id)).size).toBe(10);
       expect(new Set(posts.map((post) => post.condition_level)).size).toBe(5);
     });
@@ -172,39 +215,63 @@ describe("benchmark fixture generator", () => {
     it("mixes deleted, expired, unexpired, and never-expiring posts", () => {
       const { posts } = fixture10k;
       const expired = posts.filter(
-        (post) => post.expires_after_s !== null && post.created_offset_s > post.expires_after_s,
+        (post) =>
+          post.expires_after_s !== null &&
+          post.created_offset_s > post.expires_after_s,
       );
       const unexpired = posts.filter(
-        (post) => post.expires_after_s !== null && post.created_offset_s <= post.expires_after_s,
+        (post) =>
+          post.expires_after_s !== null &&
+          post.created_offset_s <= post.expires_after_s,
       );
 
       expect(posts.filter((post) => post.deleted).length).toBeGreaterThan(0);
       expect(expired.length).toBeGreaterThan(0);
       expect(unexpired.length).toBeGreaterThan(0);
-      expect(posts.filter((post) => post.expires_after_s === null).length).toBeGreaterThan(0);
-      expect(posts.filter((post) => post.created_offset_s < DAY_SECONDS).length).toBeGreaterThan(0);
-      expect(posts.filter((post) => post.created_offset_s > 180 * DAY_SECONDS).length).toBeGreaterThan(0);
+      expect(
+        posts.filter((post) => post.expires_after_s === null).length,
+      ).toBeGreaterThan(0);
+      expect(
+        posts.filter((post) => post.created_offset_s < DAY_SECONDS).length,
+      ).toBeGreaterThan(0);
+      expect(
+        posts.filter((post) => post.created_offset_s > 180 * DAY_SECONDS)
+          .length,
+      ).toBeGreaterThan(0);
     });
 
     it("varies attachments, locations, and engagement instead of uniform placeholders", () => {
       const { posts } = fixture10k;
       const imagesPerPost = new Map<number, number>();
       for (const image of fixture10k.images) {
-        imagesPerPost.set(image.post_id, (imagesPerPost.get(image.post_id) ?? 0) + 1);
+        imagesPerPost.set(
+          image.post_id,
+          (imagesPerPost.get(image.post_id) ?? 0) + 1,
+        );
       }
-      const imageCounts = new Set(posts.map((post) => imagesPerPost.get(post.id) ?? 0));
+      const imageCounts = new Set(
+        posts.map((post) => imagesPerPost.get(post.id) ?? 0),
+      );
 
       expect(imageCounts.size).toBeGreaterThanOrEqual(5);
       expect(posts.some((post) => post.location_id === null)).toBe(true);
-      expect(new Set(fixture10k.locations.map((location) => location.province)).size).toBeGreaterThan(5);
+      expect(
+        new Set(fixture10k.locations.map((location) => location.province)).size,
+      ).toBeGreaterThan(5);
       expect(posts.some((post) => post.likes_count === 0)).toBe(true);
-      expect(Math.max(...posts.map((post) => post.view_count))).toBeGreaterThan(1_000);
-      expect(new Set(posts.map((post) => post.content.length)).size).toBeGreaterThan(50);
+      expect(Math.max(...posts.map((post) => post.view_count))).toBeGreaterThan(
+        1_000,
+      );
+      expect(
+        new Set(posts.map((post) => post.content.length)).size,
+      ).toBeGreaterThan(50);
     });
 
     it("includes both personalized and cold-start users", () => {
       const { userProfiles } = fixture10k;
-      const withVector = userProfiles.filter((profile) => profile.has_interest_vector).length;
+      const withVector = userProfiles.filter(
+        (profile) => profile.has_interest_vector,
+      ).length;
 
       expect(withVector).toBeGreaterThan(userProfiles.length * 0.5);
       expect(withVector).toBeLessThan(userProfiles.length);
@@ -231,25 +298,37 @@ describe("benchmark fixture generator", () => {
           (user) =>
             !/^bench-user-\d{5}@example\.invalid$/.test(user.email) ||
             !/^bench_user_\d{5}$/.test(user.username) ||
-            (user.avatar_url !== null && !user.avatar_url.startsWith("https://example.invalid/")),
+            (user.avatar_url !== null &&
+              !user.avatar_url.startsWith("https://example.invalid/")),
         ),
       ).toEqual([]);
       expect(
         fixture10k.locations.filter(
           (location) =>
-            !/^benchmark-place-\d{5}$/.test(location.place_id) || !location.full_address.includes("示範路"),
+            !/^benchmark-place-\d{5}$/.test(location.place_id) ||
+            !location.full_address.includes("示範路"),
         ),
       ).toEqual([]);
-      expect(fixture10k.images.filter((image) => !image.s3_key.startsWith("benchmark/posts/"))).toEqual([]);
+      expect(
+        fixture10k.images.filter(
+          (image) => !image.s3_key.startsWith("benchmark/posts/"),
+        ),
+      ).toEqual([]);
     });
 
     it("contains no phone numbers or email addresses in free text", () => {
       const freeText = [
-        ...fixture10k.posts.map((post) => `${post.title} ${post.content} ${post.tags ?? ""}`),
+        ...fixture10k.posts.map(
+          (post) => `${post.title} ${post.content} ${post.tags ?? ""}`,
+        ),
         ...fixture10k.comments.map((comment) => comment.content),
       ];
 
-      expect(freeText.filter((text) => /09\d{8}|\d{2,4}-\d{3,4}-\d{3,4}|@/.test(text))).toEqual([]);
+      expect(
+        freeText.filter((text) =>
+          /09\d{8}|\d{2,4}-\d{3,4}-\d{3,4}|@/.test(text),
+        ),
+      ).toEqual([]);
     });
   });
 
@@ -259,23 +338,40 @@ describe("benchmark fixture generator", () => {
     it("produces reusable unit vectors with the production dimensionality", () => {
       const post = fixture10k.posts[0];
       const vector = model.postVector(post);
-      const norm = Math.sqrt(vector.reduce((sum, value) => sum + value * value, 0));
+      const norm = Math.sqrt(
+        vector.reduce((sum, value) => sum + value * value, 0),
+      );
 
       expect(vector).toHaveLength(EMBEDDING_DIMENSIONS);
       expect(norm).toBeCloseTo(1, 5);
-      expect(new SyntheticEmbeddingModel(DEFAULT_FIXTURE_SEED).postVector(post)).toEqual(vector);
+      expect(
+        new SyntheticEmbeddingModel(DEFAULT_FIXTURE_SEED).postVector(post),
+      ).toEqual(vector);
     });
 
     it("places same-topic posts closer than same-category and cross-category posts", () => {
       const { posts } = fixture10k;
-      const [anchor, sameTopic] = posts.filter((post) => post.category_id === 7 && post.topic === 0);
-      const sameCategory = posts.find((post) => post.category_id === 7 && post.topic === 1)!;
+      const [anchor, sameTopic] = posts.filter(
+        (post) => post.category_id === 7 && post.topic === 0,
+      );
+      const sameCategory = posts.find(
+        (post) => post.category_id === 7 && post.topic === 1,
+      )!;
       const otherCategory = posts.find((post) => post.category_id === 9)!;
       const anchorVector = model.postVector(anchor);
 
-      const topicSimilarity = cosineSimilarity(anchorVector, model.postVector(sameTopic));
-      const categorySimilarity = cosineSimilarity(anchorVector, model.postVector(sameCategory));
-      const unrelatedSimilarity = cosineSimilarity(anchorVector, model.postVector(otherCategory));
+      const topicSimilarity = cosineSimilarity(
+        anchorVector,
+        model.postVector(sameTopic),
+      );
+      const categorySimilarity = cosineSimilarity(
+        anchorVector,
+        model.postVector(sameCategory),
+      );
+      const unrelatedSimilarity = cosineSimilarity(
+        anchorVector,
+        model.postVector(otherCategory),
+      );
 
       expect(topicSimilarity).toBeGreaterThan(0.7);
       expect(categorySimilarity).toBeGreaterThan(unrelatedSimilarity + 0.2);
@@ -286,17 +382,27 @@ describe("benchmark fixture generator", () => {
       const [userId, likedIds] = Array.from(fixture10k.likedPostIdsByUser).find(
         ([, ids]) => ids.length >= 5,
       )!;
-      const postsById = new Map(fixture10k.posts.map((post) => [post.id, post]));
+      const postsById = new Map(
+        fixture10k.posts.map((post) => [post.id, post]),
+      );
       const likedPosts = likedIds.map((id) => postsById.get(id)!);
       const interest = model.userVector(likedPosts);
       const likedSimilarity =
-        likedPosts.reduce((sum, post) => sum + cosineSimilarity(interest, model.postVector(post)), 0) /
-        likedPosts.length;
+        likedPosts.reduce(
+          (sum, post) =>
+            sum + cosineSimilarity(interest, model.postVector(post)),
+          0,
+        ) / likedPosts.length;
       const likedSet = new Set(likedIds);
-      const unliked = fixture10k.posts.filter((post) => !likedSet.has(post.id)).slice(0, 200);
+      const unliked = fixture10k.posts
+        .filter((post) => !likedSet.has(post.id))
+        .slice(0, 200);
       const unlikedSimilarity =
-        unliked.reduce((sum, post) => sum + cosineSimilarity(interest, model.postVector(post)), 0) /
-        unliked.length;
+        unliked.reduce(
+          (sum, post) =>
+            sum + cosineSimilarity(interest, model.postVector(post)),
+          0,
+        ) / unliked.length;
 
       expect(userId).toBeGreaterThan(0);
       expect(likedSimilarity).toBeGreaterThan(unlikedSimilarity);

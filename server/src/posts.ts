@@ -14,7 +14,10 @@ import likeRouter from "./like";
 import { getUserFromCookie } from "./session";
 import { postService } from "./services/postService";
 import { feedService } from "./services/feedService";
-import { FEED_STRATEGY_HEADER, resolveFeedStrategy } from "./benchmark/feedStrategy";
+import {
+  FEED_STRATEGY_HEADER,
+  resolveFeedStrategy,
+} from "./benchmark/feedStrategy";
 import type { PostType } from "./types/post";
 import { enqueueUserVectorUpdate } from "./queue/queues";
 import { defaultImageStorage } from "./storage/ImageStorage";
@@ -56,7 +59,9 @@ const EditItemSchema = ItemSchema.extend({
 });
 
 /// 物品 id 是 client 帶回的，不是使用者輸入：格式不對是 client bug → INVALID_REQUEST，不是 VALIDATION_FAILED
-const EditItemIdsSchema = z.array(z.looseObject({ id: EditItemSchema.shape.id })).optional();
+const EditItemIdsSchema = z
+  .array(z.looseObject({ id: EditItemSchema.shape.id }))
+  .optional();
 
 const CreatePostSchema = z.object({
   title: z
@@ -84,7 +89,9 @@ const CreatePostSchema = z.object({
   categoryId: z.number().int().positive("Invalid category ID"),
   conditionLevel: z.number().int().min(1).max(5, "Condition level must be 1-5"),
   expiresAt: z.string().datetime(),
-  items: itemListSchema(ItemSchema).min(1, "At least one item is required").optional(),
+  items: itemListSchema(ItemSchema)
+    .min(1, "At least one item is required")
+    .optional(),
   stagingKeys: z.array(z.string()).max(parseInt(UPLOAD_IMAGE_LIMIT)).optional(),
 });
 
@@ -108,20 +115,33 @@ const PresignedUrlsSchema = z.object({
 });
 
 // Public sitemap data is separate from the full feed/detail read model.
-router.get("/sitemap", async (req: Request, res: Response, next: NextFunction) => {
-  const input = z.object({
-    cursor: z.string().uuid().optional(),
-    limit: z.string().regex(/^[1-9]\d*$/).transform(Number).pipe(z.number().int().max(10000)).optional(),
-  }).strict().safeParse(req.query);
-  if (!input.success) {
-    return next(new HttpError(400, "INVALID_REQUEST", "Invalid sitemap pagination"));
-  }
-  try {
-    res.json(await postService.listSitemapPosts(input.data));
-  } catch (error) {
-    return next(error);
-  }
-});
+router.get(
+  "/sitemap",
+  async (req: Request, res: Response, next: NextFunction) => {
+    const input = z
+      .object({
+        cursor: z.string().uuid().optional(),
+        limit: z
+          .string()
+          .regex(/^[1-9]\d*$/)
+          .transform(Number)
+          .pipe(z.number().int().max(10000))
+          .optional(),
+      })
+      .strict()
+      .safeParse(req.query);
+    if (!input.success) {
+      return next(
+        new HttpError(400, "INVALID_REQUEST", "Invalid sitemap pagination"),
+      );
+    }
+    try {
+      res.json(await postService.listSitemapPosts(input.data));
+    } catch (error) {
+      return next(error);
+    }
+  },
+);
 
 //* Presigned URLs API for client-direct S3 staging upload
 router.post(
@@ -173,12 +193,18 @@ router.post(
             ? parseInt(req.body.conditionLevel)
             : req.body.conditionLevel,
         expiresAt: req.body.expiresAt || req.body.expires_at,
-        lat: req.body.lat !== undefined && req.body.lat !== null && req.body.lat !== ""
-          ? parseFloat(req.body.lat)
-          : undefined,
-        lng: req.body.lng !== undefined && req.body.lng !== null && req.body.lng !== ""
-          ? parseFloat(req.body.lng)
-          : undefined,
+        lat:
+          req.body.lat !== undefined &&
+          req.body.lat !== null &&
+          req.body.lat !== ""
+            ? parseFloat(req.body.lat)
+            : undefined,
+        lng:
+          req.body.lng !== undefined &&
+          req.body.lng !== null &&
+          req.body.lng !== ""
+            ? parseFloat(req.body.lng)
+            : undefined,
         items:
           typeof req.body.items === "string"
             ? JSON.parse(req.body.items)
@@ -196,10 +222,7 @@ router.post(
     }
 
     try {
-      const newPost = await postService.createPost(
-        userId,
-        validationResult,
-      );
+      const newPost = await postService.createPost(userId, validationResult);
 
       res.status(201).json({
         message: "Post created successfully",
@@ -274,8 +297,11 @@ router.get("/feed", async (req: Request, res: Response, next: NextFunction) => {
       : undefined;
     const mode = req.query.mode as string | undefined;
     // 只有 benchmark 目標會回傳策略（並回應標頭讓 runner 確認實際採用的策略）；production 恆為 null
-    const benchmarkStrategy = resolveFeedStrategy(req.headers[FEED_STRATEGY_HEADER]);
-    if (benchmarkStrategy) res.setHeader(FEED_STRATEGY_HEADER, benchmarkStrategy);
+    const benchmarkStrategy = resolveFeedStrategy(
+      req.headers[FEED_STRATEGY_HEADER],
+    );
+    if (benchmarkStrategy)
+      res.setHeader(FEED_STRATEGY_HEADER, benchmarkStrategy);
 
     const tFeedStart = performance.now();
     const result = await feedService.getFeed({
@@ -306,7 +332,13 @@ router.get("/feed", async (req: Request, res: Response, next: NextFunction) => {
     res.status(200).json(result);
   } catch (error) {
     if (error instanceof Error && error.message === "SEARCH_QUERY_TOO_LONG") {
-      return next(new HttpError(400, "SEARCH_QUERY_TOO_LONG", "Search query must be 300 characters or fewer"));
+      return next(
+        new HttpError(
+          400,
+          "SEARCH_QUERY_TOO_LONG",
+          "Search query must be 300 characters or fewer",
+        ),
+      );
     }
     return next(error);
   }
@@ -314,7 +346,9 @@ router.get("/feed", async (req: Request, res: Response, next: NextFunction) => {
 
 //* Edit post API (PUT /:id using public_id)
 const EditPostSchema = CreatePostSchema.partial().extend({
-  items: itemListSchema(EditItemSchema).min(1, "At least one item is required").optional(),
+  items: itemListSchema(EditItemSchema)
+    .min(1, "At least one item is required")
+    .optional(),
   expiresAt: z.string().datetime().optional().nullable(),
   deleteImageIds: z.array(z.number().int().positive()).optional(),
   stagingKeys: z.array(z.string()).max(parseInt(UPLOAD_IMAGE_LIMIT)).optional(),
@@ -335,7 +369,8 @@ router.put(
 
     let incoming: EditPostSchemaType;
     try {
-      const deleteImageIdsRaw = req.body.deleteImageIds || req.body.deletedImageIds;
+      const deleteImageIdsRaw =
+        req.body.deleteImageIds || req.body.deletedImageIds;
       const raw = {
         ...req.body,
         ...(req.body.categoryId !== undefined && {
@@ -350,12 +385,16 @@ router.put(
               ? parseInt(req.body.conditionLevel)
               : req.body.conditionLevel,
         }),
-        ...(req.body.lat !== undefined && req.body.lat !== null && req.body.lat !== "" && {
-          lat: parseFloat(req.body.lat),
-        }),
-        ...(req.body.lng !== undefined && req.body.lng !== null && req.body.lng !== "" && {
-          lng: parseFloat(req.body.lng),
-        }),
+        ...(req.body.lat !== undefined &&
+          req.body.lat !== null &&
+          req.body.lat !== "" && {
+            lat: parseFloat(req.body.lat),
+          }),
+        ...(req.body.lng !== undefined &&
+          req.body.lng !== null &&
+          req.body.lng !== "" && {
+            lng: parseFloat(req.body.lng),
+          }),
         ...(req.body.expiresAt === "" && { expiresAt: null }),
         ...(req.body.items !== undefined && {
           items:
@@ -404,10 +443,18 @@ router.put(
           return next(new HttpError(404, "POST_NOT_FOUND", "Post not found"));
         }
         if (error.message === "FORBIDDEN") {
-          return next(new HttpError(403, "FORBIDDEN", "Forbidden: You are not the owner of this post"));
+          return next(
+            new HttpError(
+              403,
+              "FORBIDDEN",
+              "Forbidden: You are not the owner of this post",
+            ),
+          );
         }
         if (error.message === "INVALID_CATEGORY") {
-          return next(new HttpError(400, "INVALID_CATEGORY", "Invalid category"));
+          return next(
+            new HttpError(400, "INVALID_CATEGORY", "Invalid category"),
+          );
         }
       }
       return next(error);
@@ -438,7 +485,13 @@ router.delete(
           return next(new HttpError(404, "POST_NOT_FOUND", "Post not found"));
         }
         if (error.message === "FORBIDDEN") {
-          return next(new HttpError(403, "FORBIDDEN", "Forbidden: You are not the owner of this post"));
+          return next(
+            new HttpError(
+              403,
+              "FORBIDDEN",
+              "Forbidden: You are not the owner of this post",
+            ),
+          );
         }
       }
       return next(error);

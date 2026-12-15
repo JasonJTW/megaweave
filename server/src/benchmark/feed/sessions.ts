@@ -7,7 +7,8 @@ import type { AppRedisClient } from "../../utils/redis";
 import { sessionSchema } from "../../schema";
 
 /** 與 session.ts 相同的環境變數與預設值；benchmark.env 明確設定兩者，確保 runner 與 API 一致 */
-export const sessionCookieName = () => process.env.COOKIE_SESSION_KEY || "session-id";
+export const sessionCookieName = () =>
+  process.env.COOKIE_SESSION_KEY || "session-id";
 const redisSessionPrefix = () => process.env.REDIS_SESSION_KEY || "session";
 const SESSION_TTL_SECONDS = 24 * 60 * 60;
 
@@ -36,7 +37,11 @@ export async function createBenchmarkSessions(
       public_id: user.public_id,
       joined_at: user.created_at,
     });
-    await cacheRedis.setEx(`${redisSessionPrefix()}:${sessionId}`, SESSION_TTL_SECONDS, JSON.stringify(session));
+    await cacheRedis.setEx(
+      `${redisSessionPrefix()}:${sessionId}`,
+      SESSION_TTL_SECONDS,
+      JSON.stringify(session),
+    );
     sessionIds.push(sessionId);
   }
   return sessionIds;

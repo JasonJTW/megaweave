@@ -1,7 +1,11 @@
 //* 測試用的記憶體 MySQL：在 fakeOrgTierDb 之上加待公開期（#140）的 org_pending_public_events、
 //* 到期清單與熱門排行讀分數的語句；待公開欄位本身（org_post_details）由 fakeOrgItemsDb 負責。
 //* 疊在 fakeOrgTimelineDb 之上，時間軸也讀得到待公開紀錄
-import { createFakeOrgTimelineDb, FakeOrgTimelineDb, PENDING_EVENTS_SQL } from "./fakeOrgTimelineDb";
+import {
+  createFakeOrgTimelineDb,
+  FakeOrgTimelineDb,
+  PENDING_EVENTS_SQL,
+} from "./fakeOrgTimelineDb";
 import type { FakeOrgTierDb } from "./fakeOrgTierDb";
 
 export interface FakePendingPublicEventRow {
@@ -59,12 +63,24 @@ export function createFakeOrgPendingPublicDb(
     if (due) {
       const now = (params[0] as Date).getTime();
       const rows = base.details
-        .filter((d) => d.pending_public_due_at && d.pending_public_due_at.getTime() <= now)
-        .sort((a, b) => a.pending_public_due_at!.getTime() - b.pending_public_due_at!.getTime())
+        .filter(
+          (d) =>
+            d.pending_public_due_at && d.pending_public_due_at.getTime() <= now,
+        )
+        .sort(
+          (a, b) =>
+            a.pending_public_due_at!.getTime() -
+            b.pending_public_due_at!.getTime(),
+        )
         .map((d) => {
           const p = base.posts.find((x) => x.id === d.post_id)!;
           const o = base.organizations.find((x) => x.id === p.org_id)!;
-          return { id: p.id, public_id: p.public_id, org_id: p.org_id, org_name: o.name };
+          return {
+            id: p.id,
+            public_id: p.public_id,
+            org_id: p.org_id,
+            org_name: o.name,
+          };
         });
       return [rows, []];
     }
@@ -73,9 +89,19 @@ export function createFakeOrgPendingPublicDb(
       sql ===
       "SELECT status, view_count, likes_count, comment_count, created_at FROM posts WHERE id = ? AND deleted_at IS NULL"
     ) {
-      const p = base.posts.find((x) => x.id === Number(params[0]) && x.deleted_at === null);
+      const p = base.posts.find(
+        (x) => x.id === Number(params[0]) && x.deleted_at === null,
+      );
       const rows = p
-        ? [{ status: p.status, view_count: 0, likes_count: 0, comment_count: 0, created_at: new Date() }]
+        ? [
+            {
+              status: p.status,
+              view_count: 0,
+              likes_count: 0,
+              comment_count: 0,
+              created_at: new Date(),
+            },
+          ]
         : [];
       return [rows, []];
     }
@@ -100,8 +126,10 @@ export function createFakeOrgPendingPublicDb(
   Object.defineProperty(db, "pendingEvents", { get: () => events });
   db.connection = {
     ...baseConnection,
-    query: async (sql, params) => run(sql, params) ?? baseConnection.query(sql, params),
-    execute: async (sql, params) => run(sql, params) ?? baseConnection.execute(sql, params),
+    query: async (sql, params) =>
+      run(sql, params) ?? baseConnection.query(sql, params),
+    execute: async (sql, params) =>
+      run(sql, params) ?? baseConnection.execute(sql, params),
     beginTransaction: async () => {
       snapshot = events.map((r) => ({ ...r }));
       await baseConnection.beginTransaction();

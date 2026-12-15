@@ -63,9 +63,7 @@ export const emailQueue = new Queue<SendEmailJobData>("email", {
   },
 });
 
-export async function enqueueSendEmail(
-  data: SendEmailJobData,
-): Promise<void> {
+export async function enqueueSendEmail(data: SendEmailJobData): Promise<void> {
   await emailQueue.add("send-email", data);
   console.log(
     `📧 Enqueued ${data.template} email job for user #${data.recipientId}`,
@@ -90,28 +88,27 @@ export const embeddingQueue = new Queue<PostEmbeddingJobData>(
 export async function enqueuePostEmbedding(
   data: PostEmbeddingJobData,
 ): Promise<Job<PostEmbeddingJobData>> {
-  const job = await embeddingQueue.add("generate-embedding", data, { delay: 500 });
+  const job = await embeddingQueue.add("generate-embedding", data, {
+    delay: 500,
+  });
   console.log(`🧠 Enqueued embedding job for post #${data.postId}`);
   return job;
 }
 
 //* ─── User Vector Queue ──────────────────────────────────────────────────────
 
-export const userVectorQueue = new Queue<UserVectorJobData>(
-  "user-vector",
-  {
-    connection: bullmqConnection,
-    defaultJobOptions: {
-      attempts: 3,
-      backoff: { type: "exponential", delay: 1000 },
-      removeOnComplete: { count: 200 },
-      removeOnFail: { age: 3 * 24 * 60 * 60 },
-    },
+export const userVectorQueue = new Queue<UserVectorJobData>("user-vector", {
+  connection: bullmqConnection,
+  defaultJobOptions: {
+    attempts: 3,
+    backoff: { type: "exponential", delay: 1000 },
+    removeOnComplete: { count: 200 },
+    removeOnFail: { age: 3 * 24 * 60 * 60 },
   },
-);
+});
 
-const VIEW_VECTOR_COOLDOWN_SECONDS = 5 * 60;  // view：5 分鐘冷卻
-const ACTION_VECTOR_COOLDOWN_SECONDS = 60;     // like / comment / weave：1 分鐘防抖
+const VIEW_VECTOR_COOLDOWN_SECONDS = 5 * 60; // view：5 分鐘冷卻
+const ACTION_VECTOR_COOLDOWN_SECONDS = 60; // like / comment / weave：1 分鐘防抖
 
 /** 回傳排入的 job；冷卻期內的重複事件不排入，回傳 null */
 export async function enqueueUserVectorUpdate(
@@ -138,7 +135,10 @@ export async function enqueueUserVectorUpdate(
       return null;
     }
   } catch (err) {
-    console.warn(`⚠️ Failed to check user-vector ${data.action} cooldown:`, err);
+    console.warn(
+      `⚠️ Failed to check user-vector ${data.action} cooldown:`,
+      err,
+    );
     // Redis 失敗時仍繼續丟 job，避免向量更新完全停擺
   }
 
@@ -151,18 +151,15 @@ export async function enqueueUserVectorUpdate(
 
 //* ─── User Vector Flush Queue (Write-Back cron) ─────────────────────────
 
-export const userVectorFlushQueue = new Queue(
-  "user-vector-flush",
-  {
-    connection: bullmqConnection,
-    defaultJobOptions: {
-      attempts: 3,
-      backoff: { type: "exponential", delay: 3000 },
-      removeOnComplete: { count: 50 },
-      removeOnFail: { count: 50 },
-    },
+export const userVectorFlushQueue = new Queue("user-vector-flush", {
+  connection: bullmqConnection,
+  defaultJobOptions: {
+    attempts: 3,
+    backoff: { type: "exponential", delay: 3000 },
+    removeOnComplete: { count: 50 },
+    removeOnFail: { count: 50 },
   },
-);
+});
 
 /**
  * 啟動 Write-Back flush 排程（每 10 分鐘批次把 Redis dirty set 寫回 MySQL）
@@ -175,12 +172,10 @@ export async function initUserVectorFlushCron(): Promise<void> {
   );
 
   // 啟動時立刻排入一次，避免第一次必须等到 10 分鐘
-  await userVectorFlushQueue.add(
-    "flush-user-vectors",
-    {},
-    { delay: 2000 },
+  await userVectorFlushQueue.add("flush-user-vectors", {}, { delay: 2000 });
+  console.log(
+    "⏱️ UserVectorFlush Cron Scheduler initialized (runs every 10 mins)",
   );
-  console.log("⏱️ UserVectorFlush Cron Scheduler initialized (runs every 10 mins)");
 }
 
 //* ─── Hot Score Queue ────────────────────────────────────────────────────────
@@ -259,7 +254,10 @@ export async function initHotScoreCron(): Promise<void> {
     }
   } catch (err) {
     // Redis 失敗時保守地排入，避免 trending 長時間空白
-    console.warn("⚠️ HotScore Cron: failed to read last-run key, enqueuing anyway:", err);
+    console.warn(
+      "⚠️ HotScore Cron: failed to read last-run key, enqueuing anyway:",
+      err,
+    );
     await hotScoreQueue.add("calculate-hot-score", {}, { delay: 1000 });
   }
 
@@ -296,7 +294,9 @@ export async function initDeliveryReconcileCron(): Promise<void> {
     },
   );
 
-  console.log("⏱️ Delivery Reconcile Cron Scheduler initialized (runs every 5 mins)");
+  console.log(
+    "⏱️ Delivery Reconcile Cron Scheduler initialized (runs every 5 mins)",
+  );
 }
 
 //* ─── Delivery Refund Queue ──────────────────────────────────────────────────
@@ -333,9 +333,8 @@ export interface DeliveryDispatchCheckJobData {
   deliveryOrderId: number;
 }
 
-export const deliveryDispatchCheckQueue = new Queue<DeliveryDispatchCheckJobData>(
-  "delivery-dispatch-check",
-  {
+export const deliveryDispatchCheckQueue =
+  new Queue<DeliveryDispatchCheckJobData>("delivery-dispatch-check", {
     connection: bullmqConnection,
     defaultJobOptions: {
       attempts: 3,
@@ -343,8 +342,7 @@ export const deliveryDispatchCheckQueue = new Queue<DeliveryDispatchCheckJobData
       removeOnComplete: { age: 24 * 60 * 60 },
       removeOnFail: { age: 7 * 24 * 60 * 60 },
     },
-  },
-);
+  });
 
 /**
  * 排定單筆外送單的派單檢查（ORDER_PLACING 未完成時重新派單或判定失敗）。
@@ -358,7 +356,10 @@ export async function enqueueDispatchCheck(
   await deliveryDispatchCheckQueue.add(
     "check-dispatch",
     { deliveryOrderId },
-    { delay: Math.max(0, delayMs), jobId: `dispatch-check-${deliveryOrderId}-${stage}` },
+    {
+      delay: Math.max(0, delayMs),
+      jobId: `dispatch-check-${deliveryOrderId}-${stage}`,
+    },
   );
 }
 
@@ -409,7 +410,9 @@ export async function initOrgPendingPublicCron(): Promise<void> {
     { pattern: "* * * * *" },
     { name: "publish-pending-org-items" },
   );
-  console.log("⏱️ Org Pending Public Cron Scheduler initialized (runs every minute)");
+  console.log(
+    "⏱️ Org Pending Public Cron Scheduler initialized (runs every minute)",
+  );
 }
 
 /** 關閉本模組建立的所有 Queue 連線；供只作為 producer 的短期程序（例如 benchmark runner）結束時使用 */

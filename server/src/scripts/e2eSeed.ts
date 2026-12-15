@@ -4,7 +4,10 @@
 import { openAppStores } from "../isolation/appStores";
 import { assertIsolatedMysql } from "../isolation/dataStoreGuard";
 import { resetAndSeedE2e, resolveE2eUser } from "../e2e/seed";
-import { resolveOrgViewer, seedOrgIsolationFixture } from "../e2e/orgIsolationFixture";
+import {
+  resolveOrgViewer,
+  seedOrgIsolationFixture,
+} from "../e2e/orgIsolationFixture";
 import { seedOrgHandoverFixture } from "../e2e/orgHandoverFixture";
 import { seedOrgAutoReleaseFixture } from "../e2e/orgAutoReleaseFixture";
 import { seedOrgPublicFixture } from "../e2e/orgPublicFixture";
@@ -16,7 +19,11 @@ async function main(): Promise<void> {
   const stores = await openAppStores();
   const { default: IORedis } = await import("ioredis");
   const { bullmqConnection } = await import("../queue/connection");
-  const queueRedis = new IORedis({ ...bullmqConnection, maxRetriesPerRequest: 1, lazyConnect: true });
+  const queueRedis = new IORedis({
+    ...bullmqConnection,
+    maxRetriesPerRequest: 1,
+    lazyConnect: true,
+  });
 
   try {
     // 先確認 MySQL 標記再連 Redis：指向錯誤資料庫時立即失敗，不必等待 Redis 重連逾時
@@ -30,7 +37,9 @@ async function main(): Promise<void> {
     await seedOrgPublicFixture(stores.mysql);
     // 建好 feed:trending，讓熱門排行路徑讀到 fixture（與排程 job 相同邏輯）
     await processCalculateHotScore();
-    console.log(`✅ E2E environment reset; seeded ${user.email} and the org isolation, handover, auto release and public fixtures`);
+    console.log(
+      `✅ E2E environment reset; seeded ${user.email} and the org isolation, handover, auto release and public fixtures`,
+    );
   } finally {
     queueRedis.disconnect();
     await stores.close();
@@ -38,6 +47,9 @@ async function main(): Promise<void> {
 }
 
 main().catch((error) => {
-  console.error("❌ E2E seed failed:", error instanceof Error ? error.message : error);
+  console.error(
+    "❌ E2E seed failed:",
+    error instanceof Error ? error.message : error,
+  );
   process.exit(1);
 });

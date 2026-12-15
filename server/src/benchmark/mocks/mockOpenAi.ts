@@ -5,7 +5,12 @@
 
 import { EMBEDDING_DIMENSIONS } from "../fixture/embeddings";
 import { createRandom, deriveSeed } from "../fixture/random";
-import { createLatency, LatencyRange, listenLoopback, readBody } from "./mockHttp";
+import {
+  createLatency,
+  LatencyRange,
+  listenLoopback,
+  readBody,
+} from "./mockHttp";
 
 export interface MockOpenAiOptions {
   port: number;
@@ -37,7 +42,9 @@ function embed(text: string): Float32Array {
   return vector;
 }
 
-export async function startMockOpenAi(options: MockOpenAiOptions): Promise<MockOpenAi> {
+export async function startMockOpenAi(
+  options: MockOpenAiOptions,
+): Promise<MockOpenAi> {
   const counters: MockOpenAiStats = { requests: 0, embeddings: 0 };
   const latency = createLatency(options.latencyMs, options.seed);
 
@@ -46,12 +53,20 @@ export async function startMockOpenAi(options: MockOpenAiOptions): Promise<MockO
     const body = await readBody(req);
     await latency();
     if (req.method !== "POST" || !req.url?.endsWith("/embeddings")) {
-      res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: { message: "Not found" } }));
+      res
+        .writeHead(404, { "content-type": "application/json" })
+        .end(JSON.stringify({ error: { message: "Not found" } }));
       return;
     }
 
-    const request = JSON.parse(body.toString("utf8")) as { model: string; input: string | string[]; encoding_format?: string };
-    const inputs = Array.isArray(request.input) ? request.input : [request.input];
+    const request = JSON.parse(body.toString("utf8")) as {
+      model: string;
+      input: string | string[];
+      encoding_format?: string;
+    };
+    const inputs = Array.isArray(request.input)
+      ? request.input
+      : [request.input];
     counters.embeddings += inputs.length;
     const data = inputs.map((input, index) => {
       const vector = embed(input);
@@ -60,15 +75,28 @@ export async function startMockOpenAi(options: MockOpenAiOptions): Promise<MockO
         index,
         embedding:
           request.encoding_format === "base64"
-            ? Buffer.from(vector.buffer, vector.byteOffset, vector.byteLength).toString("base64")
+            ? Buffer.from(
+                vector.buffer,
+                vector.byteOffset,
+                vector.byteLength,
+              ).toString("base64")
             : Array.from(vector),
       };
     });
     const tokens = inputs.reduce((sum, input) => sum + input.length, 0);
     res.writeHead(200, { "content-type": "application/json" }).end(
-      JSON.stringify({ object: "list", data, model: request.model, usage: { prompt_tokens: tokens, total_tokens: tokens } }),
+      JSON.stringify({
+        object: "list",
+        data,
+        model: request.model,
+        usage: { prompt_tokens: tokens, total_tokens: tokens },
+      }),
     );
   });
 
-  return { url: server.url, stats: () => ({ ...counters }), close: server.close };
+  return {
+    url: server.url,
+    stats: () => ({ ...counters }),
+    close: server.close,
+  };
 }

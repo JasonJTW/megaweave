@@ -6,7 +6,9 @@ import {
 } from "./queues";
 
 jest.mock("bullmq", () => ({
-  Queue: jest.fn().mockImplementation(() => ({ add: jest.fn().mockResolvedValue({}) })),
+  Queue: jest
+    .fn()
+    .mockImplementation(() => ({ add: jest.fn().mockResolvedValue({}) })),
 }));
 jest.mock("../utils/redis");
 
@@ -33,9 +35,9 @@ describe("post-image jobs", () => {
   });
 
   it("keeps 500 completed jobs and seven days of failures without changing retries", () => {
-    const postImageCall = jest.mocked(Queue).mock.calls.find(
-      ([name]) => name === "post-image",
-    );
+    const postImageCall = jest
+      .mocked(Queue)
+      .mock.calls.find(([name]) => name === "post-image");
 
     expect(postImageCall?.[1]?.defaultJobOptions).toEqual({
       attempts: 5,
@@ -47,15 +49,21 @@ describe("post-image jobs", () => {
 
   it.each([
     ["upload-images", () => enqueuePostUploadImages({ postId: 42, files: [] })],
-    ["delete-images", () => enqueuePostDeleteImages({ s3Keys: ["posts/image.webp"] })],
-  ] as const)("%s does not disable the queue retention policies", async (name, enqueue) => {
-    await enqueue();
+    [
+      "delete-images",
+      () => enqueuePostDeleteImages({ s3Keys: ["posts/image.webp"] }),
+    ],
+  ] as const)(
+    "%s does not disable the queue retention policies",
+    async (name, enqueue) => {
+      await enqueue();
 
-    const add = jest.mocked(postImageQueue.add);
-    expect(add).toHaveBeenCalledTimes(1);
-    expect(add.mock.calls[0]?.[0]).toBe(name);
-    const options = add.mock.calls[0]?.[2];
-    expect(options?.removeOnComplete).not.toBe(false);
-    expect(options?.removeOnFail).not.toBe(false);
-  });
+      const add = jest.mocked(postImageQueue.add);
+      expect(add).toHaveBeenCalledTimes(1);
+      expect(add.mock.calls[0]?.[0]).toBe(name);
+      const options = add.mock.calls[0]?.[2];
+      expect(options?.removeOnComplete).not.toBe(false);
+      expect(options?.removeOnFail).not.toBe(false);
+    },
+  );
 });

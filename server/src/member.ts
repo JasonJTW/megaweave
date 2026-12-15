@@ -40,26 +40,29 @@ export interface TeamMember {
 }
 //RWD userProfile for contributor, displaying on about page
 
-router.get(`/all`, asyncHandler(async (req: Request, res: Response) => {
-  const { userId } = req.query;
+router.get(
+  `/all`,
+  asyncHandler(async (req: Request, res: Response) => {
+    const { userId } = req.query;
 
-  let query: string;
-  let queryParams: (string | number)[] = [];
+    let query: string;
+    let queryParams: (string | number)[] = [];
 
-  if (userId) {
-    query = `SELECT * FROM members WHERE user_id = ?`;
-    queryParams = [userId as string];
-  } else {
-    query = `SELECT * FROM members ORDER BY sort_order ASC`;
-  }
+    if (userId) {
+      query = `SELECT * FROM members WHERE user_id = ?`;
+      queryParams = [userId as string];
+    } else {
+      query = `SELECT * FROM members ORDER BY sort_order ASC`;
+    }
 
-  const [row] = await dbPool.query<RowDataPacket[]>(query, queryParams);
-  // console.log(
-  //   userId ? `Member data for userId ${userId}: ` : "All members data: ",
-  //   row
-  // );
-  return res.status(200).json(row);
-}));
+    const [row] = await dbPool.query<RowDataPacket[]>(query, queryParams);
+    // console.log(
+    //   userId ? `Member data for userId ${userId}: ` : "All members data: ",
+    //   row
+    // );
+    return res.status(200).json(row);
+  }),
+);
 
 router.post(
   `/`,

@@ -26,10 +26,9 @@ interface MarkerReader {
 export async function assertIsolatedMysql(mysql: Pool): Promise<void> {
   let rows: RowDataPacket[];
   try {
-    [rows] = await mysql.query<RowDataPacket[]>(
-      "SELECT marker FROM ??",
-      [ISOLATED_MARKER_TABLE],
-    );
+    [rows] = await mysql.query<RowDataPacket[]>("SELECT marker FROM ??", [
+      ISOLATED_MARKER_TABLE,
+    ]);
   } catch (error) {
     const code = (error as { code?: string }).code;
     throw new IsolationSafetyError(

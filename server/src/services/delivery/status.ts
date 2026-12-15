@@ -32,7 +32,13 @@ const TRANSITIONS: Record<DeliveryStatus, readonly DeliveryStatus[]> = {
   ],
   // 司機拒單：Lalamove 會從 ON_GOING / PICKED_UP 退回 ASSIGNING_DRIVER 重新配對；
   // 達拒單上限才轉 REJECTED（對應 FAILED 終態）。見 https://developers.lalamove.com/ Driver Rejection
-  ON_GOING: ["ASSIGNING_DRIVER", "PICKED_UP", "COMPLETED", "CANCELLED", "FAILED"],
+  ON_GOING: [
+    "ASSIGNING_DRIVER",
+    "PICKED_UP",
+    "COMPLETED",
+    "CANCELLED",
+    "FAILED",
+  ],
   PICKED_UP: ["ASSIGNING_DRIVER", "COMPLETED", "FAILED"],
   COMPLETED: [],
   FAILED: [],
@@ -58,7 +64,10 @@ export function predecessorsOf(to: DeliveryStatus): DeliveryStatus[] {
 }
 
 /** Lalamove 端失敗（REJECTED / FAILED）或無司機接單（EXPIRED） */
-const LALAMOVE_FAILURE_STATUSES: readonly DeliveryStatus[] = ["FAILED", "EXPIRED"];
+const LALAMOVE_FAILURE_STATUSES: readonly DeliveryStatus[] = [
+  "FAILED",
+  "EXPIRED",
+];
 
 /**
  * 進入這些狀態時，已付款者自動全額退款（退款 worker 會再確認付款仍是 PAID）。
@@ -78,14 +87,16 @@ export function isRefundableStatus(status: string | null | undefined): boolean {
  * CANCELLED 另外要有 refund_due_at 才補排：CANCELLED 從 refund_due_at 加入起才退款，
  * 之前取消的舊單（可能已人工退款）沒有標記，不回溯退款。見 refundSweep.ts
  */
-export const SWEPT_REFUND_STATUSES: readonly DeliveryStatus[] = LALAMOVE_FAILURE_STATUSES;
+export const SWEPT_REFUND_STATUSES: readonly DeliveryStatus[] =
+  LALAMOVE_FAILURE_STATUSES;
 
 /** 終止原因，例如 LALAMOVE_REJECTED；非失敗類狀態回傳 null（保留原 failure_reason） */
 export function lalamoveFailureReason(
   dbStatus: string | null | undefined,
   rawStatus: string | null | undefined,
 ): string | null {
-  if (!LALAMOVE_FAILURE_STATUSES.includes(dbStatus as DeliveryStatus)) return null;
+  if (!LALAMOVE_FAILURE_STATUSES.includes(dbStatus as DeliveryStatus))
+    return null;
   const raw = String(rawStatus ?? dbStatus)
     .replace(/[\s-]/g, "_")
     .toUpperCase();

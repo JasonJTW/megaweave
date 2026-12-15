@@ -3,7 +3,10 @@ import { randomUUID } from "node:crypto";
 import type { ResultSetHeader } from "mysql2/promise";
 import dbPool from "../../utils/db";
 
-async function insert(sql: string, params: Array<string | number | null>): Promise<number> {
+async function insert(
+  sql: string,
+  params: Array<string | number | null>,
+): Promise<number> {
   const [result] = await dbPool.execute<ResultSetHeader>(sql, params);
   return result.insertId;
 }
@@ -50,16 +53,23 @@ export async function createPost(
   const id = await insert(
     `INSERT INTO posts (public_id, user_id, title, content, type, category_id, condition_level, org_id, org_unit_id, audience_tier)
      VALUES (?, ?, ?, '', ?, 1, 3, ?, ?, ?)`,
-    [publicId, author.id, `${type} post`, type, org?.orgId ?? null, org?.unitId ?? null, audienceTier],
+    [
+      publicId,
+      author.id,
+      `${type} post`,
+      type,
+      org?.orgId ?? null,
+      org?.unitId ?? null,
+      audienceTier,
+    ],
   );
   const itemIds: number[] = [];
   for (const item of items) {
     itemIds.push(
-      await insert("INSERT INTO items (post_id, title, quantity) VALUES (?, ?, ?)", [
-        id,
-        item.title,
-        item.quantity,
-      ]),
+      await insert(
+        "INSERT INTO items (post_id, title, quantity) VALUES (?, ?, ?)",
+        [id, item.title, item.quantity],
+      ),
     );
   }
   return { id, publicId, itemIds };
@@ -73,27 +83,38 @@ export interface TestOrg {
 
 export async function createOrg(name: string): Promise<TestOrg> {
   const publicId = randomUUID();
-  const id = await insert("INSERT INTO organizations (public_id, name) VALUES (?, ?)", [
-    publicId,
-    name,
-  ]);
+  const id = await insert(
+    "INSERT INTO organizations (public_id, name) VALUES (?, ?)",
+    [publicId, name],
+  );
   return { id, publicId, name };
 }
 
 export async function createUnit(org: TestOrg, name: string): Promise<number> {
-  return insert("INSERT INTO org_units (org_id, name) VALUES (?, ?)", [org.id, name]);
+  return insert("INSERT INTO org_units (org_id, name) VALUES (?, ?)", [
+    org.id,
+    name,
+  ]);
 }
 
 /** Org Admin 與 Unit Contact 彼此獨立（ADR 0003）；兩者皆非就是 Org Member */
 export async function addMember(
   org: TestOrg,
   user: TestUser,
-  { admin = false, contactOf = [] }: { admin?: boolean; contactOf?: number[] } = {},
+  {
+    admin = false,
+    contactOf = [],
+  }: { admin?: boolean; contactOf?: number[] } = {},
 ): Promise<number> {
   const internal = admin || contactOf.length > 0;
   const membershipId = await insert(
     "INSERT INTO org_memberships (org_id, user_id, access_level, org_role) VALUES (?, ?, ?, ?)",
-    [org.id, user.id, internal ? "internal" : "member", admin ? "admin" : "member"],
+    [
+      org.id,
+      user.id,
+      internal ? "internal" : "member",
+      admin ? "admin" : "member",
+    ],
   );
   for (const unitId of contactOf) {
     await dbPool.execute(

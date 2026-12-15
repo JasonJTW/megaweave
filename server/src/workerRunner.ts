@@ -1,4 +1,8 @@
-import { connectRedis, disconnectRedis, getCacheRedisClient } from "./utils/redis";
+import {
+  connectRedis,
+  disconnectRedis,
+  getCacheRedisClient,
+} from "./utils/redis";
 import { initSocketEmitter } from "./utils/socket";
 import { closeDatabase } from "./utils/db";
 import { assertEnvAtBoot } from "./utils/env";
@@ -32,7 +36,8 @@ export async function runWorkerService(
   const doInitHotScoreCron = deps.initHotScoreCron ?? initHotScoreCron;
   const doInitSocketEmitter =
     deps.initSocketEmitter ?? (() => initSocketEmitter(getCacheRedisClient()));
-  const doExitProcess = deps.exitProcess ?? ((code: number) => process.exit(code));
+  const doExitProcess =
+    deps.exitProcess ?? ((code: number) => process.exit(code));
 
   let shuttingDown = false;
 
@@ -45,7 +50,9 @@ export async function runWorkerService(
     if (shuttingDown) return;
     shuttingDown = true;
     state.isRunning = false;
-    console.log(`\n🛑 [Worker] ${signal} received, shutting down gracefully...`);
+    console.log(
+      `\n🛑 [Worker] ${signal} received, shutting down gracefully...`,
+    );
 
     try {
       console.log("📍 [Worker] Step 1/3: Stopping BullMQ workers...");

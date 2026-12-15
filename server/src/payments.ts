@@ -1,4 +1,10 @@
-import { Router, Request, Response, RequestHandler, NextFunction } from "express";
+import {
+  Router,
+  Request,
+  Response,
+  RequestHandler,
+  NextFunction,
+} from "express";
 import { z } from "zod";
 import { PaymentService } from "./services/payment/paymentService";
 import { createPaymentService } from "./services/payment/defaultPaymentService";
@@ -10,7 +16,9 @@ import { locationService } from "./services/locationService";
 import { HttpError } from "./utils/httpError";
 
 // 地點可以用已存在的 ID（後端 locations 表），或在結帳時即時傳入地址物件（後端自動建立）
-const LocationByIdSchema = z.object({ locationId: z.number().int().positive() });
+const LocationByIdSchema = z.object({
+  locationId: z.number().int().positive(),
+});
 const LocationByDataSchema = z.object({
   fullAddress: z.string().min(1),
   lat: z.number(),
@@ -50,8 +58,7 @@ export interface PaymentRouterOptions {
 }
 
 type LocationInput =
-  | z.infer<typeof LocationByIdSchema>
-  | z.infer<typeof LocationByDataSchema>;
+  z.infer<typeof LocationByIdSchema> | z.infer<typeof LocationByDataSchema>;
 
 /**
  * 取得或建立地點 ID（透過 locationService 統一處理查重、補齊與插入）
@@ -81,77 +88,91 @@ export function createPaymentRouter(options?: PaymentRouterOptions): Router {
   // 預設金流服務實例化 (若未傳入 mock)
   const paymentService = options?.paymentService || createPaymentService();
 
-  const auth = options?.authMiddleware || (requireAuth as unknown as RequestHandler);
+  const auth =
+    options?.authMiddleware || (requireAuth as unknown as RequestHandler);
 
   /**
    * POST /api/payments/checkout
    * 建立結帳訂單並回傳綠界自動跳轉 Form
    */
-  router.post("/checkout", auth, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    try {
-      const parsed = CheckoutSchema.safeParse(req.body);
-      if (!parsed.success) {
-        return next(parsed.error);
+  router.post(
+    "/checkout",
+    auth,
+    async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+      try {
+        const parsed = CheckoutSchema.safeParse(req.body);
+        if (!parsed.success) {
+          return next(parsed.error);
+        }
+
+        const authReq = req as unknown as AuthenticatedRequest;
+        const userId = authReq.user?.userId;
+        if (!userId) {
+          return next(new HttpError(401, "UNAUTHENTICATED", "Unauthorized"));
+        }
+
+        // 解析取件/送達地點 → 取得 locationId（必要時自動建立）
+        const [pickupLocationId, dropoffLocationId] = await Promise.all([
+          resolveLocationId(parsed.data.pickup),
+          resolveLocationId(parsed.data.dropoff),
+        ]);
+
+        const session = await paymentService.createCheckoutOrder({
+          userId,
+          postId: parsed.data.postId,
+          serviceType: parsed.data.serviceType,
+          quotationId: parsed.data.quotationId,
+          feeTotal: parsed.data.feeTotal,
+          expiresAt: new Date(parsed.data.expiresAt),
+          pickupLocationId,
+          pickupRemarks: parsed.data.pickupRemarks,
+          dropoffLocationId,
+          dropoffRemarks: parsed.data.dropoffRemarks,
+          senderName: parsed.data.senderName,
+          senderPhone: parsed.data.senderPhone,
+          recipientName: parsed.data.recipientName,
+          recipientPhone: parsed.data.recipientPhone,
+          simulatePaid: parsed.data.simulatePaid,
+        });
+
+        res.json({
+          success: true,
+          session,
+        });
+      } catch (err: unknown) {
+        return next(err);
       }
-
-      const authReq = req as unknown as AuthenticatedRequest;
-      const userId = authReq.user?.userId;
-      if (!userId) {
-        return next(new HttpError(401, "UNAUTHENTICATED", "Unauthorized"));
-      }
-
-      // 解析取件/送達地點 → 取得 locationId（必要時自動建立）
-      const [pickupLocationId, dropoffLocationId] = await Promise.all([
-        resolveLocationId(parsed.data.pickup),
-        resolveLocationId(parsed.data.dropoff),
-      ]);
-
-      const session = await paymentService.createCheckoutOrder({
-        userId,
-        postId: parsed.data.postId,
-        serviceType: parsed.data.serviceType,
-        quotationId: parsed.data.quotationId,
-        feeTotal: parsed.data.feeTotal,
-        expiresAt: new Date(parsed.data.expiresAt),
-        pickupLocationId,
-        pickupRemarks: parsed.data.pickupRemarks,
-        dropoffLocationId,
-        dropoffRemarks: parsed.data.dropoffRemarks,
-        senderName: parsed.data.senderName,
-        senderPhone: parsed.data.senderPhone,
-        recipientName: parsed.data.recipientName,
-        recipientPhone: parsed.data.recipientPhone,
-        simulatePaid: parsed.data.simulatePaid,
-      });
-
-      res.json({
-        success: true,
-        session,
-      });
-    } catch (err: unknown) {
-      return next(err);
-    }
-  });
+    },
+  );
 
   /**
    * GET /api/payments/status/:merchantTradeNo
    * 查詢資料庫真實付款與外送派單狀態（防止前端竄改，並取得 lalamoveOrderId）
    */
-  router.get("/status/:merchantTradeNo", auth, async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    try {
-      const authReq = req as unknown as AuthenticatedRequest;
-      const userId = authReq.user?.userId;
-      if (!userId) {
-        return next(new HttpError(401, "UNAUTHENTICATED", "Unauthorized"));
-      }
+  router.get(
+    "/status/:merchantTradeNo",
+    auth,
+    async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+      try {
+        const authReq = req as unknown as AuthenticatedRequest;
+        const userId = authReq.user?.userId;
+        if (!userId) {
+          return next(new HttpError(401, "UNAUTHENTICATED", "Unauthorized"));
+        }
 
-      const merchantTradeNo = req.params.merchantTradeNo;
-      if (!merchantTradeNo) {
-        return next(new HttpError(400, "INVALID_REQUEST", "merchantTradeNo is required"));
-      }
+        const merchantTradeNo = req.params.merchantTradeNo;
+        if (!merchantTradeNo) {
+          return next(
+            new HttpError(
+              400,
+              "INVALID_REQUEST",
+              "merchantTradeNo is required",
+            ),
+          );
+        }
 
-      const [rows] = await dbPool.query<RowDataPacket[]>(
-        `SELECT 
+        const [rows] = await dbPool.query<RowDataPacket[]>(
+          `SELECT 
            p.id as payment_id,
            p.status as payment_status,
            p.amount,
@@ -164,32 +185,35 @@ export function createPaymentRouter(options?: PaymentRouterOptions): Router {
          FROM payments p
          LEFT JOIN delivery_orders d ON d.payment_id = p.id
          WHERE p.merchant_trade_no = ? AND p.user_id = ?`,
-        [merchantTradeNo, userId]
-      );
+          [merchantTradeNo, userId],
+        );
 
-      if (!rows || rows.length === 0) {
-        return next(new HttpError(404, "PAYMENT_NOT_FOUND", "Payment record not found"));
+        if (!rows || rows.length === 0) {
+          return next(
+            new HttpError(404, "PAYMENT_NOT_FOUND", "Payment record not found"),
+          );
+        }
+
+        const record = rows[0];
+        res.json({
+          success: true,
+          isPaid: record.payment_status === "PAID",
+          paymentStatus: record.payment_status,
+          deliveryStatus: record.delivery_status,
+          outcome: derivePaymentOutcome(
+            record.payment_status,
+            record.delivery_status,
+            record.lalamove_order_id,
+          ),
+          amount: Number(record.amount),
+          lalamoveOrderId: record.lalamove_order_id || null,
+          rtnMsg: record.rtn_msg,
+        });
+      } catch (err: unknown) {
+        return next(err);
       }
-
-      const record = rows[0];
-      res.json({
-        success: true,
-        isPaid: record.payment_status === "PAID",
-        paymentStatus: record.payment_status,
-        deliveryStatus: record.delivery_status,
-        outcome: derivePaymentOutcome(
-          record.payment_status,
-          record.delivery_status,
-          record.lalamove_order_id
-        ),
-        amount: Number(record.amount),
-        lalamoveOrderId: record.lalamove_order_id || null,
-        rtnMsg: record.rtn_msg,
-      });
-    } catch (err: unknown) {
-      return next(err);
-    }
-  });
+    },
+  );
 
   /**
    * POST /api/payments/ecpay/order-result
@@ -208,7 +232,7 @@ export function createPaymentRouter(options?: PaymentRouterOptions): Router {
 
     res.redirect(
       303,
-      `${clientHost}/delivery/payment-result?RtnCode=${rtnCode}&MerchantTradeNo=${merchantTradeNo}&RtnMsg=${rtnMsg}`
+      `${clientHost}/delivery/payment-result?RtnCode=${rtnCode}&MerchantTradeNo=${merchantTradeNo}&RtnMsg=${rtnMsg}`,
     );
   });
 
@@ -219,23 +243,29 @@ export function createPaymentRouter(options?: PaymentRouterOptions): Router {
    * 處理中丟錯（例如 DB 斷線導致交易 rollback）回 500，讓綠界稍後重送（當天最多 4 次）。
    * 閘門是冪等的，重送多少次都安全。
    */
-  router.post("/ecpay/callback", async (req: Request, res: Response): Promise<void> => {
-    const payload = req.body as Record<string, string>;
-    try {
-      const result = await paymentService.handlePaymentCallback(payload);
-      console.log(
-        `[ECPay Callback] ${payload.MerchantTradeNo}: ${result.status} - ${result.message}`
-      );
-      if (result.status === "FAILED") {
-        res.status(400).send(`0|${result.message}`);
-        return;
+  router.post(
+    "/ecpay/callback",
+    async (req: Request, res: Response): Promise<void> => {
+      const payload = req.body as Record<string, string>;
+      try {
+        const result = await paymentService.handlePaymentCallback(payload);
+        console.log(
+          `[ECPay Callback] ${payload.MerchantTradeNo}: ${result.status} - ${result.message}`,
+        );
+        if (result.status === "FAILED") {
+          res.status(400).send(`0|${result.message}`);
+          return;
+        }
+        res.status(200).send("1|OK");
+      } catch (err) {
+        console.error(
+          `Error processing ECPay callback ${payload?.MerchantTradeNo}:`,
+          err,
+        );
+        res.status(500).send("0|Internal Error");
       }
-      res.status(200).send("1|OK");
-    } catch (err) {
-      console.error(`Error processing ECPay callback ${payload?.MerchantTradeNo}:`, err);
-      res.status(500).send("0|Internal Error");
-    }
-  });
+    },
+  );
 
   return router;
 }
@@ -254,12 +284,14 @@ export type PaymentOutcome =
 export function derivePaymentOutcome(
   paymentStatus: string,
   deliveryStatus: string | null,
-  lalamoveOrderId: string | null
+  lalamoveOrderId: string | null,
 ): PaymentOutcome {
-  if (paymentStatus === "REFUNDED" || paymentStatus === "PARTIAL_REFUNDED") return "REFUNDED";
+  if (paymentStatus === "REFUNDED" || paymentStatus === "PARTIAL_REFUNDED")
+    return "REFUNDED";
   if (paymentStatus === "PAID") {
     // 外送單已終止（含已取消的孤兒 Lalamove 單）優先於 lalamove_order_id 判斷
-    if (deliveryStatus === "FAILED" || deliveryStatus === "EXPIRED") return "REFUNDING";
+    if (deliveryStatus === "FAILED" || deliveryStatus === "EXPIRED")
+      return "REFUNDING";
     if (lalamoveOrderId) return "DISPATCHED";
     return "PLACING";
   }

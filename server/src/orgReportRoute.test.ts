@@ -116,7 +116,12 @@ async function requestAs(
     .post("/api/weaves")
     .send({
       postId,
-      items: [{ itemId: fakeDb.items.find((i) => i.post_id === postId)!.id, quantity }],
+      items: [
+        {
+          itemId: fakeDb.items.find((i) => i.post_id === postId)!.id,
+          quantity,
+        },
+      ],
       ...(actingUnitId === undefined ? {} : { actingUnitId }),
     });
   expect(res.status).toBe(201);

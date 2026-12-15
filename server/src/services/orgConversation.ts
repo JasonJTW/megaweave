@@ -38,7 +38,11 @@ export interface ConversationMask {
 
 type Db = PublisherDb & Pick<SqlExecutor, "execute">;
 
-async function rowsOf(db: PublisherDb, sql: string, params: unknown[]): Promise<RowDataPacket[]> {
+async function rowsOf(
+  db: PublisherDb,
+  sql: string,
+  params: unknown[],
+): Promise<RowDataPacket[]> {
   const [rows] = (await db.query(sql, params)) as [RowDataPacket[], unknown];
   return rows;
 }
@@ -54,7 +58,10 @@ export async function loadConversationMasks(
 ): Promise<Map<number, ConversationMask>> {
   const masks = new Map<number, ConversationMask>();
   const candidates = conversations.filter(
-    (c) => c.org_id != null && c.org_user_id != null && Number(c.org_user_id) !== viewerId,
+    (c) =>
+      c.org_id != null &&
+      c.org_user_id != null &&
+      Number(c.org_user_id) !== viewerId,
   );
   if (candidates.length === 0) return masks;
   const orgIds = [...new Set(candidates.map((c) => Number(c.org_id)))];
@@ -67,10 +74,11 @@ export async function loadConversationMasks(
   );
   const userIds = [...new Set(masked.map((c) => Number(c.org_user_id)))];
   const publicIds = new Map(
-    (await rowsOf(db, "SELECT id, public_id FROM users WHERE id IN (?)", [userIds])).map((r) => [
-      Number(r.id),
-      String(r.public_id),
-    ]),
+    (
+      await rowsOf(db, "SELECT id, public_id FROM users WHERE id IN (?)", [
+        userIds,
+      ])
+    ).map((r) => [Number(r.id), String(r.public_id)]),
   );
   for (const c of masked) {
     const userId = Number(c.org_user_id);
@@ -97,7 +105,8 @@ export function presentConversation<T extends ConversationView>(
   mask: ConversationMask | undefined,
 ): T {
   const shown = { ...conversation };
-  if (shown.org_id != null) shown.other_public_id = orgConversationToken(Number(shown.id));
+  if (shown.org_id != null)
+    shown.other_public_id = orgConversationToken(Number(shown.id));
   if (mask) {
     shown.other_username = mask.name;
     shown.other_avatar_url = null;
@@ -115,7 +124,10 @@ export interface MessageView {
 }
 
 /** 組織方寄的訊息在不是成員的人面前換成組織；系統訊息裡的發文者 public_id 也換掉 */
-export function presentMessage<T extends MessageView>(message: T, mask: ConversationMask | undefined): T {
+export function presentMessage<T extends MessageView>(
+  message: T,
+  mask: ConversationMask | undefined,
+): T {
   if (!mask) return message;
   const shown = { ...message };
   if (Number(shown.sender_id) === mask.maskedUserId) {
@@ -125,10 +137,15 @@ export function presentMessage<T extends MessageView>(message: T, mask: Conversa
   }
   if (shown.metadata) {
     const metadata =
-      typeof shown.metadata === "string" ? safeParse(shown.metadata) : { ...(shown.metadata as object) };
+      typeof shown.metadata === "string"
+        ? safeParse(shown.metadata)
+        : { ...(shown.metadata as object) };
     if (metadata && typeof metadata === "object") {
       const meta = metadata as Record<string, unknown>;
-      if (meta.post_author_public_id && meta.post_author_public_id === mask.maskedPublicId) {
+      if (
+        meta.post_author_public_id &&
+        meta.post_author_public_id === mask.maskedPublicId
+      ) {
         meta.post_author_public_id = mask.token;
       }
       shown.metadata = meta;
@@ -151,12 +168,18 @@ export async function loadConversationMask(
   viewerId: number,
   conversationId: number,
 ): Promise<ConversationMask | undefined> {
-  const rows = await rowsOf(db, "SELECT id, org_id, org_user_id FROM conversations WHERE id = ?", [
-    conversationId,
-  ]);
+  const rows = await rowsOf(
+    db,
+    "SELECT id, org_id, org_user_id FROM conversations WHERE id = ?",
+    [conversationId],
+  );
   if (rows.length === 0) return undefined;
   const masks = await loadConversationMasks(db, viewerId, [
-    { id: Number(rows[0].id), org_id: rows[0].org_id, org_user_id: rows[0].org_user_id },
+    {
+      id: Number(rows[0].id),
+      org_id: rows[0].org_id,
+      org_user_id: rows[0].org_user_id,
+    },
   ]);
   return masks.get(conversationId);
 }
@@ -176,7 +199,10 @@ export async function emitNewMessage(
   for (const viewerId of new Set(viewerIds)) {
     const mask = await loadConversationMask(db, viewerId, conversationId);
     io.to(`user_${viewerId}`).emit("new_message", {
-      ...messageService.toMessageDTO(presentMessage(message, mask), fallbackSenderPublicId),
+      ...messageService.toMessageDTO(
+        presentMessage(message, mask),
+        fallbackSenderPublicId,
+      ),
       conversation_id: conversationId,
     });
   }
@@ -206,13 +232,21 @@ export async function resolveContactToken(
     if (rows.length === 0 || rows[0].org_id == null) return null;
     const recipientId = Number(rows[0].user_id);
     if (recipientId === senderId) return null;
-    return { recipientId, org: { orgId: Number(rows[0].org_id), orgUserId: recipientId } };
+    return {
+      recipientId,
+      org: { orgId: Number(rows[0].org_id), orgUserId: recipientId },
+    };
   }
-  const rows = await rowsOf(db, "SELECT user1_id, user2_id FROM conversations WHERE id = ?", [
-    token.conversationId,
-  ]);
+  const rows = await rowsOf(
+    db,
+    "SELECT user1_id, user2_id FROM conversations WHERE id = ?",
+    [token.conversationId],
+  );
   if (rows.length === 0) return null;
   const [a, b] = [Number(rows[0].user1_id), Number(rows[0].user2_id)];
   if (senderId !== a && senderId !== b) return null;
-  return { recipientId: senderId === a ? b : a, conversationId: token.conversationId };
+  return {
+    recipientId: senderId === a ? b : a,
+    conversationId: token.conversationId,
+  };
 }

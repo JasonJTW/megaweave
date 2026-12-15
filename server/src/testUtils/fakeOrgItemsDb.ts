@@ -40,7 +40,9 @@ export interface FakeLocationRow {
 }
 
 /** categories 裡 active 的 id；其他 id 當作不存在或已停用 */
-const ACTIVE_CATEGORY_IDS = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+const ACTIVE_CATEGORY_IDS = new Set([
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+]);
 
 export interface FakeOrgPostDetailRow {
   post_id: number;
@@ -105,7 +107,13 @@ export function createFakeOrgItemsDb(
   seed: Parameters<typeof createFakeOrgDb>[0] & { users: FakeUser[] },
 ): FakeOrgItemsDb {
   const base = createFakeOrgDb(seed);
-  const tables: ItemTables = { posts: [], details: [], items: [], images: [], locations: [] };
+  const tables: ItemTables = {
+    posts: [],
+    details: [],
+    items: [],
+    images: [],
+    locations: [],
+  };
   let nextLocationId = 900;
   let snapshot: ItemTables | null = null;
   let nextPostId = 1000;
@@ -127,7 +135,9 @@ export function createFakeOrgItemsDb(
       const rows = (user ? base.organizations : [])
         .map((o) => ({
           o,
-          m: base.memberships.find((m) => m.user_id === params[0] && m.org_id === o.id),
+          m: base.memberships.find(
+            (m) => m.user_id === params[0] && m.org_id === o.id,
+          ),
         }))
         .filter(({ m }) => m || isPlatformAdmin)
         .filter(({ o }) => !memberships[1] || o.public_id === params[1])
@@ -157,11 +167,19 @@ export function createFakeOrgItemsDb(
         .filter((c) => ids.includes(c.membership_id))
         .map((c) => ({ c, u: base.units.find((u) => u.id === c.org_unit_id)! }))
         .sort((a, b) => (a.u.name < b.u.name ? -1 : 1))
-        .map(({ c, u }) => ({ membership_id: c.membership_id, id: u.id, name: u.name }));
+        .map(({ c, u }) => ({
+          membership_id: c.membership_id,
+          id: u.id,
+          name: u.name,
+        }));
       return [rows, []];
     }
 
-    if (/^SELECT id, name, org_id FROM org_units WHERE org_id IN \(\?\) ORDER BY name$/.test(sql)) {
+    if (
+      /^SELECT id, name, org_id FROM org_units WHERE org_id IN \(\?\) ORDER BY name$/.test(
+        sql,
+      )
+    ) {
       const orgIds = (params[0] as number[]).map(Number);
       const rows = base.units
         .filter((u) => orgIds.includes(u.org_id))
@@ -175,8 +193,16 @@ export function createFakeOrgItemsDb(
         sql,
       )
     ) {
-      const [public_id, user_id, org_id, org_unit_id, title, content, category_id, condition_level] =
-        params;
+      const [
+        public_id,
+        user_id,
+        org_id,
+        org_unit_id,
+        title,
+        content,
+        category_id,
+        condition_level,
+      ] = params;
       const unit = base.units.find((u) => u.id === org_unit_id);
       if (unit?.org_id !== org_id) {
         throw new Error("fakeOrgItemsDb: fk_posts_org_unit fails");
@@ -206,7 +232,8 @@ export function createFakeOrgItemsDb(
         sql,
       )
     ) {
-      const [post_id, org_category, quantity, weight, isDefault, asset, value] = params;
+      const [post_id, org_category, quantity, weight, isDefault, asset, value] =
+        params;
       tables.details.push({
         post_id: Number(post_id),
         org_category: String(org_category),
@@ -219,13 +246,24 @@ export function createFakeOrgItemsDb(
       return [{ affectedRows: 1 }, []];
     }
 
-    if (/^INSERT INTO items \(post_id, title, quantity\) VALUES \(\?, \?, \?\)$/.test(sql)) {
+    if (
+      /^INSERT INTO items \(post_id, title, quantity\) VALUES \(\?, \?, \?\)$/.test(
+        sql,
+      )
+    ) {
       const [post_id, title, quantity] = params;
-      tables.items.push({ id: nextItemId++, post_id: Number(post_id), title: String(title), quantity: Number(quantity) });
+      tables.items.push({
+        id: nextItemId++,
+        post_id: Number(post_id),
+        title: String(title),
+        quantity: Number(quantity),
+      });
       return [{ affectedRows: 1 }, []];
     }
 
-    if (/^INSERT INTO images \(post_id, s3_key, alt_text\) VALUES \?$/.test(sql)) {
+    if (
+      /^INSERT INTO images \(post_id, s3_key, alt_text\) VALUES \?$/.test(sql)
+    ) {
       const values = params[0] as [number, string, string][];
       for (const [post_id, s3_key] of values) {
         tables.images.push({ id: nextImageId++, post_id, s3_key });
@@ -236,27 +274,48 @@ export function createFakeOrgItemsDb(
     if (sql === OUTCOMES_SQL) return [[], []];
 
     //* 發文者顯示（#140，orgPublisher）
-    if (sql === "SELECT id, name, publisher_display FROM organizations WHERE id IN (?)") {
+    if (
+      sql ===
+      "SELECT id, name, publisher_display FROM organizations WHERE id IN (?)"
+    ) {
       const ids = (params[0] as number[]).map(Number);
       const rows = base.organizations
         .filter((o) => ids.includes(o.id))
-        .map((o) => ({ id: o.id, name: o.name, publisher_display: o.publisher_display }));
+        .map((o) => ({
+          id: o.id,
+          name: o.name,
+          publisher_display: o.publisher_display,
+        }));
       return [rows, []];
     }
     if (sql === "SELECT id, name FROM org_units WHERE id IN (?)") {
       const ids = (params[0] as number[]).map(Number);
-      return [base.units.filter((u) => ids.includes(u.id)).map((u) => ({ id: u.id, name: u.name })), []];
+      return [
+        base.units
+          .filter((u) => ids.includes(u.id))
+          .map((u) => ({ id: u.id, name: u.name })),
+        [],
+      ];
     }
-    if (sql === "SELECT 1 FROM org_memberships WHERE org_id = ? AND user_id = ? LIMIT 1") {
+    if (
+      sql ===
+      "SELECT 1 FROM org_memberships WHERE org_id = ? AND user_id = ? LIMIT 1"
+    ) {
       const hit = base.memberships.some(
-        (m) => m.org_id === Number(params[0]) && m.user_id === Number(params[1]),
+        (m) =>
+          m.org_id === Number(params[0]) && m.user_id === Number(params[1]),
       );
       return [hit ? [{ 1: 1 }] : [], []];
     }
-    if (sql === "SELECT org_id FROM org_memberships WHERE user_id = ? AND org_id IN (?)") {
+    if (
+      sql ===
+      "SELECT org_id FROM org_memberships WHERE user_id = ? AND org_id IN (?)"
+    ) {
       const ids = (params[1] as number[]).map(Number);
       const rows = base.memberships
-        .filter((m) => m.user_id === Number(params[0]) && ids.includes(m.org_id))
+        .filter(
+          (m) => m.user_id === Number(params[0]) && ids.includes(m.org_id),
+        )
         .map((m) => ({ org_id: m.org_id }));
       return [rows, []];
     }
@@ -271,7 +330,12 @@ export function createFakeOrgItemsDb(
       "SELECT p.id, p.org_unit_id, p.audience_tier, p.location_id, p.expires_at, p.category_id, d.post_id AS details_post_id, d.asset_number, d.pending_public_due_at, d.pending_public_by FROM posts p LEFT JOIN org_post_details d ON d.post_id = p.id WHERE p.org_id = ? AND p.public_id = ? AND p.deleted_at IS NULL FOR UPDATE"
     ) {
       const rows = tables.posts
-        .filter((p) => p.org_id === params[0] && p.public_id === params[1] && p.deleted_at === null)
+        .filter(
+          (p) =>
+            p.org_id === params[0] &&
+            p.public_id === params[1] &&
+            p.deleted_at === null,
+        )
         .map((p) => {
           const d = tables.details.find((x) => x.post_id === p.id);
           return {
@@ -303,8 +367,15 @@ export function createFakeOrgItemsDb(
     }
 
     //* 公開資訊（orgPublicListing、locationService）
-    if (sql === "SELECT id FROM categories WHERE id = ? AND status = 'active'") {
-      return [ACTIVE_CATEGORY_IDS.has(Number(params[0])) ? [{ id: Number(params[0]) }] : [], []];
+    if (
+      sql === "SELECT id FROM categories WHERE id = ? AND status = 'active'"
+    ) {
+      return [
+        ACTIVE_CATEGORY_IDS.has(Number(params[0]))
+          ? [{ id: Number(params[0]) }]
+          : [],
+        [],
+      ];
     }
 
     if (
@@ -314,8 +385,23 @@ export function createFakeOrgItemsDb(
       return [tables.locations.filter((l) => l.place_id === params[0]), []];
     }
 
-    if (/^INSERT INTO locations \( place_id, name, full_address, province, city, route, zip_code, lat, lng, url \) VALUES/.test(sql)) {
-      const [place_id, name, full_address, province, city, route, zip_code, lat, lng, url] = params;
+    if (
+      /^INSERT INTO locations \( place_id, name, full_address, province, city, route, zip_code, lat, lng, url \) VALUES/.test(
+        sql,
+      )
+    ) {
+      const [
+        place_id,
+        name,
+        full_address,
+        province,
+        city,
+        route,
+        zip_code,
+        lat,
+        lng,
+        url,
+      ] = params;
       const existing = tables.locations.find((l) => l.place_id === place_id);
       if (existing) return [{ insertId: existing.id, affectedRows: 0 }, []];
       const row: FakeLocationRow = {
@@ -335,7 +421,10 @@ export function createFakeOrgItemsDb(
       return [{ insertId: row.id, affectedRows: 1 }, []];
     }
 
-    if (sql === "UPDATE posts SET category_id = ?, tags = ?, expires_at = ?, location_id = ? WHERE id = ?") {
+    if (
+      sql ===
+      "UPDATE posts SET category_id = ?, tags = ?, expires_at = ?, location_id = ? WHERE id = ?"
+    ) {
       const p = tables.posts.find((x) => x.id === Number(params[4]));
       if (p) {
         p.category_id = Number(params[0]);
@@ -392,13 +481,19 @@ export function createFakeOrgItemsDb(
             (!tiers || tiers.includes(p.audience_tier)) &&
             (!unitIds || unitIds.includes(p.org_unit_id)) &&
             (!status || p.status === status) &&
-            (!weaveStatus || db.weaveStatusesOf(p.id).includes(String(weaveStatus))) &&
+            (!weaveStatus ||
+              db.weaveStatusesOf(p.id).includes(String(weaveStatus))) &&
             (!publicId || p.public_id === publicId),
         )
-        .sort((a, b) => b.created_at.getTime() - a.created_at.getTime() || b.id - a.id)
+        .sort(
+          (a, b) =>
+            b.created_at.getTime() - a.created_at.getTime() || b.id - a.id,
+        )
         .map((p) => {
           const d = tables.details.find((x) => x.post_id === p.id);
-          const keys = tables.images.filter((img) => img.post_id === p.id).map((img) => img.s3_key);
+          const keys = tables.images
+            .filter((img) => img.post_id === p.id)
+            .map((img) => img.s3_key);
           return {
             id: p.id,
             public_id: p.public_id,
@@ -422,10 +517,17 @@ export function createFakeOrgItemsDb(
             remaining_quantity: (() => {
               const own = tables.items.filter((it) => it.post_id === p.id);
               return own.length > 0
-                ? own.reduce((sum, it) => sum + Math.max(it.quantity - (it.reserved_quantity ?? 0), 0), 0)
+                ? own.reduce(
+                    (sum, it) =>
+                      sum +
+                      Math.max(it.quantity - (it.reserved_quantity ?? 0), 0),
+                    0,
+                  )
                 : null;
             })(),
-            pending_request_count: db.weaveStatusesOf(p.id).filter((s) => s === "requested").length,
+            pending_request_count: db
+              .weaveStatusesOf(p.id)
+              .filter((s) => s === "requested").length,
           };
         });
       return [rows, []];
@@ -447,8 +549,10 @@ export function createFakeOrgItemsDb(
   });
   db.connection = {
     ...baseConnection,
-    query: async (sql, params) => run(sql, params) ?? baseConnection.query(sql, params),
-    execute: async (sql, params) => run(sql, params) ?? baseConnection.execute(sql, params),
+    query: async (sql, params) =>
+      run(sql, params) ?? baseConnection.query(sql, params),
+    execute: async (sql, params) =>
+      run(sql, params) ?? baseConnection.execute(sql, params),
     beginTransaction: async () => {
       snapshot = {
         posts: tables.posts.map((r) => ({ ...r })),

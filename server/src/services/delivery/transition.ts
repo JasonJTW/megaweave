@@ -3,16 +3,17 @@
 import type { Pool, ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import type { Server } from "socket.io";
 import { enqueueDeliveryRefund } from "../../queue/queues";
-import { type DeliveryStatus, isRefundableStatus, predecessorsOf } from "./status";
+import {
+  type DeliveryStatus,
+  isRefundableStatus,
+  predecessorsOf,
+} from "./status";
 
 /** 外送單的兩種識別：本機 id，或 Lalamove 的訂單編號 */
 export type DeliveryOrderRef = { id: number } | { lalamoveOrderId: string };
 
 export type DeliveryTransitionSource =
-  | "lalamove_webhook"
-  | "background_reconciliation_worker"
-  | "user"
-  | "sandbox";
+  "lalamove_webhook" | "background_reconciliation_worker" | "user" | "sandbox";
 
 export interface DeliveryTransitionOptions {
   source: DeliveryTransitionSource;
@@ -29,7 +30,11 @@ export interface DeliveryTransitionOptions {
   failureReason?: string | null;
   /** 退款原因（通知與退款紀錄）；省略時用 failureReason，再省略用狀態 */
   refundReason?: string;
-  driver?: { name?: string | null; phone?: string | null; plateNumber?: string | null };
+  driver?: {
+    name?: string | null;
+    phone?: string | null;
+    plateNumber?: string | null;
+  };
   /** 給了就推播 delivery_update；webhook 自己組含司機與座標的推播，所以不給 */
   io?: Server | null;
 }
@@ -117,10 +122,14 @@ export async function transitionDeliveryOrder(
         [order.id, options.eventId ?? null, to, payload],
       );
       //* 付款窗口關了（過期或還沒付就取消）：還在 PENDING 的付款一併取消
-      if ((to === "EXPIRED" || to === "CANCELLED") && order.payment_id != null) {
-        await conn.query("UPDATE payments SET status = 'CANCELLED' WHERE id = ? AND status = 'PENDING'", [
-          order.payment_id,
-        ]);
+      if (
+        (to === "EXPIRED" || to === "CANCELLED") &&
+        order.payment_id != null
+      ) {
+        await conn.query(
+          "UPDATE payments SET status = 'CANCELLED' WHERE id = ? AND status = 'PENDING'",
+          [order.payment_id],
+        );
       }
     }
     await conn.commit();
@@ -150,9 +159,13 @@ export async function transitionDeliveryOrder(
   if (options.io) {
     //* client 以 Lalamove 訂單編號或本機 id 加入房間（socketHandlers），兩個都推
     const updatedAt = new Date().toISOString();
-    const rooms = new Set([result.lalamoveOrderId, String(result.deliveryOrderId)].filter(Boolean));
+    const rooms = new Set(
+      [result.lalamoveOrderId, String(result.deliveryOrderId)].filter(Boolean),
+    );
     for (const room of rooms) {
-      options.io.to(`delivery_${room}`).emit("delivery_update", { orderId: room, status: to, updatedAt });
+      options.io
+        .to(`delivery_${room}`)
+        .emit("delivery_update", { orderId: room, status: to, updatedAt });
     }
   }
   return result;

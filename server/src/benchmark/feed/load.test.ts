@@ -5,7 +5,9 @@ import { runLoad, VirtualUser } from "./load";
 
 type Handler = (req: IncomingMessage, res: ServerResponse) => void;
 
-async function startTarget(handler: Handler): Promise<{ server: Server; url: string }> {
+async function startTarget(
+  handler: Handler,
+): Promise<{ server: Server; url: string }> {
   const server = createServer(handler);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
@@ -26,7 +28,9 @@ function virtualUsers(count: number, sessionId?: string): VirtualUser[] {
 const echoStrategy: Handler = (req, res) => {
   res.writeHead(200, {
     "Content-Type": "application/json",
-    "x-benchmark-feed-strategy": String(req.headers["x-benchmark-feed-strategy"]),
+    "x-benchmark-feed-strategy": String(
+      req.headers["x-benchmark-feed-strategy"],
+    ),
   });
   res.end(JSON.stringify({ posts: [1, 2, 3] }));
 };
@@ -56,7 +60,9 @@ describe("feed load generator", () => {
     });
 
     expect(result.samples.length).toBeGreaterThanOrEqual(6);
-    expect(result.samples.every((s) => s.status === 200 && s.bytes === 17)).toBe(true);
+    expect(
+      result.samples.every((s) => s.status === 200 && s.bytes === 17),
+    ).toBe(true);
     expect(result.strategyMismatches).toBe(0);
     expect(seen[0].url).toBe("/api/posts/feed?page=1&limit=12");
     expect(seen[0].headers.cookie).toBe("session-id=abc");
@@ -113,7 +119,9 @@ describe("feed load generator", () => {
       } else if (requests === 2) {
         req.socket.destroy();
       } else {
-        res.writeHead(200, { "x-benchmark-feed-strategy": "late-materialization" });
+        res.writeHead(200, {
+          "x-benchmark-feed-strategy": "late-materialization",
+        });
         res.end("{}");
       }
     });
@@ -128,7 +136,10 @@ describe("feed load generator", () => {
     });
 
     expect(result.samples[0]).toMatchObject({ status: 500 });
-    expect(result.samples[1]).toMatchObject({ status: 0, error: expect.any(String) });
+    expect(result.samples[1]).toMatchObject({
+      status: 0,
+      error: expect.any(String),
+    });
     // 回應了不同策略的請求不能當作 baseline 樣本
     expect(result.strategyMismatches).toBe(result.samples.length - 2);
     expect(result.strategyMismatches).toBeGreaterThan(0);

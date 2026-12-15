@@ -18,7 +18,8 @@ jest.mock("../utils/db", () => ({
   __esModule: true,
   default: {
     execute: jest.fn(async (sql: string) => {
-      if (sql.includes("SELECT * FROM posts WHERE public_id = ?")) return [[ORG_POST]];
+      if (sql.includes("SELECT * FROM posts WHERE public_id = ?"))
+        return [[ORG_POST]];
       throw new Error(`unexpected SQL: ${sql}`);
     }),
     getConnection: jest.fn(async () => {
@@ -31,9 +32,12 @@ jest.mock("./embeddingService");
 jest.mock("../queue/queues", () => ({}));
 
 describe("postService.updatePost on an org item", () => {
-  it.each(["wish", "commons"] as const)("refuses to turn it into a %s", async (type) => {
-    await expect(
-      postService.updatePost(ORG_POST.public_id, ORG_POST.user_id, { type }),
-    ).rejects.toMatchObject({ statusCode: 400, code: "INVALID_REQUEST" });
-  });
+  it.each(["wish", "commons"] as const)(
+    "refuses to turn it into a %s",
+    async (type) => {
+      await expect(
+        postService.updatePost(ORG_POST.public_id, ORG_POST.user_id, { type }),
+      ).rejects.toMatchObject({ statusCode: 400, code: "INVALID_REQUEST" });
+    },
+  );
 });

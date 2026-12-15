@@ -10,7 +10,9 @@ export interface BenchmarkHealthFields {
   benchmarkMetrics?: Record<string, unknown>;
 }
 
-export function isBenchmarkTarget(env: NodeJS.ProcessEnv = process.env): boolean {
+export function isBenchmarkTarget(
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
   return env.BENCHMARK_TARGET_MARKER === BENCHMARK_TARGET_MARKER_VALUE;
 }
 

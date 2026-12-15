@@ -32,11 +32,16 @@ const RecipientIdSchema = z.string().trim().min(1).max(64);
 async function resolveRecipient(
   senderId: number,
   recipientPublicId: string,
-): Promise<{ recipientId: number; org?: OrgContext; conversationId?: number } | null> {
+): Promise<{
+  recipientId: number;
+  org?: OrgContext;
+  conversationId?: number;
+} | null> {
   const token = parseContactToken(recipientPublicId);
   if (token) return resolveContactToken(dbPool, senderId, token);
   if (recipientPublicId.startsWith("org-")) return null;
-  const recipientId = await messageService.getUserIdByPublicId(recipientPublicId);
+  const recipientId =
+    await messageService.getUserIdByPublicId(recipientPublicId);
   return recipientId ? { recipientId } : null;
 }
 
@@ -54,7 +59,9 @@ router.get(
       //* 組織對話的組織方對不是成員的人顯示為組織（#140）
       const masks = await loadConversationMasks(dbPool, userId, conversations);
       const dtos = conversations.map((c) =>
-        messageService.toConversationDTO(presentConversation(c, masks.get(c.id))),
+        messageService.toConversationDTO(
+          presentConversation(c, masks.get(c.id)),
+        ),
       );
       // console.log(
       //   `[GET /conversations] Found ${conversations.length} conversations`,
@@ -110,7 +117,9 @@ router.get(
           messageService.toMessageDTO(presentMessage(m, mask)),
         ),
         conversation: conversation
-          ? messageService.toConversationDTO(presentConversation(conversation, mask))
+          ? messageService.toConversationDTO(
+              presentConversation(conversation, mask),
+            )
           : null,
         hasMore: messages.length === limit,
       });
@@ -161,7 +170,10 @@ router.post(
 
     try {
       // SECURITY: Map public_id (or an org contact token) to internal ID
-      const recipient = await resolveRecipient(senderId, recipientPublicId.data);
+      const recipient = await resolveRecipient(
+        senderId,
+        recipientPublicId.data,
+      );
       if (!recipient) {
         return next(
           new HttpError(404, "USER_NOT_FOUND", "Recipient not found"),
@@ -201,7 +213,11 @@ router.post(
       // 1. Get or Create Conversation（組織物品是組織對話，#140）
       const conversationId =
         recipient.conversationId ??
-        (await messageService.getConversationId(senderId, recipientId, recipient.org));
+        (await messageService.getConversationId(
+          senderId,
+          recipientId,
+          recipient.org,
+        ));
 
       const io: Server = res.locals.io;
 
@@ -236,7 +252,13 @@ router.post(
         );
         //* 推播依各自的視角遮蔽組織方（#140）
         if (io) {
-          await emitNewMessage(io, dbPool, sysMsg, [recipientId, senderId], senderPublicId);
+          await emitNewMessage(
+            io,
+            dbPool,
+            sysMsg,
+            [recipientId, senderId],
+            senderPublicId,
+          );
         }
       }
 
@@ -260,7 +282,13 @@ router.post(
           `[POST /messages] Emitting new_message to user_${recipientId} and user_${senderId}`,
         );
         // Push to the recipient and to the sender (multi-device sync), each masked for their view
-        await emitNewMessage(io, dbPool, message, [recipientId, senderId], senderPublicId);
+        await emitNewMessage(
+          io,
+          dbPool,
+          message,
+          [recipientId, senderId],
+          senderPublicId,
+        );
         console.log(`[POST /messages] Emission complete.`);
       } else {
         console.warn(
@@ -281,7 +309,9 @@ router.post(
   requireAuth,
   async (req: Request, res: Response, next: NextFunction) => {
     const senderId = req.user!.userId;
-    const recipientPublicId = RecipientIdSchema.safeParse(req.body?.recipient_public_id);
+    const recipientPublicId = RecipientIdSchema.safeParse(
+      req.body?.recipient_public_id,
+    );
     if (!recipientPublicId.success) {
       return next(
         new HttpError(400, "INVALID_REQUEST", "Recipient Public ID required"),
@@ -289,7 +319,10 @@ router.post(
     }
 
     try {
-      const recipient = await resolveRecipient(senderId, recipientPublicId.data);
+      const recipient = await resolveRecipient(
+        senderId,
+        recipientPublicId.data,
+      );
       if (!recipient) {
         return next(
           new HttpError(404, "USER_NOT_FOUND", "Recipient not found"),
@@ -349,7 +382,9 @@ router.patch(
           io.to(`user_${otherUserId}`).emit("messages_read", {
             conversation_id: conversationId,
             reader_public_id:
-              otherMask?.maskedUserId === userId ? otherMask.token : req.user!.public_id,
+              otherMask?.maskedUserId === userId
+                ? otherMask.token
+                : req.user!.public_id,
           });
 
           // Notify the current user's other devices

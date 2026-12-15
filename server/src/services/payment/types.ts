@@ -72,13 +72,15 @@ export interface IPaymentProvider {
   /**
    * Generates checkout payload / form for the user's browser
    */
-  createPaymentSession(input: CreatePaymentSessionInput): Promise<PaymentSessionResult>;
+  createPaymentSession(
+    input: CreatePaymentSessionInput,
+  ): Promise<PaymentSessionResult>;
 
   /**
    * Verifies incoming webhook signature and parses payload into standardized format
    */
   verifyAndParseCallback(
-    payload: Record<string, string>
+    payload: Record<string, string>,
   ): Promise<ParsedCallbackResult>;
 
   /**

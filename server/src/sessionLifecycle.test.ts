@@ -21,7 +21,9 @@ import dbPool from "./utils/db";
 import type { UserSession } from "./schema";
 
 jest.mock("./utils/redis", () => {
-  const { FakeSessionRedis: Fake } = jest.requireActual("./testUtils/fakeSessionRedis");
+  const { FakeSessionRedis: Fake } = jest.requireActual(
+    "./testUtils/fakeSessionRedis",
+  );
   const fake = new Fake();
   return {
     __fake: fake,
@@ -112,30 +114,40 @@ function makeApp() {
   app.use(cookieParser());
   app.use("/api/currentUser", currentUserRouter);
   app.use("/api/userprofile", userprofileRouter);
-  app.post("/login", asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      await createUserSession(alice, req, res);
-      return res.sendStatus(204);
-    } catch (error) {
-      return next(error);
-    }
-  }));
-  app.post("/logout", asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      await removeUserSession(req, res);
-      return res.sendStatus(204);
-    } catch (error) {
-      return next(error);
-    }
-  }));
-  app.post("/rename", requireAuth, asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      await updateUserSession(req, { username: "alice-renamed" });
-      return res.sendStatus(204);
-    } catch (error) {
-      return next(error);
-    }
-  }));
+  app.post(
+    "/login",
+    asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        await createUserSession(alice, req, res);
+        return res.sendStatus(204);
+      } catch (error) {
+        return next(error);
+      }
+    }),
+  );
+  app.post(
+    "/logout",
+    asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        await removeUserSession(req, res);
+        return res.sendStatus(204);
+      } catch (error) {
+        return next(error);
+      }
+    }),
+  );
+  app.post(
+    "/rename",
+    requireAuth,
+    asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        await updateUserSession(req, { username: "alice-renamed" });
+        return res.sendStatus(204);
+      } catch (error) {
+        return next(error);
+      }
+    }),
+  );
   app.get("/me", requireAuth, (req: Request, res: Response) => {
     res.json({ user: req.user });
   });
@@ -279,7 +291,11 @@ describe("更新 session 內容（例如改暱稱）", () => {
 describe("部署前就存在的舊 session（沒有續期時間戳）", () => {
   async function legacyBrowser() {
     //* 舊版 createUserSession 寫進 Redis 的格式：只有 user 欄位，TTL 7 天
-    await redis.setEx("session:legacy-sid", 7 * 24 * 60 * 60, JSON.stringify(alice));
+    await redis.setEx(
+      "session:legacy-sid",
+      7 * 24 * 60 * 60,
+      JSON.stringify(alice),
+    );
     const jar = new CookieJar();
     jar.set("session-id", "legacy-sid");
     jar.set("user-role", "user");
@@ -301,7 +317,9 @@ describe("部署前就存在的舊 session（沒有續期時間戳）", () => {
     const jar = await legacyBrowser();
     await send(jar, "get", "/me");
 
-    expect(await updateSessionsForUser(alice.userId, { role: "admin" })).toBe(1);
+    expect(await updateSessionsForUser(alice.userId, { role: "admin" })).toBe(
+      1,
+    );
     expect((await send(jar, "get", "/me")).body.user.role).toBe("admin");
   });
 });
@@ -325,7 +343,9 @@ describe("updateSessionsForUser：更新某個 user 在所有裝置上的 sessio
     const laptop = await signedInBrowser();
     const phone = await signedInBrowser();
 
-    const updated = await updateSessionsForUser(alice.userId, { role: "admin" });
+    const updated = await updateSessionsForUser(alice.userId, {
+      role: "admin",
+    });
 
     expect(updated).toBe(2);
     for (const jar of [laptop, phone]) {
@@ -343,7 +363,9 @@ describe("updateSessionsForUser：更新某個 user 在所有裝置上的 sessio
     const active = await signedInBrowser();
     advanceDays(5); // 第 15 天：第二台已閒置 15 天
 
-    expect(await updateSessionsForUser(alice.userId, { role: "admin" })).toBe(1);
+    expect(await updateSessionsForUser(alice.userId, { role: "admin" })).toBe(
+      1,
+    );
     expect((await send(active, "get", "/me")).body.user.role).toBe("admin");
   });
 
@@ -353,7 +375,9 @@ describe("updateSessionsForUser：更新某個 user 在所有裝置上的 sessio
     const [firstKey] = redis.keys("session:");
     await redis.setEx(firstKey, 60, "not json");
 
-    expect(await updateSessionsForUser(alice.userId, { role: "admin" })).toBe(1);
+    expect(await updateSessionsForUser(alice.userId, { role: "admin" })).toBe(
+      1,
+    );
     expect((await send(phone, "get", "/me")).body.user.role).toBe("admin");
   });
 
@@ -363,10 +387,15 @@ describe("updateSessionsForUser：更新某個 user 在所有裝置上的 sessio
       await updateSessionsForUser(alice.userId, { username: "alice-renamed" });
     });
 
-    expect(await updateSessionsForUser(alice.userId, { role: "admin" })).toBe(1);
+    expect(await updateSessionsForUser(alice.userId, { role: "admin" })).toBe(
+      1,
+    );
 
     const me = await send(jar, "get", "/me");
-    expect(me.body.user).toMatchObject({ role: "admin", username: "alice-renamed" });
+    expect(me.body.user).toMatchObject({
+      role: "admin",
+      username: "alice-renamed",
+    });
   });
 });
 

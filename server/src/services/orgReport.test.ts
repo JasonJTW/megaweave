@@ -43,22 +43,74 @@ describe("buildOrgReport: circulation and tiers (E6-1)", () => {
         ],
         weaves: [
           //* 10：Internal 時申請 1 件，後來 IT 代表單位申請 2 件
-          { weaveId: 1, postId: 10, quantity: 1, createdAt: t("02T00:00:00"), receiverUnitId: null },
-          { weaveId: 2, postId: 10, quantity: 2, createdAt: t("03T00:00:00"), receiverUnitId: IT.id },
+          {
+            weaveId: 1,
+            postId: 10,
+            quantity: 1,
+            createdAt: t("02T00:00:00"),
+            receiverUnitId: null,
+          },
+          {
+            weaveId: 2,
+            postId: 10,
+            quantity: 2,
+            createdAt: t("03T00:00:00"),
+            receiverUnitId: IT.id,
+          },
           //* 11：Internal 時申請（完成時已在 Members，仍算 Internal）、Members 時、Public 時各一筆
-          { weaveId: 3, postId: 11, quantity: 1, createdAt: t("04T00:00:00"), receiverUnitId: IT.id },
-          { weaveId: 4, postId: 11, quantity: 2, createdAt: t("06T00:00:00"), receiverUnitId: null },
-          { weaveId: 5, postId: 11, quantity: 1, createdAt: t("08T00:00:00"), receiverUnitId: null },
+          {
+            weaveId: 3,
+            postId: 11,
+            quantity: 1,
+            createdAt: t("04T00:00:00"),
+            receiverUnitId: IT.id,
+          },
+          {
+            weaveId: 4,
+            postId: 11,
+            quantity: 2,
+            createdAt: t("06T00:00:00"),
+            receiverUnitId: null,
+          },
+          {
+            weaveId: 5,
+            postId: 11,
+            quantity: 1,
+            createdAt: t("08T00:00:00"),
+            receiverUnitId: null,
+          },
         ],
       }),
     );
 
     expect(report.listing).toEqual({ itemCount: 2, quantity: 10 });
-    expect(report.circulation).toEqual({ weaveCount: 5, quantity: 7, rate: 0.7 });
+    expect(report.circulation).toEqual({
+      weaveCount: 5,
+      quantity: 7,
+      rate: 0.7,
+    });
     expect(report.tiers).toEqual([
-      { tier: "internal", reachedItemCount: 2, weaveCount: 3, quantity: 4, rate: 0.4 },
-      { tier: "members", reachedItemCount: 1, weaveCount: 1, quantity: 2, rate: 0.2 },
-      { tier: "public", reachedItemCount: 1, weaveCount: 1, quantity: 1, rate: 0.1 },
+      {
+        tier: "internal",
+        reachedItemCount: 2,
+        weaveCount: 3,
+        quantity: 4,
+        rate: 0.4,
+      },
+      {
+        tier: "members",
+        reachedItemCount: 1,
+        weaveCount: 1,
+        quantity: 2,
+        rate: 0.2,
+      },
+      {
+        tier: "public",
+        reachedItemCount: 1,
+        weaveCount: 1,
+        quantity: 1,
+        rate: 0.1,
+      },
     ]);
   });
 
@@ -71,11 +123,19 @@ describe("buildOrgReport: circulation and tiers (E6-1)", () => {
           { postId: 10, toTier: "internal", createdAt: t("03T00:00:00") },
         ],
         weaves: [
-          { weaveId: 1, postId: 10, quantity: 1, createdAt: t("04T00:00:00"), receiverUnitId: IT.id },
+          {
+            weaveId: 1,
+            postId: 10,
+            quantity: 1,
+            createdAt: t("04T00:00:00"),
+            receiverUnitId: IT.id,
+          },
         ],
       }),
     );
-    expect(report.tiers.map((x) => [x.tier, x.quantity, x.reachedItemCount])).toEqual([
+    expect(
+      report.tiers.map((x) => [x.tier, x.quantity, x.reachedItemCount]),
+    ).toEqual([
       ["internal", 1, 1],
       ["members", 0, 1],
       ["public", 0, 0],
@@ -84,23 +144,56 @@ describe("buildOrgReport: circulation and tiers (E6-1)", () => {
 
   it("returns null rates when nothing is listed", () => {
     const report = buildOrgReport(input({}));
-    expect(report.circulation).toEqual({ weaveCount: 0, quantity: 0, rate: null });
+    expect(report.circulation).toEqual({
+      weaveCount: 0,
+      quantity: 0,
+      rate: null,
+    });
     expect(report.tiers.every((x) => x.rate === null)).toBe(true);
   });
 
   it("breaks the flow down by giving and receiving unit", () => {
     const report = buildOrgReport(
       input({
-        posts: [post(10, { quantity: 4 }), post(20, { unitId: IT.id, quantity: 1 })],
+        posts: [
+          post(10, { quantity: 4 }),
+          post(20, { unitId: IT.id, quantity: 1 }),
+        ],
         weaves: [
-          { weaveId: 1, postId: 10, quantity: 3, createdAt: t("02T00:00:00"), receiverUnitId: IT.id },
-          { weaveId: 2, postId: 20, quantity: 1, createdAt: t("02T00:00:00"), receiverUnitId: null },
+          {
+            weaveId: 1,
+            postId: 10,
+            quantity: 3,
+            createdAt: t("02T00:00:00"),
+            receiverUnitId: IT.id,
+          },
+          {
+            weaveId: 2,
+            postId: 20,
+            quantity: 1,
+            createdAt: t("02T00:00:00"),
+            receiverUnitId: null,
+          },
         ],
       }),
     );
     expect(report.units).toEqual([
-      { unit: GA, listedItemCount: 1, listedQuantity: 4, givenQuantity: 3, receivedQuantity: 0, givenEstimatedKgCO2e: expect.any(Number) },
-      { unit: IT, listedItemCount: 1, listedQuantity: 1, givenQuantity: 1, receivedQuantity: 3, givenEstimatedKgCO2e: expect.any(Number) },
+      {
+        unit: GA,
+        listedItemCount: 1,
+        listedQuantity: 4,
+        givenQuantity: 3,
+        receivedQuantity: 0,
+        givenEstimatedKgCO2e: expect.any(Number),
+      },
+      {
+        unit: IT,
+        listedItemCount: 1,
+        listedQuantity: 1,
+        givenQuantity: 1,
+        receivedQuantity: 3,
+        givenEstimatedKgCO2e: expect.any(Number),
+      },
     ]);
   });
 });
@@ -112,16 +205,52 @@ describe("buildOrgReport: weight, value and avoided emissions (E6-2)", () => {
     const report = buildOrgReport(
       input({
         posts: [
-          post(10, { orgCategory: "steel_storage", quantity: 4, unitWeightKg: 30, estimatedValueTwd: 1000 }),
-          post(11, { orgCategory: "office_chair", quantity: 2, unitWeightKg: 13.8, weightIsDefault: true }),
-          post(12, { orgCategory: "small_appliance", quantity: 1, unitWeightKg: 3 }),
+          post(10, {
+            orgCategory: "steel_storage",
+            quantity: 4,
+            unitWeightKg: 30,
+            estimatedValueTwd: 1000,
+          }),
+          post(11, {
+            orgCategory: "office_chair",
+            quantity: 2,
+            unitWeightKg: 13.8,
+            weightIsDefault: true,
+          }),
+          post(12, {
+            orgCategory: "small_appliance",
+            quantity: 1,
+            unitWeightKg: 3,
+          }),
           //* 沒有任何完成的 Weave：不計入
-          post(13, { orgCategory: "steel_storage", quantity: 9, unitWeightKg: 50 }),
+          post(13, {
+            orgCategory: "steel_storage",
+            quantity: 9,
+            unitWeightKg: 50,
+          }),
         ],
         weaves: [
-          { weaveId: 1, postId: 10, quantity: 2, createdAt: t("02T00:00:00"), receiverUnitId: null },
-          { weaveId: 2, postId: 11, quantity: 1, createdAt: t("02T00:00:00"), receiverUnitId: null },
-          { weaveId: 3, postId: 12, quantity: 1, createdAt: t("02T00:00:00"), receiverUnitId: null },
+          {
+            weaveId: 1,
+            postId: 10,
+            quantity: 2,
+            createdAt: t("02T00:00:00"),
+            receiverUnitId: null,
+          },
+          {
+            weaveId: 2,
+            postId: 11,
+            quantity: 1,
+            createdAt: t("02T00:00:00"),
+            receiverUnitId: null,
+          },
+          {
+            weaveId: 3,
+            postId: 12,
+            quantity: 1,
+            createdAt: t("02T00:00:00"),
+            receiverUnitId: null,
+          },
         ],
       }),
     );
@@ -143,16 +272,36 @@ describe("buildOrgReport: weight, value and avoided emissions (E6-2)", () => {
       ["small_appliance", 1],
     ]);
     //* 估算價值 = 單件估算價值 × 完成件數；沒填的件數另計
-    expect(report.value).toEqual({ estimatedValueTwd: 2000, valuedQuantity: 2, unvaluedQuantity: 2 });
-    expect(report.units[0].givenEstimatedKgCO2e).toBeCloseTo(potential * 0.5, 10);
+    expect(report.value).toEqual({
+      estimatedValueTwd: 2000,
+      valuedQuantity: 2,
+      unvaluedQuantity: 2,
+    });
+    expect(report.units[0].givenEstimatedKgCO2e).toBeCloseTo(
+      potential * 0.5,
+      10,
+    );
   });
 
   it("counts a completed Weave on an item without org details as uncounted", () => {
     const report = buildOrgReport(
       input({
-        posts: [post(10, { orgCategory: null, quantity: null, unitWeightKg: null, weightIsDefault: null })],
+        posts: [
+          post(10, {
+            orgCategory: null,
+            quantity: null,
+            unitWeightKg: null,
+            weightIsDefault: null,
+          }),
+        ],
         weaves: [
-          { weaveId: 1, postId: 10, quantity: 1, createdAt: t("02T00:00:00"), receiverUnitId: null },
+          {
+            weaveId: 1,
+            postId: 10,
+            quantity: 1,
+            createdAt: t("02T00:00:00"),
+            receiverUnitId: null,
+          },
         ],
       }),
     );
@@ -174,13 +323,34 @@ describe("buildOrgReport: weight, value and avoided emissions (E6-2)", () => {
           //* 已停用或下架：不算
           post(12, { quantity: 5, unitWeightKg: 30, onShelf: false }),
           //* 類別無係數：算件數、列為不計入
-          post(13, { orgCategory: "small_appliance", quantity: 2, unitWeightKg: 3 }),
+          post(13, {
+            orgCategory: "small_appliance",
+            quantity: 2,
+            unitWeightKg: 3,
+          }),
           //* 沒有物品資料的舊貼文：當 1 件、不計入
-          post(14, { orgCategory: null, quantity: null, unitWeightKg: null, weightIsDefault: null }),
+          post(14, {
+            orgCategory: null,
+            quantity: null,
+            unitWeightKg: null,
+            weightIsDefault: null,
+          }),
         ],
         weaves: [
-          { weaveId: 1, postId: 10, quantity: 1, createdAt: t("02T00:00:00"), receiverUnitId: null },
-          { weaveId: 2, postId: 11, quantity: 2, createdAt: t("02T00:00:00"), receiverUnitId: null },
+          {
+            weaveId: 1,
+            postId: 10,
+            quantity: 1,
+            createdAt: t("02T00:00:00"),
+            receiverUnitId: null,
+          },
+          {
+            weaveId: 2,
+            postId: 11,
+            quantity: 2,
+            createdAt: t("02T00:00:00"),
+            receiverUnitId: null,
+          },
         ],
       }),
     );
@@ -203,22 +373,42 @@ describe("buildOrgReport: weight, value and avoided emissions (E6-2)", () => {
           post(11, { quantity: 3, unitWeightKg: 30, stockQuantity: 3 }),
         ],
         weaves: [
-          { weaveId: 1, postId: 10, quantity: 1, createdAt: t("02T00:00:00"), receiverUnitId: null },
-          { weaveId: 2, postId: 11, quantity: 1, createdAt: t("02T00:00:00"), receiverUnitId: null },
+          {
+            weaveId: 1,
+            postId: 10,
+            quantity: 1,
+            createdAt: t("02T00:00:00"),
+            receiverUnitId: null,
+          },
+          {
+            weaveId: 2,
+            postId: 11,
+            quantity: 1,
+            createdAt: t("02T00:00:00"),
+            receiverUnitId: null,
+          },
         ],
       }),
     );
     expect(report.emissions.unrealized.quantity).toBe(4);
-    expect(report.emissions.unrealized.estimatedKgCO2e).toBeCloseTo(120 * steel * 0.5, 10);
+    expect(report.emissions.unrealized.estimatedKgCO2e).toBeCloseTo(
+      120 * steel * 0.5,
+      10,
+    );
   });
 
   it("lists every category factor with its cited sources", () => {
     const report = buildOrgReport(input({}));
     const chair = report.factors.find((f) => f.categoryId === "office_chair")!;
-    expect(chair.kgCO2ePerKg).toBe(getProductionFactor("office_chair").kgCO2ePerKg);
+    expect(chair.kgCO2ePerKg).toBe(
+      getProductionFactor("office_chair").kgCO2ePerKg,
+    );
     expect(chair.sources.length).toBeGreaterThan(0);
     expect(chair.sources[0]).toEqual(
-      expect.objectContaining({ title: expect.any(String), url: expect.stringMatching(/^https:/) }),
+      expect.objectContaining({
+        title: expect.any(String),
+        url: expect.stringMatching(/^https:/),
+      }),
     );
     const other = report.factors.find((f) => f.categoryId === "other")!;
     expect(other.kgCO2ePerKg).toBeNull();

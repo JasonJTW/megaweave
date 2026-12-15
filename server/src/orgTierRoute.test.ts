@@ -126,16 +126,34 @@ async function listInternalItem() {
   return { postId: post.id, publicId: post.public_id };
 }
 
-async function changeTierAs(userId: number, publicId: string, tier: unknown, org = ORG) {
+async function changeTierAs(
+  userId: number,
+  publicId: string,
+  tier: unknown,
+  org = ORG,
+) {
   signInAs(userId);
   return api().patch(`/api/orgs/${org}/items/${publicId}/tier`).send({ tier });
 }
 
-async function requestAs(userId: number, postId: number, extra: Record<string, unknown> = {}) {
+async function requestAs(
+  userId: number,
+  postId: number,
+  extra: Record<string, unknown> = {},
+) {
   signInAs(userId);
   return api()
     .post("/api/weaves")
-    .send({ postId, items: [{ itemId: fakeDb.items.find((i) => i.post_id === postId)!.id, quantity: 1 }], ...extra });
+    .send({
+      postId,
+      items: [
+        {
+          itemId: fakeDb.items.find((i) => i.post_id === postId)!.id,
+          quantity: 1,
+        },
+      ],
+      ...extra,
+    });
 }
 
 async function orgPageTitlesFor(userId: number) {
@@ -152,7 +170,14 @@ function postRow(postId: number) {
 beforeEach(() => {
   jest.clearAllMocks();
   vectorScopes.clear();
-  const userIds = [ORG_ADMIN, GA_CONTACT, IT_CONTACT, ORG_MEMBER, OUTSIDER, ORG_MEMBER_2];
+  const userIds = [
+    ORG_ADMIN,
+    GA_CONTACT,
+    IT_CONTACT,
+    ORG_MEMBER,
+    OUTSIDER,
+    ORG_MEMBER_2,
+  ];
   fakeDb = createFakeOrgTierDb({
     users: userIds.map((id) => ({ id, email: `user${id}@example.com` })),
     organizations: [
@@ -176,13 +201,49 @@ beforeEach(() => {
       },
     ],
     memberships: [
-      { id: 101, org_id: 10, user_id: ORG_ADMIN, org_role: "admin", access_level: "internal" },
-      { id: 102, org_id: 10, user_id: GA_CONTACT, org_role: "member", access_level: "internal" },
-      { id: 103, org_id: 10, user_id: IT_CONTACT, org_role: "member", access_level: "internal" },
-      { id: 104, org_id: 10, user_id: ORG_MEMBER, org_role: "member", access_level: "member" },
-      { id: 106, org_id: 10, user_id: ORG_MEMBER_2, org_role: "member", access_level: "member" },
+      {
+        id: 101,
+        org_id: 10,
+        user_id: ORG_ADMIN,
+        org_role: "admin",
+        access_level: "internal",
+      },
+      {
+        id: 102,
+        org_id: 10,
+        user_id: GA_CONTACT,
+        org_role: "member",
+        access_level: "internal",
+      },
+      {
+        id: 103,
+        org_id: 10,
+        user_id: IT_CONTACT,
+        org_role: "member",
+        access_level: "internal",
+      },
+      {
+        id: 104,
+        org_id: 10,
+        user_id: ORG_MEMBER,
+        org_role: "member",
+        access_level: "member",
+      },
+      {
+        id: 106,
+        org_id: 10,
+        user_id: ORG_MEMBER_2,
+        org_role: "member",
+        access_level: "member",
+      },
       //* 乙公司的 Org Admin 不是甲公司的成員
-      { id: 201, org_id: 20, user_id: OUTSIDER, org_role: "admin", access_level: "internal" },
+      {
+        id: 201,
+        org_id: 20,
+        user_id: OUTSIDER,
+        org_role: "admin",
+        access_level: "internal",
+      },
     ],
     units: [
       { id: GENERAL_AFFAIRS, org_id: 10, name: "總務部" },
@@ -203,12 +264,17 @@ describe("a Unit Contact promotes their unit's item to Members", () => {
     const res = await changeTierAs(GA_CONTACT, publicId, "members");
 
     expect(res.status).toBe(200);
-    expect(res.body.item).toMatchObject({ id: publicId, audienceTier: "members" });
+    expect(res.body.item).toMatchObject({
+      id: publicId,
+      audienceTier: "members",
+    });
     expect(postRow(postId).audience_tier).toBe("members");
     expect(await orgPageTitlesFor(ORG_MEMBER)).toEqual(["27 吋螢幕"]);
 
     signInAs(GA_CONTACT);
-    const events = await api().get(`/api/orgs/${ORG}/items/${publicId}/tier-events`);
+    const events = await api().get(
+      `/api/orgs/${ORG}/items/${publicId}/tier-events`,
+    );
     expect(events.status).toBe(200);
     expect(events.body.events).toEqual([
       {
@@ -226,15 +292,18 @@ describe("who may change an item's tier", () => {
     ["a Unit Contact of another unit", IT_CONTACT, 403, "ORG_UNIT_NOT_MANAGED"],
     ["an Org Member", ORG_MEMBER, 403, "ORG_UNIT_NOT_MANAGED"],
     ["an Org Admin of another org", OUTSIDER, 404, "ORG_NOT_FOUND"],
-  ])("refuses %s and leaves the item where it was", async (_who, userId, status, code) => {
-    const { postId, publicId } = await listInternalItem();
-    const res = await changeTierAs(userId, publicId, "members");
+  ])(
+    "refuses %s and leaves the item where it was",
+    async (_who, userId, status, code) => {
+      const { postId, publicId } = await listInternalItem();
+      const res = await changeTierAs(userId, publicId, "members");
 
-    expect(res.status).toBe(status);
-    expect(res.body.code).toBe(code);
-    expect(postRow(postId).audience_tier).toBe("internal");
-    expect(fakeDb.tierEvents).toHaveLength(0);
-  });
+      expect(res.status).toBe(status);
+      expect(res.body.code).toBe(code);
+      expect(postRow(postId).audience_tier).toBe("internal");
+      expect(fakeDb.tierEvents).toHaveLength(0);
+    },
+  );
 
   it("does not let a Unit Contact move their item to Public", async () => {
     const { postId, publicId } = await listInternalItem();
@@ -259,7 +328,9 @@ describe("who may change an item's tier", () => {
   it("lets an Org Admin promote and demote any unit's item, recording both", async () => {
     const { postId, publicId } = await listInternalItem();
 
-    expect((await changeTierAs(ORG_ADMIN, publicId, "members")).status).toBe(200);
+    expect((await changeTierAs(ORG_ADMIN, publicId, "members")).status).toBe(
+      200,
+    );
     const res = await changeTierAs(ORG_ADMIN, publicId, "internal");
 
     expect(res.status).toBe(200);
@@ -267,12 +338,22 @@ describe("who may change an item's tier", () => {
     expect(postRow(postId).audience_tier).toBe("internal");
 
     signInAs(ORG_ADMIN);
-    const events = await api().get(`/api/orgs/${ORG}/items/${publicId}/tier-events`);
-    expect(events.body.events.map((e: { fromTier: string; toTier: string }) => [e.fromTier, e.toTier])).toEqual([
+    const events = await api().get(
+      `/api/orgs/${ORG}/items/${publicId}/tier-events`,
+    );
+    expect(
+      events.body.events.map((e: { fromTier: string; toTier: string }) => [
+        e.fromTier,
+        e.toTier,
+      ]),
+    ).toEqual([
       ["internal", "members"],
       ["members", "internal"],
     ]);
-    expect(events.body.events[1].actor).toEqual({ type: "user", name: `user-${ORG_ADMIN}` });
+    expect(events.body.events[1].actor).toEqual({
+      type: "user",
+      name: `user-${ORG_ADMIN}`,
+    });
   });
 
   it("keeps Public behind the pending-public flow, even for an Org Admin", async () => {
@@ -297,7 +378,11 @@ describe("who may change an item's tier", () => {
   });
 
   it("returns 404 POST_NOT_FOUND for an item that is not in the org", async () => {
-    const res = await changeTierAs(ORG_ADMIN, "33333333-3333-4333-8333-333333333333", "members");
+    const res = await changeTierAs(
+      ORG_ADMIN,
+      "33333333-3333-4333-8333-333333333333",
+      "members",
+    );
 
     expect(res.status).toBe(404);
     expect(res.body.code).toBe("POST_NOT_FOUND");
@@ -306,7 +391,9 @@ describe("who may change an item's tier", () => {
   it("does not show the tier history to an Org Member", async () => {
     const { publicId } = await listInternalItem();
     signInAs(ORG_MEMBER);
-    const res = await api().get(`/api/orgs/${ORG}/items/${publicId}/tier-events`);
+    const res = await api().get(
+      `/api/orgs/${ORG}/items/${publicId}/tier-events`,
+    );
 
     expect(res.status).toBe(403);
     expect(res.body.code).toBe("ORG_UNIT_NOT_MANAGED");
@@ -347,21 +434,32 @@ describe("demoting an item", () => {
     const item = await listInternalItem();
     await changeTierAs(GA_CONTACT, item.publicId, "members");
     const member = await requestAs(ORG_MEMBER, item.postId);
-    const contact = await requestAs(IT_CONTACT, item.postId, { actingUnitId: IT_DEPT });
+    const contact = await requestAs(IT_CONTACT, item.postId, {
+      actingUnitId: IT_DEPT,
+    });
     expect(member.status).toBe(201);
     expect(contact.status).toBe(201);
     jest.clearAllMocks();
-    return { ...item, memberWeaveId: member.body.weaveId, contactWeaveId: contact.body.weaveId };
+    return {
+      ...item,
+      memberWeaveId: member.body.weaveId,
+      contactWeaveId: contact.body.weaveId,
+    };
   }
 
   it("declines requests from people who can't see the new tier and tells them, keeping the rest", async () => {
-    const { publicId, memberWeaveId, contactWeaveId } = await membersItemWithRequests();
+    const { publicId, memberWeaveId, contactWeaveId } =
+      await membersItemWithRequests();
 
     const res = await changeTierAs(ORG_ADMIN, publicId, "internal");
 
     expect(res.status).toBe(200);
-    expect(fakeDb.weaves.find((w) => w.id === memberWeaveId)!.status).toBe("declined");
-    expect(fakeDb.weaves.find((w) => w.id === contactWeaveId)!.status).toBe("requested");
+    expect(fakeDb.weaves.find((w) => w.id === memberWeaveId)!.status).toBe(
+      "declined",
+    );
+    expect(fakeDb.weaves.find((w) => w.id === contactWeaveId)!.status).toBe(
+      "requested",
+    );
     expect(res.body.item.pendingRequestCount).toBe(1);
 
     //* 通知只給被婉拒的人，以組織名義，不曝光操作者
@@ -370,19 +468,27 @@ describe("demoting an item", () => {
       expect.anything(),
       expect.objectContaining({
         recipient_id: ORG_MEMBER,
-        params: expect.objectContaining({ actorName: "甲公司", postTitle: "27 吋螢幕" }),
+        params: expect.objectContaining({
+          actorName: "甲公司",
+          postTitle: "27 吋螢幕",
+        }),
       }),
     );
     expect(enqueueSendEmail).toHaveBeenCalledTimes(1);
     expect(enqueueSendEmail).toHaveBeenCalledWith(
-      expect.objectContaining({ recipientId: ORG_MEMBER, action: "declined", weaveId: memberWeaveId }),
+      expect.objectContaining({
+        recipientId: ORG_MEMBER,
+        action: "declined",
+        weaveId: memberWeaveId,
+      }),
     );
   });
 
   it.each(["approved", "completed"])(
     "is refused with ORG_TIER_DEMOTION_BLOCKED once a Weave is %s, changing nothing",
     async (status) => {
-      const { postId, publicId, memberWeaveId, contactWeaveId } = await membersItemWithRequests();
+      const { postId, publicId, memberWeaveId, contactWeaveId } =
+        await membersItemWithRequests();
       fakeDb.weaves.find((w) => w.id === contactWeaveId)!.status = status;
 
       const res = await changeTierAs(ORG_ADMIN, publicId, "internal");
@@ -390,7 +496,9 @@ describe("demoting an item", () => {
       expect(res.status).toBe(409);
       expect(res.body.code).toBe("ORG_TIER_DEMOTION_BLOCKED");
       expect(postRow(postId).audience_tier).toBe("members");
-      expect(fakeDb.weaves.find((w) => w.id === memberWeaveId)!.status).toBe("requested");
+      expect(fakeDb.weaves.find((w) => w.id === memberWeaveId)!.status).toBe(
+        "requested",
+      );
       expect(fakeDb.tierEvents).toHaveLength(1);
       expect(createNotification).not.toHaveBeenCalled();
     },
@@ -398,7 +506,9 @@ describe("demoting an item", () => {
 
   it("still allows promotion while a Weave is approved", async () => {
     const { postId, publicId } = await listInternalItem();
-    const weave = await requestAs(IT_CONTACT, postId, { actingUnitId: IT_DEPT });
+    const weave = await requestAs(IT_CONTACT, postId, {
+      actingUnitId: IT_DEPT,
+    });
     fakeDb.weaves.find((w) => w.id === weave.body.weaveId)!.status = "approved";
 
     const res = await changeTierAs(GA_CONTACT, publicId, "members");

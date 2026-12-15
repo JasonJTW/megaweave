@@ -11,7 +11,16 @@ import SwaggerParser from "@apidevtools/swagger-parser";
 import type { Express } from "express";
 
 const SPEC_PATH = path.join(__dirname, "..", "openapi.yaml");
-const HTTP_METHODS = ["get", "put", "post", "delete", "options", "head", "patch", "trace"];
+const HTTP_METHODS = [
+  "get",
+  "put",
+  "post",
+  "delete",
+  "options",
+  "head",
+  "patch",
+  "trace",
+];
 
 //* Express 4 內部結構：只讀 route 與 router 型別的 layer
 interface Layer {
@@ -30,7 +39,11 @@ function mountPathFromLayer(layer: Layer): string {
     .replace(/^\^/, "")
     .replace(/\\\/\?\(\?=\\\/\|\$\)$/, "")
     //* 參數段：path-to-regexp 0.1.x 編成 (?:\/([^/]+?))
-    .replace(/\(\?:(\\\/)?\(\[\^\\?\/\]\+\?\)\)/g, (_m, slash?: string) => `${slash ? "/" : ""}{${layer.keys[keyIndex++].name}}`)
+    .replace(
+      /\(\?:(\\\/)?\(\[\^\\?\/\]\+\?\)\)/g,
+      (_m, slash?: string) =>
+        `${slash ? "/" : ""}{${layer.keys[keyIndex++].name}}`,
+    )
     .replace(/\\\//g, "/")
     .replace(/\\-/g, "-")
     .replace(/\\\./g, ".");
@@ -47,28 +60,44 @@ function toOpenApiPath(expressPath: string): string {
 function collectRoutes(stack: Layer[], prefix: string, out: Set<string>): void {
   for (const layer of stack) {
     if (layer.route) {
-      const paths = Array.isArray(layer.route.path) ? layer.route.path : [layer.route.path];
+      const paths = Array.isArray(layer.route.path)
+        ? layer.route.path
+        : [layer.route.path];
       for (const routePath of paths) {
         const full = toOpenApiPath(prefix + routePath).replace(/(.)\/$/, "$1");
         for (const method of Object.keys(layer.route.methods)) {
-          if (method === "_all") throw new Error(`router.all() at ${full}: list its methods instead`);
+          if (method === "_all")
+            throw new Error(
+              `router.all() at ${full}: list its methods instead`,
+            );
           out.add(`${method.toUpperCase()} ${full}`);
         }
       }
     } else if (layer.name === "router" && layer.handle.stack) {
-      collectRoutes(layer.handle.stack, prefix + mountPathFromLayer(layer), out);
+      collectRoutes(
+        layer.handle.stack,
+        prefix + mountPathFromLayer(layer),
+        out,
+      );
     } else if (layer.handle._router) {
       //* `import Router from "express"` 的模組其實建立的是子 app，不是 Router
-      collectRoutes(layer.handle._router.stack, prefix + mountPathFromLayer(layer), out);
+      collectRoutes(
+        layer.handle._router.stack,
+        prefix + mountPathFromLayer(layer),
+        out,
+      );
     }
   }
 }
 
-function specOperations(spec: { paths?: Record<string, Record<string, unknown>> }): Set<string> {
+function specOperations(spec: {
+  paths?: Record<string, Record<string, unknown>>;
+}): Set<string> {
   const out = new Set<string>();
   for (const [specPath, item] of Object.entries(spec.paths ?? {})) {
     for (const method of Object.keys(item)) {
-      if (HTTP_METHODS.includes(method)) out.add(`${method.toUpperCase()} ${specPath}`);
+      if (HTTP_METHODS.includes(method))
+        out.add(`${method.toUpperCase()} ${specPath}`);
     }
   }
   return out;
@@ -79,7 +108,8 @@ describe("openapi.yaml", () => {
 
   beforeAll(async () => {
     //* 各路由模組載入時的 fail-fast 檢查；benchmark 路由只在帶標記時掛載，契約要涵蓋它
-    process.env.GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID ?? "test-client-id";
+    process.env.GOOGLE_CLIENT_ID =
+      process.env.GOOGLE_CLIENT_ID ?? "test-client-id";
     process.env.BENCHMARK_TARGET_MARKER = "megaweave-isolated";
     const { createApp } = await import("./app");
     app = createApp({ corsOrigins: [], enableHttps: false });
@@ -100,11 +130,18 @@ describe("openapi.yaml", () => {
     collectRoutes(router.stack, "", registered);
 
     const spec = await SwaggerParser.parse(SPEC_PATH);
-    const documented = specOperations(spec as { paths?: Record<string, Record<string, unknown>> });
+    const documented = specOperations(
+      spec as { paths?: Record<string, Record<string, unknown>> },
+    );
 
-    const missingFromSpec = [...registered].filter((op) => !documented.has(op)).sort();
-    const notRegistered = [...documented].filter((op) => !registered.has(op)).sort();
-    const list = (ops: string[]) => (ops.length ? ops.map((op) => `  ${op}`).join("\n") : "  (none)");
+    const missingFromSpec = [...registered]
+      .filter((op) => !documented.has(op))
+      .sort();
+    const notRegistered = [...documented]
+      .filter((op) => !registered.has(op))
+      .sort();
+    const list = (ops: string[]) =>
+      ops.length ? ops.map((op) => `  ${op}`).join("\n") : "  (none)";
     const report =
       missingFromSpec.length || notRegistered.length
         ? `server/openapi.yaml does not match the registered routes.\n` +

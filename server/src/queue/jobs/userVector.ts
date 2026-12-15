@@ -77,7 +77,10 @@ async function fetchPostVector(postId: number): Promise<number[] | null> {
       return vec;
     }
   } catch (err) {
-    console.warn(`⚠️ Failed to fetch post vector from Redis (post #${postId}):`, err);
+    console.warn(
+      `⚠️ Failed to fetch post vector from Redis (post #${postId}):`,
+      err,
+    );
   }
 
   // Fallback: 從 MySQL posts.embedding 讀取
@@ -88,10 +91,15 @@ async function fetchPostVector(postId: number): Promise<number[] | null> {
     );
     if (rows.length > 0 && rows[0].embedding) {
       const dbVec = rows[0].embedding;
-      return typeof dbVec === "string" ? JSON.parse(dbVec) : (dbVec as number[]);
+      return typeof dbVec === "string"
+        ? JSON.parse(dbVec)
+        : (dbVec as number[]);
     }
   } catch (err) {
-    console.warn(`⚠️ Failed to fetch post vector from MySQL (post #${postId}):`, err);
+    console.warn(
+      `⚠️ Failed to fetch post vector from MySQL (post #${postId}):`,
+      err,
+    );
   }
 
   return null;
@@ -102,9 +110,7 @@ async function fetchPostVector(postId: number): Promise<number[] | null> {
  * Redis miss 才 fallback 讀 MySQL user_profiles.interest_vector。
  * 與 fetchPostVector 保持一致的 Redis-first 模式，確保讀到最新向量。
  */
-async function fetchUserVector(
-  userId: number,
-): Promise<number[] | null> {
+async function fetchUserVector(userId: number): Promise<number[] | null> {
   const redis = getVectorRedisClient();
 
   // 1. 先讀 Redis（worker 每次更新後都會 HSET 到這裡）
@@ -126,7 +132,10 @@ async function fetchUserVector(
       return vec;
     }
   } catch (err) {
-    console.warn(`⚠️ Failed to fetch user vector from Redis (user #${userId}):`, err);
+    console.warn(
+      `⚠️ Failed to fetch user vector from Redis (user #${userId}):`,
+      err,
+    );
   }
 
   // 2. Fallback：讀 MySQL user_profiles.interest_vector
@@ -141,7 +150,10 @@ async function fetchUserVector(
     // MySQL JSON 欄位取出後已是 JS 物件，但型別不確定，統一定用 JSON.parse 保險
     return typeof raw === "string" ? JSON.parse(raw) : (raw as number[]);
   } catch (err) {
-    console.warn(`⚠️ Failed to fetch user vector from MySQL (user #${userId}):`, err);
+    console.warn(
+      `⚠️ Failed to fetch user vector from MySQL (user #${userId}):`,
+      err,
+    );
   }
 
   return null;
@@ -213,9 +225,7 @@ export async function processUserVector(
   const blended = userVec.map((v, i) => (1 - alpha) * v + alpha * postVec[i]);
   const newUserVec = normalizeVector(blended);
 
-  await job.log(
-    `${logPrefix} – EMA α=${alpha}, dim=${dim}, norm updated`,
-  );
+  await job.log(`${logPrefix} – EMA α=${alpha}, dim=${dim}, norm updated`);
 
   // 4. 寫入 Redis 向量實例 key: user:{userId}:vector
   const redis = getVectorRedisClient();

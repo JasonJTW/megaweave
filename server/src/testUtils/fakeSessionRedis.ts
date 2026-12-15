@@ -52,7 +52,9 @@ export class FakeSessionRedis {
 
   /** Test helper: keys matching a prefix, for assertions only. */
   keys(prefix: string) {
-    return [...this.store.keys()].filter((k) => k.startsWith(prefix) && this.has(k));
+    return [...this.store.keys()].filter(
+      (k) => k.startsWith(prefix) && this.has(k),
+    );
   }
 
   async get(key: string): Promise<string | null> {
@@ -80,7 +82,9 @@ export class FakeSessionRedis {
     const current = this.entry(key);
     if (!current || current.value !== expected) return 0;
     const expiresAt =
-      ttlSeconds === "" ? current.expiresAt : this.setFromSeconds(Number(ttlSeconds));
+      ttlSeconds === ""
+        ? current.expiresAt
+        : this.setFromSeconds(Number(ttlSeconds));
     this.store.set(key, { value: next, expiresAt });
     return 1;
   }

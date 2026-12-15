@@ -22,7 +22,12 @@ export class LalamoveDispatchError extends Error {
 export function classifyLalamoveHttpStatus(
   httpStatus: number | undefined,
 ): LalamoveDispatchOutcome {
-  if (httpStatus && httpStatus >= 400 && httpStatus < 500 && httpStatus !== 408) {
+  if (
+    httpStatus &&
+    httpStatus >= 400 &&
+    httpStatus < 500 &&
+    httpStatus !== 408
+  ) {
     return "REJECTED";
   }
   return "UNKNOWN";

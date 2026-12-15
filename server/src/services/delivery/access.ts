@@ -22,7 +22,8 @@ export function canViewDeliveryOrder(
   if (user.role === "admin") return true;
   const is = (id: number | null) => id != null && Number(id) === user.userId;
   if (is(row.orderer_id)) return true;
-  if (row.weave_giver_id != null) return is(row.weave_giver_id) || is(row.weave_receiver_id);
+  if (row.weave_giver_id != null)
+    return is(row.weave_giver_id) || is(row.weave_receiver_id);
   return is(row.post_author_id);
 }
 

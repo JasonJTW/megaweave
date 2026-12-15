@@ -69,8 +69,16 @@ describe("vectorScopeOf", () => {
   it.each([
     ["a personal post", { orgId: null, audienceTier: "public" }, "public"],
     ["a Public-tier org post", { orgId: 12, audienceTier: "public" }, "public"],
-    ["a Members-tier org post", { orgId: 12, audienceTier: "members" }, "org:12:members"],
-    ["an Internal-tier org post", { orgId: 12, audienceTier: "internal" }, "org:12:internal"],
+    [
+      "a Members-tier org post",
+      { orgId: 12, audienceTier: "members" },
+      "org:12:members",
+    ],
+    [
+      "an Internal-tier org post",
+      { orgId: 12, audienceTier: "internal" },
+      "org:12:internal",
+    ],
   ] as const)("gives %s the scope %s", (_label, post, scope) => {
     expect(vectorScopeOf(post)).toBe(scope);
   });
@@ -87,7 +95,12 @@ describe("publicKnnQuery", () => {
 describe("syncPostVectorScope", () => {
   it("rewrites the scope of an indexed post from MySQL, keeping its vector", async () => {
     const redis = fakeRedis({
-      "post:5": { v: VECTOR, post_id: 5, status: "share", scope: "org:7:internal" },
+      "post:5": {
+        v: VECTOR,
+        post_id: 5,
+        status: "share",
+        scope: "org:7:internal",
+      },
     });
     const db = fakeDb([{ id: 5, org_id: 7, audience_tier: "public" }]);
 
@@ -111,9 +124,16 @@ describe("syncPostVectorScope", () => {
   });
 
   it("leaves a deleted post's leftover hash out of the public scope", async () => {
-    const redis = fakeRedis({ "post:5": { v: VECTOR, post_id: 5, scope: "public" } });
+    const redis = fakeRedis({
+      "post:5": { v: VECTOR, post_id: 5, scope: "public" },
+    });
     const db = fakeDb([
-      { id: 5, org_id: null, audience_tier: "public", deleted_at: "2026-11-01" },
+      {
+        id: 5,
+        org_id: null,
+        audience_tier: "public",
+        deleted_at: "2026-11-01",
+      },
     ]);
 
     await syncPostVectorScope(db, redis, 5);

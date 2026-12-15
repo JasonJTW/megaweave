@@ -183,10 +183,15 @@ export const orgService = {
           input.autoReleaseDays,
         ],
       );
-      await addMembershipByEmail(connection, result.insertId, input.orgAdminEmail, {
-        orgRole: "admin",
-        accessLevel: "internal",
-      });
+      await addMembershipByEmail(
+        connection,
+        result.insertId,
+        input.orgAdminEmail,
+        {
+          orgRole: "admin",
+          accessLevel: "internal",
+        },
+      );
     });
     const org = await getOrganizationWith(dbPool, publicId);
     if (!org) throw new Error(`Organization ${publicId} vanished after create`);

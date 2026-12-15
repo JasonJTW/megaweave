@@ -21,7 +21,10 @@ function getGoogleMapsApiKey(): string | undefined {
     return process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
   }
 
-  const clientEnvPath = path.resolve(__dirname, "../../../client/.env.development");
+  const clientEnvPath = path.resolve(
+    __dirname,
+    "../../../client/.env.development",
+  );
   if (fs.existsSync(clientEnvPath)) {
     const lines = fs.readFileSync(clientEnvPath, "utf-8").split("\n");
     for (const line of lines) {
@@ -44,7 +47,10 @@ interface LocationRow extends RowDataPacket {
   url: string | null;
 }
 
-async function fetchGooglePlaceUrl(placeId: string, apiKey: string): Promise<string | null> {
+async function fetchGooglePlaceUrl(
+  placeId: string,
+  apiKey: string,
+): Promise<string | null> {
   try {
     const url = `https://maps.googleapis.com/maps/api/place/details/json?place_id=${encodeURIComponent(
       placeId,
@@ -60,7 +66,10 @@ async function fetchGooglePlaceUrl(placeId: string, apiKey: string): Promise<str
     }
     return null;
   } catch (err) {
-    console.error(`[Error] Failed to fetch Place Details for place_id ${placeId}:`, err);
+    console.error(
+      `[Error] Failed to fetch Place Details for place_id ${placeId}:`,
+      err,
+    );
     return null;
   }
 }
@@ -85,7 +94,9 @@ function generateFallbackUrl(row: LocationRow): string {
 async function main() {
   const apiKey = getGoogleMapsApiKey();
   if (!apiKey) {
-    console.warn("⚠️ Warning: No Google Maps API key found, fallback URLs will be generated.");
+    console.warn(
+      "⚠️ Warning: No Google Maps API key found, fallback URLs will be generated.",
+    );
   }
 
   console.log("🔍 Checking locations with missing URL...");
@@ -123,7 +134,9 @@ async function main() {
           [resolvedUrl, row.id],
         );
         updatedCount++;
-        console.log(`[${updatedCount}/${rows.length}] Updated ID ${row.id}: ${resolvedUrl}`);
+        console.log(
+          `[${updatedCount}/${rows.length}] Updated ID ${row.id}: ${resolvedUrl}`,
+        );
       } catch (err) {
         failedCount++;
         console.error(`❌ Failed to update location ID ${row.id}:`, err);
@@ -145,7 +158,9 @@ async function main() {
   const [verifyRows] = await dbPool.execute<RowDataPacket[]>(
     "SELECT count(*) AS count FROM locations WHERE url IS NULL OR url = ''",
   );
-  console.log(`Remaining locations without URL: ${(verifyRows[0] as { count: number }).count}`);
+  console.log(
+    `Remaining locations without URL: ${(verifyRows[0] as { count: number }).count}`,
+  );
 
   await closeDatabase();
   process.exit(0);

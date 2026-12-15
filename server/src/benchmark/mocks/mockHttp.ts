@@ -15,11 +15,16 @@ export interface MockServer {
   close(): Promise<void>;
 }
 
-export function createLatency(range: LatencyRange, seed: number): () => Promise<void> {
+export function createLatency(
+  range: LatencyRange,
+  seed: number,
+): () => Promise<void> {
   const random = createRandom(seed);
   return () => {
     const ms = range.min + random.next() * (range.max - range.min);
-    return ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
+    return ms > 0
+      ? new Promise((resolve) => setTimeout(resolve, ms))
+      : Promise.resolve();
   };
 }
 
@@ -38,7 +43,8 @@ export async function listenLoopback(
 ): Promise<MockServer> {
   const server: Server = createServer((req, res) => {
     handler(req, res).catch((error: unknown) => {
-      if (!res.headersSent) res.writeHead(500, { "content-type": "text/plain" });
+      if (!res.headersSent)
+        res.writeHead(500, { "content-type": "text/plain" });
       res.end(error instanceof Error ? error.message : String(error));
     });
   });

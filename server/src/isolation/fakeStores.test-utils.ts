@@ -22,14 +22,21 @@ const MARKER_READS = new Set([
 
 export function createFakeStores(options: FakeStoreOptions = {}) {
   const calls: string[] = [];
-  const mysqlMarker = options.mysqlMarker ?? { rows: [{ marker: "megaweave-isolated" }] };
+  const mysqlMarker = options.mysqlMarker ?? {
+    rows: [{ marker: "megaweave-isolated" }],
+  };
 
   const mysql = {
     query: jest.fn(async (sql: string, params?: unknown[]) => {
       calls.push(`mysql:${sql}`);
-      if (sql === "SELECT marker FROM ??" && params?.[0] === "isolated_environment") {
+      if (
+        sql === "SELECT marker FROM ??" &&
+        params?.[0] === "isolated_environment"
+      ) {
         if (mysqlMarker.errorCode) {
-          throw Object.assign(new Error(mysqlMarker.errorCode), { code: mysqlMarker.errorCode });
+          throw Object.assign(new Error(mysqlMarker.errorCode), {
+            code: mysqlMarker.errorCode,
+          });
         }
         return [mysqlMarker.rows ?? [], []];
       }

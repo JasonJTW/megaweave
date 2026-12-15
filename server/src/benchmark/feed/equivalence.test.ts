@@ -10,13 +10,21 @@ type FeedBody = {
 
 const body = (ids: number[], overrides: Partial<FeedBody> = {}): FeedBody => ({
   posts: ids.map((id) => ({ id, title: `Post ${id}`, is_liked: false })),
-  pagination: { currentPage: 1, totalPages: 1, totalPosts: ids.length, postsPerPage: 12 },
+  pagination: {
+    currentPage: 1,
+    totalPages: 1,
+    totalPosts: ids.length,
+    postsPerPage: 12,
+  },
   isPersonalized: true,
   ...overrides,
 });
 
 async function startTarget(
-  respond: (strategy: string, req: IncomingMessage) => { status?: number; body: unknown; echo?: string },
+  respond: (
+    strategy: string,
+    req: IncomingMessage,
+  ) => { status?: number; body: unknown; echo?: string },
 ): Promise<{ server: Server; url: string }> {
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
     const strategy = String(req.headers["x-benchmark-feed-strategy"]);
@@ -35,7 +43,11 @@ async function startTarget(
 const requests: EquivalenceRequest[] = [
   {
     name: "returning user home page 1",
-    request: { requestClass: "home-personalized", query: { page: "1", limit: "12" }, sessionId: "s1" },
+    request: {
+      requestClass: "home-personalized",
+      query: { page: "1", limit: "12" },
+      sessionId: "s1",
+    },
     expectPersonalized: true,
   },
 ];
@@ -49,7 +61,11 @@ describe("feed strategy equivalence", () => {
   });
 
   const verify = (targetUrl: string, fixed = requests) =>
-    verifyStrategyEquivalence({ targetUrl, requests: fixed, sessionCookieName: "session-id" });
+    verifyStrategyEquivalence({
+      targetUrl,
+      requests: fixed,
+      sessionCookieName: "session-id",
+    });
 
   it("accepts identical business results from both strategies", async () => {
     target = await startTarget(() => ({ body: body([3, 1, 2]) }));
@@ -87,12 +103,27 @@ describe("feed strategy equivalence", () => {
     ],
     [
       "a different hydrated field",
-      () => body([3, 1, 2], { posts: [{ id: 3, title: "Changed", is_liked: false }, { id: 1 }, { id: 2 }] }),
+      () =>
+        body([3, 1, 2], {
+          posts: [
+            { id: 3, title: "Changed", is_liked: false },
+            { id: 1 },
+            { id: 2 },
+          ],
+        }),
       'post 3 field title differs: baseline "Post 3", current "Changed"',
     ],
     [
       "different pagination",
-      () => body([3, 1, 2], { pagination: { currentPage: 1, totalPages: 2, totalPosts: 20, postsPerPage: 12 } }),
+      () =>
+        body([3, 1, 2], {
+          pagination: {
+            currentPage: 1,
+            totalPages: 2,
+            totalPosts: 20,
+            postsPerPage: 12,
+          },
+        }),
       "pagination differs",
     ],
   ])("rejects %s", async (_label, currentBody, detail) => {
@@ -109,25 +140,42 @@ describe("feed strategy equivalence", () => {
   it("reports the first differing field of an otherwise identical post", async () => {
     target = await startTarget((strategy) => ({
       body: body([3], {
-        posts: [{ id: 3, title: "Post 3", is_liked: strategy === "late-materialization" }],
+        posts: [
+          {
+            id: 3,
+            title: "Post 3",
+            is_liked: strategy === "late-materialization",
+          },
+        ],
       }),
     }));
 
     const [check] = await verify(target.url);
 
-    expect(check).toMatchObject({ ok: false, detail: "post 3 field is_liked differs: baseline false, current true" });
+    expect(check).toMatchObject({
+      ok: false,
+      detail: "post 3 field is_liked differs: baseline false, current true",
+    });
   });
 
   it("rejects a target that does not apply the requested strategy", async () => {
-    target = await startTarget(() => ({ body: body([1]), echo: "late-materialization" }));
+    target = await startTarget(() => ({
+      body: body([1]),
+      echo: "late-materialization",
+    }));
 
     const [check] = await verify(target.url);
 
-    expect(check).toMatchObject({ ok: false, detail: expect.stringContaining("did not apply full-hydration") });
+    expect(check).toMatchObject({
+      ok: false,
+      detail: expect.stringContaining("did not apply full-hydration"),
+    });
   });
 
   it("rejects empty or unpersonalized results that cannot demonstrate equivalence", async () => {
-    target = await startTarget(() => ({ body: body([], { isPersonalized: false }) }));
+    target = await startTarget(() => ({
+      body: body([], { isPersonalized: false }),
+    }));
 
     const [check] = await verify(target.url);
 
@@ -136,10 +184,16 @@ describe("feed strategy equivalence", () => {
   });
 
   it("rejects non-2xx responses", async () => {
-    target = await startTarget(() => ({ status: 500, body: { errorMessage: "Internal server error" } }));
+    target = await startTarget(() => ({
+      status: 500,
+      body: { errorMessage: "Internal server error" },
+    }));
 
     const [check] = await verify(target.url);
 
-    expect(check).toMatchObject({ ok: false, detail: expect.stringContaining("HTTP 500") });
+    expect(check).toMatchObject({
+      ok: false,
+      detail: expect.stringContaining("HTTP 500"),
+    });
   });
 });

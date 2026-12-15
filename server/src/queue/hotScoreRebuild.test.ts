@@ -2,7 +2,9 @@ import { requestHotScoreRebuild, hotScoreQueue } from "./queues";
 import { getCacheRedisClient } from "../utils/redis";
 
 jest.mock("bullmq", () => ({
-  Queue: jest.fn().mockImplementation(() => ({ add: jest.fn().mockResolvedValue({}) })),
+  Queue: jest
+    .fn()
+    .mockImplementation(() => ({ add: jest.fn().mockResolvedValue({}) })),
 }));
 jest.mock("../utils/redis");
 

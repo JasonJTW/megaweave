@@ -7,7 +7,11 @@ type Result = [unknown, unknown];
 export type FakeOrgReportDb = FakeOrgTierDb;
 
 function normalize(sql: string) {
-  return sql.replace(/\s+/g, " ").replace(/\( /g, "(").replace(/ \)/g, ")").trim();
+  return sql
+    .replace(/\s+/g, " ")
+    .replace(/\( /g, "(")
+    .replace(/ \)/g, ")")
+    .trim();
 }
 
 const REPORT_POSTS =
@@ -28,9 +32,14 @@ export function createFakeOrgReportDb(
 
     if (sql === REPORT_POSTS) {
       const completed = (postId: number) =>
-        base.weaves.some((w) => w.post_id === postId && w.status === "completed");
+        base.weaves.some(
+          (w) => w.post_id === postId && w.status === "completed",
+        );
       const rows = base.posts
-        .filter((p) => p.org_id === orgId && (p.deleted_at === null || completed(p.id)))
+        .filter(
+          (p) =>
+            p.org_id === orgId && (p.deleted_at === null || completed(p.id)),
+        )
         .map((p) => {
           const d = base.details.find((x) => x.post_id === p.id);
           return {
@@ -43,7 +52,9 @@ export function createFakeOrgReportDb(
             estimated_value_twd: d?.estimated_value_twd ?? null,
             on_shelf: p.deleted_at === null && p.status === "active" ? 1 : 0,
             stock_quantity: base.items.some((i) => i.post_id === p.id)
-              ? base.items.filter((i) => i.post_id === p.id).reduce((sum, i) => sum + i.quantity, 0)
+              ? base.items
+                  .filter((i) => i.post_id === p.id)
+                  .reduce((sum, i) => sum + i.quantity, 0)
               : null,
           };
         });
@@ -52,7 +63,11 @@ export function createFakeOrgReportDb(
 
     if (sql === REPORT_WEAVES) {
       const rows = base.weaves
-        .filter((w) => w.status === "completed" && base.posts.some((p) => p.id === w.post_id && p.org_id === orgId))
+        .filter(
+          (w) =>
+            w.status === "completed" &&
+            base.posts.some((p) => p.id === w.post_id && p.org_id === orgId),
+        )
         .map((w) => ({
           id: w.id,
           post_id: w.post_id,
@@ -68,8 +83,15 @@ export function createFakeOrgReportDb(
     if (sql === REPORT_TIER_EVENTS) {
       const rows = base.tierEvents
         .filter((e) => e.org_id === orgId)
-        .sort((a, b) => a.created_at.getTime() - b.created_at.getTime() || a.id - b.id)
-        .map((e) => ({ post_id: e.post_id, to_tier: e.to_tier, created_at: e.created_at }));
+        .sort(
+          (a, b) =>
+            a.created_at.getTime() - b.created_at.getTime() || a.id - b.id,
+        )
+        .map((e) => ({
+          post_id: e.post_id,
+          to_tier: e.to_tier,
+          created_at: e.created_at,
+        }));
       return [rows, []];
     }
 
@@ -79,8 +101,10 @@ export function createFakeOrgReportDb(
   const baseConnection = base.connection;
   base.connection = {
     ...baseConnection,
-    query: async (sql, params) => run(sql, params) ?? baseConnection.query(sql, params),
-    execute: async (sql, params) => run(sql, params) ?? baseConnection.execute(sql, params),
+    query: async (sql, params) =>
+      run(sql, params) ?? baseConnection.query(sql, params),
+    execute: async (sql, params) =>
+      run(sql, params) ?? baseConnection.execute(sql, params),
   };
   return base;
 }

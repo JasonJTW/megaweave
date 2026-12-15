@@ -5,7 +5,8 @@ import { DurableStateStores, observeDurableState } from "./durableState";
 function fakeVectorRedis(commandsQueueMaxLength: number) {
   let inFlight = 0;
   const command = async <T>(value: T): Promise<T> => {
-    if (inFlight >= commandsQueueMaxLength) throw new Error("The queue is full");
+    if (inFlight >= commandsQueueMaxLength)
+      throw new Error("The queue is full");
     inFlight++;
     await new Promise((resolve) => setImmediate(resolve));
     inFlight--;
@@ -28,7 +29,10 @@ describe("durable state observation", () => {
     }));
     const expected: ConsistencyInput = {
       posts,
-      userVectors: posts.map((post) => ({ userId: post.postId, job: "completed" as const })),
+      userVectors: posts.map((post) => ({
+        userId: post.postId,
+        job: "completed" as const,
+      })),
       userVectorsUpdatedSinceMs: 0,
     };
     const stores = {
@@ -37,9 +41,17 @@ describe("durable state observation", () => {
     } as unknown as DurableStateStores;
     const s3 = { uploads: () => new Map(), hasObject: () => false };
 
-    const observed = await observeDurableState(stores, s3, { bucket: "b", stagingBucket: "s" }, expected);
+    const observed = await observeDurableState(
+      stores,
+      s3,
+      { bucket: "b", stagingBucket: "s" },
+      expected,
+    );
 
-    expect(observed.embeddings.get(510)).toEqual({ mysqlDimensions: null, redisVectorBytes: 6144 });
+    expect(observed.embeddings.get(510)).toEqual({
+      mysqlDimensions: null,
+      redisVectorBytes: 6144,
+    });
     expect(observed.userVectorUpdatedAtMs.get(510)).toBe(5000);
   });
 });

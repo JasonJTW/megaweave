@@ -5,7 +5,10 @@
 import { createFeedProfile } from "./feed/feedProfile";
 import { createFixtureProfile } from "./fixture/fixtureProfile";
 import { RAW_IMAGE_MIX, TYPICAL_IMAGE_MIX } from "./queue/imageMix";
-import { createQueueBurstProfile, QueueBurstPlan } from "./queue/queueBurstProfile";
+import {
+  createQueueBurstProfile,
+  QueueBurstPlan,
+} from "./queue/queueBurstProfile";
 
 export const DEPENDENCY_MODES = ["mock", "benchmark", "real-probe"] as const;
 export type DependencyMode = (typeof DEPENDENCY_MODES)[number];
@@ -56,7 +59,11 @@ export interface BenchmarkProfile {
 /** Queue burst 期間持續的低量使用者流量：5 位瀏覽 feed 的使用者與 2 位發文者 */
 const QUEUE_BURST_TRAFFIC: Pick<
   QueueBurstPlan,
-  "feedVirtualUsers" | "postVirtualUsers" | "feedThinkTimeMs" | "postThinkTimeMs" | "depthSampleIntervalMs"
+  | "feedVirtualUsers"
+  | "postVirtualUsers"
+  | "feedThinkTimeMs"
+  | "postThinkTimeMs"
+  | "depthSampleIntervalMs"
 > = {
   feedVirtualUsers: 5,
   postVirtualUsers: 2,
@@ -87,62 +94,63 @@ const environmentCheck: BenchmarkProfile = {
   }),
 };
 
-export const benchmarkProfiles: Record<string, BenchmarkProfile> = Object.fromEntries(
-  [
-    environmentCheck,
-    createFixtureProfile({ name: "fixture-1k", posts: 1_000 }),
-    createFixtureProfile({ name: "fixture-10k", posts: 10_000 }),
-    createFeedProfile({
-      name: "feed-10k",
-      posts: 10_000,
-      plan: {
-        cacheStates: ["cold", "warm"],
-        virtualUsers: [5, 10, 20],
-        repetitions: 3,
-        warmUpMs: 60_000,
-        measureMs: 240_000,
-        thinkTimeMs: { min: 3_000, max: 8_000 },
-      },
-    }),
-    // 開發機上驗證 feed profile 流程用；數據不可作為效能結論
-    createFeedProfile({
-      name: "feed-1k-smoke",
-      posts: 1_000,
-      plan: {
-        cacheStates: ["cold", "warm"],
-        virtualUsers: [5],
-        repetitions: 1,
-        warmUpMs: 10_000,
-        measureMs: 30_000,
-        thinkTimeMs: { min: 3_000, max: 8_000 },
-      },
-    }),
-    createQueueBurstProfile({
-      name: "queue-burst-500",
-      posts: 10_000,
-      plan: QUEUE_BURST_500_PLAN,
-      imageMix: TYPICAL_IMAGE_MIX,
-    }),
-    // 相同 workload 但所有上傳都是未壓縮原圖：image worker 的壓力測試
-    createQueueBurstProfile({
-      name: "queue-burst-500-raw",
-      posts: 10_000,
-      plan: QUEUE_BURST_500_PLAN,
-      imageMix: RAW_IMAGE_MIX,
-    }),
-    // 開發機上驗證 queue burst 流程用；數據不可作為容量結論
-    createQueueBurstProfile({
-      name: "queue-burst-1k-smoke",
-      posts: 1_000,
-      plan: {
-        units: 50,
-        injectionMs: 5_000,
-        baselineMs: 20_000,
-        recoveryMs: 20_000,
-        drainTimeoutMs: 5 * 60_000,
-        ...QUEUE_BURST_TRAFFIC,
-      },
-      imageMix: TYPICAL_IMAGE_MIX,
-    }),
-  ].map((profile) => [profile.name, profile]),
-);
+export const benchmarkProfiles: Record<string, BenchmarkProfile> =
+  Object.fromEntries(
+    [
+      environmentCheck,
+      createFixtureProfile({ name: "fixture-1k", posts: 1_000 }),
+      createFixtureProfile({ name: "fixture-10k", posts: 10_000 }),
+      createFeedProfile({
+        name: "feed-10k",
+        posts: 10_000,
+        plan: {
+          cacheStates: ["cold", "warm"],
+          virtualUsers: [5, 10, 20],
+          repetitions: 3,
+          warmUpMs: 60_000,
+          measureMs: 240_000,
+          thinkTimeMs: { min: 3_000, max: 8_000 },
+        },
+      }),
+      // 開發機上驗證 feed profile 流程用；數據不可作為效能結論
+      createFeedProfile({
+        name: "feed-1k-smoke",
+        posts: 1_000,
+        plan: {
+          cacheStates: ["cold", "warm"],
+          virtualUsers: [5],
+          repetitions: 1,
+          warmUpMs: 10_000,
+          measureMs: 30_000,
+          thinkTimeMs: { min: 3_000, max: 8_000 },
+        },
+      }),
+      createQueueBurstProfile({
+        name: "queue-burst-500",
+        posts: 10_000,
+        plan: QUEUE_BURST_500_PLAN,
+        imageMix: TYPICAL_IMAGE_MIX,
+      }),
+      // 相同 workload 但所有上傳都是未壓縮原圖：image worker 的壓力測試
+      createQueueBurstProfile({
+        name: "queue-burst-500-raw",
+        posts: 10_000,
+        plan: QUEUE_BURST_500_PLAN,
+        imageMix: RAW_IMAGE_MIX,
+      }),
+      // 開發機上驗證 queue burst 流程用；數據不可作為容量結論
+      createQueueBurstProfile({
+        name: "queue-burst-1k-smoke",
+        posts: 1_000,
+        plan: {
+          units: 50,
+          injectionMs: 5_000,
+          baselineMs: 20_000,
+          recoveryMs: 20_000,
+          drainTimeoutMs: 5 * 60_000,
+          ...QUEUE_BURST_TRAFFIC,
+        },
+        imageMix: TYPICAL_IMAGE_MIX,
+      }),
+    ].map((profile) => [profile.name, profile]),
+  );

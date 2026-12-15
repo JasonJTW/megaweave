@@ -1,5 +1,9 @@
 import { createRandom } from "../fixture/random";
-import { BurstCandidates, generateBurstPlan, generatePostDraft } from "./burstPlan";
+import {
+  BurstCandidates,
+  generateBurstPlan,
+  generatePostDraft,
+} from "./burstPlan";
 
 const candidates: BurstCandidates = {
   userIds: Array.from({ length: 50 }, (_, i) => i + 1),
@@ -30,13 +34,18 @@ describe("queue burst plan", () => {
       expect(candidates.userIds).toContain(unit.post.userId);
       expect(candidates.userIds).toContain(unit.interaction.userId);
       expect(candidates.interactionPostIds).toContain(unit.interaction.postId);
-      expect(["view", "like", "comment", "weave"]).toContain(unit.interaction.action);
+      expect(["view", "like", "comment", "weave"]).toContain(
+        unit.interaction.action,
+      );
     }
   });
 
   it("never repeats a (user, post, action) interaction, which the producer would deduplicate", () => {
     const plan = generateBurstPlan({ seed: 7, units: 500, candidates });
-    const keys = plan.map((unit) => `${unit.interaction.userId}:${unit.interaction.postId}:${unit.interaction.action}`);
+    const keys = plan.map(
+      (unit) =>
+        `${unit.interaction.userId}:${unit.interaction.postId}:${unit.interaction.action}`,
+    );
 
     expect(new Set(keys).size).toBe(keys.length);
   });
@@ -64,8 +73,14 @@ describe("post draft", () => {
       expect(draft.conditionLevel).toBeGreaterThanOrEqual(1);
       expect(draft.conditionLevel).toBeLessThanOrEqual(5);
       expect(draft.items.length).toBeGreaterThanOrEqual(1);
-      expect(new Set(draft.items.map((item) => item.title)).size).toBe(draft.items.length);
-      expect(draft.items.every((item) => item.title.length <= 20 && item.quantity >= 1)).toBe(true);
+      expect(new Set(draft.items.map((item) => item.title)).size).toBe(
+        draft.items.length,
+      );
+      expect(
+        draft.items.every(
+          (item) => item.title.length <= 20 && item.quantity >= 1,
+        ),
+      ).toBe(true);
       expect((draft.tags ?? "").length).toBeLessThanOrEqual(500);
     }
   });

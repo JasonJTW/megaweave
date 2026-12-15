@@ -64,7 +64,9 @@ describe("Phase 0: interrupted dispatch saga (backstop) + refund sweep", () => {
       .mockResolvedValueOnce([[]]) // refund sweep
       .mockResolvedValueOnce([[]]) // Phase 1
       .mockResolvedValueOnce([[]]); // Phase 2
-    checkPlacingOrder.mockResolvedValueOnce("DISPATCHED").mockResolvedValueOnce("FAILED");
+    checkPlacingOrder
+      .mockResolvedValueOnce("DISPATCHED")
+      .mockResolvedValueOnce("FAILED");
 
     const result = await processDeliveryReconciliation(undefined, service);
 
@@ -83,7 +85,9 @@ describe("Phase 0: interrupted dispatch saga (backstop) + refund sweep", () => {
       .mockResolvedValueOnce([[]])
       .mockResolvedValueOnce([[]])
       .mockResolvedValueOnce([[]]);
-    checkPlacingOrder.mockRejectedValueOnce(new Error("Lalamove down")).mockResolvedValueOnce("NOOP");
+    checkPlacingOrder
+      .mockRejectedValueOnce(new Error("Lalamove down"))
+      .mockResolvedValueOnce("NOOP");
 
     const result = await processDeliveryReconciliation(undefined, service);
 
@@ -101,12 +105,17 @@ describe("Phase 0: interrupted dispatch saga (backstop) + refund sweep", () => {
     await processDeliveryReconciliation(undefined, service);
 
     //* 哪些單該補退由 listOrdersOwedRefund 決定（delivery.db.test.ts）
-    expect(enqueueDeliveryRefund).toHaveBeenCalledWith({ deliveryOrderId: 8, reason: "REFUND_SWEEP" });
+    expect(enqueueDeliveryRefund).toHaveBeenCalledWith({
+      deliveryOrderId: 8,
+      reason: "REFUND_SWEEP",
+    });
   });
 });
 
 describe("Phase 1: expire PAYMENT_PENDING", () => {
-  beforeEach(() => query.mockResolvedValueOnce([[]]).mockResolvedValueOnce([[]])); // Phase 0
+  beforeEach(() =>
+    query.mockResolvedValueOnce([[]]).mockResolvedValueOnce([[]]),
+  ); // Phase 0
 
   it("expires by payment window (created_at), not by quotation expires_at", async () => {
     query.mockResolvedValueOnce([[]]).mockResolvedValueOnce([[]]);
@@ -121,9 +130,16 @@ describe("Phase 1: expire PAYMENT_PENDING", () => {
 
   it("expires only from PAYMENT_PENDING and counts only what the module applied", async () => {
     query
-      .mockResolvedValueOnce([[{ delivery_order_id: 9, payment_id: 3 }, { delivery_order_id: 10, payment_id: 4 }]])
+      .mockResolvedValueOnce([
+        [
+          { delivery_order_id: 9, payment_id: 3 },
+          { delivery_order_id: 10, payment_id: 4 },
+        ],
+      ])
       .mockResolvedValueOnce([[]]); // Phase 2 scan
-    transition.mockResolvedValueOnce({ applied: false }).mockResolvedValueOnce({ applied: true });
+    transition
+      .mockResolvedValueOnce({ applied: false })
+      .mockResolvedValueOnce({ applied: true });
 
     const result = await processDeliveryReconciliation();
 
@@ -138,11 +154,17 @@ describe("Phase 1: expire PAYMENT_PENDING", () => {
 });
 
 describe("Phase 2: reconcile in-progress orders", () => {
-  beforeEach(() => query.mockResolvedValueOnce([[]]).mockResolvedValueOnce([[]])); // Phase 0
+  beforeEach(() =>
+    query.mockResolvedValueOnce([[]]).mockResolvedValueOnce([[]]),
+  ); // Phase 0
 
   it("applies a valid transition with CAS on the scanned status", async () => {
-    query.mockResolvedValueOnce([[]]).mockResolvedValueOnce([[staleRow("ON_GOING")]]);
-    (getLalamoveOrderDetail as jest.Mock).mockResolvedValue({ status: "PICKED_UP" });
+    query
+      .mockResolvedValueOnce([[]])
+      .mockResolvedValueOnce([[staleRow("ON_GOING")]]);
+    (getLalamoveOrderDetail as jest.Mock).mockResolvedValue({
+      status: "PICKED_UP",
+    });
     transition.mockResolvedValueOnce({ applied: true });
 
     const result = await processDeliveryReconciliation();
@@ -151,14 +173,21 @@ describe("Phase 2: reconcile in-progress orders", () => {
       dbPool,
       { id: 1 },
       "PICKED_UP",
-      expect.objectContaining({ expectedFrom: "ON_GOING", failureReason: null }),
+      expect.objectContaining({
+        expectedFrom: "ON_GOING",
+        failureReason: null,
+      }),
     );
     expect(result.reconciledCount).toBe(1);
   });
 
   it("does not regress status on an invalid transition", async () => {
-    query.mockResolvedValueOnce([[]]).mockResolvedValueOnce([[staleRow("PICKED_UP")]]);
-    (getLalamoveOrderDetail as jest.Mock).mockResolvedValue({ status: "ON_GOING" });
+    query
+      .mockResolvedValueOnce([[]])
+      .mockResolvedValueOnce([[staleRow("PICKED_UP")]]);
+    (getLalamoveOrderDetail as jest.Mock).mockResolvedValue({
+      status: "ON_GOING",
+    });
 
     const result = await processDeliveryReconciliation();
 
@@ -167,8 +196,12 @@ describe("Phase 2: reconcile in-progress orders", () => {
   });
 
   it("counts nothing when a webhook changed the row concurrently", async () => {
-    query.mockResolvedValueOnce([[]]).mockResolvedValueOnce([[staleRow("ON_GOING")]]);
-    (getLalamoveOrderDetail as jest.Mock).mockResolvedValue({ status: "PICKED_UP" });
+    query
+      .mockResolvedValueOnce([[]])
+      .mockResolvedValueOnce([[staleRow("ON_GOING")]]);
+    (getLalamoveOrderDetail as jest.Mock).mockResolvedValue({
+      status: "PICKED_UP",
+    });
     transition.mockResolvedValueOnce({ applied: false });
 
     const result = await processDeliveryReconciliation();
@@ -177,19 +210,32 @@ describe("Phase 2: reconcile in-progress orders", () => {
   });
 
   it("PICKED_UP -> ASSIGNING_DRIVER (driver rejected) is applied", async () => {
-    query.mockResolvedValueOnce([[]]).mockResolvedValueOnce([[staleRow("PICKED_UP")]]);
-    (getLalamoveOrderDetail as jest.Mock).mockResolvedValue({ status: "ASSIGNING_DRIVER" });
+    query
+      .mockResolvedValueOnce([[]])
+      .mockResolvedValueOnce([[staleRow("PICKED_UP")]]);
+    (getLalamoveOrderDetail as jest.Mock).mockResolvedValue({
+      status: "ASSIGNING_DRIVER",
+    });
     transition.mockResolvedValueOnce({ applied: true });
 
     const result = await processDeliveryReconciliation();
 
-    expect(transition).toHaveBeenCalledWith(dbPool, { id: 1 }, "ASSIGNING_DRIVER", expect.anything());
+    expect(transition).toHaveBeenCalledWith(
+      dbPool,
+      { id: 1 },
+      "ASSIGNING_DRIVER",
+      expect.anything(),
+    );
     expect(result.reconciledCount).toBe(1);
   });
 
   it("remote EXPIRED passes the Lalamove failure reason", async () => {
-    query.mockResolvedValueOnce([[]]).mockResolvedValueOnce([[staleRow("ASSIGNING_DRIVER")]]);
-    (getLalamoveOrderDetail as jest.Mock).mockResolvedValue({ status: "EXPIRED" });
+    query
+      .mockResolvedValueOnce([[]])
+      .mockResolvedValueOnce([[staleRow("ASSIGNING_DRIVER")]]);
+    (getLalamoveOrderDetail as jest.Mock).mockResolvedValue({
+      status: "EXPIRED",
+    });
     transition.mockResolvedValueOnce({ applied: true });
 
     await processDeliveryReconciliation();

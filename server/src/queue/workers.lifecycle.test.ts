@@ -81,35 +81,67 @@ describe("Worker Lifecycle & Graceful Shutdown (Slice 2)", () => {
   });
 
   it.each([
-    "post-image", "email", "post-embedding", "user-vector", "hot-score",
-    "user-vector-flush", "delivery-reconcile", "delivery-refund",
-    "delivery-dispatch-check", "org-auto-release", "org-pending-public",
-  ])("reports exhausted jobs from %s, but keeps intermediate failures local", async (queue) => {
-    jest.spyOn(console, "error").mockImplementation(() => {});
-    await startWorkers();
-    const worker = (getActiveWorkers() as unknown as MockBullMQWorker[]).find((w) => w.name === queue)!;
-    const failed = worker.on.mock.calls.find(([event]) => event === "failed")![1];
-    const error = new Error("job failed");
-    const job = { id: "job-7", name: "work", attemptsMade: 2, opts: { attempts: 3 } };
+    "post-image",
+    "email",
+    "post-embedding",
+    "user-vector",
+    "hot-score",
+    "user-vector-flush",
+    "delivery-reconcile",
+    "delivery-refund",
+    "delivery-dispatch-check",
+    "org-auto-release",
+    "org-pending-public",
+  ])(
+    "reports exhausted jobs from %s, but keeps intermediate failures local",
+    async (queue) => {
+      jest.spyOn(console, "error").mockImplementation(() => {});
+      await startWorkers();
+      const worker = (getActiveWorkers() as unknown as MockBullMQWorker[]).find(
+        (w) => w.name === queue,
+      )!;
+      const failed = worker.on.mock.calls.find(
+        ([event]) => event === "failed",
+      )![1];
+      const error = new Error("job failed");
+      const job = {
+        id: "job-7",
+        name: "work",
+        attemptsMade: 2,
+        opts: { attempts: 3 },
+      };
 
-    failed(job, error);
-    expect(reportFailure).not.toHaveBeenCalled();
+      failed(job, error);
+      expect(reportFailure).not.toHaveBeenCalled();
 
-    failed({ ...job, attemptsMade: 3 }, error);
-    expect(reportFailure).toHaveBeenCalledTimes(1);
-    expect(reportFailure).toHaveBeenLastCalledWith("QUEUE_JOB_FAILED", error, {
-      queue, jobId: "job-7", jobName: "work",
-    });
+      failed({ ...job, attemptsMade: 3 }, error);
+      expect(reportFailure).toHaveBeenCalledTimes(1);
+      expect(reportFailure).toHaveBeenLastCalledWith(
+        "QUEUE_JOB_FAILED",
+        error,
+        {
+          queue,
+          jobId: "job-7",
+          jobName: "work",
+        },
+      );
 
-    jest.mocked(reportFailure).mockClear();
-    failed({ ...job, attemptsMade: 1, opts: {} }, error);
-    expect(reportFailure).toHaveBeenCalledTimes(1);
+      jest.mocked(reportFailure).mockClear();
+      failed({ ...job, attemptsMade: 1, opts: {} }, error);
+      expect(reportFailure).toHaveBeenCalledTimes(1);
 
-    jest.mocked(reportFailure).mockClear();
-    failed(undefined, error);
-    expect(reportFailure).toHaveBeenCalledTimes(1);
-    expect(reportFailure).toHaveBeenLastCalledWith("QUEUE_JOB_FAILED", error, {
-      queue, jobId: undefined, jobName: undefined,
-    });
-  });
+      jest.mocked(reportFailure).mockClear();
+      failed(undefined, error);
+      expect(reportFailure).toHaveBeenCalledTimes(1);
+      expect(reportFailure).toHaveBeenLastCalledWith(
+        "QUEUE_JOB_FAILED",
+        error,
+        {
+          queue,
+          jobId: undefined,
+          jobName: undefined,
+        },
+      );
+    },
+  );
 });

@@ -21,7 +21,9 @@ const ENV_NAME = /^[A-Z][A-Z0-9_]*$/;
 function isTestFile(file: string): boolean {
   return (
     /\.test\.tsx?$/.test(file) ||
-    file.split(path.sep).some((part) => part === "__tests__" || part === "__mocks__") ||
+    file
+      .split(path.sep)
+      .some((part) => part === "__tests__" || part === "__mocks__") ||
     path.basename(file) === "jest.setup.ts"
   );
 }
@@ -56,7 +58,8 @@ function objectKeys(node: ts.Node): string[] {
       ts.isObjectLiteralExpression(current.arguments[0])
     ) {
       return current.arguments[0].properties.flatMap((prop) =>
-        prop.name && (ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name))
+        prop.name &&
+        (ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name))
           ? [prop.name.text]
           : [],
       );
@@ -68,7 +71,12 @@ function objectKeys(node: ts.Node): string[] {
 }
 
 function readsIn(file: string): string[] {
-  const source = ts.createSourceFile(file, fs.readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
+  const source = ts.createSourceFile(
+    file,
+    fs.readFileSync(file, "utf8"),
+    ts.ScriptTarget.Latest,
+    true,
+  );
   const names: string[] = [];
   const schemas = new Map<string, ts.Node>();
   const parsedSchemas: string[] = [];
@@ -82,12 +90,21 @@ function readsIn(file: string): string[] {
       ts.isStringLiteralLike(node.argumentExpression)
     ) {
       names.push(node.argumentExpression.text);
-    } else if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
+    } else if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.initializer
+    ) {
       schemas.set(node.name.text, node.initializer);
     } else if (ts.isCallExpression(node)) {
       const callee = node.expression;
       const firstArg = node.arguments[0];
-      if (ts.isIdentifier(callee) && callee.text === "requireEnv" && firstArg && ts.isStringLiteralLike(firstArg)) {
+      if (
+        ts.isIdentifier(callee) &&
+        callee.text === "requireEnv" &&
+        firstArg &&
+        ts.isStringLiteralLike(firstArg)
+      ) {
         names.push(firstArg.text);
       }
       if (
@@ -126,7 +143,9 @@ describe("server/.env.example", () => {
   const documented = templateKeys(TEMPLATE);
 
   it("lists every variable the server reads", () => {
-    const missing = [...read].filter((name) => !PLATFORM_VARS.has(name) && !documented.includes(name)).sort();
+    const missing = [...read]
+      .filter((name) => !PLATFORM_VARS.has(name) && !documented.includes(name))
+      .sort();
     expect(missing).toEqual([]);
   });
 
@@ -136,7 +155,9 @@ describe("server/.env.example", () => {
   });
 
   it("lists each variable once", () => {
-    const duplicates = documented.filter((name, i) => documented.indexOf(name) !== i);
+    const duplicates = documented.filter(
+      (name, i) => documented.indexOf(name) !== i,
+    );
     expect(duplicates).toEqual([]);
   });
 });

@@ -122,7 +122,9 @@ describe("ECPayAioProvider (Seam 2)", () => {
     const reply = (rtnCode: number, rtnMsg = "") =>
       ({ text: async () => `RtnCode=${rtnCode}&RtnMsg=${rtnMsg}` }) as Response;
     const actions = (spy: jest.SpyInstance) =>
-      spy.mock.calls.map(([, init]) => new URLSearchParams(init.body).get("Action"));
+      spy.mock.calls.map(([, init]) =>
+        new URLSearchParams(init.body).get("Action"),
+      );
 
     let fetchSpy: jest.SpyInstance;
     beforeEach(() => {
@@ -132,13 +134,19 @@ describe("ECPayAioProvider (Seam 2)", () => {
 
     it("full refund of an unclosed (authorized) trade succeeds via N", async () => {
       fetchSpy.mockResolvedValueOnce(reply(1));
-      await expect(provider.refundPayment(input)).resolves.toMatchObject({ isSuccess: true });
+      await expect(provider.refundPayment(input)).resolves.toMatchObject({
+        isSuccess: true,
+      });
       expect(actions(fetchSpy)).toEqual(["N"]);
     });
 
     it("full refund falls back to R when the trade is already closed", async () => {
-      fetchSpy.mockResolvedValueOnce(reply(0, "not allowed")).mockResolvedValueOnce(reply(1));
-      await expect(provider.refundPayment(input)).resolves.toMatchObject({ isSuccess: true });
+      fetchSpy
+        .mockResolvedValueOnce(reply(0, "not allowed"))
+        .mockResolvedValueOnce(reply(1));
+      await expect(provider.refundPayment(input)).resolves.toMatchObject({
+        isSuccess: true,
+      });
       expect(actions(fetchSpy)).toEqual(["N", "R"]);
     });
 
@@ -148,7 +156,9 @@ describe("ECPayAioProvider (Seam 2)", () => {
         .mockResolvedValueOnce(reply(0))
         .mockResolvedValueOnce(reply(1))
         .mockResolvedValueOnce(reply(1));
-      await expect(provider.refundPayment(input)).resolves.toMatchObject({ isSuccess: true });
+      await expect(provider.refundPayment(input)).resolves.toMatchObject({
+        isSuccess: true,
+      });
       expect(actions(fetchSpy)).toEqual(["N", "R", "E", "N"]);
     });
 

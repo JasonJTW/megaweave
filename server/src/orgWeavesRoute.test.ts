@@ -117,7 +117,11 @@ async function listInternalItem() {
   expect(res.status).toBe(201);
   const post = fakeDb.posts.find((p) => p.public_id === res.body.item.id)!;
   const item = fakeDb.items.find((i) => i.post_id === post.id)!;
-  return { postId: post.id, publicId: post.public_id as string, itemId: item.id };
+  return {
+    postId: post.id,
+    publicId: post.public_id as string,
+    itemId: item.id,
+  };
 }
 
 async function requestAs(
@@ -128,7 +132,16 @@ async function requestAs(
   signInAs(userId);
   return api()
     .post("/api/weaves")
-    .send({ postId, items: [{ itemId: fakeDb.items.find((i) => i.post_id === postId)!.id, quantity: 1 }], ...extra });
+    .send({
+      postId,
+      items: [
+        {
+          itemId: fakeDb.items.find((i) => i.post_id === postId)!.id,
+          quantity: 1,
+        },
+      ],
+      ...extra,
+    });
 }
 
 function weaveRow(weaveId: number) {
@@ -166,13 +179,55 @@ beforeEach(() => {
       },
     ],
     memberships: [
-      { id: 101, org_id: 10, user_id: ORG_ADMIN, org_role: "admin", access_level: "internal" },
-      { id: 102, org_id: 10, user_id: GA_CONTACT, org_role: "member", access_level: "internal" },
-      { id: 103, org_id: 10, user_id: IT_CONTACT, org_role: "member", access_level: "internal" },
-      { id: 104, org_id: 10, user_id: ORG_MEMBER, org_role: "member", access_level: "member" },
-      { id: 106, org_id: 10, user_id: MULTI_CONTACT, org_role: "member", access_level: "internal" },
-      { id: 107, org_id: 10, user_id: GA_CONTACT_2, org_role: "member", access_level: "internal" },
-      { id: 108, org_id: 10, user_id: ADMIN_IT_CONTACT, org_role: "admin", access_level: "internal" },
+      {
+        id: 101,
+        org_id: 10,
+        user_id: ORG_ADMIN,
+        org_role: "admin",
+        access_level: "internal",
+      },
+      {
+        id: 102,
+        org_id: 10,
+        user_id: GA_CONTACT,
+        org_role: "member",
+        access_level: "internal",
+      },
+      {
+        id: 103,
+        org_id: 10,
+        user_id: IT_CONTACT,
+        org_role: "member",
+        access_level: "internal",
+      },
+      {
+        id: 104,
+        org_id: 10,
+        user_id: ORG_MEMBER,
+        org_role: "member",
+        access_level: "member",
+      },
+      {
+        id: 106,
+        org_id: 10,
+        user_id: MULTI_CONTACT,
+        org_role: "member",
+        access_level: "internal",
+      },
+      {
+        id: 107,
+        org_id: 10,
+        user_id: GA_CONTACT_2,
+        org_role: "member",
+        access_level: "internal",
+      },
+      {
+        id: 108,
+        org_id: 10,
+        user_id: ADMIN_IT_CONTACT,
+        org_role: "admin",
+        access_level: "internal",
+      },
     ],
     units: [
       { id: GENERAL_AFFAIRS, org_id: 10, name: "總務部" },
@@ -194,14 +249,17 @@ describe("POST /api/weaves on an Internal org item: who may request", () => {
   it.each([
     ["an Org Member", ORG_MEMBER],
     ["someone outside the org", OUTSIDER],
-  ])("returns 404 POST_NOT_FOUND to %s and writes nothing", async (_who, userId) => {
-    const { postId } = await listInternalItem();
-    const res = await requestAs(userId, postId);
+  ])(
+    "returns 404 POST_NOT_FOUND to %s and writes nothing",
+    async (_who, userId) => {
+      const { postId } = await listInternalItem();
+      const res = await requestAs(userId, postId);
 
-    expect(res.status).toBe(404);
-    expect(res.body.code).toBe("POST_NOT_FOUND");
-    expect(fakeDb.weaves).toHaveLength(0);
-  });
+      expect(res.status).toBe(404);
+      expect(res.body.code).toBe("POST_NOT_FOUND");
+      expect(fakeDb.weaves).toHaveLength(0);
+    },
+  );
 
   it("lets a Unit Contact of another unit request it on behalf of their unit", async () => {
     const { postId } = await listInternalItem();
@@ -223,24 +281,31 @@ describe("POST /api/weaves on an org item: items and quantities", () => {
   it.each([
     ["the whole post", { items: [{ itemId: null, quantity: 1 }] }],
     ["no items at all", { items: [] }],
-  ])("rejects a request for %s with 400 INVALID_REQUEST and writes nothing", async (_what, body) => {
-    const { postId } = await listInternalItem();
-    signInAs(IT_CONTACT);
-    const res = await api()
-      .post("/api/weaves")
-      .send({ postId, ...body, actingUnitId: IT_DEPT });
+  ])(
+    "rejects a request for %s with 400 INVALID_REQUEST and writes nothing",
+    async (_what, body) => {
+      const { postId } = await listInternalItem();
+      signInAs(IT_CONTACT);
+      const res = await api()
+        .post("/api/weaves")
+        .send({ postId, ...body, actingUnitId: IT_DEPT });
 
-    expect(res.status).toBe(400);
-    expect(res.body.code).toBe("INVALID_REQUEST");
-    expect(fakeDb.weaves).toHaveLength(0);
-  });
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe("INVALID_REQUEST");
+      expect(fakeDb.weaves).toHaveLength(0);
+    },
+  );
 
   it("takes the handed-over pieces out of the item's stock", async () => {
     const { postId, itemId } = await listInternalItem();
     signInAs(IT_CONTACT);
     const res = await api()
       .post("/api/weaves")
-      .send({ postId, items: [{ itemId, quantity: 2 }], actingUnitId: IT_DEPT });
+      .send({
+        postId,
+        items: [{ itemId, quantity: 2 }],
+        actingUnitId: IT_DEPT,
+      });
     expect(res.status).toBe(201);
     const weaveId = res.body.weaveId as number;
 
@@ -250,13 +315,19 @@ describe("POST /api/weaves on an org item: items and quantities", () => {
       [IT_CONTACT, "completed"],
     ] as const) {
       signInAs(userId);
-      const step = await api().patch(`/api/weaves/${weaveId}/status`).send({ status });
+      const step = await api()
+        .patch(`/api/weaves/${weaveId}/status`)
+        .send({ status });
       expect(step.status).toBe(200);
     }
 
     expect(weaveRow(weaveId).status).toBe("completed");
-    expect(fakeDb.items.find((i) => i.id === itemId)!.quantity).toBe(MONITOR.quantity - 2);
-    expect(fakeDb.items.find((i) => i.id === itemId)!.reserved_quantity).toBe(0);
+    expect(fakeDb.items.find((i) => i.id === itemId)!.quantity).toBe(
+      MONITOR.quantity - 2,
+    );
+    expect(fakeDb.items.find((i) => i.id === itemId)!.reserved_quantity).toBe(
+      0,
+    );
   });
 
   //* 核准即預留：兩筆申請搶同一批庫存時，後核准的那筆會被擋下，直到前一筆取消
@@ -266,7 +337,11 @@ describe("POST /api/weaves on an org item: items and quantities", () => {
       signInAs(userId);
       const res = await api()
         .post("/api/weaves")
-        .send({ postId, items: [{ itemId, quantity: 2 }], actingUnitId: IT_DEPT });
+        .send({
+          postId,
+          items: [{ itemId, quantity: 2 }],
+          actingUnitId: IT_DEPT,
+        });
       expect(res.status).toBe(201);
       return res.body.weaveId as number;
     };
@@ -284,7 +359,9 @@ describe("POST /api/weaves on an org item: items and quantities", () => {
     const blocked = await setStatus(GA_CONTACT, second, "approved");
     expect(blocked.status).toBe(400);
     expect(blocked.body.code).toBe("INSUFFICIENT_STOCK");
-    expect(blocked.body.params).toMatchObject({ available: MONITOR.quantity - 2 });
+    expect(blocked.body.params).toMatchObject({
+      available: MONITOR.quantity - 2,
+    });
     expect(weaveRow(second).status).toBe("requested");
 
     expect((await setStatus(IT_CONTACT, first, "cancelled")).status).toBe(200);
@@ -298,10 +375,14 @@ describe("POST /api/weaves on an org item: items and quantities", () => {
 describe("POST /api/weaves on an org item: who hears about a new request", () => {
   it("notifies every contact of the owning unit and every Org Admin, but not the requester", async () => {
     const { postId } = await listInternalItem();
-    const { createNotification } = jest.requireMock("./utils/notificationService");
+    const { createNotification } = jest.requireMock(
+      "./utils/notificationService",
+    );
     (createNotification as jest.Mock).mockClear();
 
-    const res = await requestAs(ADMIN_IT_CONTACT, postId, { actingUnitId: IT_DEPT });
+    const res = await requestAs(ADMIN_IT_CONTACT, postId, {
+      actingUnitId: IT_DEPT,
+    });
 
     expect(res.status).toBe(201);
     const recipients = (createNotification as jest.Mock).mock.calls
@@ -453,7 +534,9 @@ describe("PATCH /api/weaves/:id/status: who may review an org request", () => {
   });
 
   it("tells the requester, not the lister, when someone else approves", async () => {
-    const { createNotification } = jest.requireMock("./utils/notificationService");
+    const { createNotification } = jest.requireMock(
+      "./utils/notificationService",
+    );
     const weaveId = await pendingRequest();
     (createNotification as jest.Mock).mockClear();
 
@@ -461,7 +544,10 @@ describe("PATCH /api/weaves/:id/status: who may review an org request", () => {
 
     expect(createNotification).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ recipient_id: IT_CONTACT, type: "WEAVE_APPROVED" }),
+      expect.objectContaining({
+        recipient_id: IT_CONTACT,
+        type: "WEAVE_APPROVED",
+      }),
     );
   });
 
@@ -479,7 +565,9 @@ describe("PATCH /api/weaves/:id/status: who may review an org request", () => {
 
   it("refuses the lister once they are no longer a contact of the unit", async () => {
     const weaveId = await pendingRequest();
-    fakeDb.unitContacts = fakeDb.unitContacts.filter((c) => c.membership_id !== 102);
+    fakeDb.unitContacts = fakeDb.unitContacts.filter(
+      (c) => c.membership_id !== 102,
+    );
 
     const res = await setStatus(GA_CONTACT, weaveId, "approved");
 
@@ -489,10 +577,16 @@ describe("PATCH /api/weaves/:id/status: who may review an org request", () => {
 
   it("does not let an Org Admin approve their own request", async () => {
     const { postId } = await listInternalItem();
-    const created = await requestAs(ADMIN_IT_CONTACT, postId, { actingUnitId: IT_DEPT });
+    const created = await requestAs(ADMIN_IT_CONTACT, postId, {
+      actingUnitId: IT_DEPT,
+    });
     expect(created.status).toBe(201);
 
-    const res = await setStatus(ADMIN_IT_CONTACT, created.body.weaveId, "approved");
+    const res = await setStatus(
+      ADMIN_IT_CONTACT,
+      created.body.weaveId,
+      "approved",
+    );
 
     expect(res.status).toBe(403);
     expect(weaveRow(created.body.weaveId).status).toBe("requested");
@@ -501,8 +595,12 @@ describe("PATCH /api/weaves/:id/status: who may review an org request", () => {
   it("lets the requester withdraw, but not a reviewer who is not a party", async () => {
     const weaveId = await pendingRequest();
 
-    expect((await setStatus(GA_CONTACT_2, weaveId, "withdrawn")).status).toBe(403);
-    expect((await setStatus(IT_CONTACT, weaveId, "withdrawn")).status).toBe(200);
+    expect((await setStatus(GA_CONTACT_2, weaveId, "withdrawn")).status).toBe(
+      403,
+    );
+    expect((await setStatus(IT_CONTACT, weaveId, "withdrawn")).status).toBe(
+      200,
+    );
     expect(weaveRow(weaveId).status).toBe("withdrawn");
   });
 
@@ -511,16 +609,23 @@ describe("PATCH /api/weaves/:id/status: who may review an org request", () => {
     await setStatus(GA_CONTACT_2, weaveId, "approved");
 
     //* 核可的人不是 Giver：交接確認與取消仍只屬於兩造（換人經手在交接 ticket #142）
-    expect((await setStatus(GA_CONTACT_2, weaveId, "completed")).status).toBe(403);
+    expect((await setStatus(GA_CONTACT_2, weaveId, "completed")).status).toBe(
+      403,
+    );
     expect((await setStatus(ORG_ADMIN, weaveId, "cancelled")).status).toBe(403);
-    expect(weaveRow(weaveId)).toMatchObject({ status: "approved", giver_confirmed: 0 });
+    expect(weaveRow(weaveId)).toMatchObject({
+      status: "approved",
+      giver_confirmed: 0,
+    });
   });
 });
 
 describe("GET /api/weaves/:id: the receiving unit", () => {
   it("shows the unit the item flows to alongside the person handling it", async () => {
     const { postId } = await listInternalItem();
-    const created = await requestAs(IT_CONTACT, postId, { actingUnitId: IT_DEPT });
+    const created = await requestAs(IT_CONTACT, postId, {
+      actingUnitId: IT_DEPT,
+    });
 
     signInAs(GA_CONTACT);
     const res = await api().get(`/api/weaves/${created.body.weaveId}`);
@@ -600,7 +705,9 @@ describe("back office: requests on the unit's items", () => {
 
     signInAs(GA_CONTACT);
     const all = await api().get(`/api/orgs/${ORG}/items`);
-    const pending = await api().get(`/api/orgs/${ORG}/items?weaveStatus=requested`);
+    const pending = await api().get(
+      `/api/orgs/${ORG}/items?weaveStatus=requested`,
+    );
 
     expect(all.body.items).toHaveLength(2);
     expect(pending.status).toBe(200);

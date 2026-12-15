@@ -5,10 +5,14 @@ import { loadFixture } from "./loadFixture";
 
 describe("loadFixture", () => {
   it("loads nothing when the target is not an isolated database", async () => {
-    const { stores, writes } = createFakeStores({ mysqlMarker: { errorCode: "ER_NO_SUCH_TABLE" } });
+    const { stores, writes } = createFakeStores({
+      mysqlMarker: { errorCode: "ER_NO_SUCH_TABLE" },
+    });
     const dataset = generateFixture({ seed: 1, posts: 100 });
 
-    await expect(loadFixture(stores, dataset)).rejects.toBeInstanceOf(IsolationSafetyError);
+    await expect(loadFixture(stores, dataset)).rejects.toBeInstanceOf(
+      IsolationSafetyError,
+    );
     expect(writes()).toEqual([]);
   });
 });

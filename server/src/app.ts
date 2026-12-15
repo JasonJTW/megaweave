@@ -9,7 +9,10 @@ import cors from "cors";
 import apiRoutes from "./api";
 import { errorMiddleware } from "./utils/errorHandler";
 import { globalRateLimiter } from "./middleware/rateLimiter";
-import { getBenchmarkHealthFields, isBenchmarkTarget } from "./benchmark/targetMarker";
+import {
+  getBenchmarkHealthFields,
+  isBenchmarkTarget,
+} from "./benchmark/targetMarker";
 import {
   getCandidateVectorReadStats,
   getFeedVectorCacheSizes,
@@ -21,7 +24,10 @@ export interface CreateAppOptions {
   enableHttps: boolean;
 }
 
-export function createApp({ corsOrigins, enableHttps }: CreateAppOptions): Express {
+export function createApp({
+  corsOrigins,
+  enableHttps,
+}: CreateAppOptions): Express {
   const app = express();
   app.set("trust proxy", 1);
   // Lalamove webhook 需以原始 body 驗簽，必須在 express.json() 之前解析為 Buffer

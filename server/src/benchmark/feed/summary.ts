@@ -9,21 +9,29 @@ import type { ScenarioSummary } from "./stats";
 /** 少於此數的成功樣本時，p99 幾乎等於最大值，不應單獨解讀 */
 export const MIN_SAMPLES_FOR_P99 = 100;
 
-const format = (value: number | null, unit = "") => (value === null ? "n/a" : `${value}${unit}`);
+const format = (value: number | null, unit = "") =>
+  value === null ? "n/a" : `${value}${unit}`;
 const formatChange = (value: number | null) =>
   value === null ? "n/a" : `${value > 0 ? "+" : ""}${value}%`;
-const formatRate = (value: number | null) => (value === null ? "n/a" : `${(value * 100).toFixed(2)}%`);
+const formatRate = (value: number | null) =>
+  value === null ? "n/a" : `${(value * 100).toFixed(2)}%`;
 
-function latencyRow(label: string, virtualUsers: number, summary: ScenarioSummary): string {
+function latencyRow(
+  label: string,
+  virtualUsers: number,
+  summary: ScenarioSummary,
+): string {
   const { p50, p95, p99 } = summary.medianLatencyMs;
   return `| ${virtualUsers} | ${label} | ${format(p50, " ms")} | ${format(p95, " ms")} | ${format(p99, " ms")} | ${format(summary.medianRequestRate)} | ${formatRate(summary.medianErrorRate)} | ${format(summary.medianResponseBytes)} |`;
 }
 
 function workRows(scenario: ScenarioRecord): string[] {
-  return (["full-hydration", "late-materialization"] as const).map((strategy) => {
-    const work = scenario.medianPerRequest[strategy];
-    return `| ${scenario.virtualUsers} | ${FEED_STRATEGY_LABEL[strategy]} | ${format(work.mysqlQueries)} | ${format(work.mysqlInnodbRowsRead)} | ${format(work.mysqlBytesSent)} | ${format(work.redisVectorCommands)} | ${format(work.apiCpuMs)} |`;
-  });
+  return (["full-hydration", "late-materialization"] as const).map(
+    (strategy) => {
+      const work = scenario.medianPerRequest[strategy];
+      return `| ${scenario.virtualUsers} | ${FEED_STRATEGY_LABEL[strategy]} | ${format(work.mysqlQueries)} | ${format(work.mysqlInnodbRowsRead)} | ${format(work.mysqlBytesSent)} | ${format(work.redisVectorCommands)} | ${format(work.apiCpuMs)} |`;
+    },
+  );
 }
 
 export function renderFeedSummary(
@@ -41,7 +49,9 @@ export function renderFeedSummary(
 
   const cacheStates = [...new Set(result.scenarios.map((s) => s.cacheState))];
   for (const cacheState of cacheStates) {
-    const scenarios = result.scenarios.filter((s) => s.cacheState === cacheState);
+    const scenarios = result.scenarios.filter(
+      (s) => s.cacheState === cacheState,
+    );
     lines.push(
       "",
       `### ${cacheState === "cold" ? "Cold" : "Warm"} cache`,
@@ -67,13 +77,18 @@ export function renderFeedSummary(
     );
   }
 
-  const thinRuns = result.runs.filter((run) => (run.summary.latencyMs?.count ?? 0) < MIN_SAMPLES_FOR_P99);
+  const thinRuns = result.runs.filter(
+    (run) => (run.summary.latencyMs?.count ?? 0) < MIN_SAMPLES_FOR_P99,
+  );
   if (thinRuns.length > 0) {
     lines.push(
       "",
       `Note: ${thinRuns.length} of ${result.runs.length} runs have fewer than ${MIN_SAMPLES_FOR_P99} successful requests; their p99 is close to the maximum and should not be quoted.`,
     );
   }
-  lines.push("", "Raw repetitions, per-class breakdowns, and resource observations are in the JSON artifact.");
+  lines.push(
+    "",
+    "Raw repetitions, per-class breakdowns, and resource observations are in the JSON artifact.",
+  );
   return lines.join("\n");
 }

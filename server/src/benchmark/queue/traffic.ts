@@ -5,7 +5,11 @@
 
 import { buildFeedUrl, REQUEST_TIMEOUT_MS } from "../feed/load";
 import { isSuccess, round } from "../feed/stats";
-import { createVirtualUserScript, FeedPersona, WorkloadCatalog } from "../feed/workload";
+import {
+  createVirtualUserScript,
+  FeedPersona,
+  WorkloadCatalog,
+} from "../feed/workload";
 import { createRandom, deriveSeed, Random } from "../fixture/random";
 import { generatePostDraft } from "./burstPlan";
 import type { TrafficGroup, TrafficSample } from "./phases";
@@ -34,7 +38,11 @@ export interface TrafficOptions {
   sessionCookieName: string;
   catalog: WorkloadCatalog;
   feedUsers: readonly { persona: FeedPersona; seed: number }[];
-  posters: readonly { sessionId: string; seed: number; location?: PostLocation }[];
+  posters: readonly {
+    sessionId: string;
+    seed: number;
+    location?: PostLocation;
+  }[];
   feedThinkTimeMs: { min: number; max: number };
   postThinkTimeMs: { min: number; max: number };
   /** 每篇新貼文附帶的圖片數與權重 */
@@ -86,7 +94,10 @@ async function timedRequest<T>(
   let sample: TrafficSample;
   let body: T | null = null;
   try {
-    const response = await fetch(url, { ...init, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+    const response = await fetch(url, {
+      ...init,
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
     const bytes = await response.arrayBuffer();
     sample = {
       group,
@@ -96,7 +107,11 @@ async function timedRequest<T>(
       status: response.status,
       bytes: bytes.byteLength,
     };
-    if (response.ok && bytes.byteLength > 0 && response.headers.get("content-type")?.includes("json")) {
+    if (
+      response.ok &&
+      bytes.byteLength > 0 &&
+      response.headers.get("content-type")?.includes("json")
+    ) {
       body = JSON.parse(Buffer.from(bytes).toString("utf8")) as T;
     }
   } catch (error) {
@@ -123,8 +138,12 @@ async function createPost(
 ): Promise<CreatedPost | null> {
   const cookie = `${options.sessionCookieName}=${poster.sessionId}`;
   const imageCount = random.weighted(options.imageCountWeights);
-  const images = Array.from({ length: imageCount }, () => imageRandom.weighted(options.images));
-  const presign = await timedRequest<{ urls: { stagingKey: string; presignedUrl: string }[] }>(
+  const images = Array.from({ length: imageCount }, () =>
+    imageRandom.weighted(options.images),
+  );
+  const presign = await timedRequest<{
+    urls: { stagingKey: string; presignedUrl: string }[];
+  }>(
     "post-creation",
     "post-presign",
     new URL(PRESIGNED_URLS_PATH, options.targetUrl).toString(),
@@ -132,7 +151,10 @@ async function createPost(
       method: "POST",
       headers: { "content-type": "application/json", cookie },
       body: JSON.stringify({
-        files: images.map((image, i) => ({ filename: `photo-${i + 1}.${image.extension}`, contentType: image.contentType })),
+        files: images.map((image, i) => ({
+          filename: `photo-${i + 1}.${image.extension}`,
+          contentType: image.contentType,
+        })),
       }),
     },
     samples,
@@ -147,7 +169,11 @@ async function createPost(
       "post-creation",
       "staging-upload",
       presignedUrl,
-      { method: "PUT", headers: { "content-type": images[i].contentType }, body: images[i].buffer },
+      {
+        method: "PUT",
+        headers: { "content-type": images[i].contentType },
+        body: images[i].buffer,
+      },
       uploadSamples,
     );
     if (!isSuccess(upload.sample)) {
@@ -173,7 +199,9 @@ async function createPost(
         conditionLevel: draft.conditionLevel,
         ...(draft.tags ? { tags: draft.tags } : {}),
         items: draft.items,
-        expiresAt: new Date(Date.now() + POST_EXPIRY_DAYS * 24 * 60 * 60 * 1000).toISOString(),
+        expiresAt: new Date(
+          Date.now() + POST_EXPIRY_DAYS * 24 * 60 * 60 * 1000,
+        ).toISOString(),
         ...(poster.location ?? {}),
         stagingKeys,
       }),
@@ -181,17 +209,25 @@ async function createPost(
     samples,
   );
   const postId = create.body?.post?.id;
-  return isSuccess(create.sample) && typeof postId === "number" ? { postId, stagingKeys } : null;
+  return isSuccess(create.sample) && typeof postId === "number"
+    ? { postId, stagingKeys }
+    : null;
 }
 
-export async function runTraffic(options: TrafficOptions): Promise<TrafficResult> {
+export async function runTraffic(
+  options: TrafficOptions,
+): Promise<TrafficResult> {
   const samples: TrafficSample[] = [];
   const createdPosts: CreatedPost[] = [];
   const { signal } = options;
   const thinkTime = (random: Random, range: { min: number; max: number }) =>
     range.min + random.next() * (range.max - range.min);
 
-  const loop = async (random: Random, range: { min: number; max: number }, act: () => Promise<void>) => {
+  const loop = async (
+    random: Random,
+    range: { min: number; max: number },
+    act: () => Promise<void>,
+  ) => {
     // 錯開啟動時間，避免所有使用者在同一瞬間送出第一個請求
     await pause(random.next() * range.min, signal);
     while (!signal.aborted) {
@@ -201,26 +237,48 @@ export async function runTraffic(options: TrafficOptions): Promise<TrafficResult
   };
 
   const feedLoops = options.feedUsers.map(({ persona, seed }) => {
-    const nextRequest = createVirtualUserScript(persona, options.catalog, createRandom(deriveSeed(seed, "requests")));
-    return loop(createRandom(deriveSeed(seed, "think-time")), options.feedThinkTimeMs, async () => {
-      const request = nextRequest();
-      await timedRequest(
-        "feed",
-        request.requestClass,
-        buildFeedUrl(options.targetUrl, request),
-        { headers: request.sessionId ? { cookie: `${options.sessionCookieName}=${request.sessionId}` } : {} },
-        samples,
-      );
-    });
+    const nextRequest = createVirtualUserScript(
+      persona,
+      options.catalog,
+      createRandom(deriveSeed(seed, "requests")),
+    );
+    return loop(
+      createRandom(deriveSeed(seed, "think-time")),
+      options.feedThinkTimeMs,
+      async () => {
+        const request = nextRequest();
+        await timedRequest(
+          "feed",
+          request.requestClass,
+          buildFeedUrl(options.targetUrl, request),
+          {
+            headers: request.sessionId
+              ? { cookie: `${options.sessionCookieName}=${request.sessionId}` }
+              : {},
+          },
+          samples,
+        );
+      },
+    );
   });
 
   const postLoops = options.posters.map((poster) => {
     const contentRandom = createRandom(deriveSeed(poster.seed, "posts"));
     const imageRandom = createRandom(deriveSeed(poster.seed, "images"));
-    return loop(createRandom(deriveSeed(poster.seed, "think-time")), options.postThinkTimeMs, async () => {
-      const created = await createPost(options, poster, contentRandom, imageRandom, samples);
-      if (created) createdPosts.push(created);
-    });
+    return loop(
+      createRandom(deriveSeed(poster.seed, "think-time")),
+      options.postThinkTimeMs,
+      async () => {
+        const created = await createPost(
+          options,
+          poster,
+          contentRandom,
+          imageRandom,
+          samples,
+        );
+        if (created) createdPosts.push(created);
+      },
+    );
   });
 
   await Promise.all([...feedLoops, ...postLoops]);

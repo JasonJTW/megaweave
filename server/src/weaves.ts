@@ -117,7 +117,9 @@ router.get(
 
       const query = `${WEAVE_QUERY_BASE} ${whereClause} GROUP BY w.id ORDER BY w.created_at DESC`;
       const [weaveRows] = await dbPool.execute<WeaveOutput[]>(query, params);
-      const weaves = await processWeaveRows(weaveRows, { viewerUserId: userId });
+      const weaves = await processWeaveRows(weaveRows, {
+        viewerUserId: userId,
+      });
       return res.status(200).json({ weaves });
     } catch (error) {
       return next(error);
@@ -161,7 +163,9 @@ router.get(
       ]);
       if (weaveRows.length === 0)
         return next(new HttpError(404, "WEAVE_NOT_FOUND", "Weave not found"));
-      const processed = await processWeaveRows(weaveRows, { viewerUserId: userId });
+      const processed = await processWeaveRows(weaveRows, {
+        viewerUserId: userId,
+      });
       return res.status(200).json({ weave: processed[0] });
     } catch (error) {
       return next(error);
@@ -236,7 +240,8 @@ router.get(
       });
       //* 備註與對話 id 只屬於兩造，公開介面不給
       const weaves = processed.map(
-        ({ notes: _notes, conversation_id: _conversationId, ...weave }) => weave,
+        ({ notes: _notes, conversation_id: _conversationId, ...weave }) =>
+          weave,
       );
       return res.status(200).json({ weaves });
     } catch (error) {

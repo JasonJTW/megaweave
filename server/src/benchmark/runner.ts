@@ -153,7 +153,10 @@ function runGit(args: string[]): string | null {
   }
 }
 
-function buildSummary(artifact: BenchmarkArtifact, profileSummary?: string): string {
+function buildSummary(
+  artifact: BenchmarkArtifact,
+  profileSummary?: string,
+): string {
   const invariants = artifact.invariants.length
     ? [
         "",

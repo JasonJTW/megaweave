@@ -11,7 +11,11 @@ import type { Server } from "socket.io";
 import dbPool from "../utils/db";
 import { HttpError } from "../utils/httpError";
 import { withTransaction } from "../utils/transaction";
-import { afterTierChange, changePostTier, TierChangeResult } from "./orgTierService";
+import {
+  afterTierChange,
+  changePostTier,
+  TierChangeResult,
+} from "./orgTierService";
 import type { AudienceTier } from "./postVisibility";
 import { displayNameSql } from "../utils/displayName";
 import { tierNotAllowed, unitNotManaged } from "./orgErrors";
@@ -30,7 +34,8 @@ export const PENDING_PUBLIC_DELAY_MS = 10 * 60 * 1000;
 //* 一次排程最多處理的到期物品；沒處理到的下一輪再看
 const BATCH_LIMIT = 200;
 
-export type PendingPublicAction = "started" | "cancelled" | "skipped" | "blocked";
+export type PendingPublicAction =
+  "started" | "cancelled" | "skipped" | "blocked";
 
 /** 呼叫者在組織的身分（orgItemService.OrgAccess 的子集，避免循環 import） */
 export interface PendingPublicAccess {
@@ -83,15 +88,21 @@ export async function lockPendingRow(
   orgId: number,
   postPublicId: string,
 ): Promise<PendingRow> {
-  const [rows] = await connection.execute<RowDataPacket[]>(LOCK_SQL, [orgId, postPublicId]);
-  if (rows.length === 0) throw new HttpError(404, "POST_NOT_FOUND", "Item not found");
+  const [rows] = await connection.execute<RowDataPacket[]>(LOCK_SQL, [
+    orgId,
+    postPublicId,
+  ]);
+  if (rows.length === 0)
+    throw new HttpError(404, "POST_NOT_FOUND", "Item not found");
   const row = rows[0];
   return {
     postId: Number(row.id),
     orgUnitId: Number(row.org_unit_id),
     tier: row.audience_tier as AudienceTier,
     assetNumber: row.asset_number ?? null,
-    dueAt: row.pending_public_due_at ? new Date(row.pending_public_due_at) : null,
+    dueAt: row.pending_public_due_at
+      ? new Date(row.pending_public_due_at)
+      : null,
     by: row.pending_public_by == null ? null : Number(row.pending_public_by),
     hasDetails: row.details_post_id != null,
     locationId: row.location_id == null ? null : Number(row.location_id),
@@ -164,41 +175,51 @@ export async function startPendingPublic(
   input: { assetDisposalConfirmed: boolean; listing: PublicListingInput },
   now: Date = new Date(),
 ): Promise<void> {
-  const postId = await withTransaction(async (connection): Promise<number | null> => {
-    const row = await lockPendingRow(connection, access.orgId, postPublicId);
-    assertAdminOf(access, row);
-    if (row.tier === "public") {
-      throw new HttpError(400, "INVALID_REQUEST", "The item is already public");
-    }
-    if (row.dueAt) return null;
-    //* 待公開狀態存在 org_post_details；沒有那列就無法排程，當作不是組織物品
-    if (!row.hasDetails) throw new HttpError(404, "POST_NOT_FOUND", "Item not found");
-    if (row.assetNumber && !input.assetDisposalConfirmed) {
-      throw new HttpError(
-        400,
-        "ORG_ASSET_DISPOSAL_UNCONFIRMED",
-        "Confirm the disposal of this asset before making it public",
-      );
-    }
-    await savePublicListing(connection, row.postId, input.listing);
-    await setPending(connection, row.postId, {
-      dueAt: new Date(now.getTime() + PENDING_PUBLIC_DELAY_MS),
-      by: userId,
-    });
-    await recordEvent(connection, {
-      postId: row.postId,
-      orgId: access.orgId,
-      action: "started",
-      assetDisposalConfirmed: row.assetNumber !== null && input.assetDisposalConfirmed,
-      actorUserId: userId,
-    });
-    return row.postId;
-  });
+  const postId = await withTransaction(
+    async (connection): Promise<number | null> => {
+      const row = await lockPendingRow(connection, access.orgId, postPublicId);
+      assertAdminOf(access, row);
+      if (row.tier === "public") {
+        throw new HttpError(
+          400,
+          "INVALID_REQUEST",
+          "The item is already public",
+        );
+      }
+      if (row.dueAt) return null;
+      //* 待公開狀態存在 org_post_details；沒有那列就無法排程，當作不是組織物品
+      if (!row.hasDetails)
+        throw new HttpError(404, "POST_NOT_FOUND", "Item not found");
+      if (row.assetNumber && !input.assetDisposalConfirmed) {
+        throw new HttpError(
+          400,
+          "ORG_ASSET_DISPOSAL_UNCONFIRMED",
+          "Confirm the disposal of this asset before making it public",
+        );
+      }
+      await savePublicListing(connection, row.postId, input.listing);
+      await setPending(connection, row.postId, {
+        dueAt: new Date(now.getTime() + PENDING_PUBLIC_DELAY_MS),
+        by: userId,
+      });
+      await recordEvent(connection, {
+        postId: row.postId,
+        orgId: access.orgId,
+        action: "started",
+        assetDisposalConfirmed:
+          row.assetNumber !== null && input.assetDisposalConfirmed,
+        actorUserId: userId,
+      });
+      return row.postId;
+    },
+  );
   if (postId === null) return;
   //* 分類、標籤、地點都進語意向量（generatePostText），改了要重建；失敗只記 log，待公開已生效
   await postService
     .enqueueEmbeddingForPost(postId)
-    .catch((error) => console.error(`Embedding re-enqueue failed for post #${postId}:`, error));
+    .catch((error) =>
+      console.error(`Embedding re-enqueue failed for post #${postId}:`, error),
+    );
 }
 
 /** 取消待公開：維持原層級並留下紀錄。已經公開（或沒有待公開）→ 409 */
@@ -239,7 +260,8 @@ export async function skipPendingPublic(
       );
     }
     if (!row.dueAt) throw pendingPublicNotPending();
-    if (!isPublicListingComplete(row, new Date())) throw publicListingIncomplete();
+    if (!isPublicListingComplete(row, new Date()))
+      throw publicListingIncomplete();
     await setPending(connection, row.postId, null);
     await recordEvent(connection, {
       postId: row.postId,
@@ -254,7 +276,11 @@ export async function skipPendingPublic(
       actor: { type: "user", userId },
     });
   });
-  await afterTierChange(result, { io, actorName: access.name, actorUserId: userId });
+  await afterTierChange(result, {
+    io,
+    actorName: access.name,
+    actorUserId: userId,
+  });
 }
 
 /** 待公開紀錄的一筆，舊的在前（#141 時間軸） */
@@ -296,41 +322,50 @@ interface DueRow {
 
 /** 鎖住後再判斷一次：取消、刪除或已公開的不動；刪除的清掉待公開狀態 */
 async function publishOne(due: DueRow, now: Date): Promise<boolean> {
-  const result = await withTransaction(async (connection): Promise<TierChangeResult | null> => {
-    let row: PendingRow;
-    try {
-      row = await lockPendingRow(connection, due.orgId, due.postPublicId);
-    } catch (error) {
-      if (error instanceof HttpError && error.statusCode === 404) {
-        await setPending(connection, due.postId, null);
+  const result = await withTransaction(
+    async (connection): Promise<TierChangeResult | null> => {
+      let row: PendingRow;
+      try {
+        row = await lockPendingRow(connection, due.orgId, due.postPublicId);
+      } catch (error) {
+        if (error instanceof HttpError && error.statusCode === 404) {
+          await setPending(connection, due.postId, null);
+          return null;
+        }
+        throw error;
+      }
+      if (!row.dueAt || row.by === null || row.dueAt.getTime() > now.getTime())
+        return null;
+      await setPending(connection, row.postId, null);
+      if (row.tier === "public") return null;
+      //* 待公開期間被改掉（到期日過了、地點被清掉）：不公開，維持原層級，管理員要重新送出
+      if (!isPublicListingComplete(row, now)) {
+        await recordEvent(connection, {
+          postId: row.postId,
+          orgId: due.orgId,
+          action: "blocked",
+          actorUserId: row.by,
+        });
+        console.warn(
+          `Pending Public blocked for post #${row.postId}: public listing incomplete`,
+        );
         return null;
       }
-      throw error;
-    }
-    if (!row.dueAt || row.by === null || row.dueAt.getTime() > now.getTime()) return null;
-    await setPending(connection, row.postId, null);
-    if (row.tier === "public") return null;
-    //* 待公開期間被改掉（到期日過了、地點被清掉）：不公開，維持原層級，管理員要重新送出
-    if (!isPublicListingComplete(row, now)) {
-      await recordEvent(connection, {
-        postId: row.postId,
+      return changePostTier(connection, {
         orgId: due.orgId,
-        action: "blocked",
-        actorUserId: row.by,
+        postPublicId: due.postPublicId,
+        toTier: "public",
+        actor: { type: "user", userId: row.by },
       });
-      console.warn(`Pending Public blocked for post #${row.postId}: public listing incomplete`);
-      return null;
-    }
-    return changePostTier(connection, {
-      orgId: due.orgId,
-      postPublicId: due.postPublicId,
-      toTier: "public",
-      actor: { type: "user", userId: row.by },
-    });
-  });
+    },
+  );
   if (!result) return false;
   //* 升級不會婉拒任何申請；排程沒有 Socket.IO
-  await afterTierChange(result, { io: null, actorName: due.orgName, actorUserId: null });
+  await afterTierChange(result, {
+    io: null,
+    actorName: due.orgName,
+    actorUserId: null,
+  });
   return true;
 }
 
@@ -338,7 +373,9 @@ async function publishOne(due: DueRow, now: Date): Promise<boolean> {
  * 排程（每分鐘）：把待公開期已到的物品升到 Public。每件各自一個交易，一件失敗不影響其他件。
  * @param now 判斷用的時間；排程傳入現在時間
  */
-export async function runPendingPublic(now: Date = new Date()): Promise<{ published: number }> {
+export async function runPendingPublic(
+  now: Date = new Date(),
+): Promise<{ published: number }> {
   const [rows] = await dbPool.query<RowDataPacket[]>(
     `SELECT p.id, p.public_id, p.org_id, o.name AS org_name
      FROM org_post_details d

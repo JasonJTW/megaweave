@@ -1,7 +1,11 @@
 //* 測試用的記憶體 MySQL：在 fakeOrgItemsDb（組織、單位、成員、組織貼文、items）之上加 weaves、weave_items，
 //* 只認得 weaveService／orgWeaveService／weaves 路由送出的語句；不認得的交給下一層，最底層丟錯
 //* 可見性條件用 fakePostVisibility 依綁定參數判斷（與 postVisibleIn 的參數順序相同）
-import { createFakeOrgItemsDb, FakeOrgItemsDb, OUTCOMES_SQL } from "./fakeOrgItemsDb";
+import {
+  createFakeOrgItemsDb,
+  FakeOrgItemsDb,
+  OUTCOMES_SQL,
+} from "./fakeOrgItemsDb";
 import { fakePostVisible, MEMBERSHIP_SQL } from "./fakePostVisibility";
 
 export interface FakeWeaveRow {
@@ -64,7 +68,8 @@ export function createFakeOrgWeavesDb(
   let nextWeaveItemId = 1;
 
   const postById = (id: unknown) => base.posts.find((p) => p.id === Number(id));
-  const weaveById = (id: unknown) => tables.weaves.find((w) => w.id === Number(id));
+  const weaveById = (id: unknown) =>
+    tables.weaves.find((w) => w.id === Number(id));
 
   function run(rawSql: unknown, rawParams: unknown): Result | null {
     const sql = normalize(String(rawSql));
@@ -76,7 +81,12 @@ export function createFakeOrgWeavesDb(
         .map((m) => ({ org_id: m.org_id, access_level: m.access_level }));
       //* UNION 段：Platform Admin 在每個組織另有一列 Internal
       if (base.users.some((u) => u.id === params[1] && u.role === "admin")) {
-        rows.push(...base.organizations.map((o) => ({ org_id: o.id, access_level: "internal" as const })));
+        rows.push(
+          ...base.organizations.map((o) => ({
+            org_id: o.id,
+            access_level: "internal" as const,
+          })),
+        );
       }
       return [rows, []];
     }
@@ -110,9 +120,17 @@ export function createFakeOrgWeavesDb(
     ) {
       const post = postById(params[0]);
       const visible =
-        post && post.deleted_at === null && fakePostVisible(post, params.slice(1));
+        post &&
+        post.deleted_at === null &&
+        fakePostVisible(post, params.slice(1));
       const rows = visible
-        ? [{ type: post.type, org_id: post.org_id, org_unit_id: post.org_unit_id }]
+        ? [
+            {
+              type: post.type,
+              org_id: post.org_id,
+              org_unit_id: post.org_unit_id,
+            },
+          ]
         : [];
       return [rows, []];
     }
@@ -127,7 +145,10 @@ export function createFakeOrgWeavesDb(
       );
       const rows = membership
         ? base.unitContacts
-            .filter((c) => c.membership_id === membership.id && c.org_unit_id !== excluded)
+            .filter(
+              (c) =>
+                c.membership_id === membership.id && c.org_unit_id !== excluded,
+            )
             .map((c) => base.units.find((u) => u.id === c.org_unit_id)!)
             .sort((a, b) => (a.name < b.name ? -1 : 1))
             .map((u) => ({ id: u.id, name: u.name }))
@@ -150,7 +171,8 @@ export function createFakeOrgWeavesDb(
         membership &&
         (membership.org_role === "admin" ||
           base.unitContacts.some(
-            (c) => c.membership_id === membership.id && c.org_unit_id === unitId,
+            (c) =>
+              c.membership_id === membership.id && c.org_unit_id === unitId,
           ));
       return [ok ? [{ 1: 1 }] : [], []];
     }
@@ -175,7 +197,11 @@ export function createFakeOrgWeavesDb(
     }
 
     //* lockWeaveStock：核准預留、取消釋放、完成扣庫存前先鎖住品項列
-    if (/^SELECT id, title, quantity, reserved_quantity FROM items WHERE id IN \((\?, )*\?\) ORDER BY id FOR UPDATE$/.test(sql)) {
+    if (
+      /^SELECT id, title, quantity, reserved_quantity FROM items WHERE id IN \((\?, )*\?\) ORDER BY id FOR UPDATE$/.test(
+        sql,
+      )
+    ) {
       const ids = params.map(Number);
       const rows = base.items
         .filter((i) => ids.includes(i.id))
@@ -189,15 +215,27 @@ export function createFakeOrgWeavesDb(
       return [rows, []];
     }
 
-    if (sql === "UPDATE items SET reserved_quantity = reserved_quantity + ? WHERE id = ?") {
+    if (
+      sql ===
+      "UPDATE items SET reserved_quantity = reserved_quantity + ? WHERE id = ?"
+    ) {
       const item = base.items.find((i) => i.id === Number(params[1]));
-      if (item) item.reserved_quantity = (item.reserved_quantity ?? 0) + Number(params[0]);
+      if (item)
+        item.reserved_quantity =
+          (item.reserved_quantity ?? 0) + Number(params[0]);
       return [{ affectedRows: item ? 1 : 0 }, []];
     }
 
-    if (sql === "UPDATE items SET reserved_quantity = GREATEST(reserved_quantity - ?, 0) WHERE id = ?") {
+    if (
+      sql ===
+      "UPDATE items SET reserved_quantity = GREATEST(reserved_quantity - ?, 0) WHERE id = ?"
+    ) {
       const item = base.items.find((i) => i.id === Number(params[1]));
-      if (item) item.reserved_quantity = Math.max((item.reserved_quantity ?? 0) - Number(params[0]), 0);
+      if (item)
+        item.reserved_quantity = Math.max(
+          (item.reserved_quantity ?? 0) - Number(params[0]),
+          0,
+        );
       return [{ affectedRows: item ? 1 : 0 }, []];
     }
 
@@ -208,15 +246,27 @@ export function createFakeOrgWeavesDb(
       const item = base.items.find((i) => i.id === Number(params[2]));
       if (item) {
         item.quantity -= Number(params[0]);
-        item.reserved_quantity = Math.max((item.reserved_quantity ?? 0) - Number(params[1]), 0);
+        item.reserved_quantity = Math.max(
+          (item.reserved_quantity ?? 0) - Number(params[1]),
+          0,
+        );
       }
       return [{ affectedRows: item ? 1 : 0 }, []];
     }
 
-    if (sql === "SELECT quantity, reserved_quantity, title FROM items WHERE id = ? AND post_id = ?") {
+    if (
+      sql ===
+      "SELECT quantity, reserved_quantity, title FROM items WHERE id = ? AND post_id = ?"
+    ) {
       const rows = base.items
-        .filter((i) => i.id === Number(params[0]) && i.post_id === Number(params[1]))
-        .map((i) => ({ quantity: i.quantity, reserved_quantity: i.reserved_quantity ?? 0, title: i.title }));
+        .filter(
+          (i) => i.id === Number(params[0]) && i.post_id === Number(params[1]),
+        )
+        .map((i) => ({
+          quantity: i.quantity,
+          reserved_quantity: i.reserved_quantity ?? 0,
+          title: i.title,
+        }));
       return [rows, []];
     }
 
@@ -224,7 +274,8 @@ export function createFakeOrgWeavesDb(
       sql ===
       "INSERT INTO weaves (post_id, giver_id, receiver_id, receiver_org_unit_id, conversation_id, status, notes) VALUES (?, ?, ?, ?, ?, 'requested', ?)"
     ) {
-      const [post_id, giver_id, receiver_id, unitId, conversation_id, notes] = params;
+      const [post_id, giver_id, receiver_id, unitId, conversation_id, notes] =
+        params;
       const row: FakeWeaveRow = {
         id: nextWeaveId++,
         post_id: Number(post_id),
@@ -244,7 +295,10 @@ export function createFakeOrgWeavesDb(
       return [{ insertId: row.id, affectedRows: 1 }, []];
     }
 
-    if (sql === "INSERT INTO weave_items (weave_id, item_id, quantity) VALUES (?, ?, ?)") {
+    if (
+      sql ===
+      "INSERT INTO weave_items (weave_id, item_id, quantity) VALUES (?, ?, ?)"
+    ) {
       const [weave_id, item_id, quantity] = params;
       tables.weaveItems.push({
         id: nextWeaveItemId++,
@@ -255,12 +309,17 @@ export function createFakeOrgWeavesDb(
       return [{ affectedRows: 1 }, []];
     }
 
-    if (sql === "SELECT title FROM posts WHERE id = ?" || sql === "SELECT p.title FROM posts p WHERE p.id = ?") {
+    if (
+      sql === "SELECT title FROM posts WHERE id = ?" ||
+      sql === "SELECT p.title FROM posts p WHERE p.id = ?"
+    ) {
       const post = postById(params[0]);
       return [post ? [{ title: post.title }] : [], []];
     }
 
-    if (sql === "SELECT item_id, quantity FROM weave_items WHERE weave_id = ?") {
+    if (
+      sql === "SELECT item_id, quantity FROM weave_items WHERE weave_id = ?"
+    ) {
       const rows = tables.weaveItems
         .filter((wi) => wi.weave_id === Number(params[0]))
         .map((wi) => ({ item_id: wi.item_id, quantity: wi.quantity }));
@@ -303,10 +362,15 @@ export function createFakeOrgWeavesDb(
         if (wi.weave_id !== Number(params[0]) || wi.item_id === null) continue;
         sums.set(wi.item_id, (sums.get(wi.item_id) ?? 0) + wi.quantity);
       }
-      return [[...sums].map(([item_id, quantity]) => ({ item_id, quantity })), []];
+      return [
+        [...sums].map(([item_id, quantity]) => ({ item_id, quantity })),
+        [],
+      ];
     }
 
-    const setStatus = sql.match(/^UPDATE weaves SET status = '(\w+)' WHERE id = \?$/);
+    const setStatus = sql.match(
+      /^UPDATE weaves SET status = '(\w+)' WHERE id = \?$/,
+    );
     if (setStatus) {
       const weave = weaveById(params[0]);
       if (weave) {
@@ -317,14 +381,19 @@ export function createFakeOrgWeavesDb(
     }
 
     //* 確認交接（approveWeave 的 completed）
-    const confirm = sql.match(/^UPDATE weaves SET (giver|receiver)_confirmed = 1 WHERE id = \?$/);
+    const confirm = sql.match(
+      /^UPDATE weaves SET (giver|receiver)_confirmed = 1 WHERE id = \?$/,
+    );
     if (confirm) {
       const weave = weaveById(params[0]);
       if (weave) weave[`${confirm[1] as "giver" | "receiver"}_confirmed`] = 1;
       return [{ affectedRows: weave ? 1 : 0 }, []];
     }
 
-    if (sql === "UPDATE weaves SET status = 'completed', completed_at = NOW() WHERE id = ?") {
+    if (
+      sql ===
+      "UPDATE weaves SET status = 'completed', completed_at = NOW() WHERE id = ?"
+    ) {
       const weave = weaveById(params[0]);
       if (weave) {
         weave.status = "completed";
@@ -334,8 +403,10 @@ export function createFakeOrgWeavesDb(
     }
 
     if (
-      sql === "SELECT giver_confirmed, receiver_confirmed FROM weaves WHERE id = ?" ||
-      sql === "SELECT status, giver_confirmed, receiver_confirmed FROM weaves WHERE id = ?" ||
+      sql ===
+        "SELECT giver_confirmed, receiver_confirmed FROM weaves WHERE id = ?" ||
+      sql ===
+        "SELECT status, giver_confirmed, receiver_confirmed FROM weaves WHERE id = ?" ||
       sql === "SELECT status FROM weaves WHERE id = ?"
     ) {
       const weave = weaveById(params[0]);
@@ -354,14 +425,24 @@ export function createFakeOrgWeavesDb(
     //* weaves.ts 的 WEAVE_QUERY_BASE：只填這張票斷言用得到的欄位
     if (
       sql.startsWith("SELECT w.*, p.id AS post_id_original,") &&
-      sql.endsWith("WHERE w.id = ? AND (w.giver_id = ? OR w.receiver_id = ?) GROUP BY w.id")
+      sql.endsWith(
+        "WHERE w.id = ? AND (w.giver_id = ? OR w.receiver_id = ?) GROUP BY w.id",
+      )
     ) {
-      if (!sql.includes("LEFT JOIN org_units receiver_unit ON receiver_unit.id = w.receiver_org_unit_id")) {
-        throw new Error("fakeOrgWeavesDb: WEAVE_QUERY_BASE no longer joins the receiving unit");
+      if (
+        !sql.includes(
+          "LEFT JOIN org_units receiver_unit ON receiver_unit.id = w.receiver_org_unit_id",
+        )
+      ) {
+        throw new Error(
+          "fakeOrgWeavesDb: WEAVE_QUERY_BASE no longer joins the receiving unit",
+        );
       }
       const [weaveId, giverId, receiverId] = params.map(Number);
       const weave = weaveById(weaveId);
-      const visible = weave && (weave.giver_id === giverId || weave.receiver_id === receiverId);
+      const visible =
+        weave &&
+        (weave.giver_id === giverId || weave.receiver_id === receiverId);
       const post = weave && postById(weave.post_id);
       const rows =
         visible && post
@@ -382,7 +463,8 @@ export function createFakeOrgWeavesDb(
                 giver_avatar: `https://cdn/avatar-${weave.giver_id}.png`,
                 receiver_name: `user-${weave.receiver_id}`,
                 receiver_org_unit_name:
-                  base.units.find((u) => u.id === weave.receiver_org_unit_id)?.name ?? null,
+                  base.units.find((u) => u.id === weave.receiver_org_unit_id)
+                    ?.name ?? null,
                 s3_keys: null,
               },
             ]
@@ -409,7 +491,12 @@ export function createFakeOrgWeavesDb(
       "SELECT p.id, p.org_unit_id FROM posts p WHERE p.org_id = ? AND p.public_id = ? AND p.deleted_at IS NULL"
     ) {
       const rows = base.posts
-        .filter((p) => p.org_id === params[0] && p.public_id === params[1] && p.deleted_at === null)
+        .filter(
+          (p) =>
+            p.org_id === params[0] &&
+            p.public_id === params[1] &&
+            p.deleted_at === null,
+        )
         .map((p) => ({ id: p.id, org_unit_id: p.org_unit_id }));
       return [rows, []];
     }
@@ -424,14 +511,18 @@ export function createFakeOrgWeavesDb(
             w.post_id === Number(params[0]) &&
             ["requested", "approved", "completed"].includes(w.status),
         )
-        .sort((a, b) => b.created_at.getTime() - a.created_at.getTime() || b.id - a.id)
+        .sort(
+          (a, b) =>
+            b.created_at.getTime() - a.created_at.getTime() || b.id - a.id,
+        )
         .map((w) => ({
           id: w.id,
           status: w.status,
           created_at: w.created_at,
           receiver_org_unit_id: w.receiver_org_unit_id,
           receiver_org_unit_name:
-            base.units.find((u) => u.id === w.receiver_org_unit_id)?.name ?? null,
+            base.units.find((u) => u.id === w.receiver_org_unit_id)?.name ??
+            null,
           //* 假資料的 username 與 signInAs 一致
           receiver_name: `user-${w.receiver_id}`,
           quantity: tables.weaveItems
@@ -445,14 +536,19 @@ export function createFakeOrgWeavesDb(
       const ids = (params[0] as unknown[]).map(Number);
       const rows = tables.weaves
         .filter((w) => ids.includes(w.post_id) && w.status === "completed")
-        .sort((a, b) => a.completed_at!.getTime() - b.completed_at!.getTime() || a.id - b.id)
+        .sort(
+          (a, b) =>
+            a.completed_at!.getTime() - b.completed_at!.getTime() ||
+            a.id - b.id,
+        )
         .map((w) => ({
           id: w.id,
           post_id: w.post_id,
           completed_at: w.completed_at,
           receiver_org_unit_id: w.receiver_org_unit_id,
           receiver_org_unit_name:
-            base.units.find((u) => u.id === w.receiver_org_unit_id)?.name ?? null,
+            base.units.find((u) => u.id === w.receiver_org_unit_id)?.name ??
+            null,
           receiver_name: `user-${w.receiver_id}`,
           quantity: tables.weaveItems
             .filter((wi) => wi.weave_id === w.id)
@@ -494,8 +590,10 @@ export function createFakeOrgWeavesDb(
   });
   db.connection = {
     ...baseConnection,
-    query: async (sql, params) => run(sql, params) ?? baseConnection.query(sql, params),
-    execute: async (sql, params) => run(sql, params) ?? baseConnection.execute(sql, params),
+    query: async (sql, params) =>
+      run(sql, params) ?? baseConnection.query(sql, params),
+    execute: async (sql, params) =>
+      run(sql, params) ?? baseConnection.execute(sql, params),
     beginTransaction: async () => {
       snapshot = {
         weaves: tables.weaves.map((r) => ({ ...r })),

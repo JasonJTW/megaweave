@@ -14,7 +14,8 @@ export async function syncPublicTrending(
   fromTier: AudienceTier,
   toTier: AudienceTier,
 ): Promise<void> {
-  if (fromTier === toTier || (fromTier !== "public" && toTier !== "public")) return;
+  if (fromTier === toTier || (fromTier !== "public" && toTier !== "public"))
+    return;
   const redis = getCacheRedisClient();
   if (fromTier === "public") {
     await redis.zRem(TRENDING_KEY, String(postId));

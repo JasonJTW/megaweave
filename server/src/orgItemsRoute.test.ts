@@ -125,10 +125,34 @@ beforeEach(() => {
       },
     ],
     memberships: [
-      { id: 101, org_id: 10, user_id: ORG_ADMIN, org_role: "admin", access_level: "internal" },
-      { id: 102, org_id: 10, user_id: UNIT_CONTACT, org_role: "member", access_level: "internal" },
-      { id: 103, org_id: 10, user_id: ORG_MEMBER, org_role: "member", access_level: "member" },
-      { id: 104, org_id: 20, user_id: OTHER_ORG_CONTACT, org_role: "member", access_level: "internal" },
+      {
+        id: 101,
+        org_id: 10,
+        user_id: ORG_ADMIN,
+        org_role: "admin",
+        access_level: "internal",
+      },
+      {
+        id: 102,
+        org_id: 10,
+        user_id: UNIT_CONTACT,
+        org_role: "member",
+        access_level: "internal",
+      },
+      {
+        id: 103,
+        org_id: 10,
+        user_id: ORG_MEMBER,
+        org_role: "member",
+        access_level: "member",
+      },
+      {
+        id: 104,
+        org_id: 20,
+        user_id: OTHER_ORG_CONTACT,
+        org_role: "member",
+        access_level: "internal",
+      },
     ],
     units: [
       { id: GENERAL_AFFAIRS, org_id: 10, name: "總務部" },
@@ -272,7 +296,10 @@ describe("POST /api/orgs/:orgId/items", () => {
       .send({ ...CHAIR, unitWeightKg: 18 });
 
     expect(res.status).toBe(201);
-    expect(res.body.item).toMatchObject({ unitWeightKg: 18, weightIsDefault: false });
+    expect(res.body.item).toMatchObject({
+      unitWeightKg: 18,
+      weightIsDefault: false,
+    });
   });
 
   it("shows the new item on the org page for the org's Unit Contacts and Org Admins", async () => {
@@ -316,7 +343,10 @@ describe("POST /api/orgs/:orgId/items", () => {
     const page = await api().get(`/api/orgs/${ORG}/posts`);
     expect(page.status).toBe(200);
     expect(page.body.posts).toEqual([
-      expect.objectContaining({ title: "人體工學辦公椅", audienceTier: "internal" }),
+      expect.objectContaining({
+        title: "人體工學辦公椅",
+        audienceTier: "internal",
+      }),
     ]);
 
     const listed = await api()
@@ -410,7 +440,10 @@ describe("POST /api/orgs/:orgId/items", () => {
       .send({ ...CHAIR, type: "wish", audienceTier: "public" });
 
     expect(res.status).toBe(201);
-    expect(res.body.item).toMatchObject({ type: "share", audienceTier: "internal" });
+    expect(res.body.item).toMatchObject({
+      type: "share",
+      audienceTier: "internal",
+    });
   });
 
   it("hands photo staging keys to the image upload queue", async () => {
@@ -422,7 +455,9 @@ describe("POST /api/orgs/:orgId/items", () => {
 
     expect(queues.enqueuePostUploadImages).toHaveBeenCalledWith(
       expect.objectContaining({
-        files: [expect.objectContaining({ stagingKey: "staging/posts/a.webp" })],
+        files: [
+          expect.objectContaining({ stagingKey: "staging/posts/a.webp" }),
+        ],
       }),
     );
   });
@@ -432,7 +467,10 @@ describe("GET /api/orgs/:orgId/posts: what is left of each item", () => {
   //* 上架 4 張椅子與 2 張書桌，再直接改 items 的庫存，模擬完成的交織扣掉的數量
   async function listChairAndDesk() {
     signInAs(UNIT_CONTACT);
-    const chair = await api().post(`/api/orgs/${ORG}/items`).send(CHAIR).expect(201);
+    const chair = await api()
+      .post(`/api/orgs/${ORG}/items`)
+      .send(CHAIR)
+      .expect(201);
     const desk = await api()
       .post(`/api/orgs/${ORG}/items`)
       .send({ ...CHAIR, title: "書桌", orgCategory: "desk_table", quantity: 2 })
@@ -441,7 +479,10 @@ describe("GET /api/orgs/:orgId/posts: what is left of each item", () => {
       const postId = fakeDb.posts.find((p) => p.public_id === publicId)!.id;
       return fakeDb.items.find((i) => i.post_id === postId)!;
     };
-    return { chair: stockOf(chair.body.item.id), desk: stockOf(desk.body.item.id) };
+    return {
+      chair: stockOf(chair.body.item.id),
+      desk: stockOf(desk.body.item.id),
+    };
   }
 
   it("lists an item with some left, with its listed and remaining quantity", async () => {
@@ -451,7 +492,9 @@ describe("GET /api/orgs/:orgId/posts: what is left of each item", () => {
     const res = await api().get(`/api/orgs/${ORG}/posts`);
     expect(res.status).toBe(200);
     expect(
-      res.body.posts.find((p: { title: string }) => p.title === "人體工學辦公椅"),
+      res.body.posts.find(
+        (p: { title: string }) => p.title === "人體工學辦公椅",
+      ),
     ).toMatchObject({ quantity: 4, remainingQuantity: 1 });
   });
 
@@ -487,7 +530,13 @@ describe("GET /api/orgs/:orgId/items (back office)", () => {
     await api().post(`/api/orgs/${ORG}/items`).send(CHAIR).expect(201);
     await api()
       .post(`/api/orgs/${ORG}/items`)
-      .send({ ...CHAIR, title: "27 吋螢幕", orgCategory: "display", unitWeightKg: 5, unitId: IT_DEPT })
+      .send({
+        ...CHAIR,
+        title: "27 吋螢幕",
+        orgCategory: "display",
+        unitWeightKg: 5,
+        unitId: IT_DEPT,
+      })
       .expect(201);
   });
 
@@ -519,10 +568,16 @@ describe("GET /api/orgs/:orgId/items (back office)", () => {
       titles(await api().get(`/api/orgs/${ORG}/items?unitId=${IT_DEPT}`)),
     ).toEqual(["27 吋螢幕"]);
     expect(
-      titles(await api().get(`/api/orgs/${ORG}/items?tier=internal&status=active`)),
+      titles(
+        await api().get(`/api/orgs/${ORG}/items?tier=internal&status=active`),
+      ),
     ).toEqual(["27 吋螢幕", "人體工學辦公椅"]);
-    expect(titles(await api().get(`/api/orgs/${ORG}/items?tier=public`))).toEqual([]);
-    expect(titles(await api().get(`/api/orgs/${ORG}/items?status=inactive`))).toEqual([]);
+    expect(
+      titles(await api().get(`/api/orgs/${ORG}/items?tier=public`)),
+    ).toEqual([]);
+    expect(
+      titles(await api().get(`/api/orgs/${ORG}/items?status=inactive`)),
+    ).toEqual([]);
   });
 
   it("refuses a unit filter outside what the Unit Contact manages", async () => {

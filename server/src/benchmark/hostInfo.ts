@@ -38,13 +38,17 @@ const roundGb = (bytes: number) => Math.round((bytes / GIB) * 10) / 10;
  * IMDS 專用的最小 fetch：global fetch 逾時後雖會 reject，但卡住的 TCP 連線要等 undici 的
  * 10 秒連線逾時才釋放，讓 CLI 在非 EC2 主機上遲遲無法結束；這裡逾時即 destroy 連線。
  */
-export function imdsFetch(url: string, init: RequestInit = {}): Promise<Response> {
+export function imdsFetch(
+  url: string,
+  init: RequestInit = {},
+): Promise<Response> {
   return new Promise((resolve, reject) => {
     const req = request(url, {
       method: init.method ?? "GET",
       headers: init.headers as Record<string, string> | undefined,
     });
-    const abort = () => req.destroy(init.signal?.reason ?? new Error("aborted"));
+    const abort = () =>
+      req.destroy(init.signal?.reason ?? new Error("aborted"));
     if (init.signal?.aborted) return abort();
     init.signal?.addEventListener("abort", abort, { once: true });
 
@@ -53,7 +57,9 @@ export function imdsFetch(url: string, init: RequestInit = {}): Promise<Response
       res.on("data", (chunk: Buffer) => chunks.push(chunk));
       res.on("end", () => {
         init.signal?.removeEventListener("abort", abort);
-        resolve(new Response(Buffer.concat(chunks), { status: res.statusCode ?? 0 }));
+        resolve(
+          new Response(Buffer.concat(chunks), { status: res.statusCode ?? 0 }),
+        );
       });
       res.on("error", reject);
     });
@@ -109,7 +115,8 @@ async function detectDocker(
     const [version, ncpu, memTotal] = output.trim().split(" ");
     const cpuCount = Number(ncpu);
     const memoryBytes = Number(memTotal);
-    if (!Number.isFinite(cpuCount) || !Number.isFinite(memoryBytes)) return null;
+    if (!Number.isFinite(cpuCount) || !Number.isFinite(memoryBytes))
+      return null;
     return {
       serverVersion: JSON.parse(version) as string,
       cpus: cpuCount,

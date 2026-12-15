@@ -54,12 +54,21 @@ interface RouterLayer {
   };
 }
 
-function getRouteHandlers(router: unknown, path: string, method: "get" | "post" | "put" | "delete" | "patch"): RequestHandler[] {
+function getRouteHandlers(
+  router: unknown,
+  path: string,
+  method: "get" | "post" | "put" | "delete" | "patch",
+): RequestHandler[] {
   const actualRouter = (router as { default?: unknown }).default || router;
-  const anyRouter = actualRouter as { stack?: RouterLayer[]; _router?: { stack?: RouterLayer[] } };
+  const anyRouter = actualRouter as {
+    stack?: RouterLayer[];
+    _router?: { stack?: RouterLayer[] };
+  };
   const layers = anyRouter.stack || anyRouter._router?.stack;
   if (!layers) {
-    throw new Error(`Router has no stack: keys=${Object.keys(actualRouter as object)}`);
+    throw new Error(
+      `Router has no stack: keys=${Object.keys(actualRouter as object)}`,
+    );
   }
   const match = layers.find(
     (l) => l.route?.path === path && l.route?.methods[method] === true,
@@ -77,7 +86,9 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
 
   describe("1. requireAuth & requireRole Middleware with Cookie Tampering Defense", () => {
     it("requireAuth rejects unauthenticated requests with 401", async () => {
-      (sessionModule.getUserFromCookie as jest.Mock).mockResolvedValueOnce(null);
+      (sessionModule.getUserFromCookie as jest.Mock).mockResolvedValueOnce(
+        null,
+      );
 
       const req = { cookies: {} } as unknown as Request;
       const res = {
@@ -88,7 +99,10 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
 
       await invokeHandler(requireAuth, req, res, next);
       expect(res.status).toHaveBeenCalledWith(401);
-      expect(res.json).toHaveBeenCalledWith({ code: "UNAUTHENTICATED", errorMessage: "Please login first" });
+      expect(res.json).toHaveBeenCalledWith({
+        code: "UNAUTHENTICATED",
+        errorMessage: "Please login first",
+      });
       expect(next).not.toHaveBeenCalledWith();
     });
 
@@ -124,7 +138,9 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
         username: "attacker",
       };
 
-      (sessionModule.getUserFromCookie as jest.Mock).mockResolvedValueOnce(authoritativeSession);
+      (sessionModule.getUserFromCookie as jest.Mock).mockResolvedValueOnce(
+        authoritativeSession,
+      );
 
       const req = {
         cookies: {
@@ -182,7 +198,7 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
       const handlers = getRouteHandlers(adminRouter, "/metrics", "get");
       const handler = handlers[handlers.length - 1];
 
-      (dbPool.query as jest.Mock).mockResolvedValueOnce([[ { 1: 1 } ]]);
+      (dbPool.query as jest.Mock).mockResolvedValueOnce([[{ 1: 1 }]]);
 
       const req = {
         user: { userId: 1, role: "admin" },
@@ -276,7 +292,8 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({
           code: "FORBIDDEN",
-          errorMessage: "Forbidden: You cannot post comments on behalf of another user",
+          errorMessage:
+            "Forbidden: You cannot post comments on behalf of another user",
         }),
       );
     });
@@ -449,7 +466,9 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
       const handlers = getRouteHandlers(postsRouter, "/:id", "put");
       const putHandler = handlers[handlers.length - 1];
 
-      (postService.updatePost as jest.Mock).mockRejectedValueOnce(new Error("FORBIDDEN"));
+      (postService.updatePost as jest.Mock).mockRejectedValueOnce(
+        new Error("FORBIDDEN"),
+      );
 
       const req = {
         user: { userId: 10, role: "user" },
@@ -475,7 +494,9 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
       const handlers = getRouteHandlers(postsRouter, "/:id", "delete");
       const deleteHandler = handlers[handlers.length - 1];
 
-      (postService.deletePost as jest.Mock).mockRejectedValueOnce(new Error("FORBIDDEN"));
+      (postService.deletePost as jest.Mock).mockRejectedValueOnce(
+        new Error("FORBIDDEN"),
+      );
 
       const req = {
         user: { userId: 10, role: "user" },
@@ -512,7 +533,11 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
       } as unknown as Response;
 
       await deleteHandler(req, res, nextThroughErrorMiddleware(res));
-      expect(postService.deletePost).toHaveBeenCalledWith("p-uuid-123", 1, "admin");
+      expect(postService.deletePost).toHaveBeenCalledWith(
+        "p-uuid-123",
+        1,
+        "admin",
+      );
       expect(res.status).toHaveBeenCalledWith(200);
     });
   });
@@ -544,7 +569,11 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
     });
 
     it("POST /userprofile/custom_name rejects attempt to modify another user's name with 403", async () => {
-      const handlers = getRouteHandlers(userprofileRouter, "/custom_name", "post");
+      const handlers = getRouteHandlers(
+        userprofileRouter,
+        "/custom_name",
+        "post",
+      );
       const handler = handlers[handlers.length - 1];
 
       const req = {

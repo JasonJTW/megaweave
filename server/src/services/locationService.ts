@@ -1,4 +1,9 @@
-import { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from "mysql2/promise";
+import {
+  Pool,
+  PoolConnection,
+  RowDataPacket,
+  ResultSetHeader,
+} from "mysql2/promise";
 import dbPool from "../utils/db";
 import { LocationInputData, LocationRecord } from "../types/location";
 
@@ -17,7 +22,9 @@ export const LOCATION_SELECT_FIELDS = `
   l.lat,
   l.lng,
   l.zip_code
-`.replace(/\s+/g, " ").trim();
+`
+  .replace(/\s+/g, " ")
+  .trim();
 
 export class LocationService {
   /**

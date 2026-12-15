@@ -24,8 +24,12 @@ function run(rawSql: string, params: unknown[] = []) {
     const visibilityParams = sql.includes("LIMIT ? OFFSET ?")
       ? params.slice(1, -2)
       : params.slice(1);
-    const visible = POSTS_BY_TIER.filter((post) => fakeVisibleToViewer(sql, post, visibilityParams));
-    return sql.startsWith("SELECT COUNT") ? [[{ total: visible.length }]] : [visible];
+    const visible = POSTS_BY_TIER.filter((post) =>
+      fakeVisibleToViewer(sql, post, visibilityParams),
+    );
+    return sql.startsWith("SELECT COUNT")
+      ? [[{ total: visible.length }]]
+      : [visible];
   }
   throw new Error(`unexpected SQL: ${sql}`);
 }
@@ -33,7 +37,9 @@ function run(rawSql: string, params: unknown[] = []) {
 jest.mock("../utils/db", () => ({
   __esModule: true,
   default: {
-    execute: jest.fn(async (sql: string, params: unknown[]) => run(sql, params)),
+    execute: jest.fn(async (sql: string, params: unknown[]) =>
+      run(sql, params),
+    ),
     query: jest.fn(async (sql: string, params: unknown[]) => run(sql, params)),
   },
 }));
@@ -41,7 +47,8 @@ jest.mock("../utils/redis");
 jest.mock("./embeddingService");
 jest.mock("../queue/queues", () => ({}));
 
-const titles = (rows: Array<Record<string, unknown>>) => rows.map((row) => row.title);
+const titles = (rows: Array<Record<string, unknown>>) =>
+  rows.map((row) => row.title);
 
 beforeEach(() => {
   memberships = [];
@@ -69,6 +76,11 @@ describe("postService.getViewedPosts", () => {
 
     const { posts } = await postService.getViewedPosts(20);
 
-    expect(titles(posts)).toEqual(["personal", "org-public", "org-members", "org-internal"]);
+    expect(titles(posts)).toEqual([
+      "personal",
+      "org-public",
+      "org-members",
+      "org-internal",
+    ]);
   });
 });

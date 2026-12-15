@@ -9,18 +9,23 @@ function squat(port: number): Promise<NodeJS.ErrnoException | null> {
   return new Promise((resolve) => {
     const squatter = net.createServer();
     squatter.once("error", (error) => resolve(error));
-    squatter.listen(port, "127.0.0.1", () => squatter.close(() => resolve(null)));
+    squatter.listen(port, "127.0.0.1", () =>
+      squatter.close(() => resolve(null)),
+    );
   });
 }
 
 describe("testApi request()", () => {
   it("binds 127.0.0.1, so another program cannot bind the same port there and take the request", async () => {
     const app = express();
-    app.get("/where", asyncHandler(async (req, res) => {
-      const { port } = req.socket.address() as AddressInfo;
-      const squatError = await squat(port);
-      res.json({ port, squatCode: squatError?.code ?? null });
-    }));
+    app.get(
+      "/where",
+      asyncHandler(async (req, res) => {
+        const { port } = req.socket.address() as AddressInfo;
+        const squatError = await squat(port);
+        res.json({ port, squatCode: squatError?.code ?? null });
+      }),
+    );
 
     const res = await request(app).get("/where");
 
@@ -36,13 +41,15 @@ describe("testApi request()", () => {
 
     const res = await request(app).get("/port");
 
-    const connectError = await new Promise<NodeJS.ErrnoException | null>((resolve) => {
-      const socket = net.connect(res.body.port, "127.0.0.1", () => {
-        socket.destroy();
-        resolve(null);
-      });
-      socket.once("error", resolve);
-    });
+    const connectError = await new Promise<NodeJS.ErrnoException | null>(
+      (resolve) => {
+        const socket = net.connect(res.body.port, "127.0.0.1", () => {
+          socket.destroy();
+          resolve(null);
+        });
+        socket.once("error", resolve);
+      },
+    );
     expect(connectError?.code).toBe("ECONNREFUSED");
   });
 });

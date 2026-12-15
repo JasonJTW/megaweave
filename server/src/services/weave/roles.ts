@@ -32,7 +32,10 @@ export async function rolesOf(
         ? !isReceiver &&
           (await canReviewOrgRequest(
             db,
-            { orgId: Number(weave.postOrgId), orgUnitId: Number(weave.postOrgUnitId) },
+            {
+              orgId: Number(weave.postOrgId),
+              orgUnitId: Number(weave.postOrgUnitId),
+            },
             userId,
           ))
         : isPostAuthor;

@@ -2,7 +2,10 @@
 // Processor：付款後延遲檢查單筆外送單的派單 saga（重新派單 / 等待 webhook / 判定失敗退款）
 
 import { Job } from "bullmq";
-import type { PaymentService, PlacingCheckResult } from "../../services/payment/paymentService";
+import type {
+  PaymentService,
+  PlacingCheckResult,
+} from "../../services/payment/paymentService";
 import { createPaymentService } from "../../services/payment/defaultPaymentService";
 import type { DeliveryDispatchCheckJobData } from "../queues";
 

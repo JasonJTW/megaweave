@@ -51,8 +51,12 @@ export async function getOrgReport(orgId: number): Promise<OrgReport> {
       orgCategory: (p.org_category ?? null) as CategoryId | null,
       quantity: p.quantity == null ? null : Number(p.quantity),
       unitWeightKg: p.unit_weight_kg == null ? null : Number(p.unit_weight_kg),
-      weightIsDefault: p.weight_is_default == null ? null : Boolean(Number(p.weight_is_default)),
-      estimatedValueTwd: p.estimated_value_twd == null ? null : Number(p.estimated_value_twd),
+      weightIsDefault:
+        p.weight_is_default == null
+          ? null
+          : Boolean(Number(p.weight_is_default)),
+      estimatedValueTwd:
+        p.estimated_value_twd == null ? null : Number(p.estimated_value_twd),
       onShelf: Boolean(Number(p.on_shelf)),
       stockQuantity: p.stock_quantity == null ? null : Number(p.stock_quantity),
     })),
@@ -62,7 +66,8 @@ export async function getOrgReport(orgId: number): Promise<OrgReport> {
       //* 組織 Weave 一定有 weave_items；萬一沒有，算 1 件而不是 0（不讓一次完成的交接消失）
       quantity: Math.max(1, Number(w.quantity)),
       createdAt: new Date(w.created_at),
-      receiverUnitId: w.receiver_org_unit_id == null ? null : Number(w.receiver_org_unit_id),
+      receiverUnitId:
+        w.receiver_org_unit_id == null ? null : Number(w.receiver_org_unit_id),
     })),
     tierEvents: events.map((e) => ({
       postId: Number(e.post_id),

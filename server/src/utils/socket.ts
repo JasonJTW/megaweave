@@ -20,7 +20,9 @@ export function getSocketIO(): Server | null {
  * Emitter 透過 Redis pub/sub 發到 API process 掛的 redis adapter，再由 API 送給 client。
  * 必須用和 adapter 同一台 Redis（cache）、同一個 key prefix（預設 "socket.io"）。
  */
-export function initSocketEmitter(redisClient: ConstructorParameters<typeof Emitter>[0]): void {
+export function initSocketEmitter(
+  redisClient: ConstructorParameters<typeof Emitter>[0],
+): void {
   emitterInstance = new Emitter(redisClient);
 }
 

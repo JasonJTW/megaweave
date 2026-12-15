@@ -30,8 +30,12 @@ afterAll(closeDatabase);
 function signIn(user: TestUser) {
   viewer = user;
   jest.mocked(getUserFromCookie).mockResolvedValue({
-    userId: user.id, public_id: user.publicId, username: user.name,
-    email: `${user.name}@test.local`, role: "user", joined_at: new Date("2026-01-01T00:00:00Z"),
+    userId: user.id,
+    public_id: user.publicId,
+    username: user.name,
+    email: `${user.name}@test.local`,
+    role: "user",
+    joined_at: new Date("2026-01-01T00:00:00Z"),
   });
 }
 
@@ -47,7 +51,10 @@ async function setup() {
   signIn(await createUser("author"));
   const receiver = await createUser("receiver");
   const post = await createPost(viewer, {
-    items: [{ title: "Chair", quantity: 1 }, { title: "Desk", quantity: 2 }],
+    items: [
+      { title: "Chair", quantity: 1 },
+      { title: "Desk", quantity: 2 },
+    ],
   });
   return { receiver, post, chairId: post.itemIds[0], deskId: post.itemIds[1] };
 }
@@ -58,9 +65,10 @@ it("responds 409 ITEM_IN_ACTIVE_WEAVE when an edit leaves out an item in an in-p
     "INSERT INTO weaves (post_id, giver_id, receiver_id, status) VALUES (?, ?, ?, 'requested')",
     [post.id, viewer.id, receiver.id],
   );
-  await dbPool.execute("INSERT INTO weave_items (weave_id, item_id, quantity) VALUES (?, ?, 1)", [
-    weave.insertId, chairId,
-  ]);
+  await dbPool.execute(
+    "INSERT INTO weave_items (weave_id, item_id, quantity) VALUES (?, ?, 1)",
+    [weave.insertId, chairId],
+  );
 
   const res = await request(makeApp())
     .put(`/api/posts/${post.publicId}`)
@@ -72,11 +80,18 @@ it("responds 409 ITEM_IN_ACTIVE_WEAVE when an edit leaves out an item in an in-p
 
 it("responds 400 INVALID_REQUEST for an item id of another post", async () => {
   const { post, chairId } = await setup();
-  const other = await createPost(viewer, { items: [{ title: "Sofa", quantity: 1 }] });
+  const other = await createPost(viewer, {
+    items: [{ title: "Sofa", quantity: 1 }],
+  });
 
   const res = await request(makeApp())
     .put(`/api/posts/${post.publicId}`)
-    .send({ items: [{ id: chairId, title: "Chair", quantity: 1 }, { id: other.itemIds[0], title: "Sofa", quantity: 1 }] });
+    .send({
+      items: [
+        { id: chairId, title: "Chair", quantity: 1 },
+        { id: other.itemIds[0], title: "Sofa", quantity: 1 },
+      ],
+    });
 
   expect(res.status).toBe(400);
   expect(res.body.code).toBe("INVALID_REQUEST");
@@ -87,7 +102,12 @@ it("responds 400 VALIDATION_FAILED for item titles that differ only in case", as
 
   const res = await request(makeApp())
     .put(`/api/posts/${post.publicId}`)
-    .send({ items: [{ id: chairId, title: "Chair", quantity: 1 }, { title: "chair ", quantity: 1 }] });
+    .send({
+      items: [
+        { id: chairId, title: "Chair", quantity: 1 },
+        { title: "chair ", quantity: 1 },
+      ],
+    });
 
   expect(res.status).toBe(400);
   expect(res.body.code).toBe("VALIDATION_FAILED");
@@ -98,44 +118,75 @@ it("keeps the ids of items sent back with them", async () => {
 
   const res = await request(makeApp())
     .put(`/api/posts/${post.publicId}`)
-    .send({ title: "Edited title here", items: [{ id: chairId, title: "Stool", quantity: 1 }, { id: deskId, title: "Desk", quantity: 2 }] });
+    .send({
+      title: "Edited title here",
+      items: [
+        { id: chairId, title: "Stool", quantity: 1 },
+        { id: deskId, title: "Desk", quantity: 2 },
+      ],
+    });
 
   expect(res.status).toBe(200);
   const [rows] = await dbPool.execute<RowDataPacket[]>(
-    "SELECT id, title FROM items WHERE post_id = ? ORDER BY id", [post.id],
+    "SELECT id, title FROM items WHERE post_id = ? ORDER BY id",
+    [post.id],
   );
-  expect(rows.map((r) => [Number(r.id), r.title])).toEqual([[chairId, "Stool"], [deskId, "Desk"]]);
+  expect(rows.map((r) => [Number(r.id), r.title])).toEqual([
+    [chairId, "Stool"],
+    [deskId, "Desk"],
+  ]);
 });
 
 it("responds 409 ITEM_QUANTITY_BELOW_RESERVED when a kept item drops below what approved weaves reserved", async () => {
   const { post, chairId, deskId } = await setup();
-  await dbPool.execute("UPDATE items SET reserved_quantity = 2 WHERE id = ?", [deskId]);
+  await dbPool.execute("UPDATE items SET reserved_quantity = 2 WHERE id = ?", [
+    deskId,
+  ]);
 
   const res = await request(makeApp())
     .put(`/api/posts/${post.publicId}`)
-    .send({ items: [{ id: chairId, title: "Chair", quantity: 1 }, { id: deskId, title: "Desk", quantity: 1 }] });
+    .send({
+      items: [
+        { id: chairId, title: "Chair", quantity: 1 },
+        { id: deskId, title: "Desk", quantity: 1 },
+      ],
+    });
 
   expect(res.status).toBe(409);
   expect(res.body).toMatchObject({
     code: "ITEM_QUANTITY_BELOW_RESERVED",
     params: { title: "Desk", reserved: 2 },
   });
-  const [rows] = await dbPool.execute<RowDataPacket[]>("SELECT quantity FROM items WHERE id = ?", [deskId]);
+  const [rows] = await dbPool.execute<RowDataPacket[]>(
+    "SELECT quantity FROM items WHERE id = ?",
+    [deskId],
+  );
   expect(Number(rows[0].quantity)).toBe(2);
 });
 
 it("keeps a kept item's quantity at exactly what approved weaves reserved", async () => {
   const { post, chairId, deskId } = await setup();
-  await dbPool.execute("UPDATE items SET reserved_quantity = 1 WHERE id = ?", [deskId]);
+  await dbPool.execute("UPDATE items SET reserved_quantity = 1 WHERE id = ?", [
+    deskId,
+  ]);
 
   const res = await request(makeApp())
     .put(`/api/posts/${post.publicId}`)
-    .send({ items: [{ id: chairId, title: "Chair", quantity: 1 }, { id: deskId, title: "Desk", quantity: 1 }] });
+    .send({
+      items: [
+        { id: chairId, title: "Chair", quantity: 1 },
+        { id: deskId, title: "Desk", quantity: 1 },
+      ],
+    });
 
   expect(res.status).toBe(200);
 });
 
-it.each([["a string", "x"], ["a fraction", 1.5], ["zero", 0]])(
+it.each([
+  ["a string", "x"],
+  ["a fraction", 1.5],
+  ["zero", 0],
+])(
   "responds 400 INVALID_REQUEST for an item id that is %s",
   async (_label, id) => {
     const { post } = await setup();
@@ -151,14 +202,19 @@ it.each([["a string", "x"], ["a fraction", 1.5], ["zero", 0]])(
 
 //* 編輯只鎖貼文與 items：Weave 流程不論先鎖 weave（actOnWeave）還是先鎖貼文（層級變更、移交），都不會互鎖
 describe("an edit running alongside a weave transaction on the same post", () => {
-  async function requestedWeaveOn(post: { id: number }, receiver: TestUser, itemId: number) {
+  async function requestedWeaveOn(
+    post: { id: number },
+    receiver: TestUser,
+    itemId: number,
+  ) {
     const [weave] = await dbPool.execute<ResultSetHeader>(
       "INSERT INTO weaves (post_id, giver_id, receiver_id, status) VALUES (?, ?, ?, 'requested')",
       [post.id, viewer.id, receiver.id],
     );
-    await dbPool.execute("INSERT INTO weave_items (weave_id, item_id, quantity) VALUES (?, ?, 1)", [
-      weave.insertId, itemId,
-    ]);
+    await dbPool.execute(
+      "INSERT INTO weave_items (weave_id, item_id, quantity) VALUES (?, ?, 1)",
+      [weave.insertId, itemId],
+    );
     return weave.insertId;
   }
 
@@ -171,7 +227,9 @@ describe("an edit running alongside a weave transaction on the same post", () =>
     const action = await dbPool.getConnection();
     try {
       await action.beginTransaction();
-      await action.execute("SELECT id FROM weaves WHERE id = ? FOR UPDATE", [weaveId]);
+      await action.execute("SELECT id FROM weaves WHERE id = ? FOR UPDATE", [
+        weaveId,
+      ]);
 
       const edit = request(makeApp())
         .put(`/api/posts/${post.publicId}`)
@@ -179,8 +237,13 @@ describe("an edit running alongside a weave transaction on the same post", () =>
         .then((res) => res);
       await pause();
 
-      await action.execute("SELECT id FROM posts WHERE id = ? FOR UPDATE", [post.id]);
-      await action.execute("UPDATE weaves SET status = 'declined' WHERE id = ?", [weaveId]);
+      await action.execute("SELECT id FROM posts WHERE id = ? FOR UPDATE", [
+        post.id,
+      ]);
+      await action.execute(
+        "UPDATE weaves SET status = 'declined' WHERE id = ?",
+        [weaveId],
+      );
       await action.commit();
 
       expect((await edit).body.code).toBe("ITEM_IN_ACTIVE_WEAVE");
@@ -196,7 +259,9 @@ describe("an edit running alongside a weave transaction on the same post", () =>
     const tierChange = await dbPool.getConnection();
     try {
       await tierChange.beginTransaction();
-      await tierChange.execute("SELECT id FROM posts WHERE id = ? FOR UPDATE", [post.id]);
+      await tierChange.execute("SELECT id FROM posts WHERE id = ? FOR UPDATE", [
+        post.id,
+      ]);
 
       const edit = request(makeApp())
         .put(`/api/posts/${post.publicId}`)
@@ -204,15 +269,24 @@ describe("an edit running alongside a weave transaction on the same post", () =>
         .then((res) => res);
       await pause();
 
-      await tierChange.execute("SELECT id FROM weaves WHERE id = ? FOR UPDATE", [weaveId]);
-      await tierChange.execute("UPDATE weaves SET status = 'declined' WHERE id = ?", [weaveId]);
+      await tierChange.execute(
+        "SELECT id FROM weaves WHERE id = ? FOR UPDATE",
+        [weaveId],
+      );
+      await tierChange.execute(
+        "UPDATE weaves SET status = 'declined' WHERE id = ?",
+        [weaveId],
+      );
       await tierChange.commit();
 
       expect((await edit).status).toBe(200);
     } finally {
       tierChange.release();
     }
-    const [rows] = await dbPool.execute<RowDataPacket[]>("SELECT id FROM items WHERE post_id = ?", [post.id]);
+    const [rows] = await dbPool.execute<RowDataPacket[]>(
+      "SELECT id FROM items WHERE post_id = ?",
+      [post.id],
+    );
     expect(rows.map((r) => Number(r.id))).toEqual([deskId]);
   });
 });

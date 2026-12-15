@@ -79,7 +79,8 @@ export async function processCalculateHotScore(
   };
   const logError = async (msg: string, err?: unknown) => {
     console.error(`${logPrefix} – ${msg}`, err);
-    const errText = err instanceof Error ? err.stack || err.message : String(err);
+    const errText =
+      err instanceof Error ? err.stack || err.message : String(err);
     if (job) await job.log(`❌ ${logPrefix} ${msg}: ${errText}`);
   };
 

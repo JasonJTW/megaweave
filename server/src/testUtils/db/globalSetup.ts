@@ -31,8 +31,13 @@ export function splitSqlScript(script: string): string[] {
   return statements;
 }
 
-async function runScript(connection: mysql.Connection, file: string): Promise<void> {
-  for (const statement of splitSqlScript(readFileSync(path.join(DB_DIR, file), "utf8"))) {
+async function runScript(
+  connection: mysql.Connection,
+  file: string,
+): Promise<void> {
+  for (const statement of splitSqlScript(
+    readFileSync(path.join(DB_DIR, file), "utf8"),
+  )) {
     await connection.query(statement);
   }
 }

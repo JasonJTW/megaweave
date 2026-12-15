@@ -5,6 +5,8 @@ import { runAutoRelease } from "../../services/orgAutoReleaseService";
 
 export async function processOrgAutoRelease(job: Job) {
   const result = await runAutoRelease(new Date());
-  await job.log(`Checked ${result.checked} Internal items, released ${result.released}`);
+  await job.log(
+    `Checked ${result.checked} Internal items, released ${result.released}`,
+  );
   return result;
 }

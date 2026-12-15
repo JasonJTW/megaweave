@@ -8,7 +8,12 @@ import statsRouter from "../stats";
 import dbPool from "./db";
 import { errorMiddleware } from "./errorHandler";
 import { closeDatabase, resetDb } from "../testUtils/db/reset";
-import { createPost, createUser, type TestPost, type TestUser } from "../testUtils/db/fixtures";
+import {
+  createPost,
+  createUser,
+  type TestPost,
+  type TestUser,
+} from "../testUtils/db/fixtures";
 import { updateUserStats } from "./updateUserStats";
 
 jest.mock("../queue/queues", () => ({}));
@@ -16,7 +21,12 @@ jest.mock("../queue/queues", () => ({}));
 let viewer: TestUser;
 jest.mock("../middleware/auth", () => ({
   requireAuth: (req: { user?: unknown }, _res: unknown, next: () => void) => {
-    req.user = { userId: viewer.id, public_id: viewer.publicId, role: "user", username: viewer.name };
+    req.user = {
+      userId: viewer.id,
+      public_id: viewer.publicId,
+      role: "user",
+      username: viewer.name,
+    };
     next();
   },
 }));
@@ -36,11 +46,10 @@ async function seedWeave(
     [post.id, giver.id, receiver.id, status],
   );
   for (const [i, quantity] of quantities.entries()) {
-    await dbPool.execute("INSERT INTO weave_items (weave_id, item_id, quantity) VALUES (?, ?, ?)", [
-      result.insertId,
-      post.itemIds[i],
-      quantity,
-    ]);
+    await dbPool.execute(
+      "INSERT INTO weave_items (weave_id, item_id, quantity) VALUES (?, ?, ?)",
+      [result.insertId, post.itemIds[i], quantity],
+    );
   }
 }
 
@@ -60,8 +69,20 @@ async function seedGive(): Promise<{ giver: TestUser; receiver: TestUser }> {
     { title: "Chair", quantity: 4 },
     { title: "Desk", quantity: 4 },
   ];
-  await seedWeave(await createPost(giver, { items }), giver, receiver, "completed", [2, 3]);
-  await seedWeave(await createPost(giver, { items }), giver, receiver, "approved", [1, 1]);
+  await seedWeave(
+    await createPost(giver, { items }),
+    giver,
+    receiver,
+    "completed",
+    [2, 3],
+  );
+  await seedWeave(
+    await createPost(giver, { items }),
+    giver,
+    receiver,
+    "approved",
+    [1, 1],
+  );
   return { giver, receiver };
 }
 
@@ -72,10 +93,22 @@ describe("updateUserStats", () => {
     const given = await updateUserStats(String(giver.id));
     const received = await updateUserStats(String(receiver.id));
 
-    expect(given).toMatchObject({ success: true, stats: { weaveAsGiver: 1, totalQuantityGiven: 5 } });
-    expect(received).toMatchObject({ success: true, stats: { weaveAsReceiver: 1, totalQuantityReceived: 5 } });
-    expect(await storedStats(giver)).toMatchObject({ weave_as_giver: 1, total_quantity_given: 5 });
-    expect(await storedStats(receiver)).toMatchObject({ weave_as_receiver: 1, total_quantity_received: 5 });
+    expect(given).toMatchObject({
+      success: true,
+      stats: { weaveAsGiver: 1, totalQuantityGiven: 5 },
+    });
+    expect(received).toMatchObject({
+      success: true,
+      stats: { weaveAsReceiver: 1, totalQuantityReceived: 5 },
+    });
+    expect(await storedStats(giver)).toMatchObject({
+      weave_as_giver: 1,
+      total_quantity_given: 5,
+    });
+    expect(await storedStats(receiver)).toMatchObject({
+      weave_as_receiver: 1,
+      total_quantity_received: 5,
+    });
   });
 });
 
@@ -90,6 +123,9 @@ describe("POST /api/user/stats/refresh", () => {
     const res = await request(app).post("/api/user/stats/refresh");
 
     expect(res.status).toBe(200);
-    expect(res.body.stats).toMatchObject({ weaveAsGiver: 1, totalQuantityGiven: 5 });
+    expect(res.body.stats).toMatchObject({
+      weaveAsGiver: 1,
+      totalQuantityGiven: 5,
+    });
   });
 });

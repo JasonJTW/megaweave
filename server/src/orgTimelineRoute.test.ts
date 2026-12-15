@@ -16,7 +16,10 @@ import orgItemsRouter from "./orgItems";
 import weavesRouter from "./weaves";
 import * as sessionModule from "./session";
 import { errorMiddleware } from "./utils/errorHandler";
-import { createFakeOrgTimelineDb, FakeOrgTimelineDb } from "./testUtils/fakeOrgTimelineDb";
+import {
+  createFakeOrgTimelineDb,
+  FakeOrgTimelineDb,
+} from "./testUtils/fakeOrgTimelineDb";
 import { publicIdOf } from "./testUtils/fakeOrgHandoverDb";
 
 let fakeDb: FakeOrgTimelineDb;
@@ -55,14 +58,16 @@ jest.mock("./utils/messageService", () => ({
       async (a: number, b: number) => Math.min(a, b) * 1000 + Math.max(a, b),
     ),
     //* 交接會在兩個對話各寫一則系統訊息（同一個交易）；內容不在這裡驗
-    createMessage: jest.fn(async (conversationId: number, senderId: number) => ({
-      id: 1,
-      conversation_id: conversationId,
-      sender_id: senderId,
-      content: "",
-      is_read: false,
-      created_at: new Date(),
-    })),
+    createMessage: jest.fn(
+      async (conversationId: number, senderId: number) => ({
+        id: 1,
+        conversation_id: conversationId,
+        sender_id: senderId,
+        content: "",
+        is_read: false,
+        created_at: new Date(),
+      }),
+    ),
     toMessageDTO: jest.fn((message: unknown) => message),
   },
 }));
@@ -132,7 +137,10 @@ async function listItem(userId = GA_CONTACT, unitId = GENERAL_AFFAIRS) {
     .send({ ...MONITOR, unitId });
   expect(res.status).toBe(201);
   const itemId = res.body.item.id as string;
-  return { itemId, postId: fakeDb.posts.find((p) => p.public_id === itemId)!.id };
+  return {
+    itemId,
+    postId: fakeDb.posts.find((p) => p.public_id === itemId)!.id,
+  };
 }
 
 async function timelineAs(userId: number, itemId: string) {
@@ -157,11 +165,41 @@ beforeEach(() => {
       },
     ],
     memberships: [
-      { id: 101, org_id: 10, user_id: ORG_ADMIN, org_role: "admin", access_level: "internal" },
-      { id: 102, org_id: 10, user_id: GA_CONTACT, org_role: "member", access_level: "internal" },
-      { id: 103, org_id: 10, user_id: IT_CONTACT, org_role: "member", access_level: "internal" },
-      { id: 104, org_id: 10, user_id: ORG_MEMBER, org_role: "member", access_level: "member" },
-      { id: 107, org_id: 10, user_id: GA_CONTACT_2, org_role: "member", access_level: "internal" },
+      {
+        id: 101,
+        org_id: 10,
+        user_id: ORG_ADMIN,
+        org_role: "admin",
+        access_level: "internal",
+      },
+      {
+        id: 102,
+        org_id: 10,
+        user_id: GA_CONTACT,
+        org_role: "member",
+        access_level: "internal",
+      },
+      {
+        id: 103,
+        org_id: 10,
+        user_id: IT_CONTACT,
+        org_role: "member",
+        access_level: "internal",
+      },
+      {
+        id: 104,
+        org_id: 10,
+        user_id: ORG_MEMBER,
+        org_role: "member",
+        access_level: "member",
+      },
+      {
+        id: 107,
+        org_id: 10,
+        user_id: GA_CONTACT_2,
+        org_role: "member",
+        access_level: "internal",
+      },
     ],
     units: [
       { id: GENERAL_AFFAIRS, org_id: 10, name: "總務部" },
@@ -221,7 +259,9 @@ describe("GET /api/orgs/:orgId/items/:itemId/timeline: who can see it", () => {
 
 async function changeTier(userId: number, itemId: string, tier: string) {
   signInAs(userId);
-  const res = await api().patch(`/api/orgs/${ORG}/items/${itemId}/tier`).send({ tier });
+  const res = await api()
+    .patch(`/api/orgs/${ORG}/items/${itemId}/tier`)
+    .send({ tier });
   expect(res.status).toBe(200);
 }
 
@@ -268,22 +308,40 @@ describe("GET /api/orgs/:orgId/items/:itemId/timeline: tier changes", () => {
 
     const { timeline } = (await timelineAs(ORG_ADMIN, itemId)).body;
 
-    expect(timeline[1]).toMatchObject({ kind: "tier_changed", actor: { type: "system" } });
+    expect(timeline[1]).toMatchObject({
+      kind: "tier_changed",
+      actor: { type: "system" },
+    });
   });
 });
 
-async function requestAs(userId: number, postId: number, actingUnitId?: number | null) {
+async function requestAs(
+  userId: number,
+  postId: number,
+  actingUnitId?: number | null,
+) {
   signInAs(userId);
   const res = await api()
     .post("/api/weaves")
-    .send({ postId, items: [{ itemId: fakeDb.items.find((i) => i.post_id === postId)!.id, quantity: 2 }], actingUnitId });
+    .send({
+      postId,
+      items: [
+        {
+          itemId: fakeDb.items.find((i) => i.post_id === postId)!.id,
+          quantity: 2,
+        },
+      ],
+      actingUnitId,
+    });
   expect(res.status).toBe(201);
   return res.body.weaveId as number;
 }
 
 async function setStatus(userId: number, weaveId: number, status: string) {
   signInAs(userId);
-  const res = await api().patch(`/api/weaves/${weaveId}/status`).send({ status });
+  const res = await api()
+    .patch(`/api/weaves/${weaveId}/status`)
+    .send({ status });
   expect(res.status).toBe(200);
 }
 
@@ -308,8 +366,18 @@ describe("GET /api/orgs/:orgId/items/:itemId/timeline: from request to hand-over
         receiverUnit: itDept,
         quantity: 2,
       },
-      { kind: "approved", at: expect.any(String), actor: { type: "user", name: "user-7" }, weaveId },
-      { kind: "confirmed", at: expect.any(String), actor: { type: "user", name: "user-2" }, weaveId },
+      {
+        kind: "approved",
+        at: expect.any(String),
+        actor: { type: "user", name: "user-7" },
+        weaveId,
+      },
+      {
+        kind: "confirmed",
+        at: expect.any(String),
+        actor: { type: "user", name: "user-2" },
+        weaveId,
+      },
       {
         kind: "completed",
         at: expect.any(String),
@@ -330,15 +398,26 @@ describe("GET /api/orgs/:orgId/items/:itemId/timeline: from request to hand-over
     const { timeline } = (await timelineAs(ORG_ADMIN, itemId)).body;
 
     expect(timeline.slice(1)).toEqual([
-      expect.objectContaining({ kind: "requested", weaveId: declined, receiverUnit: null }),
-      { kind: "declined", at: expect.any(String), actor: { type: "user", name: "user-1" }, weaveId: declined },
+      expect.objectContaining({
+        kind: "requested",
+        weaveId: declined,
+        receiverUnit: null,
+      }),
+      {
+        kind: "declined",
+        at: expect.any(String),
+        actor: { type: "user", name: "user-1" },
+        weaveId: declined,
+      },
     ]);
   });
 });
 
 async function removeMember(membershipId: number) {
   signInAs(ORG_ADMIN);
-  const res = await api().delete(`/api/org-admin/orgs/${ORG}/members/${membershipId}`);
+  const res = await api().delete(
+    `/api/org-admin/orgs/${ORG}/members/${membershipId}`,
+  );
   expect(res.status).toBe(204);
 }
 
@@ -352,7 +431,11 @@ describe("GET /api/orgs/:orgId/items/:itemId/timeline: after the Unit Contact ch
     signInAs(ORG_ADMIN);
     const handover = await api()
       .post(`/api/org-admin/orgs/${ORG}/handovers`)
-      .send({ fromUserId: publicIdOf(GA_CONTACT), unitId: GENERAL_AFFAIRS, toMemberId: 107 });
+      .send({
+        fromUserId: publicIdOf(GA_CONTACT),
+        unitId: GENERAL_AFFAIRS,
+        toMemberId: 107,
+      });
     expect(handover.status).toBe(200);
     await setStatus(GA_CONTACT_2, weaveId, "completed");
     await setStatus(IT_CONTACT, weaveId, "completed");
@@ -372,7 +455,10 @@ describe("GET /api/orgs/:orgId/items/:itemId/timeline: after the Unit Contact ch
       actor: { type: "user", name: "user-2" },
       unit: { id: GENERAL_AFFAIRS, name: "總務部" },
     });
-    expect(timeline[2]).toMatchObject({ kind: "approved", actor: { type: "user", name: "user-2" } });
+    expect(timeline[2]).toMatchObject({
+      kind: "approved",
+      actor: { type: "user", name: "user-2" },
+    });
     //* 物品本身一筆、進行中的 Weave 一筆；操作者是 Org Admin
     expect(timeline[3]).toEqual({
       kind: "handed_over",
@@ -383,7 +469,9 @@ describe("GET /api/orgs/:orgId/items/:itemId/timeline: after the Unit Contact ch
       weaveId: null,
     });
     expect(timeline[4]).toMatchObject({ kind: "handed_over", weaveId });
-    expect(timeline[5]).toMatchObject({ actor: { type: "user", name: "user-7" } });
+    expect(timeline[5]).toMatchObject({
+      actor: { type: "user", name: "user-7" },
+    });
     expect(timeline[6]).toMatchObject({
       receiverUnit: { id: IT_DEPT, name: "資訊部" },
       receiver: { name: "user-3" },
@@ -400,10 +488,22 @@ describe("GET /api/orgs/:orgId/items/:itemId/timeline: after the Unit Contact ch
 
     const { timeline } = (await timelineAs(ORG_ADMIN, itemId)).body;
 
-    const declines = timeline.filter((e: { kind: string }) => e.kind === "declined");
+    const declines = timeline.filter(
+      (e: { kind: string }) => e.kind === "declined",
+    );
     expect(declines).toEqual([
-      { kind: "declined", at: expect.any(String), actor: { type: "system" }, weaveId: memberRequest },
-      { kind: "declined", at: expect.any(String), actor: { type: "system" }, weaveId: unitRequest },
+      {
+        kind: "declined",
+        at: expect.any(String),
+        actor: { type: "system" },
+        weaveId: memberRequest,
+      },
+      {
+        kind: "declined",
+        at: expect.any(String),
+        actor: { type: "system" },
+        weaveId: unitRequest,
+      },
     ]);
   });
 });
@@ -416,12 +516,20 @@ describe("GET /api/orgs/:orgId/items/:itemId/timeline: a deleted item", () => {
     const res = await timelineAs(ORG_ADMIN, itemId);
 
     expect(res.status).toBe(200);
-    expect(res.body.timeline[1]).toEqual({ kind: "deleted", at: expect.any(String), actor: null });
+    expect(res.body.timeline[1]).toEqual({
+      kind: "deleted",
+      at: expect.any(String),
+      actor: null,
+    });
   });
 });
 
 describe("GET /api/orgs/:orgId/items: where each item went", () => {
-  async function handOver(postId: number, requester: number, actingUnitId: number | null) {
+  async function handOver(
+    postId: number,
+    requester: number,
+    actingUnitId: number | null,
+  ) {
     const weaveId = await requestAs(requester, postId, actingUnitId);
     await setStatus(ORG_ADMIN, weaveId, "approved");
     await setStatus(GA_CONTACT, weaveId, "completed");
@@ -438,10 +546,14 @@ describe("GET /api/orgs/:orgId/items: where each item went", () => {
     await requestAs(IT_CONTACT, monitor.postId, IT_DEPT); //* 進行中的申請不是去向
 
     signInAs(ORG_ADMIN);
-    const res = await api().get(`/api/orgs/${ORG}/items?unitId=${GENERAL_AFFAIRS}`);
+    const res = await api().get(
+      `/api/orgs/${ORG}/items?unitId=${GENERAL_AFFAIRS}`,
+    );
 
     expect(res.status).toBe(200);
-    expect(res.body.items.map((i: { id: string }) => i.id)).toEqual([monitor.itemId]);
+    expect(res.body.items.map((i: { id: string }) => i.id)).toEqual([
+      monitor.itemId,
+    ]);
     expect(res.body.items[0].outcomes).toEqual([
       {
         weaveId: toUnit,
@@ -460,7 +572,9 @@ describe("GET /api/orgs/:orgId/items: where each item went", () => {
     ]);
 
     const all = await api().get(`/api/orgs/${ORG}/items`);
-    const it = all.body.items.find((i: { id: string }) => i.id === itItem.itemId);
+    const it = all.body.items.find(
+      (i: { id: string }) => i.id === itItem.itemId,
+    );
     expect(it.outcomes).toEqual([]);
   });
 });

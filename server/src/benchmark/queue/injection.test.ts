@@ -35,7 +35,10 @@ function fakeQueues(options: { deduplicateUserVectorFor?: number[] } = {}) {
   const enqueue: BurstEnqueue = {
     postImages: add("post-image"),
     postEmbedding: add("post-embedding"),
-    userVector: async (data) => (options.deduplicateUserVectorFor?.includes(data.userId) ? null : add("user-vector")(data)),
+    userVector: async (data) =>
+      options.deduplicateUserVectorFor?.includes(data.userId)
+        ? null
+        : add("user-vector")(data),
   };
   return { enqueue, calls };
 }
@@ -58,7 +61,12 @@ describe("burst injection", () => {
     const { enqueue, calls } = fakeQueues();
     const clock = fakeClock();
 
-    await injectBurst({ posts: [post(0)], injectionMs: 1_000, enqueue, ...clock });
+    await injectBurst({
+      posts: [post(0)],
+      injectionMs: 1_000,
+      enqueue,
+      ...clock,
+    });
 
     expect(calls).toEqual([
       {
@@ -88,7 +96,10 @@ describe("burst injection", () => {
           },
         },
       },
-      { queue: "user-vector", data: { userId: 10, postId: 500, action: "like" } },
+      {
+        queue: "user-vector",
+        data: { userId: 10, postId: 500, action: "like" },
+      },
     ]);
   });
 
@@ -96,7 +107,12 @@ describe("burst injection", () => {
     const { enqueue } = fakeQueues();
     const clock = fakeClock();
 
-    const result = await injectBurst({ posts: [post(0), post(1), post(2), post(3)], injectionMs: 2_000, enqueue, ...clock });
+    const result = await injectBurst({
+      posts: [post(0), post(1), post(2), post(3)],
+      injectionMs: 2_000,
+      enqueue,
+      ...clock,
+    });
 
     expect(clock.waits).toEqual([500, 500, 500]);
     expect(result.startedAtMs).toBe(1_000);
@@ -107,7 +123,12 @@ describe("burst injection", () => {
     const { enqueue } = fakeQueues({ deduplicateUserVectorFor: [11] });
     const clock = fakeClock();
 
-    const result = await injectBurst({ posts: [post(0), post(1)], injectionMs: 0, enqueue, ...clock });
+    const result = await injectBurst({
+      posts: [post(0), post(1)],
+      injectionMs: 0,
+      enqueue,
+      ...clock,
+    });
 
     expect(result.submitted).toEqual([
       { queue: "post-image", jobId: "1", origin: "burst" },
@@ -116,8 +137,16 @@ describe("burst injection", () => {
       { queue: "post-image", jobId: "4", origin: "burst" },
       { queue: "post-embedding", jobId: "5", origin: "burst" },
     ]);
-    expect(result.jobIdsByUnit.get(0)).toEqual({ image: "1", embedding: "2", userVector: "3" });
-    expect(result.jobIdsByUnit.get(1)).toEqual({ image: "4", embedding: "5", userVector: undefined });
+    expect(result.jobIdsByUnit.get(0)).toEqual({
+      image: "1",
+      embedding: "2",
+      userVector: "3",
+    });
+    expect(result.jobIdsByUnit.get(1)).toEqual({
+      image: "4",
+      embedding: "5",
+      userVector: undefined,
+    });
     expect(result.deduplicated).toBe(1);
   });
 });

@@ -37,7 +37,11 @@ it("logs without requiring a reporter and allows unregistering it", () => {
 
 it("keeps a throwing reporter from breaking the caller", () => {
   jest.spyOn(console, "error").mockImplementation(() => {});
-  setFailureReporter(() => { throw new Error("alert channel unavailable"); });
+  setFailureReporter(() => {
+    throw new Error("alert channel unavailable");
+  });
 
-  expect(() => reportFailure("QUEUE_JOB_FAILED", new Error("job failed"), {})).not.toThrow();
+  expect(() =>
+    reportFailure("QUEUE_JOB_FAILED", new Error("job failed"), {}),
+  ).not.toThrow();
 });

@@ -3,7 +3,10 @@
 import type { RowDataPacket } from "mysql2/promise";
 import type { Server } from "socket.io";
 import dbPool from "../../utils/db";
-import { createNotification, type NotificationType } from "../../utils/notificationService";
+import {
+  createNotification,
+  type NotificationType,
+} from "../../utils/notificationService";
 import { messageService } from "../../utils/messageService";
 import { updateUserStats } from "../../utils/updateUserStats";
 import { enqueueSendEmail } from "../../queue/queues";
@@ -164,7 +167,16 @@ interface NotifyWeaveStatusParams {
  * 統一派發站內通知 (Socket + DB) 與 站外 Email (BullMQ Queue)
  */
 export async function notifyWeaveStatusChange(params: NotifyWeaveStatusParams) {
-  const { io, weaveId, postId, recipientId, postTitle, action, items, recipientRole } = params;
+  const {
+    io,
+    weaveId,
+    postId,
+    recipientId,
+    postTitle,
+    action,
+    items,
+    recipientRole,
+  } = params;
   let { senderId, actorName } = params;
   //* 組織物品：組織方（窗口、管理員、系統）通知不是該組織成員的人時，以組織名義、不記個人寄件人
   if (senderId !== recipientId) {
@@ -210,7 +222,6 @@ export async function notifyWeaveStatusChange(params: NotifyWeaveStatusParams) {
   }
 }
 
-
 // ─── Socket ───────────────────────────────────────────────────────────────────
 
 /**
@@ -228,7 +239,8 @@ function emitWeaveStatus(
   userIds: Iterable<number>,
 ): void {
   const payload = weaveStatusPayload(weaveId, status);
-  for (const id of new Set(userIds)) io.to(`user_${id}`).emit("weave_status_updated", payload);
+  for (const id of new Set(userIds))
+    io.to(`user_${id}`).emit("weave_status_updated", payload);
 }
 
 async function postTitleOf(postId: number): Promise<string> {
@@ -261,10 +273,12 @@ export async function announceTransition(
   io: Server | null,
   transition: AnnouncedTransition,
 ): Promise<void> {
-  const { weaveId, postId, giverId, receiverId, actor, status, action } = transition;
+  const { weaveId, postId, giverId, receiverId, actor, status, action } =
+    transition;
   //* 對方：動作者是 Receiver 就通知 Giver，否則通知 Receiver（不是兩造的審核者站在 Giver 這一側）
   const recipientId = receiverId === actor.id ? giverId : receiverId;
-  const roleOf = (id: number): WeaveRole => (id === giverId ? "giver" : "receiver");
+  const roleOf = (id: number): WeaveRole =>
+    id === giverId ? "giver" : "receiver";
   try {
     const postTitle = await postTitleOf(postId);
     const items = await getWeaveItemsList(weaveId, postId);
@@ -329,7 +343,10 @@ export async function announceAutoDeclined(
         recipientRole: "receiver",
       });
       if (io) {
-        emitWeaveStatus(io, weave.id, "declined", [weave.giverId, weave.receiverId]);
+        emitWeaveStatus(io, weave.id, "declined", [
+          weave.giverId,
+          weave.receiverId,
+        ]);
       }
     } catch (error) {
       console.error("[announceAutoDeclined] Notification failed:", error);

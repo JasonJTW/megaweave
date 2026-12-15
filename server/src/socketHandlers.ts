@@ -29,9 +29,11 @@ export async function authenticateSocket(
   next: (err?: Error) => void,
 ): Promise<void> {
   try {
-    const cookies = (socket.request as IncomingMessage & {
-      cookies?: Record<string, string>;
-    }).cookies;
+    const cookies = (
+      socket.request as IncomingMessage & {
+        cookies?: Record<string, string>;
+      }
+    ).cookies;
     const user = await getUserFromCookies(cookies);
 
     if (!user || !user.userId) {
@@ -85,7 +87,9 @@ export async function handleJoinDelivery(
     }
 
     await socket.join(deliveryRoom(orderId));
-    console.log(`📦 Socket ${socket.id} joined delivery room: ${deliveryRoom(orderId)}`);
+    console.log(
+      `📦 Socket ${socket.id} joined delivery room: ${deliveryRoom(orderId)}`,
+    );
     reply({ ok: true });
   } catch (error) {
     console.error("join_delivery error:", error);
@@ -96,7 +100,9 @@ export async function handleJoinDelivery(
 export function registerSocketHandlers(io: Server): void {
   //* 讓 handshake request 也能用 req.cookies 讀 session cookie
   io.engine.use(cookieParser());
-  io.use((socket, next) => { void authenticateSocket(socket, next); });
+  io.use((socket, next) => {
+    void authenticateSocket(socket, next);
+  });
 
   io.on("connection", (socket) => {
     const user = socket.data.user as UserSession;
@@ -112,7 +118,9 @@ export function registerSocketHandlers(io: Server): void {
       const parsed = orderIdSchema.safeParse(orderId);
       if (!parsed.success) return;
       void socket.leave(deliveryRoom(parsed.data));
-      console.log(`📦 Socket ${socket.id} left delivery room: ${deliveryRoom(parsed.data)}`);
+      console.log(
+        `📦 Socket ${socket.id} left delivery room: ${deliveryRoom(parsed.data)}`,
+      );
     });
     socket.on("disconnect", () => {
       console.log(`❌ Client disconnected: ${socket.id}`);

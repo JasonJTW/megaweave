@@ -1,4 +1,8 @@
-import { diffSnapshots, parseRedisInfo, ResourceSnapshot } from "./observations";
+import {
+  diffSnapshots,
+  parseRedisInfo,
+  ResourceSnapshot,
+} from "./observations";
 
 function snapshot(overrides: Partial<ResourceSnapshot> = {}): ResourceSnapshot {
   return {
@@ -16,15 +20,44 @@ function snapshot(overrides: Partial<ResourceSnapshot> = {}): ResourceSnapshot {
       Slow_queries: 0,
       Threads_connected: 4,
     },
-    mysqlStatements: { count: 90, latencyPicoseconds: 2_000_000_000, rowsExamined: 900, rowsSent: 300 },
+    mysqlStatements: {
+      count: 90,
+      latencyPicoseconds: 2_000_000_000,
+      rowsExamined: 900,
+      rowsSent: 300,
+    },
     redis: {
-      cache: { total_commands_processed: 50, keyspace_hits: 10, keyspace_misses: 5, used_memory: 1_000_000 },
-      vector: { total_commands_processed: 70, keyspace_hits: 20, keyspace_misses: 0, used_memory: 90_000_000 },
+      cache: {
+        total_commands_processed: 50,
+        keyspace_hits: 10,
+        keyspace_misses: 5,
+        used_memory: 1_000_000,
+      },
+      vector: {
+        total_commands_processed: 70,
+        keyspace_hits: 20,
+        keyspace_misses: 0,
+        used_memory: 90_000_000,
+      },
     },
     api: {
-      feedCandidateVectorReads: { reads: 100, failed: 0, missing: 0, cacheHits: 50 },
-      feedVectorCaches: { postVectors: 100, postVectorCapacity: 2000, userVectors: 3 },
-      process: { cpuUserMicros: 1_000_000, cpuSystemMicros: 500_000, rssBytes: 200_000_000, heapUsedBytes: 80_000_000 },
+      feedCandidateVectorReads: {
+        reads: 100,
+        failed: 0,
+        missing: 0,
+        cacheHits: 50,
+      },
+      feedVectorCaches: {
+        postVectors: 100,
+        postVectorCapacity: 2000,
+        userVectors: 3,
+      },
+      process: {
+        cpuUserMicros: 1_000_000,
+        cpuSystemMicros: 500_000,
+        rssBytes: 200_000_000,
+        heapUsedBytes: 80_000_000,
+      },
     },
     ...overrides,
   };
@@ -33,7 +66,9 @@ function snapshot(overrides: Partial<ResourceSnapshot> = {}): ResourceSnapshot {
 describe("feed benchmark resource observations", () => {
   it("parses numeric fields from Redis INFO output", () => {
     expect(
-      parseRedisInfo("# Stats\r\ntotal_commands_processed:42\r\nkeyspace_hits:7\r\nrole:master\r\n"),
+      parseRedisInfo(
+        "# Stats\r\ntotal_commands_processed:42\r\nkeyspace_hits:7\r\nrole:master\r\n",
+      ),
     ).toEqual({ total_commands_processed: 42, keyspace_hits: 7 });
   });
 
@@ -51,15 +86,44 @@ describe("feed benchmark resource observations", () => {
         Bytes_sent: 5_020_000,
         Threads_connected: 6,
       },
-      mysqlStatements: { count: 390, latencyPicoseconds: 602_000_000_000, rowsExamined: 90_900, rowsSent: 3_300 },
+      mysqlStatements: {
+        count: 390,
+        latencyPicoseconds: 602_000_000_000,
+        rowsExamined: 90_900,
+        rowsSent: 3_300,
+      },
       redis: {
-        cache: { total_commands_processed: 350, keyspace_hits: 310, keyspace_misses: 5, used_memory: 1_100_000 },
-        vector: { total_commands_processed: 1_070, keyspace_hits: 920, keyspace_misses: 0, used_memory: 90_000_000 },
+        cache: {
+          total_commands_processed: 350,
+          keyspace_hits: 310,
+          keyspace_misses: 5,
+          used_memory: 1_100_000,
+        },
+        vector: {
+          total_commands_processed: 1_070,
+          keyspace_hits: 920,
+          keyspace_misses: 0,
+          used_memory: 90_000_000,
+        },
       },
       api: {
-        feedCandidateVectorReads: { reads: 400, failed: 1, missing: 2, cacheHits: 950 },
-        feedVectorCaches: { postVectors: 400, postVectorCapacity: 2000, userVectors: 5 },
-        process: { cpuUserMicros: 4_000_000, cpuSystemMicros: 1_500_000, rssBytes: 210_000_000, heapUsedBytes: 90_000_000 },
+        feedCandidateVectorReads: {
+          reads: 400,
+          failed: 1,
+          missing: 2,
+          cacheHits: 950,
+        },
+        feedVectorCaches: {
+          postVectors: 400,
+          postVectorCapacity: 2000,
+          userVectors: 5,
+        },
+        process: {
+          cpuUserMicros: 4_000_000,
+          cpuSystemMicros: 1_500_000,
+          rssBytes: 210_000_000,
+          heapUsedBytes: 90_000_000,
+        },
       },
     });
     const apiSamples = [
@@ -80,10 +144,25 @@ describe("feed benchmark resource observations", () => {
         sortRows: 0,
         slowQueries: 0,
         threadsConnectedAtEnd: 6,
-        statements: { count: 300, totalLatencyMs: 600, rowsExamined: 90_000, rowsSent: 3_000 },
+        statements: {
+          count: 300,
+          totalLatencyMs: 600,
+          rowsExamined: 90_000,
+          rowsSent: 3_000,
+        },
       },
-      redisCache: { commands: 300, keyspaceHits: 300, keyspaceMisses: 0, usedMemoryBytesAtEnd: 1_100_000 },
-      redisVector: { commands: 1_000, keyspaceHits: 900, keyspaceMisses: 0, usedMemoryBytesAtEnd: 90_000_000 },
+      redisCache: {
+        commands: 300,
+        keyspaceHits: 300,
+        keyspaceMisses: 0,
+        usedMemoryBytesAtEnd: 1_100_000,
+      },
+      redisVector: {
+        commands: 1_000,
+        keyspaceHits: 900,
+        keyspaceMisses: 0,
+        usedMemoryBytesAtEnd: 90_000_000,
+      },
       api: {
         cpuMs: 4_000,
         // 以單一核心為 100%

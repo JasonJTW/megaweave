@@ -9,7 +9,10 @@ import { errorMiddleware } from "./utils/errorHandler";
 import { closeDatabase, resetDb } from "./testUtils/db/reset";
 import { createPost, createUser, type TestUser } from "./testUtils/db/fixtures";
 import { request } from "./testUtils/testApi";
-import { mirrorService, SOURCE_CLOSED_NOTE } from "./services/mirror/mirrorService";
+import {
+  mirrorService,
+  SOURCE_CLOSED_NOTE,
+} from "./services/mirror/mirrorService";
 import { postService } from "./services/postService";
 
 jest.mock("./session", () =>
@@ -21,13 +24,23 @@ jest.mock("./queue/queues", () => ({
   enqueuePostDeleteImages: jest.fn().mockResolvedValue(undefined),
 }));
 jest.mock("./utils/redis", () => {
-  const client = { exists: async () => 0, zAdd: async () => 0, zRem: async () => 0, del: async () => 0 };
-  return { getCacheRedisClient: () => client, getVectorRedisClient: () => client };
+  const client = {
+    exists: async () => 0,
+    zAdd: async () => 0,
+    zRem: async () => 0,
+    del: async () => 0,
+  };
+  return {
+    getCacheRedisClient: () => client,
+    getVectorRedisClient: () => client,
+  };
 });
 jest.mock("./utils/failureReporter", () => ({ reportFailure: jest.fn() }));
 jest.mock("./storage/ImageStorage", () => ({
   defaultImageStorage: {
-    getPresignedUploadUrl: jest.fn(async (key: string) => `https://s3.test/${key}?signed`),
+    getPresignedUploadUrl: jest.fn(
+      async (key: string) => `https://s3.test/${key}?signed`,
+    ),
   },
 }));
 
@@ -66,7 +79,10 @@ const body = {
 };
 
 function mirror(sourceId = SOURCE_ID, payload: object = body) {
-  return request(makeApp()).put(`/api/mirror/posts/${sourceId}`).set(auth).send(payload);
+  return request(makeApp())
+    .put(`/api/mirror/posts/${sourceId}`)
+    .set(auth)
+    .send(payload);
 }
 
 async function postRow(publicId: string) {
@@ -80,7 +96,9 @@ async function postRow(publicId: string) {
 beforeEach(async () => {
   await resetDb();
   bot = await createUser("megabot");
-  process.env.MIRROR_API_TOKEN_SHA256 = createHash("sha256").update(TOKEN).digest("hex");
+  process.env.MIRROR_API_TOKEN_SHA256 = createHash("sha256")
+    .update(TOKEN)
+    .digest("hex");
   process.env.MIRROR_BOT_USER_ID = String(bot.id);
 });
 afterAll(closeDatabase);
@@ -91,14 +109,18 @@ describe("auth", () => {
     ["wrong token", { Authorization: "Bearer nope" }],
     ["not bearer", { Authorization: TOKEN }],
   ])("rejects %s with 401", async (_label, headers) => {
-    const response = await request(makeApp()).get("/api/mirror/posts?due=true").set(headers);
+    const response = await request(makeApp())
+      .get("/api/mirror/posts?due=true")
+      .set(headers);
     expect(response.status).toBe(401);
     expect(response.body.code).toBe("UNAUTHENTICATED");
   });
 
   it("is disabled while no token digest is configured", async () => {
     delete process.env.MIRROR_API_TOKEN_SHA256;
-    const response = await request(makeApp()).get("/api/mirror/posts?due=true").set(auth);
+    const response = await request(makeApp())
+      .get("/api/mirror/posts?due=true")
+      .set(auth);
     expect(response.status).toBe(401);
   });
 });
@@ -107,28 +129,52 @@ describe("PUT /posts/:sourceId", () => {
   it("creates the Mirrored Post once as MegaBot, then returns the same one", async () => {
     const first = await mirror();
     expect(first.status).toBe(201);
-    expect(first.body.source).toMatchObject({ sourceId: SOURCE_ID, sourceUrl: SOURCE_URL, sourceStatus: "open", lastCheckedAt: null });
+    expect(first.body.source).toMatchObject({
+      sourceId: SOURCE_ID,
+      sourceUrl: SOURCE_URL,
+      sourceStatus: "open",
+      lastCheckedAt: null,
+    });
 
     const post = await postRow(first.body.source.postId);
     expect(post.user_id).toBe(bot.id);
     expect(post.status).toBe("active");
-    const ttlDays = (new Date(post.expires_at).getTime() - Date.now()) / 86_400_000;
+    const ttlDays =
+      (new Date(post.expires_at).getTime() - Date.now()) / 86_400_000;
     expect(ttlDays).toBeCloseTo(14, 1);
 
     const again = await mirror();
     expect(again.status).toBe(200);
     expect(again.body.source.postId).toBe(first.body.source.postId);
-    const [[{ n }]] = await dbPool.query<RowDataPacket[]>("SELECT COUNT(*) AS n FROM posts");
+    const [[{ n }]] = await dbPool.query<RowDataPacket[]>(
+      "SELECT COUNT(*) AS n FROM posts",
+    );
     expect(n).toBe(1);
   });
 
   it.each([
     ["a non-numeric source id", "abc", body],
-    ["a title over 60 characters", SOURCE_ID, { ...body, title: "長".repeat(61) }],
-    ["content over 1000 characters", SOURCE_ID, { ...body, content: "長".repeat(1001) }],
+    [
+      "a title over 60 characters",
+      SOURCE_ID,
+      { ...body, title: "長".repeat(61) },
+    ],
+    [
+      "content over 1000 characters",
+      SOURCE_ID,
+      { ...body, content: "長".repeat(1001) },
+    ],
     ["a commons type", SOURCE_ID, { ...body, type: "commons" }],
-    ["a staging key outside staging/posts", SOURCE_ID, { ...body, stagingKeys: ["posts/someone-elses.webp"] }],
-    ["a non-Facebook source url", SOURCE_ID, { ...body, sourceUrl: "https://evil.test/x" }],
+    [
+      "a staging key outside staging/posts",
+      SOURCE_ID,
+      { ...body, stagingKeys: ["posts/someone-elses.webp"] },
+    ],
+    [
+      "a non-Facebook source url",
+      SOURCE_ID,
+      { ...body, sourceUrl: "https://evil.test/x" },
+    ],
     ["unknown fields", SOURCE_ID, { ...body, status: "inactive" }],
   ])("rejects %s as INVALID_REQUEST", async (_label, sourceId, payload) => {
     const response = await mirror(sourceId, payload);
@@ -145,7 +191,10 @@ describe("PUT /posts/:sourceId", () => {
   });
 
   it("exposes the Source Post URL and author on the Mirrored Post's detail", async () => {
-    const { body: created } = await mirror(SOURCE_ID, { ...body, sourceAuthor: "  王小明 " });
+    const { body: created } = await mirror(SOURCE_ID, {
+      ...body,
+      sourceAuthor: "  王小明 ",
+    });
     const detail = await postService.getPostByPublicId(created.source.postId);
     expect(detail?.source_url).toBe(SOURCE_URL);
     expect(detail?.source_author).toBe("王小明");
@@ -158,10 +207,26 @@ describe("PUT /posts/:sourceId", () => {
   });
 
   it("accepts location fields at the column limits and rejects one character more", async () => {
-    const atLimit = { ...body.location, province: "省".repeat(50), city: "市".repeat(50), route: "路".repeat(100), zip: "1".repeat(10) };
-    expect((await mirror(SOURCE_ID, { ...body, location: atLimit })).status).toBe(201);
-    for (const [field, length] of [["province", 51], ["city", 51], ["route", 101], ["zip", 11]] as const) {
-      const response = await mirror("200001", { ...body, location: { ...body.location, [field]: "x".repeat(length) } });
+    const atLimit = {
+      ...body.location,
+      province: "省".repeat(50),
+      city: "市".repeat(50),
+      route: "路".repeat(100),
+      zip: "1".repeat(10),
+    };
+    expect(
+      (await mirror(SOURCE_ID, { ...body, location: atLimit })).status,
+    ).toBe(201);
+    for (const [field, length] of [
+      ["province", 51],
+      ["city", 51],
+      ["route", 101],
+      ["zip", 11],
+    ] as const) {
+      const response = await mirror("200001", {
+        ...body,
+        location: { ...body.location, [field]: "x".repeat(length) },
+      });
       expect(response.status).toBe(400);
     }
   });
@@ -175,7 +240,10 @@ describe("PUT /posts/:sourceId", () => {
 
 describe("PATCH /posts/:sourceId", () => {
   function recheck(sourceStatus: string, sourceId = SOURCE_ID) {
-    return request(makeApp()).patch(`/api/mirror/posts/${sourceId}`).set(auth).send({ sourceStatus });
+    return request(makeApp())
+      .patch(`/api/mirror/posts/${sourceId}`)
+      .set(auth)
+      .send({ sourceStatus });
   }
 
   it("records an open re-check without touching the post", async () => {
@@ -198,13 +266,19 @@ describe("PATCH /posts/:sourceId", () => {
     const post = await postRow(created.source.postId);
     expect(post.status).toBe("inactive");
     expect(post.content).toBe(`${body.content}\n\n${SOURCE_CLOSED_NOTE}`);
-    const [[ledger]] = await dbPool.query<RowDataPacket[]>("SELECT closed_at FROM post_sources");
+    const [[ledger]] = await dbPool.query<RowDataPacket[]>(
+      "SELECT closed_at FROM post_sources",
+    );
     expect(ledger.closed_at).not.toBeNull();
   });
 
   it("appends the Source Closed note once when two closes overlap", async () => {
     const { body: created } = await mirror();
-    const responses = await Promise.all([recheck("closed"), recheck("closed"), recheck("closed")]);
+    const responses = await Promise.all([
+      recheck("closed"),
+      recheck("closed"),
+      recheck("closed"),
+    ]);
     for (const response of responses) {
       expect(response.status).toBe(200);
       expect(response.body.source.sourceStatus).toBe("closed");
@@ -215,19 +289,28 @@ describe("PATCH /posts/:sourceId", () => {
 
   it("keeps an edit committed before the close and only touches status and content", async () => {
     const { body: created } = await mirror();
-    await dbPool.execute("UPDATE posts SET title = ?, content = ? WHERE public_id = ?", [
-      "Edited by an admin", "Edited content", created.source.postId,
-    ]);
+    await dbPool.execute(
+      "UPDATE posts SET title = ?, content = ? WHERE public_id = ?",
+      ["Edited by an admin", "Edited content", created.source.postId],
+    );
     await recheck("closed");
-    const [[row]] = await dbPool.query<RowDataPacket[]>("SELECT title, content, status FROM posts WHERE public_id = ?", [
-      created.source.postId,
-    ]);
-    expect(row).toMatchObject({ title: "Edited by an admin", content: `Edited content\n\n${SOURCE_CLOSED_NOTE}`, status: "inactive" });
+    const [[row]] = await dbPool.query<RowDataPacket[]>(
+      "SELECT title, content, status FROM posts WHERE public_id = ?",
+      [created.source.postId],
+    );
+    expect(row).toMatchObject({
+      title: "Edited by an admin",
+      content: `Edited content\n\n${SOURCE_CLOSED_NOTE}`,
+      status: "inactive",
+    });
   });
 
   it("closes the ledger when the Mirrored Post was already deleted", async () => {
     const { body: created } = await mirror();
-    await dbPool.execute("UPDATE posts SET deleted_at = NOW() WHERE public_id = ?", [created.source.postId]);
+    await dbPool.execute(
+      "UPDATE posts SET deleted_at = NOW() WHERE public_id = ?",
+      [created.source.postId],
+    );
     const response = await recheck("closed");
     expect(response.status).toBe(200);
     expect(response.body.source.sourceStatus).toBe("closed");
@@ -248,8 +331,15 @@ describe("PATCH /posts/:sourceId", () => {
 });
 
 describe("GET /posts", () => {
-  async function seedSource(sourceId: string, mirroredHoursAgo: number, checkedHoursAgo: number | null) {
-    await mirror(sourceId, { ...body, sourceUrl: SOURCE_URL.replace(SOURCE_ID, sourceId) });
+  async function seedSource(
+    sourceId: string,
+    mirroredHoursAgo: number,
+    checkedHoursAgo: number | null,
+  ) {
+    await mirror(sourceId, {
+      ...body,
+      sourceUrl: SOURCE_URL.replace(SOURCE_ID, sourceId),
+    });
     await dbPool.execute(
       `UPDATE post_sources SET created_at = NOW() - INTERVAL ? HOUR,
          last_checked_at = IF(? IS NULL, NULL, NOW() - INTERVAL ? HOUR)
@@ -265,17 +355,26 @@ describe("GET /posts", () => {
     await seedSource("100004", 120, 30); // older, checked 30h ago → not due
     await seedSource("100005", 120, 50); // older, checked 50h ago → due, least recent
     await seedSource("100006", 30, null);
-    await request(makeApp()).patch("/api/mirror/posts/100006").set(auth).send({ sourceStatus: "closed" });
+    await request(makeApp())
+      .patch("/api/mirror/posts/100006")
+      .set(auth)
+      .send({ sourceStatus: "closed" });
 
-    const response = await request(makeApp()).get("/api/mirror/posts?due=true").set(auth);
+    const response = await request(makeApp())
+      .get("/api/mirror/posts?due=true")
+      .set(auth);
     expect(response.status).toBe(200);
-    expect(response.body.sources.map((s: { sourceId: string }) => s.sourceId)).toEqual(["100001", "100005", "100002"]);
+    expect(
+      response.body.sources.map((s: { sourceId: string }) => s.sourceId),
+    ).toEqual(["100001", "100005", "100002"]);
   });
 
   it("caps due re-checks at the limit", async () => {
     await seedSource("100001", 30, null);
     await seedSource("100002", 30, null);
-    const response = await request(makeApp()).get("/api/mirror/posts?due=true&limit=1").set(auth);
+    const response = await request(makeApp())
+      .get("/api/mirror/posts?due=true&limit=1")
+      .set(auth);
     expect(response.body.sources).toHaveLength(1);
   });
 
@@ -284,26 +383,37 @@ describe("GET /posts", () => {
     await seedSource("100002", 2, null);
     await seedSource("100003", 1, null);
     const since = new Date(Date.now() - 24 * 3_600_000).toISOString();
-    const response = await request(makeApp()).get(`/api/mirror/posts?mirroredSince=${encodeURIComponent(since)}`).set(auth);
-    expect(response.body.sources.map((s: { sourceId: string }) => s.sourceId)).toEqual(["100003", "100002"]);
+    const response = await request(makeApp())
+      .get(`/api/mirror/posts?mirroredSince=${encodeURIComponent(since)}`)
+      .set(auth);
+    expect(
+      response.body.sources.map((s: { sourceId: string }) => s.sourceId),
+    ).toEqual(["100003", "100002"]);
   });
 
   it("accepts mirroredSince with a timezone offset", async () => {
     await seedSource("100001", 1, null);
     const since = encodeURIComponent("2000-01-01T08:00:00+08:00");
-    const response = await request(makeApp()).get(`/api/mirror/posts?mirroredSince=${since}`).set(auth);
+    const response = await request(makeApp())
+      .get(`/api/mirror/posts?mirroredSince=${since}`)
+      .set(auth);
     expect(response.status).toBe(200);
     expect(response.body.sources).toHaveLength(1);
   });
 
-  it.each(["", "due=false", "mirroredSince=yesterday", "due=true&limit=501", "due=true&mirroredSince=2026-01-01T00:00:00Z"])(
-    "rejects query %p as INVALID_REQUEST",
-    async (query) => {
-      const response = await request(makeApp()).get(`/api/mirror/posts?${query}`).set(auth);
-      expect(response.status).toBe(400);
-      expect(response.body.code).toBe("INVALID_REQUEST");
-    },
-  );
+  it.each([
+    "",
+    "due=false",
+    "mirroredSince=yesterday",
+    "due=true&limit=501",
+    "due=true&mirroredSince=2026-01-01T00:00:00Z",
+  ])("rejects query %p as INVALID_REQUEST", async (query) => {
+    const response = await request(makeApp())
+      .get(`/api/mirror/posts?${query}`)
+      .set(auth);
+    expect(response.status).toBe(400);
+    expect(response.body.code).toBe("INVALID_REQUEST");
+  });
 });
 
 describe("POST /image-uploads", () => {
@@ -316,7 +426,10 @@ describe("POST /image-uploads", () => {
     const [{ stagingKey, presignedUrl }] = response.body.uploads;
     expect(presignedUrl).toContain(stagingKey);
 
-    const created = await mirror(SOURCE_ID, { ...body, stagingKeys: [stagingKey] });
+    const created = await mirror(SOURCE_ID, {
+      ...body,
+      stagingKeys: [stagingKey],
+    });
     expect(created.status).toBe(201);
   });
 
@@ -331,28 +444,64 @@ describe("POST /image-uploads", () => {
 
 describe("source link cleanup (migration 20261212084047)", () => {
   const migration = readFileSync(
-    path.resolve(__dirname, "../db/migrations/20261212084047_mirrored_posts_remove_link_line.sql"),
+    path.resolve(
+      __dirname,
+      "../db/migrations/20261212084047_mirrored_posts_remove_link_line.sql",
+    ),
     "utf8",
   );
-  const cleanup = migration.slice(migration.indexOf("UPDATE `posts`"), migration.indexOf("-- migrate:down")).trim();
-  const urlOf = (sourceId: string) => `https://www.facebook.com/groups/1596603907320118/posts/${sourceId}/`;
+  const cleanup = migration
+    .slice(
+      migration.indexOf("UPDATE `posts`"),
+      migration.indexOf("-- migrate:down"),
+    )
+    .trim();
+  const urlOf = (sourceId: string) =>
+    `https://www.facebook.com/groups/1596603907320118/posts/${sourceId}/`;
   const withLink = (text: string, url: string) => `${text}\n\n原文：${url}`;
 
   it("removes each Mirrored Post's own link line, keeps the Source Closed note, and leaves other posts alone", async () => {
-    const open = await mirror("200001", { ...body, sourceUrl: urlOf("200001"), content: withLink("贈送 書櫃\n板橋自取", urlOf("200001")) });
-    const closed = await mirror("200002", { ...body, sourceUrl: urlOf("200002"), content: withLink("贈送 紙箱", urlOf("200002")) });
-    await request(makeApp()).patch("/api/mirror/posts/200002").set(auth).send({ sourceStatus: "closed" });
+    const open = await mirror("200001", {
+      ...body,
+      sourceUrl: urlOf("200001"),
+      content: withLink("贈送 書櫃\n板橋自取", urlOf("200001")),
+    });
+    const closed = await mirror("200002", {
+      ...body,
+      sourceUrl: urlOf("200002"),
+      content: withLink("贈送 紙箱", urlOf("200002")),
+    });
+    await request(makeApp())
+      .patch("/api/mirror/posts/200002")
+      .set(auth)
+      .send({ sourceStatus: "closed" });
     //* A link to some other Source Post is the author's text, not the footer
-    const otherLink = await mirror("200003", { ...body, sourceUrl: urlOf("200003"), content: withLink("贈送 椅子", urlOf("999999")) });
+    const otherLink = await mirror("200003", {
+      ...body,
+      sourceUrl: urlOf("200003"),
+      content: withLink("贈送 椅子", urlOf("999999")),
+    });
     const ordinary = await createPost(bot);
-    await dbPool.execute("UPDATE posts SET content = ? WHERE id = ?", [withLink("自己的貼文", urlOf("200001")), ordinary.id]);
+    await dbPool.execute("UPDATE posts SET content = ? WHERE id = ?", [
+      withLink("自己的貼文", urlOf("200001")),
+      ordinary.id,
+    ]);
 
     await dbPool.query(cleanup);
 
-    expect((await postRow(open.body.source.postId)).content).toBe("贈送 書櫃\n板橋自取");
-    expect((await postRow(closed.body.source.postId)).content).toBe(`贈送 紙箱\n\n${SOURCE_CLOSED_NOTE}`);
-    expect((await postRow(otherLink.body.source.postId)).content).toBe(withLink("贈送 椅子", urlOf("999999")));
-    const [rows] = await dbPool.execute<RowDataPacket[]>("SELECT content FROM posts WHERE id = ?", [ordinary.id]);
+    expect((await postRow(open.body.source.postId)).content).toBe(
+      "贈送 書櫃\n板橋自取",
+    );
+    expect((await postRow(closed.body.source.postId)).content).toBe(
+      `贈送 紙箱\n\n${SOURCE_CLOSED_NOTE}`,
+    );
+    expect((await postRow(otherLink.body.source.postId)).content).toBe(
+      withLink("贈送 椅子", urlOf("999999")),
+    );
+    const [rows] = await dbPool.execute<RowDataPacket[]>(
+      "SELECT content FROM posts WHERE id = ?",
+      [ordinary.id],
+    );
     expect(rows[0].content).toBe(withLink("自己的貼文", urlOf("200001")));
   });
 });

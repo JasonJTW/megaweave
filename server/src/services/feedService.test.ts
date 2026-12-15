@@ -6,7 +6,11 @@ import {
   getFeedVectorCacheSizes,
   resetFeedVectorCaches,
 } from "./feedService";
-import { getRedisClient, getCacheRedisClient, getVectorRedisClient } from "../utils/redis";
+import {
+  getRedisClient,
+  getCacheRedisClient,
+  getVectorRedisClient,
+} from "../utils/redis";
 import dbPool from "../utils/db";
 import { fetchQueryEmbedding } from "./embeddingService";
 import { requestHotScoreRebuild } from "../queue/queues";
@@ -73,7 +77,12 @@ describe("FeedService", () => {
         .spyOn(feedService, "getSemanticSearchFeed")
         .mockResolvedValue({
           posts: [],
-          pagination: { currentPage: 1, totalPages: 1, totalPosts: 0, postsPerPage: 20 },
+          pagination: {
+            currentPage: 1,
+            totalPages: 1,
+            totalPosts: 0,
+            postsPerPage: 20,
+          },
           isPersonalized: false,
         });
 
@@ -96,7 +105,13 @@ describe("FeedService", () => {
       const matchingRows = [
         { id: 1, hot_score: 1, expires_at: null, lat: null, lng: null },
         // 即使已過期，語意搜尋也不應因期限而失去其較高的相似度排序。
-        { id: 2, hot_score: 1, expires_at: "2020-01-01T00:00:00.000Z", lat: null, lng: null },
+        {
+          id: 2,
+          hot_score: 1,
+          expires_at: "2020-01-01T00:00:00.000Z",
+          lat: null,
+          lng: null,
+        },
       ];
       (dbPool.execute as jest.Mock)
         .mockResolvedValueOnce([matchingRows])
@@ -231,14 +246,21 @@ describe("FeedService", () => {
   describe("getTrendingFeed self-healing", () => {
     const emptyFeed = {
       posts: [],
-      pagination: { currentPage: 1, totalPages: 1, totalPosts: 0, postsPerPage: 20 },
+      pagination: {
+        currentPage: 1,
+        totalPages: 1,
+        totalPosts: 0,
+        postsPerPage: 20,
+      },
       isPersonalized: false,
     };
 
     it("requests a hot score rebuild and falls back to MySQL when feed:trending is missing", async () => {
       mockRedis.zCard.mockResolvedValue(0);
       const service = new FeedService();
-      const filteredSpy = jest.spyOn(service, "getFilteredFeed").mockResolvedValue(emptyFeed);
+      const filteredSpy = jest
+        .spyOn(service, "getFilteredFeed")
+        .mockResolvedValue(emptyFeed);
 
       await service.getTrendingFeed({});
 
@@ -400,15 +422,25 @@ describe("FeedService", () => {
       mockRedis.sendCommand.mockImplementation((args: unknown) => {
         const [command, key] = args as string[];
         if (command !== "HGET") return Promise.resolve(null);
-        if (key === "post:1") return Promise.resolve(createFloat32Buffer(userVec));
-        if (key === "post:3") return Promise.reject(new Error("The queue is full"));
+        if (key === "post:1")
+          return Promise.resolve(createFloat32Buffer(userVec));
+        if (key === "post:3")
+          return Promise.reject(new Error("The queue is full"));
         return Promise.resolve(null);
       });
 
-      const result = await service.getFilteredFeed({}, createFloat32Buffer(userVec));
+      const result = await service.getFilteredFeed(
+        {},
+        createFloat32Buffer(userVec),
+      );
 
       expect(result.posts).toHaveLength(3);
-      expect(getCandidateVectorReadStats()).toEqual({ reads: 3, failed: 1, missing: 1, cacheHits: 0 });
+      expect(getCandidateVectorReadStats()).toEqual({
+        reads: 3,
+        failed: 1,
+        missing: 1,
+        cacheHits: 0,
+      });
       expect(warn).toHaveBeenCalledTimes(1);
       expect(warn.mock.calls[0]).toEqual([
         expect.stringContaining("1/3 candidate vector reads failed"),
@@ -494,7 +526,10 @@ describe("FeedService", () => {
       const capacity = getFeedVectorCacheSizes().postVectorCapacity;
       for (let start = 1; start <= capacity; start += 50) {
         await readCandidates(
-          Array.from({ length: Math.min(50, capacity - start + 1) }, (_, i) => start + i),
+          Array.from(
+            { length: Math.min(50, capacity - start + 1) },
+            (_, i) => start + i,
+          ),
         );
       }
       expect(getFeedVectorCacheSizes().postVectors).toBe(capacity);
@@ -504,7 +539,9 @@ describe("FeedService", () => {
       const capacity = getFeedVectorCacheSizes().postVectorCapacity;
       for (let start = 1; start <= capacity * 3; start += 50) {
         await readCandidates(Array.from({ length: 50 }, (_, i) => start + i));
-        expect(getFeedVectorCacheSizes().postVectors).toBeLessThanOrEqual(capacity);
+        expect(getFeedVectorCacheSizes().postVectors).toBeLessThanOrEqual(
+          capacity,
+        );
       }
       expect(getFeedVectorCacheSizes().postVectors).toBe(capacity);
     });
@@ -512,21 +549,24 @@ describe("FeedService", () => {
     it.each([
       ["resetFeedVectorCaches", resetFeedVectorCaches],
       ["clearVectorMemoryCachesForTest", clearVectorMemoryCachesForTest],
-    ] as const)("%s clears cached candidate vectors", async (_name, clearCache) => {
-      await readCandidates([1]);
-      expect(getFeedVectorCacheSizes().postVectors).toBe(1);
+    ] as const)(
+      "%s clears cached candidate vectors",
+      async (_name, clearCache) => {
+        await readCandidates([1]);
+        expect(getFeedVectorCacheSizes().postVectors).toBe(1);
 
-      clearCache();
-      expect(getFeedVectorCacheSizes().postVectors).toBe(0);
-      mockRedis.sendCommand.mockClear();
-      await readCandidates([1]);
+        clearCache();
+        expect(getFeedVectorCacheSizes().postVectors).toBe(0);
+        mockRedis.sendCommand.mockClear();
+        await readCandidates([1]);
 
-      expect(mockRedis.sendCommand).toHaveBeenCalledTimes(1);
-      expect(mockRedis.sendCommand).toHaveBeenCalledWith(
-        ["HGET", "post:1", "v"],
-        expect.anything(),
-      );
-    });
+        expect(mockRedis.sendCommand).toHaveBeenCalledTimes(1);
+        expect(mockRedis.sendCommand).toHaveBeenCalledWith(
+          ["HGET", "post:1", "v"],
+          expect.anything(),
+        );
+      },
+    );
 
     it("evicts the least recently read candidate vector", async () => {
       await fillCache();
@@ -585,69 +625,114 @@ describe("FeedService", () => {
       lng: 121.5,
       s3_keys: `benchmark/posts/${id}.jpg`,
     }));
-    const LIGHT_COLUMNS = ["id", "hot_score", "expires_at", "status", "lat", "lng"];
+    const LIGHT_COLUMNS = [
+      "id",
+      "hot_score",
+      "expires_at",
+      "status",
+      "lat",
+      "lng",
+    ];
 
     function mockDatabase(likedPostIds: number[] = []): void {
-      (dbPool.execute as jest.Mock).mockImplementation(async (sql: string, params: unknown[] = []) => {
-        if (sql.includes("COUNT(")) return [[{ total: posts.length }]];
-        if (sql.includes("FROM post_likes")) {
-          const ids = params.slice(1) as number[];
-          return [likedPostIds.filter((id) => ids.includes(id)).map((post_id) => ({ post_id }))];
-        }
-        const idFilter = sql.includes("p.id IN") ? (params as number[]) : null;
-        const matching = posts
-          .filter((post) => !idFilter || idFilter.includes(post.id))
-          .sort((a, b) => b.hot_score - a.hot_score || b.id - a.id);
-        if (sql.includes("GROUP_CONCAT")) {
-          const withEmbedding = sql.includes("p.embedding");
+      (dbPool.execute as jest.Mock).mockImplementation(
+        async (sql: string, params: unknown[] = []) => {
+          if (sql.includes("COUNT(")) return [[{ total: posts.length }]];
+          if (sql.includes("FROM post_likes")) {
+            const ids = params.slice(1) as number[];
+            return [
+              likedPostIds
+                .filter((id) => ids.includes(id))
+                .map((post_id) => ({ post_id })),
+            ];
+          }
+          const idFilter = sql.includes("p.id IN")
+            ? (params as number[])
+            : null;
+          const matching = posts
+            .filter((post) => !idFilter || idFilter.includes(post.id))
+            .sort((a, b) => b.hot_score - a.hot_score || b.id - a.id);
+          if (sql.includes("GROUP_CONCAT")) {
+            const withEmbedding = sql.includes("p.embedding");
+            return [
+              matching.map((post) => ({
+                ...post,
+                ...(withEmbedding
+                  ? { embedding: JSON.stringify(vectorFor(post.id)) }
+                  : {}),
+              })),
+            ];
+          }
           return [
-            matching.map((post) => ({
-              ...post,
-              ...(withEmbedding ? { embedding: JSON.stringify(vectorFor(post.id)) } : {}),
-            })),
+            matching.map((post) =>
+              Object.fromEntries(
+                LIGHT_COLUMNS.map((column) => [
+                  column,
+                  post[column as keyof typeof post],
+                ]),
+              ),
+            ),
           ];
-        }
-        return [
-          matching.map((post) =>
-            Object.fromEntries(LIGHT_COLUMNS.map((column) => [column, post[column as keyof typeof post]])),
-          ),
-        ];
-      });
+        },
+      );
     }
 
     function mockRedisVectors(): void {
       mockRedis.sendCommand.mockImplementation(async (args: unknown) => {
         const [command, key] = args as string[];
         if (command === "HGET") {
-          return createFloat32Buffer(vectorFor(Number(key.replace("post:", ""))));
+          return createFloat32Buffer(
+            vectorFor(Number(key.replace("post:", ""))),
+          );
         }
         if (command === "FT.SEARCH") {
-          return [3, "post:3", ["vector_distance", "0.1"], "post:1", ["vector_distance", "0.2"], "post:2", ["vector_distance", "0.3"]];
+          return [
+            3,
+            "post:3",
+            ["vector_distance", "0.1"],
+            "post:1",
+            ["vector_distance", "0.2"],
+            "post:2",
+            ["vector_distance", "0.3"],
+          ];
         }
         return null;
       });
     }
 
-    const userVector = () => createFloat32Buffer([1, ...new Array(1535).fill(0)]);
+    const userVector = () =>
+      createFloat32Buffer([1, ...new Array(1535).fill(0)]);
 
     it.each([
       ["filtered feed", { category_id: 3, userId: 7, limit: 2, page: 1 }],
-      ["filtered feed page 2 with geo boost", { type: "share", userId: 7, limit: 2, page: 2, lat: 25.03, lng: 121.5 }],
-      ["tinder feed", { mode: "tinder", userId: 7, limit: 3, lat: 25.03, lng: 121.5 }],
+      [
+        "filtered feed page 2 with geo boost",
+        { type: "share", userId: 7, limit: 2, page: 2, lat: 25.03, lng: 121.5 },
+      ],
+      [
+        "tinder feed",
+        { mode: "tinder", userId: 7, limit: 3, lat: 25.03, lng: 121.5 },
+      ],
       ["personalized feed", { userId: 7, limit: 2 }],
-    ])("returns the same business result as late materialization for the %s", async (_label, params) => {
-      mockDatabase([1, 3]);
-      mockRedisVectors();
-      const service = new FeedService();
-      jest.spyOn(service, "getUserVector").mockResolvedValue(userVector());
+    ])(
+      "returns the same business result as late materialization for the %s",
+      async (_label, params) => {
+        mockDatabase([1, 3]);
+        mockRedisVectors();
+        const service = new FeedService();
+        jest.spyOn(service, "getUserVector").mockResolvedValue(userVector());
 
-      const current = await service.getFeed(params);
-      clearVectorMemoryCachesForTest();
-      const baseline = await service.getFeed({ ...params, fullHydrationBaseline: true });
+        const current = await service.getFeed(params);
+        clearVectorMemoryCachesForTest();
+        const baseline = await service.getFeed({
+          ...params,
+          fullHydrationBaseline: true,
+        });
 
-      expect(current.posts.length).toBeGreaterThan(0);
-      expect(baseline).toEqual(current);
-    });
+        expect(current.posts.length).toBeGreaterThan(0);
+        expect(baseline).toEqual(current);
+      },
+    );
 
     it("prefilters the personalized KNN recall to public-scope vectors", async () => {
       mockDatabase([1, 3]);
@@ -669,17 +754,21 @@ describe("FeedService", () => {
       mockDatabase();
       mockRedis.sendCommand.mockImplementation(async (args: unknown) => {
         const [command] = args as string[];
-        if (command === "FT.SEARCH") return [1, "post:3", ["vector_distance", "0.1"]];
+        if (command === "FT.SEARCH")
+          return [1, "post:3", ["vector_distance", "0.1"]];
         return null;
       });
       const service = new FeedService();
 
-      const result = await service.getPersonalizedFeed(userVector(), { userId: 7, limit: 10 });
+      const result = await service.getPersonalizedFeed(userVector(), {
+        userId: 7,
+        limit: 10,
+      });
 
       expect(result.posts.map((post) => post.id)).toEqual([3, 1, 2, 4]);
       expect(result.pagination.totalPosts).toBe(4);
-      const supplement = (dbPool.execute as jest.Mock).mock.calls.find(([sql]) =>
-        String(sql).includes("p.id NOT IN"),
+      const supplement = (dbPool.execute as jest.Mock).mock.calls.find(
+        ([sql]) => String(sql).includes("p.id NOT IN"),
       );
       expect(supplement?.[0]).toContain("p.status = 'active'");
       expect(supplement?.[0]).toContain("p.audience_tier = 'public'");
@@ -689,7 +778,11 @@ describe("FeedService", () => {
     it("does not query MySQL for more candidates when the KNN recall is full", async () => {
       mockDatabase();
       const fullRecall = [150];
-      for (let id = 1; id <= 150; id++) fullRecall.push(`post:${id}` as never, ["vector_distance", "0.1"] as never);
+      for (let id = 1; id <= 150; id++)
+        fullRecall.push(
+          `post:${id}` as never,
+          ["vector_distance", "0.1"] as never,
+        );
       mockRedis.sendCommand.mockImplementation(async (args: unknown) =>
         (args as string[])[0] === "FT.SEARCH" ? fullRecall : null,
       );
@@ -697,8 +790,8 @@ describe("FeedService", () => {
 
       await service.getPersonalizedFeed(userVector(), { userId: 7, limit: 10 });
 
-      const supplement = (dbPool.execute as jest.Mock).mock.calls.find(([sql]) =>
-        String(sql).includes("p.id NOT IN"),
+      const supplement = (dbPool.execute as jest.Mock).mock.calls.find(
+        ([sql]) => String(sql).includes("p.id NOT IN"),
       );
       expect(supplement).toBeUndefined();
     });

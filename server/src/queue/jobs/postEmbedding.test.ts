@@ -28,24 +28,16 @@ describe("postEmbedding worker", () => {
   it("fetches embedding from OpenAI and writes FLOAT32 buffer to Redis and JSON to MySQL", async () => {
     // Mock categories & conditions DB queries
     (dbPool.query as jest.Mock)
-      .mockResolvedValueOnce([
-        [
-          { id: 1, name: "書籍", name_en: "Books" },
-        ],
-      ])
-      .mockResolvedValueOnce([
-        [
-          { level: 1, name: "Brand New" },
-        ],
-      ]);
+      .mockResolvedValueOnce([[{ id: 1, name: "書籍", name_en: "Books" }]])
+      .mockResolvedValueOnce([[{ level: 1, name: "Brand New" }]]);
 
     // Mock OpenAI embedding API
     const dummyEmbedding = new Array(1536).fill(0.05);
-    (OpenAI.prototype.embeddings = {
+    OpenAI.prototype.embeddings = {
       create: jest.fn().mockResolvedValue({
         data: [{ embedding: dummyEmbedding }],
       }),
-    } as unknown as OpenAI.Embeddings);
+    } as unknown as OpenAI.Embeddings;
 
     (dbPool.execute as jest.Mock).mockImplementation(async (sql: string) =>
       sql.startsWith("SELECT org_id, audience_tier FROM posts")

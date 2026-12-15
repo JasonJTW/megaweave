@@ -30,10 +30,15 @@ export interface VectorCapacityCounts {
  * 貼文向量算兩份：hash 裡的原始 blob，以及 HNSW 圖自己保留的副本；
  * 使用者向量只有 hash，沒有索引。
  */
-export function estimateVectorMemoryBytes(counts: VectorCapacityCounts): number {
-  const perPost = VECTOR_BYTES * 2 + HASH_DOC_OVERHEAD_BYTES + HNSW_DOC_OVERHEAD_BYTES;
+export function estimateVectorMemoryBytes(
+  counts: VectorCapacityCounts,
+): number {
+  const perPost =
+    VECTOR_BYTES * 2 + HASH_DOC_OVERHEAD_BYTES + HNSW_DOC_OVERHEAD_BYTES;
   const perUser = VECTOR_BYTES + HASH_DOC_OVERHEAD_BYTES;
-  return counts.redisPostVectors * perPost + counts.userInterestVectors * perUser;
+  return (
+    counts.redisPostVectors * perPost + counts.userInterestVectors * perUser
+  );
 }
 
 function formatMb(bytes: number): string {
@@ -42,7 +47,9 @@ function formatMb(bytes: number): string {
 
 export interface VectorCapacityRedis {
   /** RESP2 回傳物件、RESP3 回傳 Map，兩者都要能讀 */
-  configGet(parameters: string[]): Promise<Record<string, string> | Map<string, string>>;
+  configGet(
+    parameters: string[],
+  ): Promise<Record<string, string> | Map<string, string>>;
 }
 
 function readConfigValue(
@@ -63,7 +70,10 @@ export async function assertVectorCapacity(
 ): Promise<void> {
   let maxmemory: string | undefined;
   try {
-    maxmemory = readConfigValue(await vectorRedis.configGet(["maxmemory"]), "maxmemory");
+    maxmemory = readConfigValue(
+      await vectorRedis.configGet(["maxmemory"]),
+      "maxmemory",
+    );
   } catch {
     throw new BenchmarkSafetyError(
       "Unable to read the vector Redis maxmemory; refusing to load a fixture whose vectors may not fit",

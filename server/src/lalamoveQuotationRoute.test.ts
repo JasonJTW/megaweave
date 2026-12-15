@@ -19,15 +19,22 @@ jest.mock("./services/lalamove", () => ({
 }));
 
 const STOPS = [
-  { coordinates: { lat: "25.03", lng: "121.56" }, address: "台北市信義區市府路1號" },
-  { coordinates: { lat: "25.05", lng: "121.58" }, address: "台北市松山區八德路四段1號" },
+  {
+    coordinates: { lat: "25.03", lng: "121.56" },
+    address: "台北市信義區市府路1號",
+  },
+  {
+    coordinates: { lat: "25.05", lng: "121.58" },
+    address: "台北市松山區八德路四段1號",
+  },
 ];
 
 describe("POST /api/lalamove/quotation", () => {
   let app: Express;
 
   beforeAll(async () => {
-    process.env.GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID ?? "test-client-id";
+    process.env.GOOGLE_CLIENT_ID =
+      process.env.GOOGLE_CLIENT_ID ?? "test-client-id";
     const { createApp } = await import("./app");
     app = createApp({ corsOrigins: [], enableHttps: false });
   });
@@ -69,7 +76,10 @@ describe("POST /api/lalamove/quotation", () => {
       .send({ serviceTypes: ["MOTORCYCLE"], stops: STOPS });
 
     expect(res.status).toBe(200);
-    expect(res.body.primary).toMatchObject({ quotationId: "Q1", serviceName: "MOTORCYCLE" });
+    expect(res.body.primary).toMatchObject({
+      quotationId: "Q1",
+      serviceName: "MOTORCYCLE",
+    });
     expect(requestLalamoveQuotation).toHaveBeenCalledTimes(1);
   });
 
@@ -85,7 +95,9 @@ describe("POST /api/lalamove/quotation", () => {
       .send({ serviceTypes: [...ALL_SUPPORTED_SERVICE_TYPES], stops: STOPS });
 
     expect(res.status).toBe(200);
-    expect(requestLalamoveQuotation).toHaveBeenCalledTimes(ALL_SUPPORTED_SERVICE_TYPES.length);
+    expect(requestLalamoveQuotation).toHaveBeenCalledTimes(
+      ALL_SUPPORTED_SERVICE_TYPES.length,
+    );
   });
 
   //* 每個 service type 都是一次付費的 Lalamove 呼叫：清單只能是支援的車型，不重複、不超過車型數

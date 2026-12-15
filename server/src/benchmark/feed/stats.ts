@@ -42,7 +42,11 @@ export interface RunSummary {
 
 export interface ScenarioSummary {
   repetitions: number;
-  medianLatencyMs: { p50: number | null; p95: number | null; p99: number | null };
+  medianLatencyMs: {
+    p50: number | null;
+    p95: number | null;
+    p99: number | null;
+  };
   medianRequestRate: number | null;
   medianErrorRate: number | null;
   medianResponseBytes: number | null;
@@ -54,7 +58,8 @@ export const round = (value: number, digits = 1) => {
 };
 
 /** 2xx 才算成功；網路錯誤與逾時的 status 為 0 */
-export const isSuccess = (sample: RequestSample) => sample.status >= 200 && sample.status < 300;
+export const isSuccess = (sample: RequestSample) =>
+  sample.status >= 200 && sample.status < 300;
 
 /** Nearest-rank percentile：回傳值一定是實際觀測到的樣本。 */
 export function percentile(values: readonly number[], p: number): number {
@@ -67,10 +72,14 @@ export function median(values: readonly number[]): number | null {
   if (values.length === 0) return null;
   const sorted = [...values].sort((a, b) => a - b);
   const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+  return sorted.length % 2 === 1
+    ? sorted[middle]
+    : (sorted[middle - 1] + sorted[middle]) / 2;
 }
 
-export function summarizeLatencies(values: readonly number[]): LatencySummary | null {
+export function summarizeLatencies(
+  values: readonly number[],
+): LatencySummary | null {
   if (values.length === 0) return null;
   const total = values.reduce((sum, value) => sum + value, 0);
   return {
@@ -86,10 +95,15 @@ export function summarizeLatencies(values: readonly number[]): LatencySummary | 
 function meanBytes(samples: readonly RequestSample[]): number | null {
   const successes = samples.filter(isSuccess);
   if (successes.length === 0) return null;
-  return round(successes.reduce((sum, s) => sum + s.bytes, 0) / successes.length);
+  return round(
+    successes.reduce((sum, s) => sum + s.bytes, 0) / successes.length,
+  );
 }
 
-export function summarizeRun(samples: readonly RequestSample[], windowMs: number): RunSummary {
+export function summarizeRun(
+  samples: readonly RequestSample[],
+  windowMs: number,
+): RunSummary {
   const errors = samples.filter((s) => !isSuccess(s)).length;
   const byClass = new Map<string, RequestSample[]>();
   for (const s of samples) {
@@ -103,7 +117,9 @@ export function summarizeRun(samples: readonly RequestSample[], windowMs: number
     errors,
     errorRate: samples.length ? round(errors / samples.length, 4) : 0,
     requestRate: round(samples.length / (windowMs / 1000), 3),
-    latencyMs: summarizeLatencies(samples.filter(isSuccess).map((s) => s.latencyMs)),
+    latencyMs: summarizeLatencies(
+      samples.filter(isSuccess).map((s) => s.latencyMs),
+    ),
     responseBytes: {
       total: samples.reduce((sum, s) => sum + s.bytes, 0),
       mean: meanBytes(samples),
@@ -114,7 +130,9 @@ export function summarizeRun(samples: readonly RequestSample[], windowMs: number
         {
           requests: group.length,
           errors: group.filter((s) => !isSuccess(s)).length,
-          latencyMs: summarizeLatencies(group.filter(isSuccess).map((s) => s.latencyMs)),
+          latencyMs: summarizeLatencies(
+            group.filter(isSuccess).map((s) => s.latencyMs),
+          ),
           meanResponseBytes: meanBytes(group),
         },
       ]),
@@ -125,7 +143,9 @@ export function summarizeRun(samples: readonly RequestSample[], windowMs: number
 const present = (values: (number | null | undefined)[]) =>
   values.filter((value): value is number => typeof value === "number");
 
-export function summarizeScenario(runs: readonly RunSummary[]): ScenarioSummary {
+export function summarizeScenario(
+  runs: readonly RunSummary[],
+): ScenarioSummary {
   return {
     repetitions: runs.length,
     medianLatencyMs: {
@@ -135,21 +155,38 @@ export function summarizeScenario(runs: readonly RunSummary[]): ScenarioSummary 
     },
     medianRequestRate: median(runs.map((run) => run.requestRate)),
     medianErrorRate: median(runs.map((run) => run.errorRate)),
-    medianResponseBytes: median(present(runs.map((run) => run.responseBytes.mean))),
+    medianResponseBytes: median(
+      present(runs.map((run) => run.responseBytes.mean)),
+    ),
   };
 }
 
 const changePercent = (baseline: number | null, current: number | null) =>
-  baseline && current !== null ? round(((current - baseline) / baseline) * 100) : null;
+  baseline && current !== null
+    ? round(((current - baseline) / baseline) * 100)
+    : null;
 
 /** 現行策略相對於 baseline 的變化百分比；負值代表延遲降低。 */
 export function compareStrategies(
   baseline: ScenarioSummary,
   current: ScenarioSummary,
-): { p50ChangePercent: number | null; p95ChangePercent: number | null; p99ChangePercent: number | null } {
+): {
+  p50ChangePercent: number | null;
+  p95ChangePercent: number | null;
+  p99ChangePercent: number | null;
+} {
   return {
-    p50ChangePercent: changePercent(baseline.medianLatencyMs.p50, current.medianLatencyMs.p50),
-    p95ChangePercent: changePercent(baseline.medianLatencyMs.p95, current.medianLatencyMs.p95),
-    p99ChangePercent: changePercent(baseline.medianLatencyMs.p99, current.medianLatencyMs.p99),
+    p50ChangePercent: changePercent(
+      baseline.medianLatencyMs.p50,
+      current.medianLatencyMs.p50,
+    ),
+    p95ChangePercent: changePercent(
+      baseline.medianLatencyMs.p95,
+      current.medianLatencyMs.p95,
+    ),
+    p99ChangePercent: changePercent(
+      baseline.medianLatencyMs.p99,
+      current.medianLatencyMs.p99,
+    ),
   };
 }

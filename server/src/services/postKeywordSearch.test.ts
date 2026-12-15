@@ -33,7 +33,14 @@ describe("buildPostKeywordSearchCondition", () => {
   it("falls back to LIKE for a term with punctuation, so no boolean operator reaches MATCH", () => {
     expect(buildPostKeywordSearchCondition('iPhone-15 "x')).toEqual({
       sql: `(${LIKE} AND ${LIKE})`,
-      params: ["%iPhone-15%", "%iPhone-15%", "%iPhone-15%", '%"x%', '%"x%', '%"x%'],
+      params: [
+        "%iPhone-15%",
+        "%iPhone-15%",
+        "%iPhone-15%",
+        '%"x%',
+        '%"x%',
+        '%"x%',
+      ],
     });
   });
 
@@ -45,6 +52,8 @@ describe("buildPostKeywordSearchCondition", () => {
   });
 
   it("escapes LIKE wildcards in a fallback term", () => {
-    expect(buildPostKeywordSearchCondition("100%_\\")?.params[0]).toBe("%100\\%\\_\\\\%");
+    expect(buildPostKeywordSearchCondition("100%_\\")?.params[0]).toBe(
+      "%100\\%\\_\\\\%",
+    );
   });
 });

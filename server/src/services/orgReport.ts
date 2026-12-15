@@ -111,7 +111,11 @@ export interface OrgReport {
   circulation: { weaveCount: number; quantity: number; rate: number | null };
   tiers: TierStat[];
   units: UnitStat[];
-  value: { estimatedValueTwd: number; valuedQuantity: number; unvaluedQuantity: number };
+  value: {
+    estimatedValueTwd: number;
+    valuedQuantity: number;
+    unvaluedQuantity: number;
+  };
   emissions: {
     factorTableVersion: string;
     totalWeightKg: number;
@@ -122,12 +126,16 @@ export interface OrgReport {
     potentialKgCO2e: number;
     /** 估算值（× R × L） */
     estimatedKgCO2e: number;
-    replacementRate: ReplacementRate & { source: { title: string; url: string } };
+    replacementRate: ReplacementRate & {
+      source: { title: string; url: string };
+    };
     lifetimeRatio: LifetimeRatio & { source: { title: string; url: string } };
     countedQuantity: number;
     /** 不計入的件數：類別無係數、缺重量或缺物品資料 */
     uncountedQuantity: number;
-    byCategory: (AvoidedEmissionsReport["byCategory"][number] & { name: string })[];
+    byCategory: (AvoidedEmissionsReport["byCategory"][number] & {
+      name: string;
+    })[];
     /**
      * 待實現：在架物品還沒交接的件數若全數完成交接，可再增加的估算避免排放量（同一個模型、同一個 R 與 L）。
      * 只是預估，不加進 estimatedKgCO2e
@@ -193,11 +201,16 @@ export function buildOrgReport(input: ReportInput): OrgReport {
     return true;
   });
 
-  const listedQuantity = input.posts.reduce((sum, p) => sum + listedQuantityOf(p), 0);
+  const listedQuantity = input.posts.reduce(
+    (sum, p) => sum + listedQuantityOf(p),
+    0,
+  );
   const circulatedQuantity = weaves.reduce((sum, w) => sum + w.quantity, 0);
 
   const tiers = REPORT_TIERS.map((tier): TierStat => {
-    const inTier = weaves.filter((w) => tierAt(eventsByPost.get(w.postId), w.createdAt) === tier);
+    const inTier = weaves.filter(
+      (w) => tierAt(eventsByPost.get(w.postId), w.createdAt) === tier,
+    );
     const quantity = inTier.reduce((sum, w) => sum + w.quantity, 0);
     const reachedItemCount =
       tier === "internal"
@@ -205,11 +218,19 @@ export function buildOrgReport(input: ReportInput): OrgReport {
         : input.posts.filter((p) =>
             (eventsByPost.get(p.postId) ?? []).some((e) => e.toTier === tier),
           ).length;
-    return { tier, reachedItemCount, weaveCount: inTier.length, quantity, rate: ratio(quantity, listedQuantity) };
+    return {
+      tier,
+      reachedItemCount,
+      weaveCount: inTier.length,
+      quantity,
+      rate: ratio(quantity, listedQuantity),
+    };
   });
 
   //* 減碳量：有物品資料的 Weave 交給模型；沒有的另計為不計入
-  const estimable = weaves.filter((w) => postById.get(w.postId)!.orgCategory !== null);
+  const estimable = weaves.filter(
+    (w) => postById.get(w.postId)!.orgCategory !== null,
+  );
   const missingDetailsQuantity = weaves
     .filter((w) => postById.get(w.postId)!.orgCategory === null)
     .reduce((sum, w) => sum + w.quantity, 0);
@@ -231,7 +252,9 @@ export function buildOrgReport(input: ReportInput): OrgReport {
 
   const units = input.units.map((unit): UnitStat => {
     const listed = input.posts.filter((p) => p.unitId === unit.id);
-    const given = weaves.filter((w) => postById.get(w.postId)!.unitId === unit.id);
+    const given = weaves.filter(
+      (w) => postById.get(w.postId)!.unitId === unit.id,
+    );
     return {
       unit,
       listedItemCount: listed.length,
@@ -240,7 +263,10 @@ export function buildOrgReport(input: ReportInput): OrgReport {
       receivedQuantity: weaves
         .filter((w) => w.receiverUnitId === unit.id)
         .reduce((sum, w) => sum + w.quantity, 0),
-      givenEstimatedKgCO2e: given.reduce((sum, w) => sum + (estimatedByWeave.get(w.weaveId) ?? 0), 0),
+      givenEstimatedKgCO2e: given.reduce(
+        (sum, w) => sum + (estimatedByWeave.get(w.weaveId) ?? 0),
+        0,
+      ),
     };
   });
 
@@ -258,11 +284,17 @@ export function buildOrgReport(input: ReportInput): OrgReport {
   //* - 上架件數 − 已完成交接的件數：涵蓋限制之前「整篇貼文」申請（item_id 為 null、不扣庫存）的舊 Weave
   const completedByPost = new Map<number, number>();
   for (const w of weaves) {
-    completedByPost.set(w.postId, (completedByPost.get(w.postId) ?? 0) + w.quantity);
+    completedByPost.set(
+      w.postId,
+      (completedByPost.get(w.postId) ?? 0) + w.quantity,
+    );
   }
   const remainingOf = (p: ReportPost) => {
     const byWeaves = listedQuantityOf(p) - (completedByPost.get(p.postId) ?? 0);
-    return Math.max(0, p.stockQuantity === null ? byWeaves : Math.min(p.stockQuantity, byWeaves));
+    return Math.max(
+      0,
+      p.stockQuantity === null ? byWeaves : Math.min(p.stockQuantity, byWeaves),
+    );
   };
   const shelf = input.posts
     .filter((p) => p.onShelf)
@@ -295,7 +327,11 @@ export function buildOrgReport(input: ReportInput): OrgReport {
     },
     tiers,
     units,
-    value: { estimatedValueTwd, valuedQuantity, unvaluedQuantity: circulatedQuantity - valuedQuantity },
+    value: {
+      estimatedValueTwd,
+      valuedQuantity,
+      unvaluedQuantity: circulatedQuantity - valuedQuantity,
+    },
     emissions: {
       factorTableVersion: model.factorTableVersion,
       totalWeightKg: model.totalWeightKg,
@@ -313,7 +349,10 @@ export function buildOrgReport(input: ReportInput): OrgReport {
       },
       countedQuantity: circulatedQuantity - uncountedQuantity,
       uncountedQuantity,
-      byCategory: model.byCategory.map((c) => ({ ...c, name: CATEGORIES[c.categoryId].nameZh })),
+      byCategory: model.byCategory.map((c) => ({
+        ...c,
+        name: CATEGORIES[c.categoryId].nameZh,
+      })),
       unrealized: {
         quantity: shelf.reduce((sum, x) => sum + x.remaining, 0),
         estimatedKgCO2e: shelfModel.estimatedKgCO2e,

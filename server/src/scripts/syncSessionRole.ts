@@ -43,7 +43,9 @@ async function main() {
       continue;
     }
     const updated = await updateSessionsForUser(userId, { role: role.data });
-    console.log(`✅ user ${userId}: role=${role.data}, ${updated} session(s) updated`);
+    console.log(
+      `✅ user ${userId}: role=${role.data}, ${updated} session(s) updated`,
+    );
   }
   return failed ? 1 : 0;
 }

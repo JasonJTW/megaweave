@@ -24,7 +24,12 @@ export function createFakeOrgAutoReleaseDb(
     if (candidates) {
       const rows = base.posts
         .filter((p) => !candidates[1] || p.id === Number(params[0]))
-        .filter((p) => p.audience_tier === "internal" && p.status === "active" && p.deleted_at === null)
+        .filter(
+          (p) =>
+            p.audience_tier === "internal" &&
+            p.status === "active" &&
+            p.deleted_at === null,
+        )
         .map((p) => {
           const o = base.organizations.find((org) => org.id === p.org_id)!;
           const d = base.details.find((detail) => detail.post_id === p.id);
@@ -83,7 +88,8 @@ export function createFakeOrgAutoReleaseDb(
     ) {
       const detail = base.details.find((d) => d.post_id === Number(params[2]));
       if (detail) {
-        detail.auto_release_override = (params[0] as "auto" | "manual" | null) ?? null;
+        detail.auto_release_override =
+          (params[0] as "auto" | "manual" | null) ?? null;
         detail.auto_release_days = params[1] == null ? null : Number(params[1]);
       }
       return [{ affectedRows: detail ? 1 : 0 }, []];
@@ -95,8 +101,10 @@ export function createFakeOrgAutoReleaseDb(
   const baseConnection = base.connection;
   base.connection = {
     ...baseConnection,
-    query: async (sql, params) => run(sql, params) ?? baseConnection.query(sql, params),
-    execute: async (sql, params) => run(sql, params) ?? baseConnection.execute(sql, params),
+    query: async (sql, params) =>
+      run(sql, params) ?? baseConnection.query(sql, params),
+    execute: async (sql, params) =>
+      run(sql, params) ?? baseConnection.execute(sql, params),
   };
   return base;
 }

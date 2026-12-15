@@ -58,7 +58,8 @@ async function fetchWithStrategy(
   };
 }
 
-const postIdsOf = (body: FeedBody) => (body.posts ?? []).map((post) => Number(post.id));
+const postIdsOf = (body: FeedBody) =>
+  (body.posts ?? []).map((post) => Number(post.id));
 
 function findDifference(baseline: FeedBody, current: FeedBody): string | null {
   const baselineIds = postIdsOf(baseline);
@@ -75,7 +76,10 @@ function findDifference(baseline: FeedBody, current: FeedBody): string | null {
   const baselinePosts = baseline.posts ?? [];
   const currentPosts = current.posts ?? [];
   for (let i = 0; i < baselinePosts.length; i++) {
-    const fields = new Set([...Object.keys(baselinePosts[i]), ...Object.keys(currentPosts[i])]);
+    const fields = new Set([
+      ...Object.keys(baselinePosts[i]),
+      ...Object.keys(currentPosts[i]),
+    ]);
     for (const field of fields) {
       if (!isDeepStrictEqual(baselinePosts[i][field], currentPosts[i][field])) {
         return `post ${baselineIds[i]} field ${field} differs: baseline ${JSON.stringify(baselinePosts[i][field])}, current ${JSON.stringify(currentPosts[i][field])}`;
@@ -120,8 +124,18 @@ export async function verifyStrategyEquivalence(options: {
   const checks: EquivalenceCheck[] = [];
   for (const fixed of options.requests) {
     // 依序送出，避免兩種策略互相影響彼此的延遲或快取狀態
-    const baseline = await fetchWithStrategy(options.targetUrl, fixed.request, "full-hydration", options.sessionCookieName);
-    const current = await fetchWithStrategy(options.targetUrl, fixed.request, "late-materialization", options.sessionCookieName);
+    const baseline = await fetchWithStrategy(
+      options.targetUrl,
+      fixed.request,
+      "full-hydration",
+      options.sessionCookieName,
+    );
+    const current = await fetchWithStrategy(
+      options.targetUrl,
+      fixed.request,
+      "late-materialization",
+      options.sessionCookieName,
+    );
     const detail = checkResponses(fixed, baseline, current);
     checks.push({
       name: fixed.name,

@@ -6,9 +6,10 @@ import dbPool, { closeDatabase } from "../../utils/db";
 
 const REFERENCE_TABLES = new Set(
   [
-    ...readFileSync(path.resolve(__dirname, "../../../db/reference-data.sql"), "utf8").matchAll(
-      /INSERT INTO `(\w+)`/g,
-    ),
+    ...readFileSync(
+      path.resolve(__dirname, "../../../db/reference-data.sql"),
+      "utf8",
+    ).matchAll(/INSERT INTO `(\w+)`/g),
   ].map((m) => m[1]),
 );
 
@@ -19,12 +20,15 @@ export async function resetDb(): Promise<void> {
     const [rows] = await dbPool.query<RowDataPacket[]>(
       "SELECT table_name AS name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE'",
     );
-    tables = rows.map((r) => r.name as string).filter((name) => !REFERENCE_TABLES.has(name));
+    tables = rows
+      .map((r) => r.name as string)
+      .filter((name) => !REFERENCE_TABLES.has(name));
   }
   const connection = await dbPool.getConnection();
   try {
     await connection.query("SET FOREIGN_KEY_CHECKS = 0");
-    for (const table of tables) await connection.query(`TRUNCATE TABLE \`${table}\``);
+    for (const table of tables)
+      await connection.query(`TRUNCATE TABLE \`${table}\``);
     await connection.query("SET FOREIGN_KEY_CHECKS = 1");
   } finally {
     connection.release();

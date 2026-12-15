@@ -109,7 +109,9 @@ describe("userVectorFlush worker", () => {
     const result = await processUserVectorFlush(mockJob);
 
     expect(result).toEqual({ flushedCount: 1 });
-    expect(mockRedis.sRem).toHaveBeenCalledWith("user:vector:processing", ["1"]);
+    expect(mockRedis.sRem).toHaveBeenCalledWith("user:vector:processing", [
+      "1",
+    ]);
   });
 
   it("releases users with no vector in Redis without writing MySQL", async () => {
@@ -119,7 +121,9 @@ describe("userVectorFlush worker", () => {
 
     expect(result).toEqual({ flushedCount: 0 });
     expect(dbPool.execute).not.toHaveBeenCalled();
-    expect(mockRedis.sRem).toHaveBeenCalledWith("user:vector:processing", ["1"]);
+    expect(mockRedis.sRem).toHaveBeenCalledWith("user:vector:processing", [
+      "1",
+    ]);
   });
 
   it("does not fail the job when releasing processing fails after MySQL succeeded", async () => {

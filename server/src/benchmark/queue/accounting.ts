@@ -13,7 +13,8 @@ export interface SubmittedJob {
 }
 
 /** failed 只代表終止失敗；可重試的失敗會以下一次 active 呈現 */
-export type JobEventType = "added" | "active" | "completed" | "failed" | "stalled";
+export type JobEventType =
+  "added" | "active" | "completed" | "failed" | "stalled";
 
 export interface JobEvent {
   queue: string;
@@ -91,7 +92,12 @@ function replay(events: readonly JobEvent[]): Map<string, Lifecycle> {
     const key = jobKey(event.queue, event.jobId);
     let lifecycle = lifecycles.get(key);
     if (!lifecycle) {
-      lifecycle = { addedAtMs: null, activeAtMs: [], stalls: 0, terminal: null };
+      lifecycle = {
+        addedAtMs: null,
+        activeAtMs: [],
+        stalls: 0,
+        terminal: null,
+      };
       lifecycles.set(key, lifecycle);
     }
     if (lifecycle.terminal) continue;
@@ -112,12 +118,17 @@ function replay(events: readonly JobEvent[]): Map<string, Lifecycle> {
   return lifecycles;
 }
 
-function toRecord(job: SubmittedJob, lifecycle: Lifecycle | undefined): JobRecord {
+function toRecord(
+  job: SubmittedJob,
+  lifecycle: Lifecycle | undefined,
+): JobRecord {
   const added = lifecycle?.addedAtMs ?? null;
   const firstActive = lifecycle?.activeAtMs[0] ?? null;
   const lastActive = lifecycle?.activeAtMs.at(-1) ?? null;
   const finished = lifecycle?.terminal?.atMs ?? null;
-  const state: JobState = lifecycle?.terminal?.state ?? (added === null && firstActive === null ? "unobserved" : "unfinished");
+  const state: JobState =
+    lifecycle?.terminal?.state ??
+    (added === null && firstActive === null ? "unobserved" : "unfinished");
   return {
     ...job,
     state,
@@ -125,25 +136,37 @@ function toRecord(job: SubmittedJob, lifecycle: Lifecycle | undefined): JobRecor
     finishedAtMs: finished,
     attempts: lifecycle?.activeAtMs.length ?? 0,
     stalls: lifecycle?.stalls ?? 0,
-    queueWaitMs: added !== null && firstActive !== null ? firstActive - added : null,
-    processingMs: lastActive !== null && finished !== null ? finished - lastActive : null,
+    queueWaitMs:
+      added !== null && firstActive !== null ? firstActive - added : null,
+    processingMs:
+      lastActive !== null && finished !== null ? finished - lastActive : null,
     endToEndMs: added !== null && finished !== null ? finished - added : null,
   };
 }
 
-const present = (values: (number | null)[]) => values.filter((value): value is number => value !== null);
-const maxOrNull = (values: number[]) => (values.length ? Math.max(...values) : null);
-const minOrNull = (values: number[]) => (values.length ? Math.min(...values) : null);
+const present = (values: (number | null)[]) =>
+  values.filter((value): value is number => value !== null);
+const maxOrNull = (values: number[]) =>
+  values.length ? Math.max(...values) : null;
+const minOrNull = (values: number[]) =>
+  values.length ? Math.min(...values) : null;
 
 function summarize(jobs: readonly JobRecord[]): QueueAccount {
-  const count = (state: JobState) => jobs.filter((job) => job.state === state).length;
+  const count = (state: JobState) =>
+    jobs.filter((job) => job.state === state).length;
   const completed = count("completed");
   const added = present(jobs.map((job) => job.addedAtMs));
-  const allTerminal = jobs.length > 0 && jobs.every((job) => TERMINAL.has(job.state));
-  const lastTerminal = allTerminal ? maxOrNull(present(jobs.map((job) => job.finishedAtMs))) : null;
+  const allTerminal =
+    jobs.length > 0 && jobs.every((job) => TERMINAL.has(job.state));
+  const lastTerminal = allTerminal
+    ? maxOrNull(present(jobs.map((job) => job.finishedAtMs)))
+    : null;
   const firstAdded = minOrNull(added);
   const lastAdded = maxOrNull(added);
-  const spanMs = lastTerminal !== null && firstAdded !== null ? lastTerminal - firstAdded : null;
+  const spanMs =
+    lastTerminal !== null && firstAdded !== null
+      ? lastTerminal - firstAdded
+      : null;
 
   return {
     submitted: jobs.length,
@@ -154,14 +177,23 @@ function summarize(jobs: readonly JobRecord[]): QueueAccount {
     retriedJobs: jobs.filter((job) => job.attempts > 1).length,
     retries: jobs.reduce((sum, job) => sum + Math.max(0, job.attempts - 1), 0),
     stalls: jobs.reduce((sum, job) => sum + job.stalls, 0),
-    queueWaitMs: summarizeLatencies(present(jobs.map((job) => job.queueWaitMs))),
-    processingMs: summarizeLatencies(present(jobs.map((job) => job.processingMs))),
+    queueWaitMs: summarizeLatencies(
+      present(jobs.map((job) => job.queueWaitMs)),
+    ),
+    processingMs: summarizeLatencies(
+      present(jobs.map((job) => job.processingMs)),
+    ),
     endToEndMs: summarizeLatencies(present(jobs.map((job) => job.endToEndMs))),
     firstAddedAtMs: firstAdded,
     lastAddedAtMs: lastAdded,
     lastTerminalAtMs: lastTerminal,
-    drainAfterLastSubmissionMs: lastTerminal !== null && lastAdded !== null ? lastTerminal - lastAdded : null,
-    completedPerHour: spanMs ? Math.round((completed / spanMs) * 3_600_000) : null,
+    drainAfterLastSubmissionMs:
+      lastTerminal !== null && lastAdded !== null
+        ? lastTerminal - lastAdded
+        : null,
+    completedPerHour: spanMs
+      ? Math.round((completed / spanMs) * 3_600_000)
+      : null,
   };
 }
 
@@ -169,7 +201,12 @@ function summarizeOrigin(jobs: readonly JobRecord[]): OriginAccount {
   const queues = [...new Set(jobs.map((job) => job.queue))].sort();
   return {
     total: summarize(jobs),
-    byQueue: Object.fromEntries(queues.map((queue) => [queue, summarize(jobs.filter((job) => job.queue === queue))])),
+    byQueue: Object.fromEntries(
+      queues.map((queue) => [
+        queue,
+        summarize(jobs.filter((job) => job.queue === queue)),
+      ]),
+    ),
   };
 }
 
@@ -177,14 +214,24 @@ function summarizeOrigin(jobs: readonly JobRecord[]): OriginAccount {
  * 以送出清單對照事件重建帳目。未在清單中、但事件串流中出現 added 的 job 歸為 traffic
  * （例如 API 建立貼文時排入的工作），不會被忽略。
  */
-export function accountJobs(input: { submitted: readonly SubmittedJob[]; events: readonly JobEvent[] }): JobAccounting {
+export function accountJobs(input: {
+  submitted: readonly SubmittedJob[];
+  events: readonly JobEvent[];
+}): JobAccounting {
   const lifecycles = replay(input.events);
-  const submittedKeys = new Set(input.submitted.map((job) => jobKey(job.queue, job.jobId)));
+  const submittedKeys = new Set(
+    input.submitted.map((job) => jobKey(job.queue, job.jobId)),
+  );
   const traffic: SubmittedJob[] = [];
   const seenTraffic = new Set<string>();
   for (const event of input.events) {
     const key = jobKey(event.queue, event.jobId);
-    if (event.type !== "added" || submittedKeys.has(key) || seenTraffic.has(key)) continue;
+    if (
+      event.type !== "added" ||
+      submittedKeys.has(key) ||
+      seenTraffic.has(key)
+    )
+      continue;
     seenTraffic.add(key);
     traffic.push({ queue: event.queue, jobId: event.jobId, origin: "traffic" });
   }
@@ -202,4 +249,5 @@ export function accountJobs(input: { submitted: readonly SubmittedJob[]; events:
 }
 
 /** 所有工作都已完成或終止失敗；仍在處理或從未觀測到的工作會讓結果為 false */
-export const isSettled = (account: QueueAccount) => account.unfinished === 0 && account.unobserved === 0;
+export const isSettled = (account: QueueAccount) =>
+  account.unfinished === 0 && account.unobserved === 0;

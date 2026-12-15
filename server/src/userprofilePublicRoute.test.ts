@@ -52,7 +52,8 @@ describe("GET /api/userprofile/public/:uuid", () => {
   let app: Express;
 
   beforeAll(async () => {
-    process.env.GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID ?? "test-client-id";
+    process.env.GOOGLE_CLIENT_ID =
+      process.env.GOOGLE_CLIENT_ID ?? "test-client-id";
     const { createApp } = await import("./app");
     app = createApp({ corsOrigins: [], enableHttps: false });
   });

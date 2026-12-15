@@ -129,7 +129,10 @@ export async function findTimelinePost(
   };
 }
 
-async function userNames(db: Queryable, ids: number[]): Promise<Map<number, string>> {
+async function userNames(
+  db: Queryable,
+  ids: number[],
+): Promise<Map<number, string>> {
   const unique = [...new Set(ids)];
   if (unique.length === 0) return new Map();
   //* IN (?) 需要 query() 展開陣列
@@ -152,7 +155,10 @@ interface WeaveFacts {
   quantity: number;
 }
 
-async function loadWeaves(db: Queryable, postId: number): Promise<WeaveFacts[]> {
+async function loadWeaves(
+  db: Queryable,
+  postId: number,
+): Promise<WeaveFacts[]> {
   const [rows] = await db.execute<RowDataPacket[]>(
     `SELECT w.id, w.receiver_id, w.receiver_org_unit_id, ru.name AS receiver_org_unit_name,
             w.status, w.created_at, w.completed_at,
@@ -169,7 +175,10 @@ async function loadWeaves(db: Queryable, postId: number): Promise<WeaveFacts[]> 
     receiverUnit:
       row.receiver_org_unit_id == null
         ? null
-        : { id: Number(row.receiver_org_unit_id), name: String(row.receiver_org_unit_name) },
+        : {
+            id: Number(row.receiver_org_unit_id),
+            name: String(row.receiver_org_unit_name),
+          },
     status: String(row.status),
     createdAt: new Date(row.created_at),
     completedAt: row.completed_at ? new Date(row.completed_at) : null,
@@ -184,7 +193,10 @@ interface WeaveEventFacts {
   createdAt: Date;
 }
 
-async function loadWeaveEvents(db: Queryable, postId: number): Promise<WeaveEventFacts[]> {
+async function loadWeaveEvents(
+  db: Queryable,
+  postId: number,
+): Promise<WeaveEventFacts[]> {
   const [rows] = await db.execute<RowDataPacket[]>(
     `SELECT weave_id, action, actor_user_id, created_at FROM org_weave_events
      WHERE post_id = ? ORDER BY created_at, id`,
@@ -206,7 +218,10 @@ interface HandoverFacts {
   createdAt: Date;
 }
 
-async function loadHandovers(db: Queryable, postId: number): Promise<HandoverFacts[]> {
+async function loadHandovers(
+  db: Queryable,
+  postId: number,
+): Promise<HandoverFacts[]> {
   const [rows] = await db.execute<RowDataPacket[]>(
     `SELECT weave_id, from_user_id, to_user_id, operator_user_id, created_at
      FROM org_handover_events WHERE post_id = ? ORDER BY created_at, id`,
@@ -238,10 +253,15 @@ export async function buildTimeline(
     listerId,
     ...weaves.map((w) => w.receiverId),
     ...handovers.flatMap((h) => [h.fromUserId, h.toUserId, h.operatorUserId]),
-    ...weaveEvents.flatMap((e) => (e.actorUserId == null ? [] : [e.actorUserId])),
+    ...weaveEvents.flatMap((e) =>
+      e.actorUserId == null ? [] : [e.actorUserId],
+    ),
   ]);
   const nameOf = (id: number) => names.get(id) ?? "";
-  const user = (id: number): TimelineActor => ({ type: "user", name: nameOf(id) });
+  const user = (id: number): TimelineActor => ({
+    type: "user",
+    name: nameOf(id),
+  });
   const actorOf = (id: number | null): TimelineActor =>
     id == null ? { type: "system" } : user(id);
   const weaveById = new Map(weaves.map((w) => [w.id, w]));
@@ -268,46 +288,38 @@ export async function buildTimeline(
       unit: { id: post.orgUnitId, name: post.unitName },
       assetNumber: post.assetNumber,
     },
-    ...tierEvents.map(
-      (e): TierChangedEntry => ({
-        kind: "tier_changed",
-        at: e.createdAt,
-        actor:
-          e.actor.type === "system"
-            ? { type: "system" }
-            : { type: "user", name: e.actor.name ?? "" },
-        fromTier: e.fromTier,
-        toTier: e.toTier,
-      }),
-    ),
-    ...pendingEvents.map(
-      (e): PendingPublicEntry => ({
-        kind: `public_pending_${e.action}`,
-        at: e.createdAt.toISOString(),
-        actor: { type: "user", name: e.actorName },
-        assetDisposalConfirmed: e.assetDisposalConfirmed,
-      }),
-    ),
-    ...handovers.map(
-      (h): HandedOverEntry => ({
-        kind: "handed_over",
-        at: h.createdAt.toISOString(),
-        actor: user(h.operatorUserId),
-        from: { name: nameOf(h.fromUserId) },
-        to: { name: nameOf(h.toUserId) },
-        weaveId: h.weaveId,
-      }),
-    ),
-    ...weaves.map(
-      (w): RequestedEntry => ({
-        kind: "requested",
-        at: w.createdAt.toISOString(),
-        actor: user(w.receiverId),
-        weaveId: w.id,
-        receiverUnit: w.receiverUnit,
-        quantity: w.quantity,
-      }),
-    ),
+    ...tierEvents.map((e): TierChangedEntry => ({
+      kind: "tier_changed",
+      at: e.createdAt,
+      actor:
+        e.actor.type === "system"
+          ? { type: "system" }
+          : { type: "user", name: e.actor.name ?? "" },
+      fromTier: e.fromTier,
+      toTier: e.toTier,
+    })),
+    ...pendingEvents.map((e): PendingPublicEntry => ({
+      kind: `public_pending_${e.action}`,
+      at: e.createdAt.toISOString(),
+      actor: { type: "user", name: e.actorName },
+      assetDisposalConfirmed: e.assetDisposalConfirmed,
+    })),
+    ...handovers.map((h): HandedOverEntry => ({
+      kind: "handed_over",
+      at: h.createdAt.toISOString(),
+      actor: user(h.operatorUserId),
+      from: { name: nameOf(h.fromUserId) },
+      to: { name: nameOf(h.toUserId) },
+      weaveId: h.weaveId,
+    })),
+    ...weaves.map((w): RequestedEntry => ({
+      kind: "requested",
+      at: w.createdAt.toISOString(),
+      actor: user(w.receiverId),
+      weaveId: w.id,
+      receiverUnit: w.receiverUnit,
+      quantity: w.quantity,
+    })),
     ...weaveEvents.flatMap((e): TimelineEntry[] => {
       const weave = weaveById.get(e.weaveId);
       if (!weave) return [];
@@ -329,11 +341,19 @@ export async function buildTimeline(
         (w) =>
           w.status === "completed" &&
           w.completedAt &&
-          !weaveEvents.some((e) => e.weaveId === w.id && e.action === "completed"),
+          !weaveEvents.some(
+            (e) => e.weaveId === w.id && e.action === "completed",
+          ),
       )
       .map((w) => completedEntry(w, w.completedAt!, null)),
     ...(post.deletedAt
-      ? [{ kind: "deleted" as const, at: post.deletedAt.toISOString(), actor: null }]
+      ? [
+          {
+            kind: "deleted" as const,
+            at: post.deletedAt.toISOString(),
+            actor: null,
+          },
+        ]
       : []),
   ];
   //* 依時間排；同一刻的保持上面組出的順序（Array.prototype.sort 是穩定的）

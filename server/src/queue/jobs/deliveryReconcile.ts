@@ -110,15 +110,23 @@ export async function processDeliveryReconciliation(
   for (const row of stuckRows) {
     try {
       const result = await paymentService().checkPlacingOrder(Number(row.id));
-      await logWarn(`delivery_order #${row.id} stuck in ORDER_PLACING → ${result}`);
+      await logWarn(
+        `delivery_order #${row.id} stuck in ORDER_PLACING → ${result}`,
+      );
       if (result !== "NOOP") stuckPlacingCount++;
     } catch (stuckErr) {
-      await logError(`Failed to recover stuck delivery_order #${row.id}`, stuckErr);
+      await logError(
+        `Failed to recover stuck delivery_order #${row.id}`,
+        stuckErr,
+      );
     }
   }
 
   // 退款保底：同一外送單以 jobId 去重，重複排入安全
-  const unrefundedIds = await listOrdersOwedRefund(dbPool, REFUND_SWEEP_GRACE_MINUTES);
+  const unrefundedIds = await listOrdersOwedRefund(
+    dbPool,
+    REFUND_SWEEP_GRACE_MINUTES,
+  );
   for (const id of unrefundedIds) {
     try {
       await enqueueDeliveryRefund({
@@ -126,7 +134,10 @@ export async function processDeliveryReconciliation(
         reason: "REFUND_SWEEP",
       });
     } catch (sweepErr) {
-      await logError(`Failed to enqueue refund for delivery_order #${id}`, sweepErr);
+      await logError(
+        `Failed to enqueue refund for delivery_order #${id}`,
+        sweepErr,
+      );
     }
   }
 
@@ -188,7 +199,12 @@ export async function processDeliveryReconciliation(
     if (expiredCount === 0) {
       await log("✅ No stale in-progress orders found.");
     }
-    return { checkedCount: 0, reconciledCount: 0, expiredCount, stuckPlacingCount };
+    return {
+      checkedCount: 0,
+      reconciledCount: 0,
+      expiredCount,
+      stuckPlacingCount,
+    };
   }
 
   await log(`📦 Found ${rows.length} potentially stale orders to verify.`);
@@ -294,5 +310,10 @@ export async function processDeliveryReconciliation(
   await log(
     `🎉 Finished. Verified: ${rows.length}, Reconciled: ${reconciledCount}, Expired: ${expiredCount}`,
   );
-  return { checkedCount: rows.length, reconciledCount, expiredCount, stuckPlacingCount };
+  return {
+    checkedCount: rows.length,
+    reconciledCount,
+    expiredCount,
+    stuckPlacingCount,
+  };
 }

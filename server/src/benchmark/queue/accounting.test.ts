@@ -1,7 +1,16 @@
 import { accountJobs, JobEvent, SubmittedJob } from "./accounting";
 
-const submitted = (queue: string, jobId: string): SubmittedJob => ({ queue, jobId, origin: "burst" });
-const event = (queue: string, jobId: string, type: JobEvent["type"], atMs: number): JobEvent => ({
+const submitted = (queue: string, jobId: string): SubmittedJob => ({
+  queue,
+  jobId,
+  origin: "burst",
+});
+const event = (
+  queue: string,
+  jobId: string,
+  type: JobEvent["type"],
+  atMs: number,
+): JobEvent => ({
   queue,
   jobId,
   type,
@@ -37,9 +46,12 @@ describe("queue job accounting", () => {
       unfinished: 1,
       unobserved: 1,
     });
-    expect(embedding.completed + embedding.terminalFailed + embedding.unfinished + embedding.unobserved).toBe(
-      embedding.submitted,
-    );
+    expect(
+      embedding.completed +
+        embedding.terminalFailed +
+        embedding.unfinished +
+        embedding.unobserved,
+    ).toBe(embedding.submitted);
     expect(result.jobs.map((job) => [job.jobId, job.state])).toEqual([
       ["1", "completed"],
       ["2", "failed"],
@@ -64,13 +76,28 @@ describe("queue job accounting", () => {
     });
 
     const [a, b] = result.jobs;
-    expect(a).toMatchObject({ queueWaitMs: 250, processingMs: 150, endToEndMs: 400, attempts: 1 });
-    expect(b).toMatchObject({ queueWaitMs: 100, processingMs: 500, endToEndMs: 2_600, attempts: 2 });
+    expect(a).toMatchObject({
+      queueWaitMs: 250,
+      processingMs: 150,
+      endToEndMs: 400,
+      attempts: 1,
+    });
+    expect(b).toMatchObject({
+      queueWaitMs: 100,
+      processingMs: 500,
+      endToEndMs: 2_600,
+      attempts: 2,
+    });
 
     const image = result.byOrigin.burst.byQueue["post-image"];
     expect(image.retriedJobs).toBe(1);
     expect(image.retries).toBe(1);
-    expect(image.queueWaitMs).toMatchObject({ count: 2, p50: 100, p95: 250, max: 250 });
+    expect(image.queueWaitMs).toMatchObject({
+      count: 2,
+      p50: 100,
+      p95: 250,
+      max: 250,
+    });
     expect(image.processingMs).toMatchObject({ count: 2, p50: 150, p95: 500 });
   });
 
@@ -86,7 +113,11 @@ describe("queue job accounting", () => {
       ],
     });
 
-    expect(result.byOrigin.burst.byQueue["user-vector"]).toMatchObject({ stalls: 1, retries: 1, completed: 1 });
+    expect(result.byOrigin.burst.byQueue["user-vector"]).toMatchObject({
+      stalls: 1,
+      retries: 1,
+      completed: 1,
+    });
   });
 
   it("classifies jobs it did not submit as traffic work instead of dropping them", () => {
@@ -103,12 +134,18 @@ describe("queue job accounting", () => {
     });
 
     expect(result.byOrigin.burst.total.submitted).toBe(1);
-    expect(result.byOrigin.traffic.byQueue["post-embedding"]).toMatchObject({ submitted: 1, completed: 1 });
+    expect(result.byOrigin.traffic.byQueue["post-embedding"]).toMatchObject({
+      submitted: 1,
+      completed: 1,
+    });
   });
 
   it("keeps job ids of different queues apart", () => {
     const result = accountJobs({
-      submitted: [submitted("post-image", "1"), submitted("post-embedding", "1")],
+      submitted: [
+        submitted("post-image", "1"),
+        submitted("post-embedding", "1"),
+      ],
       events: [
         event("post-image", "1", "added", 0),
         event("post-image", "1", "active", 1),
@@ -123,7 +160,11 @@ describe("queue job accounting", () => {
 
   it("reports drain time from the last submission to the last terminal job and completed throughput", () => {
     const result = accountJobs({
-      submitted: [submitted("post-embedding", "1"), submitted("post-embedding", "2"), submitted("user-vector", "3")],
+      submitted: [
+        submitted("post-embedding", "1"),
+        submitted("post-embedding", "2"),
+        submitted("user-vector", "3"),
+      ],
       events: [
         event("post-embedding", "1", "added", 0),
         event("post-embedding", "2", "added", 1_000),
@@ -155,7 +196,10 @@ describe("queue job accounting", () => {
   it("leaves drain time unknown while any submitted job is unfinished", () => {
     const result = accountJobs({
       submitted: [submitted("post-embedding", "1")],
-      events: [event("post-embedding", "1", "added", 0), event("post-embedding", "1", "active", 5)],
+      events: [
+        event("post-embedding", "1", "added", 0),
+        event("post-embedding", "1", "active", 5),
+      ],
     });
 
     expect(result.byOrigin.burst.total.drainAfterLastSubmissionMs).toBeNull();
@@ -173,6 +217,9 @@ describe("queue job accounting", () => {
       ],
     });
 
-    expect(result.jobs[0]).toMatchObject({ state: "completed", finishedAtMs: 2 });
+    expect(result.jobs[0]).toMatchObject({
+      state: "completed",
+      finishedAtMs: 2,
+    });
   });
 });

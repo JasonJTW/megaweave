@@ -46,9 +46,12 @@ export interface InjectBurstOptions {
   sleep?: (ms: number) => Promise<void>;
 }
 
-const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const defaultSleep = (ms: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-export async function injectBurst(options: InjectBurstOptions): Promise<BurstInjection> {
+export async function injectBurst(
+  options: InjectBurstOptions,
+): Promise<BurstInjection> {
   const { posts, injectionMs, enqueue } = options;
   const now = options.now ?? Date.now;
   const sleep = options.sleep ?? defaultSleep;
@@ -64,7 +67,10 @@ export async function injectBurst(options: InjectBurstOptions): Promise<BurstInj
     const { unit } = post;
     const imageJob = await enqueue.postImages({
       postId: post.postId,
-      files: post.s3Keys.map((s3Key, i) => ({ s3Key, stagingKey: post.stagingKeys[i] })),
+      files: post.s3Keys.map((s3Key, i) => ({
+        s3Key,
+        stagingKey: post.stagingKeys[i],
+      })),
     });
     const embeddingJob = await enqueue.postEmbedding({
       postId: post.postId,
@@ -83,12 +89,35 @@ export async function injectBurst(options: InjectBurstOptions): Promise<BurstInj
     const userVectorJob = await enqueue.userVector(unit.interaction);
     if (!userVectorJob) deduplicated++;
 
-    const ids: UnitJobIds = { image: imageJob.id, embedding: embeddingJob.id, userVector: userVectorJob?.id };
+    const ids: UnitJobIds = {
+      image: imageJob.id,
+      embedding: embeddingJob.id,
+      userVector: userVectorJob?.id,
+    };
     jobIdsByUnit.set(unit.index, ids);
-    submitted.push({ queue: "post-image", jobId: String(ids.image), origin: "burst" });
-    submitted.push({ queue: "post-embedding", jobId: String(ids.embedding), origin: "burst" });
-    if (userVectorJob) submitted.push({ queue: "user-vector", jobId: String(ids.userVector), origin: "burst" });
+    submitted.push({
+      queue: "post-image",
+      jobId: String(ids.image),
+      origin: "burst",
+    });
+    submitted.push({
+      queue: "post-embedding",
+      jobId: String(ids.embedding),
+      origin: "burst",
+    });
+    if (userVectorJob)
+      submitted.push({
+        queue: "user-vector",
+        jobId: String(ids.userVector),
+        origin: "burst",
+      });
   }
 
-  return { submitted, jobIdsByUnit, deduplicated, startedAtMs, endedAtMs: now() };
+  return {
+    submitted,
+    jobIdsByUnit,
+    deduplicated,
+    startedAtMs,
+    endedAtMs: now(),
+  };
 }

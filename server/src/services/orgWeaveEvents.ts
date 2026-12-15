@@ -28,6 +28,14 @@ export async function recordOrgWeaveEvents(
   if (events.length === 0) return;
   await db.query(
     "INSERT INTO org_weave_events (weave_id, post_id, org_id, action, actor_user_id) VALUES ?",
-    [events.map((e) => [e.weaveId, e.postId, e.orgId, e.action, e.actorUserId])],
+    [
+      events.map((e) => [
+        e.weaveId,
+        e.postId,
+        e.orgId,
+        e.action,
+        e.actorUserId,
+      ]),
+    ],
   );
 }

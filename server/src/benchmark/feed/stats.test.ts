@@ -36,7 +36,9 @@ describe("feed benchmark statistics", () => {
 
   it("summarizes a run's latency, request rate, error rate, and response bytes", () => {
     const samples = [
-      ...Array.from({ length: 18 }, (_, index) => sample({ latencyMs: index + 1 })),
+      ...Array.from({ length: 18 }, (_, index) =>
+        sample({ latencyMs: index + 1 }),
+      ),
       sample({ status: 500, latencyMs: 100, bytes: 50 }),
       sample({ status: 0, latencyMs: 30_000, bytes: 0, error: "timeout" }),
     ];
@@ -91,9 +93,18 @@ describe("feed benchmark statistics", () => {
 
   it("reports the median of each metric across repetitions", () => {
     const runs = [
-      summarizeRun([sample({ latencyMs: 10 }), sample({ latencyMs: 20 })], 1000),
-      summarizeRun([sample({ latencyMs: 30 }), sample({ latencyMs: 40 })], 1000),
-      summarizeRun([sample({ latencyMs: 50 }), sample({ latencyMs: 60, status: 500 })], 1000),
+      summarizeRun(
+        [sample({ latencyMs: 10 }), sample({ latencyMs: 20 })],
+        1000,
+      ),
+      summarizeRun(
+        [sample({ latencyMs: 30 }), sample({ latencyMs: 40 })],
+        1000,
+      ),
+      summarizeRun(
+        [sample({ latencyMs: 50 }), sample({ latencyMs: 60, status: 500 })],
+        1000,
+      ),
     ];
 
     expect(summarizeScenario(runs)).toEqual({

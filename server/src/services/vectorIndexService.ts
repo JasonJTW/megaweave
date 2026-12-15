@@ -66,7 +66,10 @@ export function ftInfoHasField(rawInfo: unknown, field: string): boolean {
       if (!Array.isArray(attr)) return false;
       for (let j = 0; j < attr.length; j += 2) {
         const key = String(attr[j]);
-        if ((key === "identifier" || key === "attribute") && String(attr[j + 1]) === field) {
+        if (
+          (key === "identifier" || key === "attribute") &&
+          String(attr[j + 1]) === field
+        ) {
           return true;
         }
       }
@@ -160,7 +163,10 @@ export async function syncVectorsFromMySQL(): Promise<number> {
           });
           synced++;
         } catch (itemErr) {
-          console.warn(`⚠️ Failed to sync vector for post #${row.id}:`, itemErr);
+          console.warn(
+            `⚠️ Failed to sync vector for post #${row.id}:`,
+            itemErr,
+          );
         }
       }),
     );
@@ -226,7 +232,9 @@ export async function ensureVectorIndexExists(): Promise<void> {
 
     if (!ftInfoHasField(info, "scope")) {
       //* 舊索引沒有 scope：補欄位，否則 `@scope:{public}` 預先過濾會選不到任何貼文
-      console.log("⚙️  Adding scope TAG to Redis Vector Index (idx:posts_v)...");
+      console.log(
+        "⚙️  Adding scope TAG to Redis Vector Index (idx:posts_v)...",
+      );
       await addScopeFieldToPostVectorIndex(redis);
     }
 

@@ -59,7 +59,8 @@ export async function loadFixture(
   anchor: Date = new Date(),
 ): Promise<FixtureLoadTimings> {
   const anchorMs = Math.floor(anchor.getTime() / 1000) * 1000;
-  const at = (offsetSeconds: number) => new Date(anchorMs - offsetSeconds * 1000);
+  const at = (offsetSeconds: number) =>
+    new Date(anchorMs - offsetSeconds * 1000);
   const model = new SyntheticEmbeddingModel(dataset.seed);
   const { mysql, cacheRedis, vectorRedis } = stores;
 
@@ -71,10 +72,25 @@ export async function loadFixture(
   await insertRows(
     mysql,
     "users",
-    ["id", "public_id", "username", "email", "role", "avatar_url", "created_at", "updated_at"],
+    [
+      "id",
+      "public_id",
+      "username",
+      "email",
+      "role",
+      "avatar_url",
+      "created_at",
+      "updated_at",
+    ],
     dataset.users.map((user) => [
-      user.id, user.public_id, user.username, user.email, "user", user.avatar_url,
-      at(user.created_offset_s), at(user.created_offset_s),
+      user.id,
+      user.public_id,
+      user.username,
+      user.email,
+      "user",
+      user.avatar_url,
+      at(user.created_offset_s),
+      at(user.created_offset_s),
     ]),
   );
 
@@ -82,9 +98,9 @@ export async function loadFixture(
   const userVectors = new Map<number, Float32Array>();
   for (const profile of dataset.userProfiles) {
     if (!profile.has_interest_vector) continue;
-    const likedPosts = (dataset.likedPostIdsByUser.get(profile.user_id) ?? []).map(
-      (postId) => postsById.get(postId)!,
-    );
+    const likedPosts = (
+      dataset.likedPostIdsByUser.get(profile.user_id) ?? []
+    ).map((postId) => postsById.get(postId)!);
     userVectors.set(profile.user_id, model.userVector(likedPosts));
   }
 
@@ -95,7 +111,9 @@ export async function loadFixture(
     dataset.userProfiles.map((profile) => {
       const vector = userVectors.get(profile.user_id);
       return [
-        profile.user_id, profile.custom_name, profile.bio,
+        profile.user_id,
+        profile.custom_name,
+        profile.bio,
         vector ? toEmbeddingJson(vector) : null,
         vector ? at(0) : null,
       ];
@@ -106,10 +124,31 @@ export async function loadFixture(
   await insertRows(
     mysql,
     "locations",
-    ["id", "place_id", "name", "full_address", "province", "city", "route", "zip_code", "lat", "lng", "created_at"],
+    [
+      "id",
+      "place_id",
+      "name",
+      "full_address",
+      "province",
+      "city",
+      "route",
+      "zip_code",
+      "lat",
+      "lng",
+      "created_at",
+    ],
     dataset.locations.map((location) => [
-      location.id, location.place_id, location.name, location.full_address, location.province,
-      location.city, location.route, location.zip_code, location.lat, location.lng, at(0),
+      location.id,
+      location.place_id,
+      location.name,
+      location.full_address,
+      location.province,
+      location.city,
+      location.route,
+      location.zip_code,
+      location.lat,
+      location.lng,
+      at(0),
     ]),
   );
 
@@ -130,17 +169,34 @@ export async function loadFixture(
   await inChunks(dataset.posts, POST_BATCH_SIZE, async (chunk) => {
     const rows = chunk.map((post) => {
       const vector = model.postVector(post);
-      if (!post.deleted) postVectorBuffers.set(post.id, toFloat32Buffer(vector));
+      if (!post.deleted)
+        postVectorBuffers.set(post.id, toFloat32Buffer(vector));
       hotScores.set(post.id, hotScore(post));
 
       const createdAt = at(post.created_offset_s);
       const createdMs = createdAt.getTime();
       return [
-        post.id, post.public_id, post.user_id, post.title, post.content, post.location_id,
-        post.type, post.status, post.tags, post.category_id, post.condition_level,
-        post.expires_after_s === null ? null : new Date(createdMs + post.expires_after_s * 1000),
-        post.view_count, post.likes_count, createdAt, createdAt,
-        post.deleted ? new Date(createdMs + Math.floor(post.created_offset_s / 2) * 1000) : null,
+        post.id,
+        post.public_id,
+        post.user_id,
+        post.title,
+        post.content,
+        post.location_id,
+        post.type,
+        post.status,
+        post.tags,
+        post.category_id,
+        post.condition_level,
+        post.expires_after_s === null
+          ? null
+          : new Date(createdMs + post.expires_after_s * 1000),
+        post.view_count,
+        post.likes_count,
+        createdAt,
+        createdAt,
+        post.deleted
+          ? new Date(createdMs + Math.floor(post.created_offset_s / 2) * 1000)
+          : null,
         // comment_count 由 after_comment_insert_stats trigger 在插入留言時累加
         0,
         hotScores.get(post.id),
@@ -151,9 +207,26 @@ export async function loadFixture(
       mysql,
       "posts",
       [
-        "id", "public_id", "user_id", "title", "content", "location_id", "type", "status", "tags",
-        "category_id", "condition_level", "expires_at", "view_count", "likes_count", "created_at",
-        "updated_at", "deleted_at", "comment_count", "hot_score", "embedding",
+        "id",
+        "public_id",
+        "user_id",
+        "title",
+        "content",
+        "location_id",
+        "type",
+        "status",
+        "tags",
+        "category_id",
+        "condition_level",
+        "expires_at",
+        "view_count",
+        "likes_count",
+        "created_at",
+        "updated_at",
+        "deleted_at",
+        "comment_count",
+        "hot_score",
+        "embedding",
       ],
       rows,
       POST_BATCH_SIZE,
@@ -166,42 +239,92 @@ export async function loadFixture(
     ["id", "post_id", "title", "quantity", "created_at", "updated_at"],
     dataset.items.map((item) => {
       const createdAt = at(postsById.get(item.post_id)!.created_offset_s);
-      return [item.id, item.post_id, item.title, item.quantity, createdAt, createdAt];
+      return [
+        item.id,
+        item.post_id,
+        item.title,
+        item.quantity,
+        createdAt,
+        createdAt,
+      ];
     }),
   );
   await insertRows(
     mysql,
     "images",
-    ["id", "post_id", "s3_key", "alt_text", "file_size", "mime_type", "width", "height", "created_at"],
+    [
+      "id",
+      "post_id",
+      "s3_key",
+      "alt_text",
+      "file_size",
+      "mime_type",
+      "width",
+      "height",
+      "created_at",
+    ],
     dataset.images.map((image) => [
-      image.id, image.post_id, image.s3_key, image.alt_text, image.file_size, image.mime_type,
-      image.width, image.height, at(postsById.get(image.post_id)!.created_offset_s),
+      image.id,
+      image.post_id,
+      image.s3_key,
+      image.alt_text,
+      image.file_size,
+      image.mime_type,
+      image.width,
+      image.height,
+      at(postsById.get(image.post_id)!.created_offset_s),
     ]),
   );
   await insertRows(
     mysql,
     "post_likes",
     ["id", "user_id", "post_id", "created_at"],
-    dataset.postLikes.map((like) => [like.id, like.user_id, like.post_id, at(like.created_offset_s)]),
+    dataset.postLikes.map((like) => [
+      like.id,
+      like.user_id,
+      like.post_id,
+      at(like.created_offset_s),
+    ]),
   );
   await insertRows(
     mysql,
     "comments",
     ["id", "post_id", "user_id", "content", "created_at", "updated_at"],
     dataset.comments.map((comment) => [
-      comment.id, comment.post_id, comment.user_id, comment.content,
-      at(comment.created_offset_s), at(comment.created_offset_s),
+      comment.id,
+      comment.post_id,
+      comment.user_id,
+      comment.content,
+      at(comment.created_offset_s),
+      at(comment.created_offset_s),
     ]),
   );
   await insertRows(
     mysql,
     "weaves",
-    ["id", "post_id", "giver_id", "receiver_id", "status", "giver_confirmed", "receiver_confirmed", "completed_at", "created_at", "updated_at"],
+    [
+      "id",
+      "post_id",
+      "giver_id",
+      "receiver_id",
+      "status",
+      "giver_confirmed",
+      "receiver_confirmed",
+      "completed_at",
+      "created_at",
+      "updated_at",
+    ],
     dataset.weaves.map((weave) => [
-      weave.id, weave.post_id, weave.giver_id, weave.receiver_id, weave.status,
-      weave.giver_confirmed, weave.receiver_confirmed,
+      weave.id,
+      weave.post_id,
+      weave.giver_id,
+      weave.receiver_id,
+      weave.status,
+      weave.giver_confirmed,
+      weave.receiver_confirmed,
       weave.completed_offset_s === null ? null : at(weave.completed_offset_s),
-      at(weave.created_offset_s), at(weave.created_offset_s),
+      at(weave.created_offset_s),
+      at(weave.created_offset_s),
     ]),
   );
   const mysqlDuration = Date.now() - started;
@@ -235,7 +358,10 @@ export async function loadFixture(
 
   const trending = dataset.posts
     .filter((post) => !post.deleted && post.status === "active")
-    .map((post) => ({ score: hotScores.get(post.id)!, value: String(post.id) }));
+    .map((post) => ({
+      score: hotScores.get(post.id)!,
+      value: String(post.id),
+    }));
   await inChunks(trending, 1000, (chunk) =>
     cacheRedis.zAdd("feed:trending", [...chunk]),
   );

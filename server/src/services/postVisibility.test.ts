@@ -39,8 +39,12 @@ describe("postVisibleIn", () => {
 
 describe("table alias", () => {
   it("rejects an alias that is not a plain identifier", () => {
-    expect(() => publicSurfaceCondition("p; DROP TABLE posts")).toThrow(/alias/);
-    expect(() => postVisibleIn(scopeFromMemberships([]), "p.x")).toThrow(/alias/);
+    expect(() => publicSurfaceCondition("p; DROP TABLE posts")).toThrow(
+      /alias/,
+    );
+    expect(() => postVisibleIn(scopeFromMemberships([]), "p.x")).toThrow(
+      /alias/,
+    );
   });
 });
 
@@ -81,7 +85,9 @@ describe("loadViewerScope", () => {
 
   it("gives signed-out viewers the Public scope without querying", async () => {
     const execute = jest.fn();
-    await expect(loadViewerScope({ execute }, undefined)).resolves.toBe(PUBLIC_SCOPE);
+    await expect(loadViewerScope({ execute }, undefined)).resolves.toBe(
+      PUBLIC_SCOPE,
+    );
     expect(execute).not.toHaveBeenCalled();
   });
 });

@@ -17,11 +17,7 @@ jest.mock("./utils/db", () => ({
 }));
 
 jest.mock("./middleware/auth", () => ({
-  requireAuth: (
-    req: { user?: unknown },
-    _res: unknown,
-    next: () => void,
-  ) => {
+  requireAuth: (req: { user?: unknown }, _res: unknown, next: () => void) => {
     req.user = { userId: 10, role: "user", username: "commenter" };
     next();
   },
@@ -88,11 +84,23 @@ describe("POST /comments notification link", () => {
       if (sql.startsWith("INSERT INTO comments")) return [{ insertId: 8 }];
       if (sql.includes("FROM posts"))
         return [[{ user_id: 5, title: "Sofa", public_id: POST_PUBLIC_ID }]];
-      if (sql.includes("SELECT user_id FROM comments")) return [[{ user_id: 6 }]];
+      if (sql.includes("SELECT user_id FROM comments"))
+        return [[{ user_id: 6 }]];
       if (/FROM comments c\s/.test(sql))
         return [[{ id: 8, username: "commenter" }]];
       if (sql.includes("FROM comments"))
-        return [[{ id: 3, post_id: 123, item_id: null, depth: 0, root_id: 3, path: null }]];
+        return [
+          [
+            {
+              id: 3,
+              post_id: 123,
+              item_id: null,
+              depth: 0,
+              root_id: 3,
+              path: null,
+            },
+          ],
+        ];
       return [{}];
     });
     (dbPool.getConnection as jest.Mock).mockResolvedValue({
@@ -154,7 +162,17 @@ describe("POST /comments notification link", () => {
 describe("POST /comments post_id validation", () => {
   beforeEach(() => jest.clearAllMocks());
 
-  it.each([["abc"], [1.5], [-1], [0], ["5abc"], [null], [undefined], [true], [["5"]]])(
+  it.each([
+    ["abc"],
+    [1.5],
+    [-1],
+    [0],
+    ["5abc"],
+    [null],
+    [undefined],
+    [true],
+    [["5"]],
+  ])(
     "rejects a malformed post_id (%p) with INVALID_REQUEST before touching the DB",
     async (postId) => {
       const app = makeApp();
@@ -175,8 +193,11 @@ describe("POST /comments post_id validation", () => {
       if (sql.includes("FROM org_memberships")) return [[]];
       if (sql.startsWith("INSERT INTO comments")) return [{ insertId: 9 }];
       if (sql.includes("FROM posts"))
-        return [[{ 1: 1, user_id: 5, title: "Sofa", public_id: POST_PUBLIC_ID }]];
-      if (/FROM comments c\s/.test(sql)) return [[{ id: 9, username: "commenter" }]];
+        return [
+          [{ 1: 1, user_id: 5, title: "Sofa", public_id: POST_PUBLIC_ID }],
+        ];
+      if (/FROM comments c\s/.test(sql))
+        return [[{ id: 9, username: "commenter" }]];
       return [{}];
     });
     (dbPool.getConnection as jest.Mock).mockResolvedValue({
@@ -192,7 +213,9 @@ describe("POST /comments post_id validation", () => {
       .send({ post_id: "123", content: "hello" });
 
     expect(res.status).toBe(201);
-    const insert = execute.mock.calls.find(([sql]) => String(sql).startsWith("INSERT INTO comments"));
+    const insert = execute.mock.calls.find(([sql]) =>
+      String(sql).startsWith("INSERT INTO comments"),
+    );
     expect((insert as unknown as [string, unknown[]])[1][0]).toBe(123);
   });
 });

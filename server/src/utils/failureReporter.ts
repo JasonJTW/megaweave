@@ -16,12 +16,15 @@ export function reportFailure(
   error: unknown,
   context: Record<string, unknown>,
 ): void {
-  console.error(`[${event}] ${JSON.stringify({
-    context,
-    error: error instanceof Error
-      ? { name: error.name, message: error.message, stack: error.stack }
-      : error,
-  })}`);
+  console.error(
+    `[${event}] ${JSON.stringify({
+      context,
+      error:
+        error instanceof Error
+          ? { name: error.name, message: error.message, stack: error.stack }
+          : error,
+    })}`,
+  );
   try {
     reporter?.(event, error, context);
   } catch {

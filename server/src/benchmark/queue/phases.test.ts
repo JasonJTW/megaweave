@@ -1,6 +1,11 @@
 import { summarizeTrafficPhases, TrafficSample } from "./phases";
 
-const sample = (group: TrafficSample["group"], startedAtMs: number, latencyMs: number, status = 200): TrafficSample => ({
+const sample = (
+  group: TrafficSample["group"],
+  startedAtMs: number,
+  latencyMs: number,
+  status = 200,
+): TrafficSample => ({
   group,
   requestClass: group === "feed" ? "home-geo" : "post-create",
   startedAtMs,
@@ -31,18 +36,41 @@ describe("traffic phase summary", () => {
       phases,
     );
 
-    expect(result.map((phase) => phase.name)).toEqual(["before", "burst", "after"]);
+    expect(result.map((phase) => phase.name)).toEqual([
+      "before",
+      "burst",
+      "after",
+    ]);
     expect(result[0].durationMs).toBe(10_000);
-    expect(result[0].groups.feed).toMatchObject({ requests: 2, errors: 0, latencyMs: { p50: 20, max: 30 } });
-    expect(result[1].groups.feed).toMatchObject({ requests: 2, errors: 1, errorRate: 0.5, latencyMs: { count: 1, p50: 90 } });
-    expect(result[1].groups["post-creation"]).toMatchObject({ requests: 1, requestRate: 0.05 });
-    expect(result[0].groups["post-creation"]).toMatchObject({ requests: 0, latencyMs: null });
+    expect(result[0].groups.feed).toMatchObject({
+      requests: 2,
+      errors: 0,
+      latencyMs: { p50: 20, max: 30 },
+    });
+    expect(result[1].groups.feed).toMatchObject({
+      requests: 2,
+      errors: 1,
+      errorRate: 0.5,
+      latencyMs: { count: 1, p50: 90 },
+    });
+    expect(result[1].groups["post-creation"]).toMatchObject({
+      requests: 1,
+      requestRate: 0.05,
+    });
+    expect(result[0].groups["post-creation"]).toMatchObject({
+      requests: 0,
+      latencyMs: null,
+    });
     expect(result[2].groups.feed).toMatchObject({ requests: 1 });
   });
 
   it("reports each phase's p95 change against the phase before the burst", () => {
     const result = summarizeTrafficPhases(
-      [sample("feed", 0, 100), sample("feed", 15_000, 150), sample("feed", 35_000, 90)],
+      [
+        sample("feed", 0, 100),
+        sample("feed", 15_000, 150),
+        sample("feed", 35_000, 90),
+      ],
       phases,
     );
 

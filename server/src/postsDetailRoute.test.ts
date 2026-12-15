@@ -12,6 +12,7 @@ import postsRouter from "./posts";
 import { postService } from "./services/postService";
 import * as sessionModule from "./session";
 import dbPool from "./utils/db";
+import { errorMiddleware } from "./utils/errorHandler";
 
 jest.mock("./utils/db", () => ({
   query: jest.fn(),
@@ -48,6 +49,7 @@ const VALID_ID = "123e4567-e89b-42d3-a456-426614174000";
 function makeApp() {
   const app = express();
   app.use("/api/posts", postsRouter);
+  app.use(errorMiddleware);
   return app;
 }
 
@@ -74,6 +76,20 @@ describe("GET /api/posts/:id", () => {
 
     expect(res.status).toBe(404);
     expect(postService.getPostByPublicId).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns a sanitized 500 response when the post service rejects", async () => {
+    (postService.getPostByPublicId as jest.Mock).mockRejectedValueOnce(
+      new Error("db down"),
+    );
+
+    const res = await request(makeApp()).get(`/api/posts/${VALID_ID}`);
+
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual({
+      code: "INTERNAL_ERROR",
+      errorMessage: "Internal server error",
+    });
   });
 
   it("ignores a spoofed X-Forwarded-For header when building viewerIp", async () => {

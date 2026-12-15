@@ -1,12 +1,12 @@
 // routes/comments.ts
 import express, { Request, Response, NextFunction } from "express";
 import { RowDataPacket, ResultSetHeader } from "mysql2";
-import { PoolConnection } from "mysql2/promise";
 import dbPool from "./utils/db";
 import { createNotification } from "./utils/notificationService";
 import { enqueueUserVectorUpdate } from "./queue/queues";
 import { requireAuth } from "./middleware/auth";
 import { HttpError } from "./utils/httpError";
+import { asyncHandler } from "./utils/asyncHandler";
 import { PostIdSchema } from "./utils/idSchemas";
 import { getUserFromCookie } from "./session";
 import { isPostVisibleTo, viewerVisibility } from "./services/postVisibility";
@@ -43,7 +43,7 @@ interface CommentWithChildren extends CommentRow {
 router.post(
   "/",
   requireAuth,
-  async (req: Request, res: Response, next: NextFunction) => {
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     const sessionUserId = req.user!.userId;
     const {
       post_id: rawPostId,
@@ -82,12 +82,7 @@ router.post(
       );
     }
 
-    let connection: PoolConnection;
-    try {
-      connection = await dbPool.getConnection();
-    } catch (err) {
-      return next(err);
-    }
+    const connection = await dbPool.getConnection();
 
     try {
       await connection.beginTransaction();
@@ -316,7 +311,7 @@ router.post(
     } finally {
       connection.release();
     }
-  },
+  }),
 );
 
 /**
@@ -326,17 +321,18 @@ router.post(
  *
  * 🔥 修改：JOIN users 表獲取 public_id
  */
-router.get("/", async (req: Request, res: Response, next: NextFunction) => {
-  const postId = Number(req.query.post_id);
-  const itemIdParam = req.query.item_id;
+router.get(
+  "/",
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const postId = Number(req.query.post_id);
+    const itemIdParam = req.query.item_id;
 
-  if (!postId || isNaN(postId)) {
-    return next(
-      new HttpError(400, "INVALID_REQUEST", "Valid post_id is required"),
-    );
-  }
+    if (!postId || isNaN(postId)) {
+      return next(
+        new HttpError(400, "INVALID_REQUEST", "Valid post_id is required"),
+      );
+    }
 
-  try {
     const session = await getUserFromCookie(req);
     if (!(await isPostVisibleTo(dbPool, postId, session?.userId))) {
       return next(new HttpError(404, "POST_NOT_FOUND", "Post not found"));
@@ -407,10 +403,8 @@ router.get("/", async (req: Request, res: Response, next: NextFunction) => {
       total: rows.length,
       comments: grouped,
     });
-  } catch (err) {
-    return next(err);
-  }
-});
+  }),
+);
 
 /**
  * GET /comments/counts?post_id=123
@@ -418,7 +412,7 @@ router.get("/", async (req: Request, res: Response, next: NextFunction) => {
  */
 router.get(
   "/counts",
-  async (req: Request, res: Response, next: NextFunction) => {
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     const postId = Number(req.query.post_id);
 
     if (!postId || isNaN(postId)) {
@@ -427,39 +421,36 @@ router.get(
       );
     }
 
-    try {
-      const session = await getUserFromCookie(req);
-      if (!(await isPostVisibleTo(dbPool, postId, session?.userId))) {
-        return next(new HttpError(404, "POST_NOT_FOUND", "Post not found"));
-      }
+    const session = await getUserFromCookie(req);
+    if (!(await isPostVisibleTo(dbPool, postId, session?.userId))) {
+      return next(new HttpError(404, "POST_NOT_FOUND", "Post not found"));
+    }
 
-      const [rows] = await dbPool.execute<RowDataPacket[]>(
-        `SELECT 
+    const [rows] = await dbPool.execute<RowDataPacket[]>(
+      `SELECT
         item_id,
         COUNT(*) as count
       FROM comments
       WHERE post_id = ? AND is_deleted = 0
       GROUP BY item_id`,
-        [postId],
-      );
+      [postId],
+    );
 
-      const counts: Record<string, number> = { all: 0 };
+    const counts: Record<string, number> = { all: 0 };
 
-      rows.forEach((row) => {
-        const key = row.item_id === null ? "all" : `item_${row.item_id}`;
-        counts[key] = row.count;
-      });
+    rows.forEach((row) => {
+      const key = row.item_id === null ? "all" : `item_${row.item_id}`;
+      counts[key] = row.count;
+    });
 
-      res.json({ post_id: postId, counts });
-    } catch (err) {
-      return next(err);
-    }
-  },
+    res.json({ post_id: postId, counts });
+  }),
 );
 
 // GET /comments/:id - Get single comment (for context)
-router.get("/:id", async (req: Request, res: Response, next: NextFunction) => {
-  try {
+router.get(
+  "/:id",
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     const commentId = req.params.id;
     // 留言所屬貼文看不到時，留言也當作不存在
     const session = await getUserFromCookie(req);
@@ -476,10 +467,8 @@ router.get("/:id", async (req: Request, res: Response, next: NextFunction) => {
     }
 
     return res.json({ comment: rows[0] });
-  } catch (error) {
-    return next(error);
-  }
-});
+  }),
+);
 
 /**
  * PUT /comments/:id
@@ -488,7 +477,7 @@ router.get("/:id", async (req: Request, res: Response, next: NextFunction) => {
 router.put(
   "/:id",
   requireAuth,
-  async (req: Request, res: Response, next: NextFunction) => {
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     const commentId = Number(req.params.id);
     const userId = req.user!.userId;
     const userRole = req.user!.role;
@@ -504,43 +493,37 @@ router.put(
       );
     }
 
-    try {
-      const [rows] = await dbPool.execute<CommentRow[]>(
-        "SELECT id, user_id, is_deleted FROM comments WHERE id = ?",
-        [commentId],
-      );
+    const [rows] = await dbPool.execute<CommentRow[]>(
+      "SELECT id, user_id, is_deleted FROM comments WHERE id = ?",
+      [commentId],
+    );
 
-      if (rows.length === 0 || rows[0].is_deleted === 1) {
-        return next(
-          new HttpError(404, "COMMENT_NOT_FOUND", "Comment not found"),
-        );
-      }
-
-      const comment = rows[0];
-      if (comment.user_id !== userId && userRole !== "admin") {
-        return next(
-          new HttpError(
-            403,
-            "FORBIDDEN",
-            "Forbidden: You are not the owner of this comment",
-          ),
-        );
-      }
-
-      await dbPool.execute("UPDATE comments SET content = ? WHERE id = ?", [
-        content.trim(),
-        commentId,
-      ]);
-
-      return res.status(200).json({
-        message: "Comment updated successfully",
-        commentId,
-        content: content.trim(),
-      });
-    } catch (error) {
-      return next(error);
+    if (rows.length === 0 || rows[0].is_deleted === 1) {
+      return next(new HttpError(404, "COMMENT_NOT_FOUND", "Comment not found"));
     }
-  },
+
+    const comment = rows[0];
+    if (comment.user_id !== userId && userRole !== "admin") {
+      return next(
+        new HttpError(
+          403,
+          "FORBIDDEN",
+          "Forbidden: You are not the owner of this comment",
+        ),
+      );
+    }
+
+    await dbPool.execute("UPDATE comments SET content = ? WHERE id = ?", [
+      content.trim(),
+      commentId,
+    ]);
+
+    return res.status(200).json({
+      message: "Comment updated successfully",
+      commentId,
+      content: content.trim(),
+    });
+  }),
 );
 
 /**
@@ -550,7 +533,7 @@ router.put(
 router.delete(
   "/:id",
   requireAuth,
-  async (req: Request, res: Response, next: NextFunction) => {
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     const commentId = Number(req.params.id);
     const userId = req.user!.userId;
     const userRole = req.user!.role;
@@ -559,41 +542,35 @@ router.delete(
       return next(new HttpError(400, "INVALID_REQUEST", "Invalid comment ID"));
     }
 
-    try {
-      const [rows] = await dbPool.execute<CommentRow[]>(
-        "SELECT id, user_id, is_deleted FROM comments WHERE id = ?",
-        [commentId],
-      );
+    const [rows] = await dbPool.execute<CommentRow[]>(
+      "SELECT id, user_id, is_deleted FROM comments WHERE id = ?",
+      [commentId],
+    );
 
-      if (rows.length === 0 || rows[0].is_deleted === 1) {
-        return next(
-          new HttpError(404, "COMMENT_NOT_FOUND", "Comment not found"),
-        );
-      }
-
-      const comment = rows[0];
-      if (comment.user_id !== userId && userRole !== "admin") {
-        return next(
-          new HttpError(
-            403,
-            "FORBIDDEN",
-            "Forbidden: You are not the owner of this comment",
-          ),
-        );
-      }
-
-      await dbPool.execute("UPDATE comments SET is_deleted = 1 WHERE id = ?", [
-        commentId,
-      ]);
-
-      return res.status(200).json({
-        message: "Comment deleted successfully",
-        commentId,
-      });
-    } catch (error) {
-      return next(error);
+    if (rows.length === 0 || rows[0].is_deleted === 1) {
+      return next(new HttpError(404, "COMMENT_NOT_FOUND", "Comment not found"));
     }
-  },
+
+    const comment = rows[0];
+    if (comment.user_id !== userId && userRole !== "admin") {
+      return next(
+        new HttpError(
+          403,
+          "FORBIDDEN",
+          "Forbidden: You are not the owner of this comment",
+        ),
+      );
+    }
+
+    await dbPool.execute("UPDATE comments SET is_deleted = 1 WHERE id = ?", [
+      commentId,
+    ]);
+
+    return res.status(200).json({
+      message: "Comment deleted successfully",
+      commentId,
+    });
+  }),
 );
 
 export default router;

@@ -22,6 +22,7 @@ import type { PostType } from "./types/post";
 import { enqueueUserVectorUpdate } from "./queue/queues";
 import { defaultImageStorage } from "./storage/ImageStorage";
 import { HttpError } from "./utils/httpError";
+import { asyncHandler } from "./utils/asyncHandler";
 import dbPool from "./utils/db";
 import { maskOrgPublishers } from "./services/orgPublisher";
 
@@ -117,7 +118,7 @@ const PresignedUrlsSchema = z.object({
 // Public sitemap data is separate from the full feed/detail read model.
 router.get(
   "/sitemap",
-  async (req: Request, res: Response, next: NextFunction) => {
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     const input = z
       .object({
         cursor: z.string().uuid().optional(),
@@ -135,111 +136,115 @@ router.get(
         new HttpError(400, "INVALID_REQUEST", "Invalid sitemap pagination"),
       );
     }
-    try {
-      res.json(await postService.listSitemapPosts(input.data));
-    } catch (error) {
-      return next(error);
-    }
-  },
+    res.json(await postService.listSitemapPosts(input.data));
+  }),
 );
 
 //* Presigned URLs API for client-direct S3 staging upload
 router.post(
   "/presigned-urls",
   requireAuth,
-  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
-    try {
-      const validationResult = PresignedUrlsSchema.parse(req.body);
-      const urls = await Promise.all(
-        validationResult.files.map(async (file) => {
-          const ext = path.extname(file.filename) || ".webp";
-          const stagingKey = `staging/posts/${Date.now()}-${randomUUID()}${ext}`;
-          const presignedUrl = await defaultImageStorage.getPresignedUploadUrl(
-            stagingKey,
-            file.contentType,
-            300,
-          );
-          return {
-            stagingKey,
-            presignedUrl,
-          };
-        }),
-      );
-      res.status(200).json({ urls });
-    } catch (error) {
-      console.error("Presigned URL generation error:", error);
-      return next(error);
-    }
-  },
+  asyncHandler(
+    async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+      try {
+        const validationResult = PresignedUrlsSchema.parse(req.body);
+        const urls = await Promise.all(
+          validationResult.files.map(async (file) => {
+            const ext = path.extname(file.filename) || ".webp";
+            const stagingKey = `staging/posts/${Date.now()}-${randomUUID()}${ext}`;
+            const presignedUrl =
+              await defaultImageStorage.getPresignedUploadUrl(
+                stagingKey,
+                file.contentType,
+                300,
+              );
+            return {
+              stagingKey,
+              presignedUrl,
+            };
+          }),
+        );
+        res.status(200).json({ urls });
+      } catch (error) {
+        console.error("Presigned URL generation error:", error);
+        return next(error);
+      }
+    },
+  ),
 );
 
 //* Create post API
 router.post(
   "/",
   requireAuth,
-  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
-    const userId = req.user!.userId;
+  asyncHandler(
+    async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+      const userId = req.user!.userId;
 
-    let validationResult: CreatePostSchemaType;
-    try {
-      const postData = {
-        ...req.body,
-        categoryId:
-          typeof req.body.categoryId === "string"
-            ? parseInt(req.body.categoryId)
-            : req.body.categoryId,
-        conditionLevel:
-          typeof req.body.conditionLevel === "string"
-            ? parseInt(req.body.conditionLevel)
-            : req.body.conditionLevel,
-        expiresAt: req.body.expiresAt || req.body.expires_at,
-        lat:
-          req.body.lat !== undefined &&
-          req.body.lat !== null &&
-          req.body.lat !== ""
-            ? parseFloat(req.body.lat)
-            : undefined,
-        lng:
-          req.body.lng !== undefined &&
-          req.body.lng !== null &&
-          req.body.lng !== ""
-            ? parseFloat(req.body.lng)
-            : undefined,
-        items:
-          typeof req.body.items === "string"
-            ? JSON.parse(req.body.items)
-            : req.body.items,
-        stagingKeys:
-          typeof req.body.stagingKeys === "string"
-            ? JSON.parse(req.body.stagingKeys)
-            : req.body.stagingKeys,
-      };
+      let validationResult: CreatePostSchemaType;
+      try {
+        const postData = {
+          ...req.body,
+          categoryId:
+            typeof req.body.categoryId === "string"
+              ? parseInt(req.body.categoryId)
+              : req.body.categoryId,
+          conditionLevel:
+            typeof req.body.conditionLevel === "string"
+              ? parseInt(req.body.conditionLevel)
+              : req.body.conditionLevel,
+          expiresAt: req.body.expiresAt || req.body.expires_at,
+          lat:
+            req.body.lat !== undefined &&
+            req.body.lat !== null &&
+            req.body.lat !== ""
+              ? parseFloat(req.body.lat)
+              : undefined,
+          lng:
+            req.body.lng !== undefined &&
+            req.body.lng !== null &&
+            req.body.lng !== ""
+              ? parseFloat(req.body.lng)
+              : undefined,
+          items:
+            typeof req.body.items === "string"
+              ? JSON.parse(req.body.items)
+              : req.body.items,
+          stagingKeys:
+            typeof req.body.stagingKeys === "string"
+              ? JSON.parse(req.body.stagingKeys)
+              : req.body.stagingKeys,
+        };
 
-      validationResult = CreatePostSchema.parse(postData);
-    } catch (error) {
-      console.error("Create post validation error: ", error);
-      return next(error);
-    }
-
-    try {
-      const newPost = await postService.createPost(userId, validationResult);
-
-      res.status(201).json({
-        message: "Post created successfully",
-        post: newPost,
-      });
-    } catch (error: unknown) {
-      if (error instanceof Error && error.message === "INVALID_CATEGORY") {
-        return next(new HttpError(400, "INVALID_CATEGORY", "Invalid category"));
+        validationResult = CreatePostSchema.parse(postData);
+      } catch (error) {
+        console.error("Create post validation error: ", error);
+        return next(error);
       }
-      return next(error);
-    }
-  },
+
+      try {
+        const newPost = await postService.createPost(userId, validationResult);
+
+        res.status(201).json({
+          message: "Post created successfully",
+          post: newPost,
+        });
+      } catch (error: unknown) {
+        if (error instanceof Error && error.message === "INVALID_CATEGORY") {
+          return next(
+            new HttpError(400, "INVALID_CATEGORY", "Invalid category"),
+          );
+        }
+        return next(error);
+      }
+    },
+  ),
 );
 
 // Get all posts api
-router.get("/", async (req: Request, res: Response, next: NextFunction) => {
-  try {
+router.get(
+  "/",
+  asyncHandler(async (req: Request, res: Response) => {
     const page = parseInt(req.query.page as string) || 1;
     const limit = parseInt(req.query.limit as string) || 10;
     const category_id = req.query.category_id as string;
@@ -265,84 +270,89 @@ router.get("/", async (req: Request, res: Response, next: NextFunction) => {
     await maskOrgPublishers(dbPool, result.posts);
 
     res.status(200).json(result);
-  } catch (error) {
-    return next(error);
-  }
-});
+  }),
+);
 
 // 🌟 統一推薦 Feed API (Unified Hybrid Feed)
 // GET /api/posts/feed?page=1&limit=20&type=share&category_id=1&lat=25.033&lng=121.565
-router.get("/feed", async (req: Request, res: Response, next: NextFunction) => {
-  const t0 = performance.now();
-  try {
-    const tSessionStart = performance.now();
-    const session = await getUserFromCookie(req);
-    const userId = session?.userId;
-    const tSession = performance.now() - tSessionStart;
+router.get(
+  "/feed",
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const t0 = performance.now();
+    try {
+      const tSessionStart = performance.now();
+      const session = await getUserFromCookie(req);
+      const userId = session?.userId;
+      const tSession = performance.now() - tSessionStart;
 
-    const page = parseInt(req.query.page as string) || 1;
-    const limit = parseInt(req.query.limit as string) || 20;
-    const type = req.query.type as string | undefined;
-    const category_id = req.query.category_id
-      ? parseInt(req.query.category_id as string)
-      : undefined;
-    const search = req.query.search as string | undefined;
-    const location = req.query.location as string | undefined;
-    const city = req.query.city as string | undefined;
-    const province = req.query.province as string | undefined;
-    const lat = req.query.lat ? parseFloat(req.query.lat as string) : undefined;
-    const lng = req.query.lng ? parseFloat(req.query.lng as string) : undefined;
-    const radius = req.query.radius
-      ? parseFloat(req.query.radius as string)
-      : undefined;
-    const mode = req.query.mode as string | undefined;
-    // 只有 benchmark 目標會回傳策略（並回應標頭讓 runner 確認實際採用的策略）；production 恆為 null
-    const benchmarkStrategy = resolveFeedStrategy(
-      req.headers[FEED_STRATEGY_HEADER],
-    );
-    if (benchmarkStrategy)
-      res.setHeader(FEED_STRATEGY_HEADER, benchmarkStrategy);
-
-    const tFeedStart = performance.now();
-    const result = await feedService.getFeed({
-      userId,
-      page,
-      limit,
-      type,
-      category_id,
-      search,
-      location,
-      city,
-      province,
-      lat,
-      lng,
-      radius,
-      mode,
-      fullHydrationBaseline: benchmarkStrategy === "full-hydration",
-    });
-    await maskOrgPublishers(dbPool, result.posts, { viewerUserId: userId });
-    const tFeed = performance.now() - tFeedStart;
-    const tTotal = performance.now() - t0;
-
-    res.setHeader(
-      "Server-Timing",
-      `session;dur=${tSession.toFixed(1)}, feed;dur=${tFeed.toFixed(1)}, total;dur=${tTotal.toFixed(1)}`,
-    );
-
-    res.status(200).json(result);
-  } catch (error) {
-    if (error instanceof Error && error.message === "SEARCH_QUERY_TOO_LONG") {
-      return next(
-        new HttpError(
-          400,
-          "SEARCH_QUERY_TOO_LONG",
-          "Search query must be 300 characters or fewer",
-        ),
+      const page = parseInt(req.query.page as string) || 1;
+      const limit = parseInt(req.query.limit as string) || 20;
+      const type = req.query.type as string | undefined;
+      const category_id = req.query.category_id
+        ? parseInt(req.query.category_id as string)
+        : undefined;
+      const search = req.query.search as string | undefined;
+      const location = req.query.location as string | undefined;
+      const city = req.query.city as string | undefined;
+      const province = req.query.province as string | undefined;
+      const lat = req.query.lat
+        ? parseFloat(req.query.lat as string)
+        : undefined;
+      const lng = req.query.lng
+        ? parseFloat(req.query.lng as string)
+        : undefined;
+      const radius = req.query.radius
+        ? parseFloat(req.query.radius as string)
+        : undefined;
+      const mode = req.query.mode as string | undefined;
+      // 只有 benchmark 目標會回傳策略（並回應標頭讓 runner 確認實際採用的策略）；production 恆為 null
+      const benchmarkStrategy = resolveFeedStrategy(
+        req.headers[FEED_STRATEGY_HEADER],
       );
+      if (benchmarkStrategy)
+        res.setHeader(FEED_STRATEGY_HEADER, benchmarkStrategy);
+
+      const tFeedStart = performance.now();
+      const result = await feedService.getFeed({
+        userId,
+        page,
+        limit,
+        type,
+        category_id,
+        search,
+        location,
+        city,
+        province,
+        lat,
+        lng,
+        radius,
+        mode,
+        fullHydrationBaseline: benchmarkStrategy === "full-hydration",
+      });
+      await maskOrgPublishers(dbPool, result.posts, { viewerUserId: userId });
+      const tFeed = performance.now() - tFeedStart;
+      const tTotal = performance.now() - t0;
+
+      res.setHeader(
+        "Server-Timing",
+        `session;dur=${tSession.toFixed(1)}, feed;dur=${tFeed.toFixed(1)}, total;dur=${tTotal.toFixed(1)}`,
+      );
+
+      res.status(200).json(result);
+    } catch (error) {
+      if (error instanceof Error && error.message === "SEARCH_QUERY_TOO_LONG") {
+        return next(
+          new HttpError(
+            400,
+            "SEARCH_QUERY_TOO_LONG",
+            "Search query must be 300 characters or fewer",
+          ),
+        );
+      }
+      return next(error);
     }
-    return next(error);
-  }
-});
+  }),
+);
 
 //* Edit post API (PUT /:id using public_id)
 const EditPostSchema = CreatePostSchema.partial().extend({
@@ -359,144 +369,150 @@ type EditPostSchemaType = z.infer<typeof EditPostSchema>;
 router.put(
   "/:id",
   requireAuth,
-  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
-    const publicId = req.params.id;
-    const userId = req.user!.userId;
+  asyncHandler(
+    async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+      const publicId = req.params.id;
+      const userId = req.user!.userId;
 
-    if (!publicId) {
-      return next(new HttpError(400, "INVALID_REQUEST", "Invalid post ID"));
-    }
-
-    let incoming: EditPostSchemaType;
-    try {
-      const deleteImageIdsRaw =
-        req.body.deleteImageIds || req.body.deletedImageIds;
-      const raw = {
-        ...req.body,
-        ...(req.body.categoryId !== undefined && {
-          categoryId:
-            typeof req.body.categoryId === "string"
-              ? parseInt(req.body.categoryId)
-              : req.body.categoryId,
-        }),
-        ...(req.body.conditionLevel !== undefined && {
-          conditionLevel:
-            typeof req.body.conditionLevel === "string"
-              ? parseInt(req.body.conditionLevel)
-              : req.body.conditionLevel,
-        }),
-        ...(req.body.lat !== undefined &&
-          req.body.lat !== null &&
-          req.body.lat !== "" && {
-            lat: parseFloat(req.body.lat),
-          }),
-        ...(req.body.lng !== undefined &&
-          req.body.lng !== null &&
-          req.body.lng !== "" && {
-            lng: parseFloat(req.body.lng),
-          }),
-        ...(req.body.expiresAt === "" && { expiresAt: null }),
-        ...(req.body.items !== undefined && {
-          items:
-            typeof req.body.items === "string"
-              ? JSON.parse(req.body.items)
-              : req.body.items,
-        }),
-        ...(deleteImageIdsRaw !== undefined && {
-          deleteImageIds:
-            typeof deleteImageIdsRaw === "string"
-              ? JSON.parse(deleteImageIdsRaw)
-              : deleteImageIdsRaw,
-        }),
-        ...(req.body.stagingKeys !== undefined && {
-          stagingKeys:
-            typeof req.body.stagingKeys === "string"
-              ? JSON.parse(req.body.stagingKeys)
-              : req.body.stagingKeys,
-        }),
-      };
-      if (!EditItemIdsSchema.safeParse(raw.items).success) {
-        return next(new HttpError(400, "INVALID_REQUEST", "Invalid item ids"));
+      if (!publicId) {
+        return next(new HttpError(400, "INVALID_REQUEST", "Invalid post ID"));
       }
-      incoming = EditPostSchema.parse(raw);
-    } catch (error) {
-      console.error("Edit post validation error:", error);
-      return next(error);
-    }
 
-    const userRole = req.user!.role;
-    try {
-      const updatedPost = await postService.updatePost(
-        publicId,
-        userId,
-        incoming,
-        userRole,
-      );
-
-      res.status(200).json({
-        message: "Post updated successfully",
-        post: updatedPost,
-      });
-    } catch (error: unknown) {
-      if (error instanceof Error) {
-        if (error.message === "POST_NOT_FOUND") {
-          return next(new HttpError(404, "POST_NOT_FOUND", "Post not found"));
-        }
-        if (error.message === "FORBIDDEN") {
+      let incoming: EditPostSchemaType;
+      try {
+        const deleteImageIdsRaw =
+          req.body.deleteImageIds || req.body.deletedImageIds;
+        const raw = {
+          ...req.body,
+          ...(req.body.categoryId !== undefined && {
+            categoryId:
+              typeof req.body.categoryId === "string"
+                ? parseInt(req.body.categoryId)
+                : req.body.categoryId,
+          }),
+          ...(req.body.conditionLevel !== undefined && {
+            conditionLevel:
+              typeof req.body.conditionLevel === "string"
+                ? parseInt(req.body.conditionLevel)
+                : req.body.conditionLevel,
+          }),
+          ...(req.body.lat !== undefined &&
+            req.body.lat !== null &&
+            req.body.lat !== "" && {
+              lat: parseFloat(req.body.lat),
+            }),
+          ...(req.body.lng !== undefined &&
+            req.body.lng !== null &&
+            req.body.lng !== "" && {
+              lng: parseFloat(req.body.lng),
+            }),
+          ...(req.body.expiresAt === "" && { expiresAt: null }),
+          ...(req.body.items !== undefined && {
+            items:
+              typeof req.body.items === "string"
+                ? JSON.parse(req.body.items)
+                : req.body.items,
+          }),
+          ...(deleteImageIdsRaw !== undefined && {
+            deleteImageIds:
+              typeof deleteImageIdsRaw === "string"
+                ? JSON.parse(deleteImageIdsRaw)
+                : deleteImageIdsRaw,
+          }),
+          ...(req.body.stagingKeys !== undefined && {
+            stagingKeys:
+              typeof req.body.stagingKeys === "string"
+                ? JSON.parse(req.body.stagingKeys)
+                : req.body.stagingKeys,
+          }),
+        };
+        if (!EditItemIdsSchema.safeParse(raw.items).success) {
           return next(
-            new HttpError(
-              403,
-              "FORBIDDEN",
-              "Forbidden: You are not the owner of this post",
-            ),
+            new HttpError(400, "INVALID_REQUEST", "Invalid item ids"),
           );
         }
-        if (error.message === "INVALID_CATEGORY") {
-          return next(
-            new HttpError(400, "INVALID_CATEGORY", "Invalid category"),
-          );
-        }
+        incoming = EditPostSchema.parse(raw);
+      } catch (error) {
+        console.error("Edit post validation error:", error);
+        return next(error);
       }
-      return next(error);
-    }
-  },
+
+      const userRole = req.user!.role;
+      try {
+        const updatedPost = await postService.updatePost(
+          publicId,
+          userId,
+          incoming,
+          userRole,
+        );
+
+        res.status(200).json({
+          message: "Post updated successfully",
+          post: updatedPost,
+        });
+      } catch (error: unknown) {
+        if (error instanceof Error) {
+          if (error.message === "POST_NOT_FOUND") {
+            return next(new HttpError(404, "POST_NOT_FOUND", "Post not found"));
+          }
+          if (error.message === "FORBIDDEN") {
+            return next(
+              new HttpError(
+                403,
+                "FORBIDDEN",
+                "Forbidden: You are not the owner of this post",
+              ),
+            );
+          }
+          if (error.message === "INVALID_CATEGORY") {
+            return next(
+              new HttpError(400, "INVALID_CATEGORY", "Invalid category"),
+            );
+          }
+        }
+        return next(error);
+      }
+    },
+  ),
 );
 
 // Delete post api
 router.delete(
   "/:id",
   requireAuth,
-  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
-    try {
-      const publicId = req.params.id;
-      const userId = req.user!.userId;
-      const userRole = req.user!.role;
+  asyncHandler(
+    async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+      try {
+        const publicId = req.params.id;
+        const userId = req.user!.userId;
+        const userRole = req.user!.role;
 
-      if (!publicId) {
-        return next(new HttpError(400, "INVALID_REQUEST", "Invalid post ID"));
-      }
-
-      await postService.deletePost(publicId, userId, userRole);
-
-      res.status(200).json({ message: "Post deleted successfully" });
-    } catch (error) {
-      if (error instanceof Error) {
-        if (error.message === "POST_NOT_FOUND") {
-          return next(new HttpError(404, "POST_NOT_FOUND", "Post not found"));
+        if (!publicId) {
+          return next(new HttpError(400, "INVALID_REQUEST", "Invalid post ID"));
         }
-        if (error.message === "FORBIDDEN") {
-          return next(
-            new HttpError(
-              403,
-              "FORBIDDEN",
-              "Forbidden: You are not the owner of this post",
-            ),
-          );
+
+        await postService.deletePost(publicId, userId, userRole);
+
+        res.status(200).json({ message: "Post deleted successfully" });
+      } catch (error) {
+        if (error instanceof Error) {
+          if (error.message === "POST_NOT_FOUND") {
+            return next(new HttpError(404, "POST_NOT_FOUND", "Post not found"));
+          }
+          if (error.message === "FORBIDDEN") {
+            return next(
+              new HttpError(
+                403,
+                "FORBIDDEN",
+                "Forbidden: You are not the owner of this post",
+              ),
+            );
+          }
         }
+        return next(error);
       }
-      return next(error);
-    }
-  },
+    },
+  ),
 );
 
 //* Get user's viewed posts history API (GET /history)
@@ -504,24 +520,21 @@ router.delete(
 router.get(
   "/history",
   requireAuth,
-  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
-    try {
-      const userId = req.user!.userId;
-      const page = parseInt(req.query.page as string) || 1;
-      const limit = parseInt(req.query.limit as string) || 20;
+  asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const userId = req.user!.userId;
+    const page = parseInt(req.query.page as string) || 1;
+    const limit = parseInt(req.query.limit as string) || 20;
 
-      const result = await postService.getViewedPosts(userId, page, limit);
-      await maskOrgPublishers(dbPool, result.posts, { viewerUserId: userId });
-      res.status(200).json(result);
-    } catch (error) {
-      return next(error);
-    }
-  },
+    const result = await postService.getViewedPosts(userId, page, limit);
+    await maskOrgPublishers(dbPool, result.posts, { viewerUserId: userId });
+    res.status(200).json(result);
+  }),
 );
 
 //* Get post details api (using public_id)
-router.get("/:id", async (req: Request, res: Response, next: NextFunction) => {
-  try {
+router.get(
+  "/:id",
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     const parsedId = PublicIdSchema.safeParse(req.params.id);
     if (!parsedId.success) {
       return next(new HttpError(400, "INVALID_REQUEST", "Invalid post ID"));
@@ -558,10 +571,8 @@ router.get("/:id", async (req: Request, res: Response, next: NextFunction) => {
       viewerUserId: currentUserId,
     });
     res.status(200).json({ post: shown });
-  } catch (error) {
-    return next(error);
-  }
-});
+  }),
+);
 
 //* Manual Trigger Embedding API (POST /:id/embedding)
 // 安全防護：限管理員 (admin) 角色可手動呼叫，嚴格防止一般用戶調用消耗 OpenAI Credits
@@ -569,32 +580,34 @@ router.post(
   "/:id/embedding",
   requireAuth,
   requireRole("admin"),
-  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
-    try {
-      const idOrPublicId = req.params.id;
-      let postId = parseInt(idOrPublicId);
-      if (isNaN(postId)) {
-        const resolved = await postService.getPostIdByPublicId(idOrPublicId);
-        if (!resolved) {
+  asyncHandler(
+    async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+      try {
+        const idOrPublicId = req.params.id;
+        let postId = parseInt(idOrPublicId);
+        if (isNaN(postId)) {
+          const resolved = await postService.getPostIdByPublicId(idOrPublicId);
+          if (!resolved) {
+            return next(new HttpError(404, "POST_NOT_FOUND", "Post not found"));
+          }
+          postId = resolved;
+        }
+
+        const result = await postService.generatePostEmbeddingSync(postId);
+
+        return res.status(200).json({
+          message: `Embedding generated and saved successfully for post #${postId}`,
+          postId,
+          ...result,
+        });
+      } catch (error: unknown) {
+        if (error instanceof Error && error.message === "POST_NOT_FOUND") {
           return next(new HttpError(404, "POST_NOT_FOUND", "Post not found"));
         }
-        postId = resolved;
+        return next(error);
       }
-
-      const result = await postService.generatePostEmbeddingSync(postId);
-
-      return res.status(200).json({
-        message: `Embedding generated and saved successfully for post #${postId}`,
-        postId,
-        ...result,
-      });
-    } catch (error: unknown) {
-      if (error instanceof Error && error.message === "POST_NOT_FOUND") {
-        return next(new HttpError(404, "POST_NOT_FOUND", "Post not found"));
-      }
-      return next(error);
-    }
-  },
+    },
+  ),
 );
 
 router.use("/:postId/like", likeRouter);

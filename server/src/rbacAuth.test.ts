@@ -287,7 +287,7 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
         json: jest.fn(),
       } as unknown as Response;
 
-      await commentHandler(req, res, nextThroughErrorMiddleware(res));
+      await invokeHandler(commentHandler, req, res);
       expect(res.status).toHaveBeenCalledWith(403);
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -319,7 +319,7 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
         json: jest.fn(),
       } as unknown as Response;
 
-      await commentHandler(req, res, nextThroughErrorMiddleware(res));
+      await invokeHandler(commentHandler, req, res);
       expect(res.status).toHaveBeenCalledWith(403);
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -348,7 +348,7 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
         json: jest.fn(),
       } as unknown as Response;
 
-      await commentHandler(req, res, nextThroughErrorMiddleware(res));
+      await invokeHandler(commentHandler, req, res);
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -377,7 +377,7 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
         json: jest.fn(),
       } as unknown as Response;
 
-      await commentHandler(req, res, nextThroughErrorMiddleware(res));
+      await invokeHandler(commentHandler, req, res);
       expect(res.status).toHaveBeenCalledWith(200);
     });
 
@@ -400,7 +400,7 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
         json: jest.fn(),
       } as unknown as Response;
 
-      await commentHandler(req, res, nextThroughErrorMiddleware(res));
+      await invokeHandler(commentHandler, req, res);
       expect(res.status).toHaveBeenCalledWith(403);
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -428,7 +428,7 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
         json: jest.fn(),
       } as unknown as Response;
 
-      await commentHandler(req, res, nextThroughErrorMiddleware(res));
+      await invokeHandler(commentHandler, req, res);
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -456,7 +456,7 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
         json: jest.fn(),
       } as unknown as Response;
 
-      await commentHandler(req, res, nextThroughErrorMiddleware(res));
+      await invokeHandler(commentHandler, req, res);
       expect(res.status).toHaveBeenCalledWith(200);
     });
   });
@@ -482,7 +482,7 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
         json: jest.fn(),
       } as unknown as Response;
 
-      await putHandler(req, res, nextThroughErrorMiddleware(res));
+      await invokeHandler(putHandler, req, res);
       expect(res.status).toHaveBeenCalledWith(403);
       expect(res.json).toHaveBeenCalledWith({
         code: "FORBIDDEN",
@@ -508,7 +508,7 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
         json: jest.fn(),
       } as unknown as Response;
 
-      await deleteHandler(req, res, nextThroughErrorMiddleware(res));
+      await invokeHandler(deleteHandler, req, res);
       expect(res.status).toHaveBeenCalledWith(403);
       expect(res.json).toHaveBeenCalledWith({
         code: "FORBIDDEN",
@@ -532,7 +532,7 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
         json: jest.fn(),
       } as unknown as Response;
 
-      await deleteHandler(req, res, nextThroughErrorMiddleware(res));
+      await invokeHandler(deleteHandler, req, res);
       expect(postService.deletePost).toHaveBeenCalledWith(
         "p-uuid-123",
         1,
@@ -560,7 +560,7 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
         json: jest.fn(),
       } as unknown as Response;
 
-      await handler(req, res, nextThroughErrorMiddleware(res));
+      await invokeHandler(handler, req, res);
       expect(res.status).toHaveBeenCalledWith(403);
       expect(res.json).toHaveBeenCalledWith({
         code: "FORBIDDEN",
@@ -589,7 +589,7 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
         json: jest.fn(),
       } as unknown as Response;
 
-      await handler(req, res, nextThroughErrorMiddleware(res));
+      await invokeHandler(handler, req, res);
       expect(res.status).toHaveBeenCalledWith(403);
       expect(res.json).toHaveBeenCalledWith({
         code: "FORBIDDEN",

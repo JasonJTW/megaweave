@@ -2,10 +2,11 @@
 import { randomUUID } from "node:crypto";
 import type { ResultSetHeader } from "mysql2/promise";
 import dbPool from "../../utils/db";
+import type { WeaveStatus } from "../../services/weave";
 
 async function insert(
   sql: string,
-  params: Array<string | number | null>,
+  params: Array<string | number | Date | null>,
 ): Promise<number> {
   const [result] = await dbPool.execute<ResultSetHeader>(sql, params);
   return result.insertId;
@@ -19,12 +20,18 @@ export interface TestUser {
 
 export async function createUser(
   name: string,
-  { role = "user" }: { role?: "user" | "admin" } = {},
+  {
+    role = "user",
+    avatarUrl = null,
+  }: {
+    role?: "user" | "admin";
+    avatarUrl?: string | null;
+  } = {},
 ): Promise<TestUser> {
   const publicId = randomUUID();
   const id = await insert(
-    "INSERT INTO users (username, email, public_id, role) VALUES (?, ?, ?, ?)",
-    [name, `${name}-${publicId}@test.local`, publicId, role],
+    "INSERT INTO users (username, email, public_id, role, avatar_url) VALUES (?, ?, ?, ?, ?)",
+    [name, `${name}-${publicId}@test.local`, publicId, role, avatarUrl],
   );
   return { id, publicId, name };
 }
@@ -81,11 +88,14 @@ export interface TestOrg {
   name: string;
 }
 
-export async function createOrg(name: string): Promise<TestOrg> {
+export async function createOrg(
+  name: string,
+  { isDemo = false }: { isDemo?: boolean } = {},
+): Promise<TestOrg> {
   const publicId = randomUUID();
   const id = await insert(
-    "INSERT INTO organizations (public_id, name) VALUES (?, ?)",
-    [publicId, name],
+    "INSERT INTO organizations (public_id, name, is_demo) VALUES (?, ?, ?)",
+    [publicId, name, isDemo ? 1 : 0],
   );
   return { id, publicId, name };
 }
@@ -123,4 +133,51 @@ export async function addMember(
     );
   }
   return membershipId;
+}
+
+/** Historical request rows let clock-driven modules run against actual MySQL timestamps. */
+export async function createWeave({
+  postId,
+  giverId,
+  receiverId,
+  receiverUnitId = null,
+  status = "requested",
+  createdAt = new Date(),
+  updatedAt = createdAt,
+}: {
+  postId: number;
+  giverId: number;
+  receiverId: number;
+  receiverUnitId?: number | null;
+  status?: WeaveStatus;
+  createdAt?: Date;
+  updatedAt?: Date;
+}): Promise<number> {
+  return insert(
+    `INSERT INTO weaves (post_id, giver_id, receiver_id, receiver_org_unit_id, status, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [postId, giverId, receiverId, receiverUnitId, status, createdAt, updatedAt],
+  );
+}
+
+export async function createTierEvent({
+  postId,
+  orgId,
+  fromTier,
+  toTier,
+  actorUserId,
+  createdAt,
+}: {
+  postId: number;
+  orgId: number;
+  fromTier: "internal" | "members" | "public";
+  toTier: "internal" | "members" | "public";
+  actorUserId: number;
+  createdAt: Date;
+}): Promise<number> {
+  return insert(
+    `INSERT INTO org_post_tier_events (post_id, org_id, from_tier, to_tier, actor_type, actor_user_id, created_at)
+     VALUES (?, ?, ?, ?, 'user', ?, ?)`,
+    [postId, orgId, fromTier, toTier, actorUserId, createdAt],
+  );
 }

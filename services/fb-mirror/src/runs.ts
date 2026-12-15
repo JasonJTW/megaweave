@@ -18,6 +18,7 @@ export const runFiles = {
   recheckJudgements: "recheck-judgements.jsonl",
   recheckReport: "recheck-report.json",
   recheckApplyReport: "recheck-apply-report.json",
+  runLog: "run-log.jsonl",
   images: "images",
 } as const;
 

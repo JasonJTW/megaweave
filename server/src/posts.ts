@@ -19,6 +19,7 @@ import type { PostType } from "./types/post";
 import { enqueueUserVectorUpdate } from "./queue/queues";
 import { defaultImageStorage } from "./storage/ImageStorage";
 import { HttpError } from "./utils/httpError";
+import { asyncHandler } from "./utils/asyncHandler";
 import dbPool from "./utils/db";
 import { maskOrgPublishers } from "./services/orgPublisher";
 
@@ -108,7 +109,7 @@ const PresignedUrlsSchema = z.object({
 });
 
 // Public sitemap data is separate from the full feed/detail read model.
-router.get("/sitemap", async (req: Request, res: Response, next: NextFunction) => {
+router.get("/sitemap", asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
   const input = z.object({
     cursor: z.string().uuid().optional(),
     limit: z.string().regex(/^[1-9]\d*$/).transform(Number).pipe(z.number().int().max(10000)).optional(),
@@ -116,18 +117,14 @@ router.get("/sitemap", async (req: Request, res: Response, next: NextFunction) =
   if (!input.success) {
     return next(new HttpError(400, "INVALID_REQUEST", "Invalid sitemap pagination"));
   }
-  try {
-    res.json(await postService.listSitemapPosts(input.data));
-  } catch (error) {
-    return next(error);
-  }
-});
+  res.json(await postService.listSitemapPosts(input.data));
+}));
 
 //* Presigned URLs API for client-direct S3 staging upload
 router.post(
   "/presigned-urls",
   requireAuth,
-  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  asyncHandler(async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const validationResult = PresignedUrlsSchema.parse(req.body);
       const urls = await Promise.all(
@@ -150,14 +147,14 @@ router.post(
       console.error("Presigned URL generation error:", error);
       return next(error);
     }
-  },
+  }),
 );
 
 //* Create post API
 router.post(
   "/",
   requireAuth,
-  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  asyncHandler(async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     const userId = req.user!.userId;
 
     let validationResult: CreatePostSchemaType;
@@ -211,45 +208,41 @@ router.post(
       }
       return next(error);
     }
-  },
+  }),
 );
 
 // Get all posts api
-router.get("/", async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const page = parseInt(req.query.page as string) || 1;
-    const limit = parseInt(req.query.limit as string) || 10;
-    const category_id = req.query.category_id as string;
-    const location = req.query.location as string;
-    const city = req.query.city as string;
-    const province = req.query.province as string;
-    const status = (req.query.status as string) || "active";
-    const search = req.query.search as string;
-    const type = req.query.type as string;
+router.get("/", asyncHandler(async (req: Request, res: Response) => {
+  const page = parseInt(req.query.page as string) || 1;
+  const limit = parseInt(req.query.limit as string) || 10;
+  const category_id = req.query.category_id as string;
+  const location = req.query.location as string;
+  const city = req.query.city as string;
+  const province = req.query.province as string;
+  const status = (req.query.status as string) || "active";
+  const search = req.query.search as string;
+  const type = req.query.type as string;
 
-    const result = await postService.listPosts({
-      page,
-      limit,
-      category_id,
-      location,
-      city,
-      province,
-      status,
-      search,
-      type,
-    });
-    //* 組織物品以組織名義顯示，不出現窗口個人帳號（#140、ADR 0004）
-    await maskOrgPublishers(dbPool, result.posts);
+  const result = await postService.listPosts({
+    page,
+    limit,
+    category_id,
+    location,
+    city,
+    province,
+    status,
+    search,
+    type,
+  });
+  //* 組織物品以組織名義顯示，不出現窗口個人帳號（#140、ADR 0004）
+  await maskOrgPublishers(dbPool, result.posts);
 
-    res.status(200).json(result);
-  } catch (error) {
-    return next(error);
-  }
-});
+  res.status(200).json(result);
+}));
 
 // 🌟 統一推薦 Feed API (Unified Hybrid Feed)
 // GET /api/posts/feed?page=1&limit=20&type=share&category_id=1&lat=25.033&lng=121.565
-router.get("/feed", async (req: Request, res: Response, next: NextFunction) => {
+router.get("/feed", asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
   const t0 = performance.now();
   try {
     const tSessionStart = performance.now();
@@ -310,7 +303,7 @@ router.get("/feed", async (req: Request, res: Response, next: NextFunction) => {
     }
     return next(error);
   }
-});
+}));
 
 //* Edit post API (PUT /:id using public_id)
 const EditPostSchema = CreatePostSchema.partial().extend({
@@ -325,7 +318,7 @@ type EditPostSchemaType = z.infer<typeof EditPostSchema>;
 router.put(
   "/:id",
   requireAuth,
-  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  asyncHandler(async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     const publicId = req.params.id;
     const userId = req.user!.userId;
 
@@ -412,14 +405,14 @@ router.put(
       }
       return next(error);
     }
-  },
+  }),
 );
 
 // Delete post api
 router.delete(
   "/:id",
   requireAuth,
-  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  asyncHandler(async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const publicId = req.params.id;
       const userId = req.user!.userId;
@@ -443,7 +436,7 @@ router.delete(
       }
       return next(error);
     }
-  },
+  }),
 );
 
 //* Get user's viewed posts history API (GET /history)
@@ -451,64 +444,56 @@ router.delete(
 router.get(
   "/history",
   requireAuth,
-  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
-    try {
-      const userId = req.user!.userId;
-      const page = parseInt(req.query.page as string) || 1;
-      const limit = parseInt(req.query.limit as string) || 20;
+  asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const userId = req.user!.userId;
+    const page = parseInt(req.query.page as string) || 1;
+    const limit = parseInt(req.query.limit as string) || 20;
 
-      const result = await postService.getViewedPosts(userId, page, limit);
-      await maskOrgPublishers(dbPool, result.posts, { viewerUserId: userId });
-      res.status(200).json(result);
-    } catch (error) {
-      return next(error);
-    }
-  },
+    const result = await postService.getViewedPosts(userId, page, limit);
+    await maskOrgPublishers(dbPool, result.posts, { viewerUserId: userId });
+    res.status(200).json(result);
+  }),
 );
 
 //* Get post details api (using public_id)
-router.get("/:id", async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const parsedId = PublicIdSchema.safeParse(req.params.id);
-    if (!parsedId.success) {
-      return next(new HttpError(400, "INVALID_REQUEST", "Invalid post ID"));
-    }
-    const publicId = parsedId.data;
-
-    const session = await getUserFromCookie(req);
-    const currentUserId = session?.userId;
-    // 只信任 Express 解析後的 req.ip（trust proxy），client 自帶的 X-Forwarded-For 可偽造
-    const viewerIp = req.ip || "unknown_ip";
-
-    const post = await postService.getPostByPublicId(publicId, {
-      currentUserId,
-      viewerIp,
-    });
-
-    if (!post) {
-      return next(new HttpError(404, "POST_NOT_FOUND", "Post not found"));
-    }
-
-    // 🧠 登入使用者看非自己的貼文 → 觸發興趣向量更新（fire-and-forget）
-    if (currentUserId && post.user_id !== currentUserId) {
-      enqueueUserVectorUpdate({
-        userId: currentUserId,
-        postId: post.id,
-        action: "view",
-      }).catch((err) =>
-        console.error("Failed to enqueue user-vector (view):", err),
-      );
-    }
-
-    //* 經手窗口本人看自己的物品時不遮（編輯、刪除按鈕依 user_id 判斷）
-    const [shown] = await maskOrgPublishers(dbPool, [post], {
-      viewerUserId: currentUserId,
-    });
-    res.status(200).json({ post: shown });
-  } catch (error) {
-    return next(error);
+router.get("/:id", asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+  const parsedId = PublicIdSchema.safeParse(req.params.id);
+  if (!parsedId.success) {
+    return next(new HttpError(400, "INVALID_REQUEST", "Invalid post ID"));
   }
-});
+  const publicId = parsedId.data;
+
+  const session = await getUserFromCookie(req);
+  const currentUserId = session?.userId;
+  // 只信任 Express 解析後的 req.ip（trust proxy），client 自帶的 X-Forwarded-For 可偽造
+  const viewerIp = req.ip || "unknown_ip";
+
+  const post = await postService.getPostByPublicId(publicId, {
+    currentUserId,
+    viewerIp,
+  });
+
+  if (!post) {
+    return next(new HttpError(404, "POST_NOT_FOUND", "Post not found"));
+  }
+
+  // 🧠 登入使用者看非自己的貼文 → 觸發興趣向量更新（fire-and-forget）
+  if (currentUserId && post.user_id !== currentUserId) {
+    enqueueUserVectorUpdate({
+      userId: currentUserId,
+      postId: post.id,
+      action: "view",
+    }).catch((err) =>
+      console.error("Failed to enqueue user-vector (view):", err),
+    );
+  }
+
+  //* 經手窗口本人看自己的物品時不遮（編輯、刪除按鈕依 user_id 判斷）
+  const [shown] = await maskOrgPublishers(dbPool, [post], {
+    viewerUserId: currentUserId,
+  });
+  res.status(200).json({ post: shown });
+}));
 
 //* Manual Trigger Embedding API (POST /:id/embedding)
 // 安全防護：限管理員 (admin) 角色可手動呼叫，嚴格防止一般用戶調用消耗 OpenAI Credits
@@ -516,7 +501,7 @@ router.post(
   "/:id/embedding",
   requireAuth,
   requireRole("admin"),
-  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  asyncHandler(async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const idOrPublicId = req.params.id;
       let postId = parseInt(idOrPublicId);
@@ -541,7 +526,7 @@ router.post(
       }
       return next(error);
     }
-  },
+  }),
 );
 
 router.use("/:postId/like", likeRouter);

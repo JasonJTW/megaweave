@@ -80,7 +80,13 @@ export async function logged<T>(
     throw error;
   } finally {
     entry.durationMs = Date.now() - started;
-    entry.files = snapshot(dir, filesOf(command, round));
-    appendFileSync(path.join(dir, runFiles.runLog), JSON.stringify(entry) + "\n");
+    //* A log that cannot be written never replaces the command's result or its error: after
+    //* sync or recheck-apply the platform has changed, and the summary is still printed
+    try {
+      entry.files = snapshot(dir, filesOf(command, round));
+      appendFileSync(path.join(dir, runFiles.runLog), JSON.stringify(entry) + "\n");
+    } catch (error) {
+      console.error(`run-log.jsonl not written: ${(error as Error).message}`);
+    }
   }
 }

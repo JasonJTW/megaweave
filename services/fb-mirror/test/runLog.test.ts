@@ -37,3 +37,15 @@ test("a failing command is logged with its error and still fails", async () => {
   assert.equal(line.error?.message, "Facebook asks to sign in again");
   assert.equal(line.files, undefined);
 });
+
+test("a log that cannot be written leaves the command's result and error alone", async (t) => {
+  t.mock.method(console, "error", () => undefined);
+  const missing = path.join(tempDir(), "gone");
+  assert.deepEqual(await logged(missing, { command: "recheck-apply", args: [] }, async () => ({ closed: ["1"] })), { closed: ["1"] });
+  await assert.rejects(
+    logged(missing, { command: "sync", args: [] }, async () => {
+      throw new Error("API 502");
+    }),
+    /API 502/,
+  );
+});

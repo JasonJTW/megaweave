@@ -312,6 +312,7 @@ describe("the public listing an Org Admin fills in before going public", () => {
   it("is saved with the pending request and prefilled the next time", async () => {
     const { postId, publicId } = await listItem();
     const expiresAt = minutesFromNow(60 * 24 * 14).toISOString();
+    jest.mocked(enqueuePostEmbedding).mockClear();
 
     const res = await startPendingAs(ORG_ADMIN, publicId, {
       listing: listing({ categoryId: 5, expiresAt, tags: "螢幕" }),
@@ -321,7 +322,16 @@ describe("the public listing an Org Admin fills in before going public", () => {
     expect(await postRow(postId)).toMatchObject({ category_id: 5, tags: "螢幕", location_id: expect.any(Number) });
     expect((await postRow(postId)).expires_at?.toISOString()).toBe(expiresAt);
     //* 分類、標籤、地點會進語意向量，要重建
-    expect(enqueuePostEmbedding).toHaveBeenCalledWith(expect.objectContaining({ postId }));
+    expect(enqueuePostEmbedding).toHaveBeenCalledTimes(1);
+    expect(enqueuePostEmbedding).toHaveBeenCalledWith(expect.objectContaining({
+      postId,
+      post: expect.objectContaining({
+        categoryId: 5,
+        tags: "螢幕",
+        city: TAIPEI_101.city,
+        province: TAIPEI_101.province,
+      }),
+    }));
 
     const prefill = await getListingAs(ORG_ADMIN, publicId);
     expect(prefill.body.listing).toEqual({

@@ -36,7 +36,7 @@ export function publicKnnQuery(k: number): string {
   return `(@scope:{${PUBLIC_VECTOR_SCOPE}})=>[KNN ${k} @v $vec AS vector_distance]`;
 }
 
-function scopeFromRow(row: RowDataPacket): string {
+export function scopeFromRow(row: RowDataPacket): string {
   return vectorScopeOf({
     orgId: row.org_id === null ? null : Number(row.org_id),
     audienceTier: row.audience_tier as AudienceTier,

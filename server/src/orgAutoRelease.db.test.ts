@@ -7,7 +7,7 @@
  *   - 只自動從 Internal 升到 Members，Public 一律手動
  * - 組織設定（Org Admin）：自動（天數）或手動
  * - 單件覆寫（該單位窗口或 Org Admin）：跟組織設定、自動（天數）、手動
- * MySQL 換成記憶體裡的假資料表；向量索引、通知、Email 換成 jest.fn。
+ * MySQL 使用 test:db 的真實資料表；向量索引、通知、Email 換成 jest.fn。
  */
 
 import express from "express";
@@ -17,19 +17,17 @@ import orgItemsRouter from "./orgItems";
 import * as sessionModule from "./session";
 import { errorMiddleware } from "./utils/errorHandler";
 import { runAutoRelease } from "./services/orgAutoReleaseService";
-import { createFakeOrgAutoReleaseDb } from "./testUtils/fakeOrgAutoReleaseDb";
-import type { FakeOrgTierDb } from "./testUtils/fakeOrgTierDb";
-
-let fakeDb: FakeOrgTierDb;
-
-jest.mock("./utils/db", () => ({
-  __esModule: true,
-  default: {
-    query: (...args: unknown[]) => fakeDb.connection.query(...args),
-    execute: (...args: unknown[]) => fakeDb.connection.execute(...args),
-    getConnection: () => Promise.resolve(fakeDb.connection),
-  },
-}));
+import type { RowDataPacket } from "mysql2/promise";
+import dbPool from "./utils/db";
+import { closeDatabase, resetDb } from "./testUtils/db/reset";
+import {
+  addMember,
+  createOrg,
+  createTierEvent,
+  createUnit,
+  createUser,
+  createWeave,
+} from "./testUtils/db/fixtures";
 
 const vectorScopes = new Map<string, string>();
 jest.mock("./utils/redis", () => ({
@@ -57,15 +55,14 @@ jest.mock("./utils/notificationService", () => ({
   createNotification: jest.fn().mockResolvedValue(true),
 }));
 
-const ORG = "11111111-1111-4111-8111-111111111111";
-
-const ORG_ADMIN = 1;
-const GA_CONTACT = 2; //* 總務部窗口
-const IT_CONTACT = 3; //* 資訊部窗口，可代表資訊部申請總務部的物品
-const ORG_MEMBER = 4;
-
-const GENERAL_AFFAIRS = 201;
-const IT_DEPT = 202;
+let ORG: string;
+let orgId: number;
+let ORG_ADMIN: number;
+let GA_CONTACT: number;
+let IT_CONTACT: number;
+let ORG_MEMBER: number;
+let GENERAL_AFFAIRS: number;
+let IT_DEPT: number;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const T0 = Date.parse("2026-01-01T00:00:00Z");
@@ -109,33 +106,24 @@ async function listItem(title = "27 吋螢幕") {
     conditionLevel: 2,
   });
   expect(res.status).toBe(201);
-  const post = fakeDb.posts.find((p) => p.public_id === res.body.item.id)!;
-  post.created_at = day(0);
-  return { postId: post.id, publicId: post.public_id };
+  const [posts] = await dbPool.execute<RowDataPacket[]>(
+    "SELECT id FROM posts WHERE public_id = ?",
+    [res.body.item.id],
+  );
+  const postId = Number(posts[0].id);
+  await dbPool.execute("UPDATE posts SET created_at = ? WHERE id = ?", [
+    day(0),
+    postId,
+  ]);
+  return { postId, publicId: String(res.body.item.id) };
 }
 
-/** 一筆申請的時間軸：from 天送出，to 天結束（婉拒、撤回、取消、完成）；to 為 null 表示仍在進行 */
-function seedWeave(postId: number, status: string, from: number, to: number | null) {
-  const id = Math.max(0, ...fakeDb.weaves.map((w) => w.id)) + 1;
-  fakeDb.weaves.push({
-    id,
-    post_id: postId,
-    giver_id: GA_CONTACT,
-    receiver_id: IT_CONTACT,
-    receiver_org_unit_id: IT_DEPT,
-    conversation_id: null,
-    status,
-    giver_confirmed: 0,
-    receiver_confirmed: 0,
-    notes: null,
-    completed_at: status === "completed" && to !== null ? day(to) : null,
-    created_at: day(from),
-    updated_at: day(to ?? from),
-  });
-}
-
-function tierOf(postId: number) {
-  return fakeDb.posts.find((p) => p.id === postId)!.audience_tier;
+async function tierOf(postId: number) {
+  const [rows] = await dbPool.execute<RowDataPacket[]>(
+    "SELECT audience_tier FROM posts WHERE id = ?",
+    [postId],
+  );
+  return rows[0].audience_tier as string;
 }
 
 async function setOrgSettings(body: Record<string, unknown>, as = ORG_ADMIN) {
@@ -143,57 +131,55 @@ async function setOrgSettings(body: Record<string, unknown>, as = ORG_ADMIN) {
   return api().patch(`/api/org-admin/orgs/${ORG}/settings`).send(body);
 }
 
-async function setOverride(publicId: string, body: Record<string, unknown>, as = GA_CONTACT) {
+async function setOverride(
+  publicId: string,
+  body: Record<string, unknown>,
+  as = GA_CONTACT,
+) {
   signInAs(as);
-  return api().patch(`/api/orgs/${ORG}/items/${publicId}/auto-release`).send(body);
+  return api()
+    .patch(`/api/orgs/${ORG}/items/${publicId}/auto-release`)
+    .send(body);
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   jest.clearAllMocks();
   vectorScopes.clear();
-  fakeDb = createFakeOrgAutoReleaseDb({
-    users: [ORG_ADMIN, GA_CONTACT, IT_CONTACT, ORG_MEMBER].map((id) => ({
-      id,
-      email: `user${id}@example.com`,
-    })),
-    organizations: [
-      {
-        id: 10,
-        public_id: ORG,
-        name: "甲公司",
-        publisher_display: "org",
-        is_demo: false,
-        auto_release_enabled: true,
-        auto_release_days: 30,
-      },
-    ],
-    memberships: [
-      { id: 101, org_id: 10, user_id: ORG_ADMIN, org_role: "admin", access_level: "internal" },
-      { id: 102, org_id: 10, user_id: GA_CONTACT, org_role: "member", access_level: "internal" },
-      { id: 103, org_id: 10, user_id: IT_CONTACT, org_role: "member", access_level: "internal" },
-      { id: 104, org_id: 10, user_id: ORG_MEMBER, org_role: "member", access_level: "member" },
-    ],
-    units: [
-      { id: GENERAL_AFFAIRS, org_id: 10, name: "總務部" },
-      { id: IT_DEPT, org_id: 10, name: "資訊部" },
-    ],
-    unitContacts: [
-      { org_id: 10, org_unit_id: GENERAL_AFFAIRS, membership_id: 102 },
-      { org_id: 10, org_unit_id: IT_DEPT, membership_id: 103 },
-    ],
-  });
+  await resetDb();
+  const org = await createOrg("甲公司");
+  ORG = org.publicId;
+  orgId = org.id;
+  const admin = await createUser("org-admin");
+  const ga = await createUser("ga-contact");
+  const it = await createUser("it-contact");
+  const member = await createUser("org-member");
+  ORG_ADMIN = admin.id;
+  GA_CONTACT = ga.id;
+  IT_CONTACT = it.id;
+  ORG_MEMBER = member.id;
+  GENERAL_AFFAIRS = await createUnit(org, "總務部");
+  IT_DEPT = await createUnit(org, "資訊部");
+  await addMember(org, admin, { admin: true });
+  await addMember(org, ga, { contactOf: [GENERAL_AFFAIRS] });
+  await addMember(org, it, { contactOf: [IT_DEPT] });
+  await addMember(org, member);
 });
+afterAll(closeDatabase);
 
 describe("the Auto Release job", () => {
   it("promotes an Internal item nobody requested for 30 days to Members, as the system", async () => {
     const { postId } = await listItem();
 
     await runAutoRelease(day(29.9));
-    expect(tierOf(postId)).toBe("internal");
+    expect(await tierOf(postId)).toBe("internal");
 
     await runAutoRelease(day(30));
-    expect(tierOf(postId)).toBe("members");
-    expect(fakeDb.tierEvents).toEqual([
+    expect(await tierOf(postId)).toBe("members");
+    const [events] = await dbPool.execute<RowDataPacket[]>(
+      "SELECT * FROM org_post_tier_events WHERE post_id = ?",
+      [postId],
+    );
+    expect(events).toEqual([
       expect.objectContaining({
         post_id: postId,
         from_tier: "internal",
@@ -202,7 +188,7 @@ describe("the Auto Release job", () => {
         actor_user_id: null,
       }),
     ]);
-    expect(vectorScopes.get(`post:${postId}`)).toBe("org:10:members");
+    expect(vectorScopes.get(`post:${postId}`)).toBe(`org:${orgId}:members`);
   });
 
   it("shows the system as the actor in the item's tier history", async () => {
@@ -210,7 +196,9 @@ describe("the Auto Release job", () => {
     await runAutoRelease(day(31));
 
     signInAs(GA_CONTACT);
-    const res = await api().get(`/api/orgs/${ORG}/items/${publicId}/tier-events`);
+    const res = await api().get(
+      `/api/orgs/${ORG}/items/${publicId}/tier-events`,
+    );
     expect(res.body.events).toEqual([
       {
         fromTier: "internal",
@@ -226,117 +214,165 @@ describe("the Auto Release job", () => {
     await runAutoRelease(day(30));
     await runAutoRelease(day(400));
 
-    expect(tierOf(postId)).toBe("members");
-    expect(fakeDb.tierEvents).toHaveLength(1);
+    expect(await tierOf(postId)).toBe("members");
+    const [events] = await dbPool.execute<RowDataPacket[]>(
+      "SELECT id FROM org_post_tier_events WHERE post_id = ?",
+      [postId],
+    );
+    expect(events).toHaveLength(1);
   });
 
   it("counts from when the item entered its current tier", async () => {
     const { postId } = await listItem();
     //* 第 20 天被 Org Admin 降回 Internal：重新計時
-    fakeDb.tierEvents.push(
-      {
-        id: 900,
-        post_id: postId,
-        org_id: 10,
-        from_tier: "internal",
-        to_tier: "members",
-        actor_type: "user",
-        actor_user_id: GA_CONTACT,
-        created_at: day(10),
-      },
-      {
-        id: 901,
-        post_id: postId,
-        org_id: 10,
-        from_tier: "members",
-        to_tier: "internal",
-        actor_type: "user",
-        actor_user_id: ORG_ADMIN,
-        created_at: day(20),
-      },
-    );
-    fakeDb.posts.find((p) => p.id === postId)!.audience_tier = "internal";
+    await createTierEvent({
+      postId,
+      orgId,
+      fromTier: "internal",
+      toTier: "members",
+      actorUserId: GA_CONTACT,
+      createdAt: day(10),
+    });
+    await createTierEvent({
+      postId,
+      orgId,
+      fromTier: "members",
+      toTier: "internal",
+      actorUserId: ORG_ADMIN,
+      createdAt: day(20),
+    });
 
     await runAutoRelease(day(49));
-    expect(tierOf(postId)).toBe("internal");
+    expect(await tierOf(postId)).toBe("internal");
     await runAutoRelease(day(50));
-    expect(tierOf(postId)).toBe("members");
+    expect(await tierOf(postId)).toBe("members");
   });
 
   it("leaves inactive and deleted items alone", async () => {
     const inactive = await listItem("下架的椅子");
     const deleted = await listItem("刪掉的桌子");
-    fakeDb.posts.find((p) => p.id === inactive.postId)!.status = "inactive";
-    fakeDb.posts.find((p) => p.id === deleted.postId)!.deleted_at = day(1);
+    await dbPool.execute("UPDATE posts SET status = 'inactive' WHERE id = ?", [
+      inactive.postId,
+    ]);
+    await dbPool.execute("UPDATE posts SET deleted_at = ? WHERE id = ?", [
+      day(1),
+      deleted.postId,
+    ]);
 
     await runAutoRelease(day(60));
 
-    expect(tierOf(inactive.postId)).toBe("internal");
-    expect(tierOf(deleted.postId)).toBe("internal");
+    expect(await tierOf(inactive.postId)).toBe("internal");
+    expect(await tierOf(deleted.postId)).toBe("internal");
   });
 });
 
 describe("the timer pauses while someone has a request on the item", () => {
   it("does not release an item with a request still waiting for review", async () => {
     const { postId } = await listItem();
-    seedWeave(postId, "requested", 10, null);
+    await createWeave({
+      postId,
+      giverId: GA_CONTACT,
+      receiverId: IT_CONTACT,
+      receiverUnitId: IT_DEPT,
+      status: "requested",
+      createdAt: day(10),
+      updatedAt: day(10),
+    });
 
     await runAutoRelease(day(100));
 
-    expect(tierOf(postId)).toBe("internal");
+    expect(await tierOf(postId)).toBe("internal");
   });
 
-  it.each(["declined", "withdrawn"])(
+  it.each(["declined", "withdrawn"] as const)(
     "keeps counting after a request is %s, without the days it was pending",
     async (status) => {
       const { postId } = await listItem();
       //* 第 10–15 天有人申請：這 5 天不算
-      seedWeave(postId, status, 10, 15);
+      await createWeave({
+        postId,
+        giverId: GA_CONTACT,
+        receiverId: IT_CONTACT,
+        receiverUnitId: IT_DEPT,
+        status,
+        createdAt: day(10),
+        updatedAt: day(15),
+      });
 
       await runAutoRelease(day(34.9));
-      expect(tierOf(postId)).toBe("internal");
+      expect(await tierOf(postId)).toBe("internal");
       await runAutoRelease(day(35));
-      expect(tierOf(postId)).toBe("members");
+      expect(await tierOf(postId)).toBe("members");
     },
   );
 
   it("counts overlapping requests' pending time once", async () => {
     const { postId } = await listItem();
-    seedWeave(postId, "declined", 10, 20);
-    seedWeave(postId, "withdrawn", 15, 25);
+    await createWeave({
+      postId,
+      giverId: GA_CONTACT,
+      receiverId: IT_CONTACT,
+      receiverUnitId: IT_DEPT,
+      status: "declined",
+      createdAt: day(10),
+      updatedAt: day(20),
+    });
+    await createWeave({
+      postId,
+      giverId: GA_CONTACT,
+      receiverId: IT_CONTACT,
+      receiverUnitId: IT_DEPT,
+      status: "withdrawn",
+      createdAt: day(15),
+      updatedAt: day(25),
+    });
 
     await runAutoRelease(day(44.9));
-    expect(tierOf(postId)).toBe("internal");
+    expect(await tierOf(postId)).toBe("internal");
     await runAutoRelease(day(45));
-    expect(tierOf(postId)).toBe("members");
+    expect(await tierOf(postId)).toBe("members");
   });
 
   it("ignores requests that ended before the item entered its current tier", async () => {
     const { postId } = await listItem();
-    seedWeave(postId, "declined", 1, 5);
-    fakeDb.tierEvents.push({
-      id: 900,
-      post_id: postId,
-      org_id: 10,
-      from_tier: "members",
-      to_tier: "internal",
-      actor_type: "user",
-      actor_user_id: ORG_ADMIN,
-      created_at: day(10),
+    await createWeave({
+      postId,
+      giverId: GA_CONTACT,
+      receiverId: IT_CONTACT,
+      receiverUnitId: IT_DEPT,
+      status: "declined",
+      createdAt: day(1),
+      updatedAt: day(5),
+    });
+    await createTierEvent({
+      postId,
+      orgId,
+      fromTier: "members",
+      toTier: "internal",
+      actorUserId: ORG_ADMIN,
+      createdAt: day(10),
     });
 
     await runAutoRelease(day(40));
 
-    expect(tierOf(postId)).toBe("members");
+    expect(await tierOf(postId)).toBe("members");
   });
 
   it("does not release an item with an approved Weave", async () => {
     const { postId } = await listItem();
-    seedWeave(postId, "approved", 1, null);
+    await createWeave({
+      postId,
+      giverId: GA_CONTACT,
+      receiverId: IT_CONTACT,
+      receiverUnitId: IT_DEPT,
+      status: "approved",
+      createdAt: day(1),
+      updatedAt: day(1),
+    });
 
     await runAutoRelease(day(365));
 
-    expect(tierOf(postId)).toBe("internal");
+    expect(await tierOf(postId)).toBe("internal");
   });
 });
 
@@ -345,11 +381,20 @@ describe("Org Admin settings", () => {
     signInAs(ORG_ADMIN);
     const before = await api().get(`/api/org-admin/orgs/${ORG}/settings`);
     expect(before.status).toBe(200);
-    expect(before.body.settings).toMatchObject({ autoReleaseEnabled: true, autoReleaseDays: 30 });
+    expect(before.body.settings).toMatchObject({
+      autoReleaseEnabled: true,
+      autoReleaseDays: 30,
+    });
 
-    const res = await setOrgSettings({ autoReleaseEnabled: true, autoReleaseDays: 14 });
+    const res = await setOrgSettings({
+      autoReleaseEnabled: true,
+      autoReleaseDays: 14,
+    });
     expect(res.status).toBe(200);
-    expect(res.body.settings).toMatchObject({ autoReleaseEnabled: true, autoReleaseDays: 14 });
+    expect(res.body.settings).toMatchObject({
+      autoReleaseEnabled: true,
+      autoReleaseDays: 14,
+    });
   });
 
   it("lets the Org Admin choose how Public items show the publisher (#140)", async () => {
@@ -380,7 +425,7 @@ describe("Org Admin settings", () => {
 
     await runAutoRelease(day(14));
 
-    expect(tierOf(postId)).toBe("members");
+    expect(await tierOf(postId)).toBe("members");
   });
 
   it("releases nothing when the org is set to manual", async () => {
@@ -389,21 +434,24 @@ describe("Org Admin settings", () => {
 
     await runAutoRelease(day(365));
 
-    expect(tierOf(postId)).toBe("internal");
+    expect(await tierOf(postId)).toBe("internal");
   });
 
-  it.each([0, 366, 1.5])("rejects %p days as VALIDATION_FAILED", async (days) => {
-    const res = await setOrgSettings({ autoReleaseDays: days });
+  it.each([0, 366, 1.5])(
+    "rejects %p days as VALIDATION_FAILED",
+    async (days) => {
+      const res = await setOrgSettings({ autoReleaseDays: days });
 
-    expect(res.status).toBe(400);
-    expect(res.body.code).toBe("VALIDATION_FAILED");
-  });
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe("VALIDATION_FAILED");
+    },
+  );
 
   it.each([
-    ["a Unit Contact", GA_CONTACT],
-    ["an Org Member", ORG_MEMBER],
-  ])("hides the settings from %s", async (_who, userId) => {
-    const res = await setOrgSettings({ autoReleaseEnabled: false }, userId);
+    ["a Unit Contact", () => GA_CONTACT],
+    ["an Org Member", () => ORG_MEMBER],
+  ])("hides the settings from %s", async (_who, getUserId) => {
+    const res = await setOrgSettings({ autoReleaseEnabled: false }, getUserId());
 
     expect(res.status).toBe(404);
     expect(res.body.code).toBe("ORG_NOT_FOUND");
@@ -423,24 +471,31 @@ describe("overriding one item", () => {
 
     const res = await setOverride(publicId, { mode: "manual" });
     expect(res.status).toBe(200);
-    expect(res.body.item.autoRelease).toEqual({ override: "manual", days: null });
+    expect(res.body.item.autoRelease).toEqual({
+      override: "manual",
+      days: null,
+    });
 
     await runAutoRelease(day(365));
-    expect(tierOf(postId)).toBe("internal");
+    expect(await tierOf(postId)).toBe("internal");
   });
 
   it("lets an item release on its own day count, even when the org is manual", async () => {
     const { postId, publicId } = await listItem();
     await setOrgSettings({ autoReleaseEnabled: false });
 
-    const res = await setOverride(publicId, { mode: "auto", days: 7 }, ORG_ADMIN);
+    const res = await setOverride(
+      publicId,
+      { mode: "auto", days: 7 },
+      ORG_ADMIN,
+    );
     expect(res.status).toBe(200);
     expect(res.body.item.autoRelease).toEqual({ override: "auto", days: 7 });
 
     await runAutoRelease(day(6.9));
-    expect(tierOf(postId)).toBe("internal");
+    expect(await tierOf(postId)).toBe("internal");
     await runAutoRelease(day(7));
-    expect(tierOf(postId)).toBe("members");
+    expect(await tierOf(postId)).toBe("members");
   });
 
   it("goes back to the org setting", async () => {
@@ -451,7 +506,7 @@ describe("overriding one item", () => {
     expect(res.body.item.autoRelease).toEqual({ override: null, days: null });
 
     await runAutoRelease(day(30));
-    expect(tierOf(postId)).toBe("members");
+    expect(await tierOf(postId)).toBe("members");
   });
 
   it("lists items with no override as following the org", async () => {
@@ -459,27 +514,33 @@ describe("overriding one item", () => {
     signInAs(GA_CONTACT);
     const res = await api().get(`/api/orgs/${ORG}/items`);
 
-    expect(res.body.items[0].autoRelease).toEqual({ override: null, days: null });
+    expect(res.body.items[0].autoRelease).toEqual({
+      override: null,
+      days: null,
+    });
   });
 
   it.each([
-    ["a Unit Contact of another unit", IT_CONTACT],
-    ["an Org Member", ORG_MEMBER],
-  ])("refuses %s", async (_who, userId) => {
+    ["a Unit Contact of another unit", () => IT_CONTACT],
+    ["an Org Member", () => ORG_MEMBER],
+  ])("refuses %s", async (_who, getUserId) => {
     const { publicId } = await listItem();
-    const res = await setOverride(publicId, { mode: "manual" }, userId);
+    const res = await setOverride(publicId, { mode: "manual" }, getUserId());
 
     expect(res.status).toBe(403);
     expect(res.body.code).toBe("ORG_UNIT_NOT_MANAGED");
   });
 
-  it.each([0, 366, 2.5])("rejects %p days as VALIDATION_FAILED", async (days) => {
-    const { publicId } = await listItem();
-    const res = await setOverride(publicId, { mode: "auto", days });
+  it.each([0, 366, 2.5])(
+    "rejects %p days as VALIDATION_FAILED",
+    async (days) => {
+      const { publicId } = await listItem();
+      const res = await setOverride(publicId, { mode: "auto", days });
 
-    expect(res.status).toBe(400);
-    expect(res.body.code).toBe("VALIDATION_FAILED");
-  });
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe("VALIDATION_FAILED");
+    },
+  );
 
   it.each([
     ["an unknown mode", { mode: "sometimes" }],

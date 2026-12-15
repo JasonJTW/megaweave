@@ -17,12 +17,15 @@ export interface TestUser {
 
 export async function createUser(
   name: string,
-  { role = "user" }: { role?: "user" | "admin" } = {},
+  { role = "user", avatarUrl = null }: {
+    role?: "user" | "admin";
+    avatarUrl?: string | null;
+  } = {},
 ): Promise<TestUser> {
   const publicId = randomUUID();
   const id = await insert(
-    "INSERT INTO users (username, email, public_id, role) VALUES (?, ?, ?, ?)",
-    [name, `${name}-${publicId}@test.local`, publicId, role],
+    "INSERT INTO users (username, email, public_id, role, avatar_url) VALUES (?, ?, ?, ?, ?)",
+    [name, `${name}-${publicId}@test.local`, publicId, role, avatarUrl],
   );
   return { id, publicId, name };
 }
@@ -72,11 +75,15 @@ export interface TestOrg {
   name: string;
 }
 
-export async function createOrg(name: string): Promise<TestOrg> {
+export async function createOrg(
+  name: string,
+  { isDemo = false }: { isDemo?: boolean } = {},
+): Promise<TestOrg> {
   const publicId = randomUUID();
-  const id = await insert("INSERT INTO organizations (public_id, name) VALUES (?, ?)", [
+  const id = await insert("INSERT INTO organizations (public_id, name, is_demo) VALUES (?, ?, ?)", [
     publicId,
     name,
+    isDemo ? 1 : 0,
   ]);
   return { id, publicId, name };
 }

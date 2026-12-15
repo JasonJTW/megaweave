@@ -6,7 +6,7 @@
  * - 核可等通知與 Email 以組織名義送出，通知不記窗口為寄件人
  * - 申請開的是組織對話（和窗口的個人對話分開），民眾的申請與私訊由經手窗口的帳號接收
  * - 同組織的同事（Internal 認領）照舊看到彼此
- * MySQL 換成記憶體裡的假資料表；向量索引、熱門排行、通知、Email、私訊換成 jest.fn。
+ * MySQL 與組織對話使用 test:db 的真實資料表；向量索引、熱門排行、通知、Email 換成 jest.fn。
  */
 
 import express from "express";
@@ -19,21 +19,10 @@ import { createNotification } from "./utils/notificationService";
 import { enqueueSendEmail } from "./queue/queues";
 import { messageService } from "./utils/messageService";
 import { runPendingPublic } from "./services/orgPendingPublicService";
-import {
-  createFakeOrgPendingPublicDb,
-  FakeOrgPendingPublicDb,
-} from "./testUtils/fakeOrgPendingPublicDb";
-
-let fakeDb: FakeOrgPendingPublicDb;
-
-jest.mock("./utils/db", () => ({
-  __esModule: true,
-  default: {
-    query: (...args: unknown[]) => fakeDb.connection.query(...args),
-    execute: (...args: unknown[]) => fakeDb.connection.execute(...args),
-    getConnection: () => Promise.resolve(fakeDb.connection),
-  },
-}));
+import type { RowDataPacket } from "mysql2/promise";
+import dbPool from "./utils/db";
+import { closeDatabase, resetDb } from "./testUtils/db/reset";
+import { addMember, createOrg, createUnit, createUser } from "./testUtils/db/fixtures";
 
 jest.mock("./utils/redis", () => ({
   getVectorRedisClient: () => ({ exists: async () => 1, hSet: async () => 1 }),
@@ -55,34 +44,25 @@ jest.mock("./queue/queues", () => ({
   enqueueSendEmail: jest.fn().mockResolvedValue(undefined),
 }));
 
-jest.mock("./services/postService", () => ({
-  postService: { enqueueEmbeddingForPost: jest.fn().mockResolvedValue(undefined) },
-}));
-
 jest.mock("./utils/notificationService", () => ({
   createNotification: jest.fn().mockResolvedValue(true),
-}));
-
-jest.mock("./utils/messageService", () => ({
-  messageService: { getConversationId: jest.fn().mockResolvedValue(null) },
 }));
 
 jest.mock("./utils/updateUserStats", () => ({
   updateUserStats: jest.fn().mockResolvedValue(undefined),
 }));
 
-const ORG = "11111111-1111-4111-8111-111111111111";
+let ORG: string;
+let orgId: number;
+let ORG_ADMIN: number;
+let GA_CONTACT: number;
+let IT_CONTACT: number;
+let PUBLIC_USER: number;
+let GENERAL_AFFAIRS: number;
+let IT_DEPT: number;
 
-const ORG_ADMIN = 1;
-const GA_CONTACT = 2; //* 總務部窗口，上架的人
-const IT_CONTACT = 3;
-const PUBLIC_USER = 5; //* 不是甲公司成員
-
-const GENERAL_AFFAIRS = 201;
-const IT_DEPT = 202;
-
-//* 窗口本人的任何痕跡：名稱、users.public_id、頭像（假資料的命名見 fakeOrgWeavesDb）
-const CONTACT_TRACES = /user-2\b|u-2\b|avatar-2\b/;
+//* 窗口的名稱、users.public_id 與頭像都不能出現在公開介面。
+let CONTACT_TRACES: RegExp;
 
 function makeApp() {
   const app = express();
@@ -124,8 +104,10 @@ async function listItem() {
     conditionLevel: 2,
   });
   expect(res.status).toBe(201);
-  const post = fakeDb.posts.find((p) => p.public_id === res.body.item.id)!;
-  return { postId: post.id, publicId: post.public_id };
+  const [rows] = await dbPool.execute<RowDataPacket[]>(
+    "SELECT id FROM posts WHERE public_id = ?", [res.body.item.id],
+  );
+  return { postId: Number(rows[0].id), publicId: String(res.body.item.id) };
 }
 
 async function listPublicItem() {
@@ -138,15 +120,19 @@ async function listPublicItem() {
   };
   expect((await api().post(`/api/orgs/${ORG}/items/${item.publicId}/pending-public`).send({ listing })).status).toBe(200);
   await runPendingPublic(new Date(Date.now() + 11 * 60_000));
-  expect(fakeDb.posts.find((p) => p.id === item.postId)!.audience_tier).toBe("public");
+  const [rows] = await dbPool.execute<RowDataPacket[]>(
+    "SELECT audience_tier FROM posts WHERE id = ?", [item.postId],
+  );
+  expect(rows[0].audience_tier).toBe("public");
   return item;
 }
 
 async function requestAs(userId: number, postId: number, extra: Record<string, unknown> = {}) {
   signInAs(userId);
+  const [items] = await dbPool.execute<RowDataPacket[]>("SELECT id FROM items WHERE post_id = ?", [postId]);
   const res = await api()
     .post("/api/weaves")
-    .send({ postId, items: [{ itemId: fakeDb.items.find((i) => i.post_id === postId)!.id, quantity: 1 }], ...extra });
+    .send({ postId, items: [{ itemId: Number(items[0].id), quantity: 1 }], ...extra });
   expect(res.status).toBe(201);
   return Number(res.body.weaveId);
 }
@@ -158,41 +144,28 @@ async function weaveAs(userId: number, weaveId: number) {
   return res.body.weave;
 }
 
-function seed(publisherDisplay: "org" | "org_unit" | "anonymous" = "org") {
-  const userIds = [ORG_ADMIN, GA_CONTACT, IT_CONTACT, PUBLIC_USER];
-  fakeDb = createFakeOrgPendingPublicDb({
-    users: userIds.map((id) => ({ id, email: `user${id}@example.com` })),
-    organizations: [
-      {
-        id: 10,
-        public_id: ORG,
-        name: "甲公司",
-        publisher_display: publisherDisplay,
-        is_demo: false,
-        auto_release_enabled: true,
-        auto_release_days: 30,
-      },
-    ],
-    memberships: [
-      { id: 101, org_id: 10, user_id: ORG_ADMIN, org_role: "admin", access_level: "internal" },
-      { id: 102, org_id: 10, user_id: GA_CONTACT, org_role: "member", access_level: "internal" },
-      { id: 103, org_id: 10, user_id: IT_CONTACT, org_role: "member", access_level: "internal" },
-    ],
-    units: [
-      { id: GENERAL_AFFAIRS, org_id: 10, name: "總務部" },
-      { id: IT_DEPT, org_id: 10, name: "資訊部" },
-    ],
-    unitContacts: [
-      { org_id: 10, org_unit_id: GENERAL_AFFAIRS, membership_id: 102 },
-      { org_id: 10, org_unit_id: IT_DEPT, membership_id: 103 },
-    ],
-  });
-}
-
-beforeEach(() => {
+beforeEach(async () => {
   jest.clearAllMocks();
-  seed();
+  await resetDb();
+  const org = await createOrg("甲公司");
+  ORG = org.publicId;
+  orgId = org.id;
+  const admin = await createUser("user-1");
+  const ga = await createUser("user-2", { avatarUrl: "https://cdn/avatar-2.png" });
+  const it = await createUser("user-3");
+  const outsider = await createUser("user-5");
+  ORG_ADMIN = admin.id;
+  GA_CONTACT = ga.id;
+  IT_CONTACT = it.id;
+  PUBLIC_USER = outsider.id;
+  CONTACT_TRACES = new RegExp(`user-2|${ga.publicId}|avatar-2`);
+  GENERAL_AFFAIRS = await createUnit(org, "總務部");
+  IT_DEPT = await createUnit(org, "資訊部");
+  await addMember(org, admin, { admin: true });
+  await addMember(org, ga, { contactOf: [GENERAL_AFFAIRS] });
+  await addMember(org, it, { contactOf: [IT_DEPT] });
 });
+afterAll(closeDatabase);
 
 describe("a member of the public claims a Public org item", () => {
   it("sees the org as the giver and poster, never the Unit Contact", async () => {
@@ -217,7 +190,7 @@ describe("a member of the public claims a Public org item", () => {
   });
 
   it("follows the org's display setting", async () => {
-    seed("org_unit");
+    await dbPool.execute("UPDATE organizations SET publisher_display = ? WHERE id = ?", ["org_unit", orgId]);
     const { postId } = await listPublicItem();
     const weaveId = await requestAs(PUBLIC_USER, postId);
 
@@ -226,12 +199,22 @@ describe("a member of the public claims a Public org item", () => {
 
   it("opens an org conversation that the handling contact receives", async () => {
     const { postId } = await listPublicItem();
-    await requestAs(PUBLIC_USER, postId);
+    const personalConversation = await messageService.getConversationId(PUBLIC_USER, GA_CONTACT);
+    const weaveId = await requestAs(PUBLIC_USER, postId);
 
-    expect(messageService.getConversationId).toHaveBeenCalledWith(PUBLIC_USER, GA_CONTACT, {
-      orgId: 10,
-      orgUserId: GA_CONTACT,
-    });
+    const [rows] = await dbPool.execute<RowDataPacket[]>(
+      `SELECT c.id, c.org_id, c.org_user_id, c.user1_id, c.user2_id
+       FROM weaves w JOIN conversations c ON c.id = w.conversation_id WHERE w.id = ?`,
+      [weaveId],
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ org_id: orgId, org_user_id: GA_CONTACT });
+    expect([rows[0].user1_id, rows[0].user2_id]).toEqual(expect.arrayContaining([PUBLIC_USER, GA_CONTACT]));
+    expect(rows[0].id).not.toBe(personalConversation);
+    const [participants] = await dbPool.execute<RowDataPacket[]>(
+      "SELECT user_id FROM conversation_users WHERE conversation_id = ? ORDER BY user_id", [rows[0].id],
+    );
+    expect(participants.map((row) => row.user_id)).toEqual([GA_CONTACT, PUBLIC_USER]);
   });
 
   it("gets the approval notification and email in the org's name, with no personal sender", async () => {
@@ -262,7 +245,7 @@ describe("a member of the public claims a Public org item", () => {
     const weaveId = await requestAs(PUBLIC_USER, postId);
 
     const weave = await weaveAs(GA_CONTACT, weaveId);
-    expect(weave).toMatchObject({ giver_name: "user-2", receiver_name: "user-5" });
+    expect(weave).toMatchObject({ giver_name: "user-2", giver_avatar: "https://cdn/avatar-2.png", receiver_name: "user-5" });
   });
 });
 

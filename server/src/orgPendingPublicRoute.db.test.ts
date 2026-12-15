@@ -6,7 +6,7 @@
  * - 待公開期間仍依原層級顯示，可一鍵取消（回到原層級並留下紀錄）
  * - 10 分鐘到（排程 runPendingPublic）才正式升到 Public；演示組織的管理員可以跳過
  * - 正式公開進熱門排行與公開向量 scope，降級時移除
- * MySQL 換成記憶體裡的假資料表；向量索引、熱門排行、通知、Email、私訊換成 jest.fn。
+ * MySQL 使用 test:db 的真實資料表；向量索引、熱門排行、通知、Email、私訊換成 jest.fn。
  */
 
 import express from "express";
@@ -15,23 +15,12 @@ import orgItemsRouter from "./orgItems";
 import * as sessionModule from "./session";
 import { errorMiddleware } from "./utils/errorHandler";
 import { createNotification } from "./utils/notificationService";
-import { postService } from "./services/postService";
 import { runPendingPublic, PENDING_PUBLIC_DELAY_MS } from "./services/orgPendingPublicService";
-import {
-  createFakeOrgPendingPublicDb,
-  FakeOrgPendingPublicDb,
-} from "./testUtils/fakeOrgPendingPublicDb";
-
-let fakeDb: FakeOrgPendingPublicDb;
-
-jest.mock("./utils/db", () => ({
-  __esModule: true,
-  default: {
-    query: (...args: unknown[]) => fakeDb.connection.query(...args),
-    execute: (...args: unknown[]) => fakeDb.connection.execute(...args),
-    getConnection: () => Promise.resolve(fakeDb.connection),
-  },
-}));
+import type { RowDataPacket } from "mysql2/promise";
+import dbPool from "./utils/db";
+import { closeDatabase, resetDb } from "./testUtils/db/reset";
+import { addMember, createOrg, createUnit, createUser } from "./testUtils/db/fixtures";
+import { enqueuePostEmbedding } from "./queue/queues";
 
 //* 向量索引：每篇貼文都已在索引裡，記下最後寫入的 scope；熱門排行記下成員
 const vectorScopes = new Map<string, string>();
@@ -76,21 +65,15 @@ jest.mock("./utils/messageService", () => ({
   messageService: { getConversationId: jest.fn().mockResolvedValue(null) },
 }));
 
-//* 公開資訊改了要重建語意向量；這裡只確認有排入
-jest.mock("./services/postService", () => ({
-  postService: { enqueueEmbeddingForPost: jest.fn().mockResolvedValue(undefined) },
-}));
-
-const ORG = "11111111-1111-4111-8111-111111111111";
-const DEMO_ORG = "22222222-2222-4222-8222-222222222222";
-
-const ORG_ADMIN = 1;
-const GA_CONTACT = 2;
-const DEMO_ADMIN = 3;
-const DEMO_CONTACT = 4;
-
-const GENERAL_AFFAIRS = 201;
-const DEMO_UNIT = 301;
+let ORG: string;
+let DEMO_ORG: string;
+let orgId: number;
+let ORG_ADMIN: number;
+let GA_CONTACT: number;
+let DEMO_ADMIN: number;
+let DEMO_CONTACT: number;
+let GENERAL_AFFAIRS: number;
+let DEMO_UNIT: number;
 
 function makeApp() {
   const app = express();
@@ -138,8 +121,10 @@ async function listItem(
     .post(`/api/orgs/${org}/items`)
     .send({ ...MONITOR, unitId, ...extra });
   expect(res.status).toBe(201);
-  const post = fakeDb.posts.find((p) => p.public_id === res.body.item.id)!;
-  return { postId: post.id, publicId: post.public_id };
+  const [rows] = await dbPool.execute<RowDataPacket[]>(
+    "SELECT id FROM posts WHERE public_id = ?", [res.body.item.id],
+  );
+  return { postId: Number(rows[0].id), publicId: String(res.body.item.id) };
 }
 
 //* 公開資訊：像一般貼文一樣有地點、到期日、分類，標籤選填
@@ -185,57 +170,53 @@ function skipPendingAs(userId: number, publicId: string, org = ORG) {
   return api().post(`/api/orgs/${org}/items/${publicId}/pending-public/skip`);
 }
 
-function postRow(postId: number) {
-  return fakeDb.posts.find((p) => p.id === postId)!;
+async function postRow(postId: number) {
+  const [rows] = await dbPool.execute<RowDataPacket[]>("SELECT * FROM posts WHERE id = ?", [postId]);
+  return rows[0];
+}
+
+async function pendingEvents() {
+  const [rows] = await dbPool.execute<RowDataPacket[]>(`SELECT action, actor_user_id, CAST(asset_disposal_confirmed AS UNSIGNED) AS asset_disposal_confirmed
+     FROM org_pending_public_events ORDER BY id`);
+  return rows;
+}
+
+async function tierEvents() {
+  const [rows] = await dbPool.execute<RowDataPacket[]>("SELECT * FROM org_post_tier_events ORDER BY id");
+  return rows;
 }
 
 function minutesFromNow(minutes: number) {
-  return new Date(Date.now() + minutes * 60_000);
+  // posts.expires_at is TIMESTAMP(0); use a representable expiry in the round-trip test.
+  return new Date(Math.floor(Date.now() / 1000) * 1000 + minutes * 60_000);
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   jest.clearAllMocks();
   vectorScopes.clear();
   trending.clear();
-  const userIds = [ORG_ADMIN, GA_CONTACT, DEMO_ADMIN, DEMO_CONTACT];
-  fakeDb = createFakeOrgPendingPublicDb({
-    users: userIds.map((id) => ({ id, email: `user${id}@example.com` })),
-    organizations: [
-      {
-        id: 10,
-        public_id: ORG,
-        name: "甲公司",
-        publisher_display: "org",
-        is_demo: false,
-        auto_release_enabled: true,
-        auto_release_days: 30,
-      },
-      {
-        id: 20,
-        public_id: DEMO_ORG,
-        name: "演示公司",
-        publisher_display: "org",
-        is_demo: true,
-        auto_release_enabled: true,
-        auto_release_days: 30,
-      },
-    ],
-    memberships: [
-      { id: 101, org_id: 10, user_id: ORG_ADMIN, org_role: "admin", access_level: "internal" },
-      { id: 102, org_id: 10, user_id: GA_CONTACT, org_role: "member", access_level: "internal" },
-      { id: 201, org_id: 20, user_id: DEMO_ADMIN, org_role: "admin", access_level: "internal" },
-      { id: 202, org_id: 20, user_id: DEMO_CONTACT, org_role: "member", access_level: "internal" },
-    ],
-    units: [
-      { id: GENERAL_AFFAIRS, org_id: 10, name: "總務部" },
-      { id: DEMO_UNIT, org_id: 20, name: "演示單位" },
-    ],
-    unitContacts: [
-      { org_id: 10, org_unit_id: GENERAL_AFFAIRS, membership_id: 102 },
-      { org_id: 20, org_unit_id: DEMO_UNIT, membership_id: 202 },
-    ],
-  });
+  await resetDb();
+  const org = await createOrg("甲公司");
+  const demo = await createOrg("演示公司", { isDemo: true });
+  ORG = org.publicId;
+  DEMO_ORG = demo.publicId;
+  orgId = org.id;
+  const admin = await createUser("user-1");
+  const contact = await createUser("user-2");
+  const demoAdmin = await createUser("user-3");
+  const demoContact = await createUser("user-4");
+  ORG_ADMIN = admin.id;
+  GA_CONTACT = contact.id;
+  DEMO_ADMIN = demoAdmin.id;
+  DEMO_CONTACT = demoContact.id;
+  GENERAL_AFFAIRS = await createUnit(org, "總務部");
+  DEMO_UNIT = await createUnit(demo, "演示單位");
+  await addMember(org, admin, { admin: true });
+  await addMember(org, contact, { contactOf: [GENERAL_AFFAIRS] });
+  await addMember(demo, demoAdmin, { admin: true });
+  await addMember(demo, demoContact, { contactOf: [DEMO_UNIT] });
 });
+afterAll(closeDatabase);
 
 describe("an Org Admin sends an item to Pending Public", () => {
   it("keeps the item in its tier for 10 minutes and shows when it goes public", async () => {
@@ -249,8 +230,8 @@ describe("an Org Admin sends an item to Pending Public", () => {
     const dueAt = Date.parse(res.body.item.pendingPublic.dueAt);
     expect(dueAt - before).toBeGreaterThanOrEqual(PENDING_PUBLIC_DELAY_MS - 1000);
     expect(dueAt - Date.now()).toBeLessThanOrEqual(PENDING_PUBLIC_DELAY_MS);
-    expect(postRow(postId).audience_tier).toBe("internal");
-    expect(fakeDb.tierEvents).toHaveLength(0);
+    expect((await postRow(postId)).audience_tier).toBe("internal");
+    expect(await tierEvents()).toHaveLength(0);
     //* 待公開期不進排行、不發通知
     expect(trending.size).toBe(0);
     expect(createNotification).not.toHaveBeenCalled();
@@ -262,7 +243,7 @@ describe("an Org Admin sends an item to Pending Public", () => {
 
     expect(res.status).toBe(403);
     expect(res.body.code).toBe("ORG_TIER_NOT_ALLOWED");
-    expect(fakeDb.pendingEvents).toHaveLength(0);
+    expect(await pendingEvents()).toHaveLength(0);
   });
 
   it("asks for the disposal confirmation when the item has an asset number", async () => {
@@ -276,7 +257,7 @@ describe("an Org Admin sends an item to Pending Public", () => {
     const res = await startPendingAs(ORG_ADMIN, publicId, { assetDisposalConfirmed: true });
     expect(res.status).toBe(200);
     expect(res.body.item.pendingPublic).not.toBeNull();
-    expect(fakeDb.pendingEvents).toEqual([
+    expect(await pendingEvents()).toEqual([
       expect.objectContaining({ action: "started", actor_user_id: ORG_ADMIN, asset_disposal_confirmed: 1 }),
     ]);
   });
@@ -293,7 +274,7 @@ describe("an Org Admin sends an item to Pending Public", () => {
 
   it("still lets older items without org details change tier, but not go pending", async () => {
     const { postId, publicId } = await listItem();
-    fakeDb.details.splice(fakeDb.details.findIndex((d) => d.post_id === postId), 1);
+    await dbPool.execute("DELETE FROM org_post_details WHERE post_id = ?", [postId]);
 
     signInAs(ORG_ADMIN);
     const promote = await api().patch(`/api/orgs/${ORG}/items/${publicId}/tier`).send({ tier: "members" });
@@ -337,10 +318,10 @@ describe("the public listing an Org Admin fills in before going public", () => {
     });
 
     expect(res.status).toBe(200);
-    expect(postRow(postId)).toMatchObject({ category_id: 5, tags: "螢幕", location_id: expect.any(Number) });
-    expect(postRow(postId).expires_at?.toISOString()).toBe(expiresAt);
+    expect(await postRow(postId)).toMatchObject({ category_id: 5, tags: "螢幕", location_id: expect.any(Number) });
+    expect((await postRow(postId)).expires_at?.toISOString()).toBe(expiresAt);
     //* 分類、標籤、地點會進語意向量，要重建
-    expect(postService.enqueueEmbeddingForPost).toHaveBeenCalledWith(postId);
+    expect(enqueuePostEmbedding).toHaveBeenCalledWith(expect.objectContaining({ postId }));
 
     const prefill = await getListingAs(ORG_ADMIN, publicId);
     expect(prefill.body.listing).toEqual({
@@ -360,7 +341,7 @@ describe("the public listing an Org Admin fills in before going public", () => {
     const { postId, publicId } = await listItem();
     const res = await startPendingAs(ORG_ADMIN, publicId, { listing: listing({ tags: "" }) });
     expect(res.status).toBe(200);
-    expect(postRow(postId).tags).toBeNull();
+    expect((await postRow(postId)).tags).toBeNull();
   });
 
   it.each([
@@ -377,8 +358,8 @@ describe("the public listing an Org Admin fills in before going public", () => {
     expect(res.status).toBe(400);
     expect(res.body.code).toBe("VALIDATION_FAILED");
     expect(res.body.item).toBeUndefined();
-    expect(fakeDb.pendingEvents).toHaveLength(0);
-    expect(postRow(postId).location_id ?? null).toBeNull();
+    expect(await pendingEvents()).toHaveLength(0);
+    expect((await postRow(postId)).location_id ?? null).toBeNull();
   });
 
   it("refuses a request without any listing", async () => {
@@ -396,8 +377,8 @@ describe("the public listing an Org Admin fills in before going public", () => {
 
     expect(res.status).toBe(400);
     expect(res.body.code).toBe("INVALID_CATEGORY");
-    expect(postRow(postId).location_id ?? null).toBeNull();
-    expect(fakeDb.pendingEvents).toHaveLength(0);
+    expect((await postRow(postId)).location_id ?? null).toBeNull();
+    expect(await pendingEvents()).toHaveLength(0);
   });
 
   it("is only shown to Org Admins", async () => {
@@ -417,12 +398,12 @@ describe("cancelling Pending Public", () => {
 
     expect(res.status).toBe(200);
     expect(res.body.item).toMatchObject({ audienceTier: "internal", pendingPublic: null });
-    expect(fakeDb.pendingEvents.map((e) => e.action)).toEqual(["started", "cancelled"]);
+    expect((await pendingEvents()).map((e) => e.action)).toEqual(["started", "cancelled"]);
 
     //* 時間到了也不會公開
     await runPendingPublic(minutesFromNow(11));
-    expect(postRow(postId).audience_tier).toBe("internal");
-    expect(fakeDb.tierEvents).toHaveLength(0);
+    expect((await postRow(postId)).audience_tier).toBe("internal");
+    expect(await tierEvents()).toHaveLength(0);
   });
 
   it("shows the pending period and its cancellation on the item timeline", async () => {
@@ -469,14 +450,14 @@ describe("the pending period running out", () => {
     await startPendingAs(ORG_ADMIN, publicId);
 
     expect(await runPendingPublic(minutesFromNow(5))).toEqual({ published: 0 });
-    expect(postRow(postId).audience_tier).toBe("internal");
+    expect((await postRow(postId)).audience_tier).toBe("internal");
 
     expect(await runPendingPublic(minutesFromNow(11))).toEqual({ published: 1 });
-    expect(postRow(postId).audience_tier).toBe("public");
+    expect((await postRow(postId)).audience_tier).toBe("public");
     expect(vectorScopes.get(`post:${postId}`)).toBe("public");
     expect(trending.has(String(postId))).toBe(true);
     //* 層級紀錄記下送出待公開的管理員
-    expect(fakeDb.tierEvents).toEqual([
+    expect(await tierEvents()).toEqual([
       expect.objectContaining({ from_tier: "internal", to_tier: "public", actor_user_id: ORG_ADMIN }),
     ]);
 
@@ -488,12 +469,12 @@ describe("the pending period running out", () => {
   it("does not publish an item whose expiry date passed during the pending period", async () => {
     const { postId, publicId } = await listItem();
     await startPendingAs(ORG_ADMIN, publicId);
-    postRow(postId).expires_at = minutesFromNow(5);
+    await dbPool.execute("UPDATE posts SET expires_at = ? WHERE id = ?", [minutesFromNow(5), postId]);
 
     expect(await runPendingPublic(minutesFromNow(11))).toEqual({ published: 0 });
-    expect(postRow(postId).audience_tier).toBe("internal");
-    expect(fakeDb.tierEvents).toHaveLength(0);
-    expect(fakeDb.pendingEvents.map((e) => e.action)).toEqual(["started", "blocked"]);
+    expect((await postRow(postId)).audience_tier).toBe("internal");
+    expect(await tierEvents()).toHaveLength(0);
+    expect((await pendingEvents()).map((e) => e.action)).toEqual(["started", "blocked"]);
     //* 不再每分鐘重試：待公開狀態清掉，管理員要重新送出
     signInAs(ORG_ADMIN);
     const list = await api().get(`/api/orgs/${ORG}/items`);
@@ -511,10 +492,10 @@ describe("the pending period running out", () => {
   it("drops a pending item that was deleted meanwhile", async () => {
     const { postId, publicId } = await listItem();
     await startPendingAs(ORG_ADMIN, publicId);
-    postRow(postId).deleted_at = new Date();
+    await dbPool.execute("UPDATE posts SET deleted_at = ? WHERE id = ?", [new Date(), postId]);
 
     expect(await runPendingPublic(minutesFromNow(11))).toEqual({ published: 0 });
-    expect(postRow(postId).audience_tier).toBe("internal");
+    expect((await postRow(postId)).audience_tier).toBe("internal");
   });
 });
 
@@ -527,8 +508,8 @@ describe("skipping the pending period", () => {
 
     expect(res.status).toBe(200);
     expect(res.body.item).toMatchObject({ audienceTier: "public", pendingPublic: null });
-    expect(postRow(postId).audience_tier).toBe("public");
-    expect(fakeDb.pendingEvents.map((e) => e.action)).toEqual(["started", "skipped"]);
+    expect((await postRow(postId)).audience_tier).toBe("public");
+    expect((await pendingEvents()).map((e) => e.action)).toEqual(["started", "skipped"]);
   });
 
   it("tells the client whether the org may skip", async () => {
@@ -541,13 +522,13 @@ describe("skipping the pending period", () => {
   it("refuses to skip once the listing is no longer complete", async () => {
     const { postId, publicId } = await listItem(DEMO_CONTACT, {}, { org: DEMO_ORG, unitId: DEMO_UNIT });
     await startPendingAs(DEMO_ADMIN, publicId, {}, DEMO_ORG);
-    postRow(postId).location_id = null;
+    await dbPool.execute("UPDATE posts SET location_id = NULL WHERE id = ?", [postId]);
 
     const res = await skipPendingAs(DEMO_ADMIN, publicId, DEMO_ORG);
 
     expect(res.status).toBe(400);
     expect(res.body.code).toBe("ORG_PUBLIC_LISTING_INCOMPLETE");
-    expect(postRow(postId).audience_tier).toBe("internal");
+    expect((await postRow(postId)).audience_tier).toBe("internal");
   });
 
   it("refuses a regular org's admin and keeps the 10-minute wait", async () => {
@@ -558,7 +539,7 @@ describe("skipping the pending period", () => {
 
     expect(res.status).toBe(403);
     expect(res.body.code).toBe("ORG_PENDING_PUBLIC_SKIP_NOT_ALLOWED");
-    expect(postRow(postId).audience_tier).toBe("internal");
+    expect((await postRow(postId)).audience_tier).toBe("internal");
   });
 
   it("refuses a demo org's Unit Contact", async () => {
@@ -582,9 +563,9 @@ describe("demoting a Public item", () => {
     const res = await api().patch(`/api/orgs/${ORG}/items/${publicId}/tier`).send({ tier: "members" });
 
     expect(res.status).toBe(200);
-    expect(postRow(postId).audience_tier).toBe("members");
+    expect((await postRow(postId)).audience_tier).toBe("members");
     expect(trending.has(String(postId))).toBe(false);
-    expect(vectorScopes.get(`post:${postId}`)).toBe("org:10:members");
+    expect(vectorScopes.get(`post:${postId}`)).toBe(`org:${orgId}:members`);
   });
 
   it("is refused for a Unit Contact", async () => {

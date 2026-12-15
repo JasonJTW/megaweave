@@ -3,7 +3,7 @@
  *
  * 透過 HTTP 跑真的流轉（上架 → 申請 → 核可 → 雙方確認、升到 Members），
  * 再讀 `GET /api/org-admin/orgs/:orgId/report`，確認報表數字與流轉紀錄一致。
- * MySQL 換成記憶體裡的假資料表；通知、Email、私訊換成 jest.fn。
+ * MySQL 使用 test:db 的真實資料表；通知、Email、私訊換成 jest.fn。
  */
 
 import express from "express";
@@ -15,21 +15,15 @@ import * as sessionModule from "./session";
 import { errorMiddleware } from "./utils/errorHandler";
 import { getProductionFactor } from "./services/avoidedEmissions/avoidedEmissions";
 import { FACTOR_TABLE_VERSION } from "./services/avoidedEmissions/factorTable";
+import type { RowDataPacket } from "mysql2/promise";
+import dbPool from "./utils/db";
+import { closeDatabase, resetDb } from "./testUtils/db/reset";
 import {
-  createFakeOrgReportDb,
-  FakeOrgReportDb,
-} from "./testUtils/fakeOrgReportDb";
-
-let fakeDb: FakeOrgReportDb;
-
-jest.mock("./utils/db", () => ({
-  __esModule: true,
-  default: {
-    query: (...args: unknown[]) => fakeDb.connection.query(...args),
-    execute: (...args: unknown[]) => fakeDb.connection.execute(...args),
-    getConnection: () => Promise.resolve(fakeDb.connection),
-  },
-}));
+  addMember,
+  createOrg,
+  createUnit,
+  createUser,
+} from "./testUtils/db/fixtures";
 
 jest.mock("./utils/redis", () => ({
   getVectorRedisClient: () => ({ exists: async () => 1, hSet: async () => 1 }),
@@ -58,17 +52,15 @@ jest.mock("./utils/updateUserStats", () => ({
   updateUserStats: jest.fn().mockResolvedValue(undefined),
 }));
 
-const ORG = "11111111-1111-4111-8111-111111111111";
-const OTHER_ORG = "22222222-2222-4222-8222-222222222222";
-
-const ORG_ADMIN = 1;
-const GA_CONTACT = 2; //* 總務部窗口，上架的人
-const IT_CONTACT = 3; //* 資訊部窗口，代表資訊部申請
-const ORG_MEMBER = 4;
-const OUTSIDER = 5; //* 乙公司的 Org Admin
-
-const GENERAL_AFFAIRS = 201;
-const IT_DEPT = 202;
+let ORG: string;
+let OTHER_ORG: string;
+let ORG_ADMIN: number;
+let GA_CONTACT: number;
+let IT_CONTACT: number;
+let ORG_MEMBER: number;
+let OUTSIDER: number;
+let GENERAL_AFFAIRS: number;
+let IT_DEPT: number;
 
 function makeApp() {
   const app = express();
@@ -101,8 +93,11 @@ async function listItem(body: Record<string, unknown>) {
     .post(`/api/orgs/${ORG}/items`)
     .send({ unitId: GENERAL_AFFAIRS, content: "", conditionLevel: 2, ...body });
   expect(res.status).toBe(201);
-  const post = fakeDb.posts.find((p) => p.public_id === res.body.item.id)!;
-  return { postId: post.id, publicId: post.public_id };
+  const [rows] = await dbPool.execute<RowDataPacket[]>(
+    "SELECT id FROM posts WHERE public_id = ?",
+    [res.body.item.id],
+  );
+  return { postId: Number(rows[0].id), publicId: String(res.body.item.id) };
 }
 
 async function requestAs(
@@ -112,15 +107,19 @@ async function requestAs(
   actingUnitId?: number | null,
 ) {
   signInAs(userId);
+  const [items] = await dbPool.execute<RowDataPacket[]>(
+    "SELECT id FROM items WHERE post_id = ?",
+    [postId],
+  );
   const res = await api()
     .post("/api/weaves")
     .send({
       postId,
-      items: [{ itemId: fakeDb.items.find((i) => i.post_id === postId)!.id, quantity }],
+      items: [{ itemId: Number(items[0].id), quantity }],
       ...(actingUnitId === undefined ? {} : { actingUnitId }),
     });
   expect(res.status).toBe(201);
-  return fakeDb.weaves[fakeDb.weaves.length - 1].id;
+  return Number(res.body.weaveId);
 }
 
 async function setStatus(userId: number, weaveId: number, status: string) {
@@ -150,78 +149,32 @@ async function report(userId = ORG_ADMIN, org = ORG) {
   return api().get(`/api/org-admin/orgs/${org}/report`);
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   jest.clearAllMocks();
-  const userIds = [ORG_ADMIN, GA_CONTACT, IT_CONTACT, ORG_MEMBER, OUTSIDER];
-  fakeDb = createFakeOrgReportDb({
-    users: userIds.map((id) => ({ id, email: `user${id}@example.com` })),
-    organizations: [
-      {
-        id: 10,
-        public_id: ORG,
-        name: "甲公司",
-        publisher_display: "org",
-        is_demo: false,
-        auto_release_enabled: true,
-        auto_release_days: 30,
-      },
-      {
-        id: 20,
-        public_id: OTHER_ORG,
-        name: "乙公司",
-        publisher_display: "org",
-        is_demo: false,
-        auto_release_enabled: true,
-        auto_release_days: 30,
-      },
-    ],
-    memberships: [
-      {
-        id: 101,
-        org_id: 10,
-        user_id: ORG_ADMIN,
-        org_role: "admin",
-        access_level: "internal",
-      },
-      {
-        id: 102,
-        org_id: 10,
-        user_id: GA_CONTACT,
-        org_role: "member",
-        access_level: "internal",
-      },
-      {
-        id: 103,
-        org_id: 10,
-        user_id: IT_CONTACT,
-        org_role: "member",
-        access_level: "internal",
-      },
-      {
-        id: 104,
-        org_id: 10,
-        user_id: ORG_MEMBER,
-        org_role: "member",
-        access_level: "member",
-      },
-      {
-        id: 201,
-        org_id: 20,
-        user_id: OUTSIDER,
-        org_role: "admin",
-        access_level: "internal",
-      },
-    ],
-    units: [
-      { id: GENERAL_AFFAIRS, org_id: 10, name: "總務部" },
-      { id: IT_DEPT, org_id: 10, name: "資訊部" },
-    ],
-    unitContacts: [
-      { org_id: 10, org_unit_id: GENERAL_AFFAIRS, membership_id: 102 },
-      { org_id: 10, org_unit_id: IT_DEPT, membership_id: 103 },
-    ],
-  });
+  await resetDb();
+  const org = await createOrg("甲公司");
+  const otherOrg = await createOrg("乙公司");
+  ORG = org.publicId;
+  OTHER_ORG = otherOrg.publicId;
+  const admin = await createUser("org-admin");
+  const ga = await createUser("ga-contact");
+  const it = await createUser("it-contact");
+  const member = await createUser("org-member");
+  const outsider = await createUser("outsider");
+  ORG_ADMIN = admin.id;
+  GA_CONTACT = ga.id;
+  IT_CONTACT = it.id;
+  ORG_MEMBER = member.id;
+  OUTSIDER = outsider.id;
+  GENERAL_AFFAIRS = await createUnit(org, "總務部");
+  IT_DEPT = await createUnit(org, "資訊部");
+  await addMember(org, admin, { admin: true });
+  await addMember(org, ga, { contactOf: [GENERAL_AFFAIRS] });
+  await addMember(org, it, { contactOf: [IT_DEPT] });
+  await addMember(org, member);
+  await addMember(otherOrg, outsider, { admin: true });
 });
+afterAll(closeDatabase);
 
 describe("GET /api/org-admin/orgs/:orgId/report", () => {
   it("matches the flow records: listed, completed once per Weave, by tier and unit", async () => {
@@ -273,19 +226,16 @@ describe("GET /api/org-admin/orgs/:orgId/report", () => {
     expect(r.listing).toEqual({ itemCount: 2, quantity: 6 });
     expect(r.circulation).toEqual({ weaveCount: 2, quantity: 4, rate: 4 / 6 });
     //* 與 #141 的流轉紀錄一致：每筆 org_weave_events 'completed' 恰好對應報表算的一筆 Weave
-    const completedEvents = fakeDb.weaveEvents.filter(
-      (e) => e.action === "completed",
+    const [completedEvents] = await dbPool.execute<RowDataPacket[]>(
+      "SELECT weave_id FROM org_weave_events WHERE action = 'completed'",
     );
     expect(completedEvents).toHaveLength(r.circulation.weaveCount);
+    const [completedItems] = await dbPool.execute<RowDataPacket[]>(
+      `SELECT wi.quantity FROM weave_items wi
+       JOIN org_weave_events e ON e.weave_id = wi.weave_id WHERE e.action = 'completed'`,
+    );
     expect(
-      completedEvents.reduce(
-        (sum, e) =>
-          sum +
-          fakeDb.weaveItems
-            .filter((wi) => wi.weave_id === e.weave_id)
-            .reduce((s, wi) => s + wi.quantity, 0),
-        0,
-      ),
+      completedItems.reduce((sum, row) => sum + Number(row.quantity), 0),
     ).toBe(r.circulation.quantity);
     expect(
       r.tiers.map((x: { tier: string; reachedItemCount: number }) => [
@@ -357,11 +307,11 @@ describe("GET /api/org-admin/orgs/:orgId/report", () => {
   });
 
   it.each([
-    ["a Unit Contact", GA_CONTACT],
-    ["an Org Member", ORG_MEMBER],
-    ["another org's admin", OUTSIDER],
-  ])("hides the report from %s (404 ORG_NOT_FOUND)", async (_label, userId) => {
-    const res = await report(userId);
+    ["a Unit Contact", () => GA_CONTACT],
+    ["an Org Member", () => ORG_MEMBER],
+    ["another org's admin", () => OUTSIDER],
+  ])("hides the report from %s (404 ORG_NOT_FOUND)", async (_label, getUserId) => {
+    const res = await report(getUserId());
     expect(res.status).toBe(404);
     expect(res.body.code).toBe("ORG_NOT_FOUND");
   });

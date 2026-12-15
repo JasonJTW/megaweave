@@ -1,0 +1,15 @@
+# dependencies & generated output
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# lockfile
+package-lock.json
+
+# certificates & local environment files
+cert/
+*.pem
+*.key
+.env*
+*.env

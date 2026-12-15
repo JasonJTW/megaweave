@@ -219,18 +219,33 @@ jobs:
           RETRY_RESULT: ${{ needs.codex-retry.result }}
         run: node scripts/review-pool.mjs codex-mode
 
-      - name: Post Codex findings
+      # Runs are never cancelled (see concurrency), so a run can finish after a newer push:
+      # codex-comment then posts nothing and leaves the sticky comment to the current head's
+      # run. The verdict still decides this commit's check (Enforce verdict) but is not cached,
+      # so the current head's run reviews again instead of reusing it without a comment.
+      - name: Render Codex comment
+        id: comment
         if: steps.mode.outputs.mode == 'codex'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           VERDICT: ${{ steps.mode.outputs.verdict }}
         run: |
+          CURRENT_HEAD_SHA=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha)
+          CURRENT_HEAD_SHA="$CURRENT_HEAD_SHA" OUT_FILE="$RUNNER_TEMP/comment.md" \
+            node scripts/review-pool.mjs codex-comment
+
+      - name: Post Codex findings
+        id: post
+        if: steps.comment.outputs.post == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
           marker='<!-- codex-review -->'
-          jq -r --arg marker "$marker" \
-            '$marker + "\n### Codex Review\n\n" + .comment + "\n\n**" + (if .blocking then "Blocking" else "Not blocking" end) + ":** " + .summary' \
-            <<<"$VERDICT" > "$RUNNER_TEMP/comment.md"
           id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
             --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | head -n1)
           if [ -n "$id" ]; then
@@ -263,6 +278,7 @@ jobs:
           LABEL: Codex Review
           VERDICT: ${{ steps.mode.outputs.mode == 'codex' && steps.mode.outputs.verdict || steps.standin.outputs.verdict }}
           CACHE_HIT: ${{ steps.mode.outputs.mode == 'cached' }}
+          COMMENT_POSTED: ${{ steps.mode.outputs.mode != 'codex' || steps.post.outcome == 'success' }}
         run: node scripts/review-pool.mjs enforce
 
       - name: Cache verdict

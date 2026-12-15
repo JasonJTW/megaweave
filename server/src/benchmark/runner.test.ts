@@ -106,6 +106,28 @@ describe("benchmark runner", () => {
     await expectRefused(createProfile());
   });
 
+  it("refuses a selected environment file that does not exist", async () => {
+    process.env.BENCHMARK_ENV_FILE = "benchmark.missing.env";
+
+    await expectRefused(createProfile());
+  });
+
+  it("records the selected environment file", async () => {
+    process.env.BENCHMARK_ENV_FILE = "benchmark.aws.env";
+
+    const result = await runBenchmark({
+      profile: createProfile(),
+      outputDirectory,
+      metadata,
+    });
+
+    const artifact = JSON.parse(await readFile(result.jsonPath, "utf8"));
+    expect(artifact.environmentFile).toBe("benchmark.aws.env");
+    expect(await readFile(result.summaryPath, "utf8")).toContain(
+      "- Environment file: benchmark.aws.env",
+    );
+  });
+
   it("writes self-describing JSON and Markdown artifacts", async () => {
     const result = await runBenchmark({
       profile: createProfile(),
@@ -122,6 +144,7 @@ describe("benchmark runner", () => {
       commitSha: expect.any(String),
       timestamp: expect.any(String),
       target: null,
+      environmentFile: "benchmark.env",
       dataset: { version: "fixture-v1", counts: { posts: 10 } },
       workload: { virtualUsers: 5, durationSeconds: 60 },
       deployment: metadata.deployment,

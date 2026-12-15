@@ -145,7 +145,7 @@ test.describe("Unit Contact lists an org item", () => {
         });
         await outsiderPage.goto(`${new URL(page.url()).origin}/org`);
         await expect(
-          outsiderPage.getByText("你目前不屬於任何組織。"),
+          outsiderPage.getByText("您目前不屬於任何組織。"),
         ).toBeVisible();
         await expect(outsiderPage.getByText(title)).toHaveCount(0);
       } finally {

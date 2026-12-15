@@ -483,56 +483,60 @@ export default function OverlayTour({
 
       {/* 獨立渲染的 Badge — position derived from #tour-badge-anchor (first PostCard's badge container) */}
       <AnimatePresence>
-        {step?.layoutType === "wish" && (badgeAnchorRect || targetRect) && (() => {
-          // Always prefer the real badge container anchor (works on both mobile & desktop)
-          const right = badgeAnchorRect
-            ? windowWidth - badgeAnchorRect.right + 10
-            : targetRect
-              ? windowWidth - targetRect.right + 10
-              : 54;
-          const top = badgeAnchorRect
-            ? badgeAnchorRect.top
-            : targetRect
-              ? targetRect.bottom + 8
-              : 120;
-          return (
-            <motion.div
-              key="wish-badge"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="pointer-events-none fixed z-[120] text-[#efd0c4]"
-              style={{ right, top, width: "48px", height: "48px" }}
-            >
-              <WishBadgeIcon />
-            </motion.div>
-          );
-        })()}
+        {step?.layoutType === "wish" &&
+          (badgeAnchorRect || targetRect) &&
+          (() => {
+            // Always prefer the real badge container anchor (works on both mobile & desktop)
+            const right = badgeAnchorRect
+              ? windowWidth - badgeAnchorRect.right + 10
+              : targetRect
+                ? windowWidth - targetRect.right + 10
+                : 54;
+            const top = badgeAnchorRect
+              ? badgeAnchorRect.top
+              : targetRect
+                ? targetRect.bottom + 8
+                : 120;
+            return (
+              <motion.div
+                key="wish-badge"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="pointer-events-none fixed z-[120] text-[#efd0c4]"
+                style={{ right, top, width: "48px", height: "48px" }}
+              >
+                <WishBadgeIcon />
+              </motion.div>
+            );
+          })()}
 
-        {step?.layoutType === "share" && (badgeAnchorRect || targetRect) && (() => {
-          const right = badgeAnchorRect
-            ? windowWidth - badgeAnchorRect.right + 10
-            : targetRect
-              ? windowWidth - targetRect.right + 10
-              : 54;
-          const top = badgeAnchorRect
-            ? badgeAnchorRect.top
-            : targetRect
-              ? targetRect.bottom + 8
-              : 120;
-          return (
-            <motion.div
-              key="share-badge"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="pointer-events-none fixed z-[120] text-[#fbe7c6]"
-              style={{ right, top, width: "48px", height: "48px" }}
-            >
-              <ShareBadgeIcon />
-            </motion.div>
-          );
-        })()}
+        {step?.layoutType === "share" &&
+          (badgeAnchorRect || targetRect) &&
+          (() => {
+            const right = badgeAnchorRect
+              ? windowWidth - badgeAnchorRect.right + 10
+              : targetRect
+                ? windowWidth - targetRect.right + 10
+                : 54;
+            const top = badgeAnchorRect
+              ? badgeAnchorRect.top
+              : targetRect
+                ? targetRect.bottom + 8
+                : 120;
+            return (
+              <motion.div
+                key="share-badge"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="pointer-events-none fixed z-[120] text-[#fbe7c6]"
+                style={{ right, top, width: "48px", height: "48px" }}
+              >
+                <ShareBadgeIcon />
+              </motion.div>
+            );
+          })()}
       </AnimatePresence>
 
       {/* Fixed Bottom Dots Navigation */}

@@ -21,6 +21,10 @@ export interface Post extends LocationData {
   content: string;
   type: "wish" | "share" | "commons";
   status: "active" | "inactive";
+  /** Mirrored Posts only: the Source Post on Facebook (ADR 0015) */
+  source_url?: string | null;
+  /** Mirrored Posts only: the Source Post's author, when it was read */
+  source_author?: string | null;
   /** null for personal posts (ADR 0003) */
   org_id?: number | null;
   audience_tier?: "internal" | "members" | "public";
@@ -80,6 +84,8 @@ export interface Item {
 }
 
 export interface ItemInput {
+  /** 既有物品的 id；編輯時帶回讓後端就地更新，新增的物品沒有 */
+  id?: number;
   title: string;
   quantity: number | "";
 }

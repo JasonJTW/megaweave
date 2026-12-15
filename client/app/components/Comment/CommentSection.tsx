@@ -21,6 +21,7 @@ import {
 import { signinUrlForCurrentPage } from "@/lib/returnTo";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 import { api } from "@/lib/api";
+import { openMirroredSource } from "@/lib/weave";
 import { useDisplayName } from "@/hooks/useDisplayName";
 
 interface CommentSectionProps {
@@ -45,6 +46,8 @@ const CommentSection: React.FC<CommentSectionProps> = ({ post, user }) => {
     key: ItemKey;
     title: string;
   }) => {
+    //* Mirrored Posts take no Weaves: the exchange happens on the Source Post (ADR 0015)
+    if (openMirroredSource(post)) return;
     if (!user) {
       toast.error(t("signInToMessage"));
       router.push(signinUrlForCurrentPage());

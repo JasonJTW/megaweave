@@ -766,9 +766,10 @@ export class FeedService {
     // 2. 若 Redis 取得成功且有 ID，批次 Hydrate DB 詳細資料
     if (postIds.length > 0) {
       const postMap = await fetchPostsByIds(postIds, params.userId);
+      //* 剛下架、還沒被 hot score 重算移出排行的貼文不回傳
       const posts = postIds
         .map((id) => postMap.get(id))
-        .filter((p): p is RowDataPacket => Boolean(p));
+        .filter((p): p is RowDataPacket => Boolean(p) && p!.status === "active");
 
       return {
         posts,

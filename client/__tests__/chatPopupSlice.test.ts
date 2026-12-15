@@ -33,7 +33,10 @@ describe("chatPopup reducer", () => {
       initialState,
       chatOpened({ conversationId: 1, otherUser: user, post }),
     );
-    const s = reducer(withPost, chatOpened({ conversationId: 2, otherUser: user }));
+    const s = reducer(
+      withPost,
+      chatOpened({ conversationId: 2, otherUser: user }),
+    );
     assert.equal(s.post, null);
     assert.equal(s.draft, null);
   });
@@ -44,7 +47,10 @@ describe("chatPopup reducer", () => {
       chatOpened({ conversationId: 1, otherUser: user, post }),
     );
     assert.equal(reducer(open, chatCleared()), open);
-    assert.deepEqual(reducer(reducer(open, chatClosed()), chatCleared()), initialState);
+    assert.deepEqual(
+      reducer(reducer(open, chatClosed()), chatCleared()),
+      initialState,
+    );
   });
 
   it("draftSet replaces the draft", () => {
@@ -54,8 +60,7 @@ describe("chatPopup reducer", () => {
 });
 
 describe("chatPopup thunks", () => {
-  const makeStore = () =>
-    configureStore({ reducer: { chatPopup: reducer } });
+  const makeStore = () => configureStore({ reducer: { chatPopup: reducer } });
 
   beforeEach(() => mock.timers.enable({ apis: ["setTimeout"] }));
   afterEach(() => mock.timers.reset());

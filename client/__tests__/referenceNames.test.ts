@@ -21,7 +21,10 @@ describe("resolveReferenceName", () => {
   });
 
   it("falls back to name_en when the catalog has no entry for the id", () => {
-    assert.equal(resolveReferenceName(categories, "99", "Brand New"), "Brand New");
+    assert.equal(
+      resolveReferenceName(categories, "99", "Brand New"),
+      "Brand New",
+    );
   });
 
   it("returns an empty string when neither a translation nor a fallback exists", () => {
@@ -30,7 +33,10 @@ describe("resolveReferenceName", () => {
   });
 
   it("has nothing to look up without a key", () => {
-    assert.equal(resolveReferenceName(categories, undefined, "Others"), "Others");
+    assert.equal(
+      resolveReferenceName(categories, undefined, "Others"),
+      "Others",
+    );
   });
 });
 
@@ -61,7 +67,10 @@ describe("reference data translations", () => {
     // conditions are keyed by level, which the seed keeps equal to the row id
     const levels = seededIds("conditions");
     assert.ok(levels.length > 0, "found no seeded conditions");
-    assert.deepEqual(Object.keys(zhTW.Conditions).sort(), levels.slice().sort());
+    assert.deepEqual(
+      Object.keys(zhTW.Conditions).sort(),
+      levels.slice().sort(),
+    );
     assert.deepEqual(Object.keys(en.Conditions).sort(), levels.slice().sort());
   });
 });

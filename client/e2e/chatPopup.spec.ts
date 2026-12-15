@@ -84,7 +84,9 @@ test.describe("chat popup", () => {
     // Closing clears the persisted state, so the popup stays closed
     await page.reload();
     await expect(
-      page.getByRole("button", { name: zhTW.Comments.messageAboutItem }).first(),
+      page
+        .getByRole("button", { name: zhTW.Comments.messageAboutItem })
+        .first(),
     ).toBeAttached({ timeout: 15_000 });
     await expect(header).toBeHidden();
   });

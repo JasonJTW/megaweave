@@ -15,6 +15,8 @@
     "historyDescription": "您最近瀏覽過的貼文",
     "about": "關於我們",
     "aboutDescription": "認識 megaweaving",
+    "support": "支持我們",
+    "supportDescription": "贊助大量交織",
     "earthday": "Jumbo",
     "earthdayDescription": "世界地球日",
     "install": "安裝",
@@ -37,6 +39,7 @@
   "Footer": {
     "about": "關於我們",
     "team": "團隊介紹",
+    "support": "支持我們",
     "copyright": "© megaweaving 2025",
     "privacyPolicy": "隱私權政策",
     "termsOfService": "服務條款"
@@ -55,11 +58,15 @@
     "titleTemplate": "%s｜megaweaving",
     "home": {
       "title": "megaweaving 大量交織｜免費物品交換與共享平台",
-      "description": "張貼你有的或想要的物品，和附近的人完成一次免費交換。分享、許願、地球公物，讓物品繼續被使用。"
+      "description": "張貼您有的或想要的物品，和附近的人完成一次免費交換。分享、許願、地球公物，讓物品繼續被使用。"
     },
     "about": {
       "title": "關於我們",
       "description": "認識 megaweaving 團隊，以及我們為什麼打造這個免費的物品交換平台。"
+    },
+    "support": {
+      "title": "支持我們",
+      "description": "支持大量交織，讓資源共享與循環持續發生。"
     },
     "install": {
       "title": "安裝",
@@ -79,7 +86,7 @@
     },
     "signin": {
       "title": "登入",
-      "description": "登入 megaweaving，繼續你的交織。"
+      "description": "登入 megaweaving，繼續您的交織。"
     },
     "signup": {
       "title": "註冊",
@@ -95,19 +102,19 @@
     },
     "user": {
       "title": "我的帳號",
-      "description": "管理你的帳號設定。"
+      "description": "管理您的帳號設定。"
     },
     "history": {
       "title": "瀏覽紀錄",
-      "description": "你最近瀏覽過的貼文。"
+      "description": "您最近瀏覽過的貼文。"
     },
     "posts": {
       "title": "我的貼文",
-      "description": "管理你張貼的分享與許願。"
+      "description": "管理您張貼的分享與許願。"
     },
     "notifications": {
       "title": "通知",
-      "description": "你的交織與貼文通知。"
+      "description": "您的交織與貼文通知。"
     },
     "deliveryOrder": {
       "title": "配送進度",
@@ -141,7 +148,7 @@
     },
     "org": {
       "title": "組織頁",
-      "description": "查看你所屬組織內部釋出的物品。"
+      "description": "查看您所屬組織內部釋出的物品。"
     },
     "orgItems": {
       "title": "組織物品管理",
@@ -348,7 +355,7 @@
   "Feed": {
     "mascotBooks": "想找書嗎？",
     "mascotTools": "來找找工具",
-    "mascotHome": "佈置你的家！",
+    "mascotHome": "佈置您的家！",
     "mascotMaterials": "需要材料！"
   },
   "PostCard": {
@@ -446,7 +453,7 @@
     "submitFailed": "留言送出失敗",
     "fetchFailed": "載入留言失敗",
     "avatarAlt": "{username} 的頭像",
-    "yourAvatarAlt": "你的頭像",
+    "yourAvatarAlt": "您的頭像",
     "userFallback": "使用者 {publicId}",
     "likeCount": "{count} 個讚",
     "replyCount": "{count} 則回覆",
@@ -592,7 +599,7 @@
     "follow": {
       "heading": "和我們一起交織！",
       "question": "想成為我們的共創夥伴，\n或是腦中有什麼再生設計的好點子嗎？",
-      "invite": "邀請你一起加入我們，請留下聯絡資訊。",
+      "invite": "邀請您一起加入我們，請留下聯絡資訊。",
       "contactPlaceholder": "Email / Line ID / Instagram",
       "submit": "送出"
     }
@@ -623,7 +630,7 @@
     "signingUp": "註冊中⋯",
     "forgotPassword": "忘記密碼？",
     "signUpTitle": "註冊",
-    "signUpSubtitle": "很高興見到你！",
+    "signUpSubtitle": "很高興見到您！",
     "haveAccount": "已經有帳號了？",
     "signIn": "登入",
     "loading": "載入中⋯",
@@ -737,7 +744,7 @@
   "Chat": {
     "close": "關閉聊天",
     "title": "訊息",
-    "emptyTitle": "你的訊息",
+    "emptyTitle": "您的訊息",
     "emptyBody": "從列表選一個對話開始聊天。",
     "loading": "載入中⋯",
     "loadingConversations": "正在載入對話⋯",
@@ -802,19 +809,19 @@
     "signInToView": "請先登入以查看通知",
     "markedAllRead": "已全部標為已讀",
     "markAllReadFailed": "無法全部標為已讀",
-    "newNotification": "你有一則新通知",
+    "newNotification": "您有一則新通知",
     "event": {
       "LIKE": {
         "title": "新的按讚",
-        "content": "{actorName} 對你的貼文「{postTitle}」按讚"
+        "content": "{actorName} 對您的貼文「{postTitle}」按讚"
       },
       "COMMENT": {
         "title": "新的留言",
-        "content": "{actorName} 在你的貼文「{postTitle}」留言"
+        "content": "{actorName} 在您的貼文「{postTitle}」留言"
       },
       "COMMENT_REPLY": {
         "title": "新的回覆",
-        "content": "{actorName} 回覆了你的留言"
+        "content": "{actorName} 回覆了您的留言"
       },
       "WEAVE_REQUESTED": {
         "title": "新的交織請求",
@@ -822,11 +829,11 @@
       },
       "WEAVE_APPROVED": {
         "title": "交織請求已同意",
-        "content": "{actorName} 同意了你對「{postTitle}」的交織請求"
+        "content": "{actorName} 同意了您對「{postTitle}」的交織請求"
       },
       "WEAVE_DECLINED": {
         "title": "交織請求已婉拒",
-        "content": "{actorName} 婉拒了你對「{postTitle}」的交織請求"
+        "content": "{actorName} 婉拒了您對「{postTitle}」的交織請求"
       },
       "WEAVE_WITHDRAWN": {
         "title": "交織請求已撤回",
@@ -838,15 +845,15 @@
       },
       "WEAVE_CONFIRMED": {
         "title": "對方已確認交織",
-        "content": "{actorName} 已確認「{postTitle}」的交織，等待你確認。"
+        "content": "{actorName} 已確認「{postTitle}」的交織，等待您確認。"
       },
       "WEAVE_COMPLETED": {
         "title": "交織成功",
         "content": "「{postTitle}」的交織成功了！"
       },
       "ORG_HANDOVER": {
-        "title": "你接手了交接的物品",
-        "content": "你已接手「{unitName}」的 {itemCount} 件物品與 {weaveCount} 筆進行中的申請"
+        "title": "您接手了交接的物品",
+        "content": "您已接手「{unitName}」的 {itemCount} 件物品與 {weaveCount} 筆進行中的申請"
       }
     },
     "anonymousActor": "匿名"
@@ -857,7 +864,7 @@
     "back": "返回",
     "title": "瀏覽紀錄",
     "viewedCount": "已瀏覽 {count} 則貼文",
-    "subtitle": "你最近瀏覽過的貼文",
+    "subtitle": "您最近瀏覽過的貼文",
     "refreshLabel": "重新整理瀏覽紀錄",
     "refresh": "重新整理",
     "loading": "載入中⋯",
@@ -1043,13 +1050,13 @@
       "decline": "婉拒請求",
       "withdraw": "撤回請求",
       "confirm": "確認完成交織",
-      "confirmed": "你已確認",
+      "confirmed": "您已確認",
       "cancel": "取消交織"
     },
     "prompts": {
       "decline": "確定要婉拒這個請求嗎？",
-      "confirmReceipt": "你已經實際收到物品了嗎？雙方都確認後就無法復原。",
-      "confirmHandover": "你已經交出或寄出物品了嗎？接收者也確認後，這次交織就會完成。",
+      "confirmReceipt": "您已經實際收到物品了嗎？雙方都確認後就無法復原。",
+      "confirmHandover": "您已經交出或寄出物品了嗎？接收者也確認後，這次交織就會完成。",
       "cancel": "確定要取消這次交織嗎？",
       "withdraw": "確定要撤回這個請求嗎？"
     },
@@ -1059,7 +1066,7 @@
       "declined": "已婉拒請求。",
       "declineFailed": "婉拒請求失敗",
       "completed": "交織成功！",
-      "confirmedWaiting": "已收到你的確認，等待對方確認。",
+      "confirmedWaiting": "已收到您的確認，等待對方確認。",
       "confirmFailed": "確認失敗",
       "cancelled": "已取消交織。",
       "cancelFailed": "取消交織失敗",
@@ -1076,7 +1083,7 @@
     "INVALID_REQUEST": "請求內容不正確，請重新整理後再試。",
     "DUPLICATE_ENTRY": "這筆資料已經存在。",
     "UNAUTHENTICATED": "請先登入。",
-    "FORBIDDEN": "你沒有權限執行這個操作。",
+    "FORBIDDEN": "您沒有權限執行這個操作。",
     "RATE_LIMITED": "操作太頻繁，請稍後再試。",
     "INVALID_CREDENTIALS": "Email 或密碼錯誤。",
     "ACCOUNT_EXISTS": "這個 Email 已經註冊過了。",
@@ -1092,10 +1099,10 @@
     "ORG_NOT_FOUND": "找不到這個組織。",
     "ORG_MEMBER_NOT_FOUND": "找不到這位成員，可能已被移除。",
     "ORG_LAST_ADMIN": "組織至少要有一位組織管理員，請先指定另一位再移除。",
-    "ORG_UNIT_NOT_MANAGED": "你不是這個單位的窗口，無法代表它上架或管理物品。",
+    "ORG_UNIT_NOT_MANAGED": "您不是這個單位的窗口，無法代表它上架或管理物品。",
     "ORG_ITEM_DELIVERY_UNAVAILABLE": "組織物品只能面交或自取，不提供付款與配送。",
     "ORG_HANDOVER_TARGET_IS_REQUESTER": "新窗口對其中一件物品有進行中的申請，請先處理該申請，或改選其他窗口。",
-    "ORG_TIER_NOT_ALLOWED": "你無法把這件物品移到這個層級。",
+    "ORG_TIER_NOT_ALLOWED": "您無法把這件物品移到這個層級。",
     "ORG_TIER_DEMOTION_BLOCKED": "這件物品已有核可或完成的申請，不能降級。",
     "ORG_ASSET_DISPOSAL_UNCONFIRMED": "這件物品有財產編號，請先確認已完成報廢／處分程序再公開。",
     "ORG_ITEM_PENDING_PUBLIC": "這件物品正在待公開，請先取消再改層級。",
@@ -1103,11 +1110,14 @@
     "ORG_PENDING_PUBLIC_SKIP_NOT_ALLOWED": "只有演示組織可以跳過待公開期。",
     "ORG_PUBLIC_LISTING_INCOMPLETE": "公開前請補上面交地點、到期日與分類。",
     "WEAVE_OWN_POST": "不能和自己的貼文交織。",
+    "WEAVE_MIRRORED_POST": "這則貼文轉載自 Facebook 社團，請到原文聯絡作者。",
     "POST_INACTIVE": "這則貼文已經結束了。",
     "ITEM_UNAVAILABLE": "有物品已經沒有了，請重新選擇。",
     "INSUFFICIENT_STOCK": "「{title}」只剩 {available} 個。",
     "WEAVE_CLOSED": "這次交織已經結束了。",
     "INVALID_STATUS_TRANSITION": "目前的交織狀態無法執行這個操作。",
+    "ITEM_IN_ACTIVE_WEAVE": "這件物品正在交織中，無法刪除。請等交織完成或取消後再試。",
+    "ITEM_QUANTITY_BELOW_RESERVED": "進行中的交織已預留「{title}」{reserved} 個，數量不能少於這個數字。",
     "DELIVERY_ORDER_NOT_FOUND": "找不到這筆配送訂單。",
     "ORDER_NOT_CANCELLABLE": "這筆配送訂單目前無法取消。",
     "DELIVERY_PROVIDER_ERROR": "配送服務暫時無法使用，請稍後再試。",
@@ -1180,7 +1190,7 @@
   "OrgAdmin": {
     "title": "組織後台",
     "subtitle": "管理單位與成員。成員只能用已註冊帳號的 Email 加入。",
-    "noOrgs": "你目前沒有可管理的組織。",
+    "noOrgs": "您目前沒有可管理的組織。",
     "loadFailed": "無法載入組織資料。",
     "unitsHeading": "單位",
     "unitsEmpty": "還沒有單位。",
@@ -1208,7 +1218,7 @@
     "remove": "移除",
     "removeConfirm": "確定要移除 {email} 的組織身分嗎？帳號本身會保留。他送出、移除後已沒資格的待核可申請會自動婉拒，已核可的保留。他經手的物品之後可在「待交接」轉給其他窗口。",
     "memberRemoved": "已移除成員。",
-    "you": "你",
+    "you": "您",
     "saving": "處理中…",
     "unitsHint": "選填。單位窗口代表這些單位上架物品、核可申請，可看內部層，也仍可用個人身分交換。組織管理員也可以同時擔任單位窗口。",
     "unitContact": "單位窗口",
@@ -1264,11 +1274,11 @@
     "title": "組織頁",
     "subtitle": "這裡只有組織內部看得到的物品，不會出現在首頁與搜尋。",
     "orgLabel": "組織",
-    "noOrgs": "你目前不屬於任何組織。",
+    "noOrgs": "您目前不屬於任何組織。",
     "loadFailed": "無法載入組織資料。",
     "loading": "載入中…",
     "listItem": "上架物品",
-    "empty": "目前沒有你看得到的物品。",
+    "empty": "目前沒有您看得到的物品。",
     "unitLabel": "單位",
     "quantity": "{count} 件",
     "tier": {
@@ -1286,10 +1296,10 @@
     },
     "form": {
       "title": "上架組織物品",
-      "subtitle": "物品屬於單位，不屬於你個人。上架後先開放給組織內部單位（Internal），只能免費面交或自取。",
+      "subtitle": "物品屬於單位，不屬於您個人。上架後先開放給組織內部單位（Internal），只能免費面交或自取。",
       "unit": "代表單位",
       "unitPlaceholder": "選擇單位",
-      "noUnits": "你不是任何單位的窗口，無法上架物品。",
+      "noUnits": "您不是任何單位的窗口，無法上架物品。",
       "category": "物品類別",
       "categoryPlaceholder": "選擇類別",
       "itemTitle": "物品名稱",
@@ -1328,8 +1338,8 @@
     "manage": {
       "title": "組織物品管理",
       "subtitleAdmin": "全組織的物品，可依單位、層級、狀態篩選。",
-      "subtitleContact": "你負責單位的物品。",
-      "noUnits": "你不是任何單位的窗口，也不是組織管理員。",
+      "subtitleContact": "您負責單位的物品。",
+      "noUnits": "您不是任何單位的窗口，也不是組織管理員。",
       "filterUnit": "單位",
       "filterTier": "層級",
       "filterStatus": "狀態",
@@ -1474,7 +1484,7 @@
     "subtitle": "物品在組織內流通的情形，以及估算的重量、價值與避免排放量。數字依完成交接的紀錄計算。",
     "loading": "載入中…",
     "loadFailed": "報表載入失敗，請稍後再試。",
-    "noOrgs": "你不是任何組織的管理員。",
+    "noOrgs": "您不是任何組織的管理員。",
     "pieces": "{count} 件",
     "circulationHeading": "流通",
     "listed": "上架件數",
@@ -1567,5 +1577,40 @@
   },
   "Publisher": {
     "anonymous": "匿名"
+  },
+  "Support": {
+    "hero": {
+      "eyebrow": "SUPPORT MEGAWEAVING",
+      "title": "讓分享持續，<br></br><accent>讓交織發生。</accent>",
+      "body": "每一份閒置資源，都值得再次被需要。<br></br>支持大量交織，讓「許願」與「分享」持續相遇，<br></br>一起編織資源循環的更多可能。"
+    },
+    "pitch": {
+      "tag": "一起，支持共享的日常",
+      "heading": "您的一點心意，<br></br>是平台持續前進的力量。",
+      "body": "大量交織是一個促進資源共享與循環的平台。如果您認同我們的理念，歡迎透過 Web3 錢包自由贊助，陪伴平台繼續成長。",
+      "usesLabel": "贊助用途",
+      "useOperations": "支持平台日常營運與維護",
+      "useFeatures": "改善使用體驗、持續開發功能",
+      "useCommunity": "推動資源共享與社群連結"
+    },
+    "wallet": {
+      "heading": "用 Web3 支持我們",
+      "badge": "自由贊助",
+      "intro": "不論金額大小，謝謝您讓共享持續發生。",
+      "addressLabel": "收款錢包地址",
+      "addressPending": "錢包地址確認中，敬請期待",
+      "network": "轉帳網路",
+      "token": "支援幣種",
+      "pending": "待公布",
+      "copy": "複製錢包地址",
+      "comingSoon": "贊助資訊即將開放",
+      "copied": "已複製錢包地址",
+      "copyFailed": "無法自動複製，請手動選取上方錢包地址。",
+      "notice": "轉帳前，請確認收款地址、轉帳網路及幣種一致。轉帳手續費依使用的網路而定。"
+    },
+    "thanks": {
+      "heading": "謝謝您，成為交織的一部分。",
+      "body": "分享資源、邀請朋友，或給我們一份支持，<br></br>每一種參與，都讓循環更靠近生活。"
+    }
   }
 }

@@ -48,6 +48,7 @@ import { signinUrlForCurrentPage } from "@/lib/returnTo";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 import { ApiError } from "@/lib/apiError";
 import { api } from "@/lib/api";
+import { openMirroredSource } from "@/lib/weave";
 
 export interface LalamoveQuotationProps {
   post: Post;
@@ -142,6 +143,8 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
     hasPendingWeaveProp ?? hasPendingWeaveForPost(weavesData?.weaves, post.id);
 
   const handleWeaveThisClick = async () => {
+    //* Mirrored Posts take no Weaves: the exchange happens on the Source Post (ADR 0015)
+    if (openMirroredSource(post)) return;
     if (!user) {
       toast.error(t("quotation.signInToMessage"));
       router.push(signinUrlForCurrentPage());

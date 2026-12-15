@@ -155,8 +155,7 @@ export function calculateTinderScore(
 
     case "trending":
       // 🔥 熱門精選：熱門 55% + 距離 35% + 時效 10%
-      finalScore =
-        0.55 * hotScore + 0.35 * distanceScore + 0.1 * recencyScore;
+      finalScore = 0.55 * hotScore + 0.35 * distanceScore + 0.1 * recencyScore;
       break;
 
     case "latest":
@@ -259,7 +258,9 @@ export interface DistanceTier {
 }
 
 /** Key of a tier's wording in the Tinder.tiers translation namespace. */
-export function tierKey(tier: DistanceTier): "3" | "8" | "15" | "30" | "unlimited" {
+export function tierKey(
+  tier: DistanceTier,
+): "3" | "8" | "15" | "30" | "unlimited" {
   switch (tier.distanceKm) {
     case 3:
       return "3";

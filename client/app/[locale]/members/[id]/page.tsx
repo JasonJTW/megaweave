@@ -433,7 +433,7 @@ const MemberPage = () => {
                           {member.skills.map((skill, index) => (
                             <span
                               key={index}
-                              className="rounded-full bg-secondary-75 px-4 py-2 text-sm text-white"
+                              className="bg-secondary-75 rounded-full px-4 py-2 text-sm text-white"
                             >
                               {skill}
                             </span>

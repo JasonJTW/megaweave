@@ -67,13 +67,18 @@ async function validatePost(
   // 能認領 = 能看到（ADR 0003）：看不到的組織貼文與不存在一樣回 404
   const visibility = await viewerVisibility(dbPool, initiatorId);
   const [rows] = await dbPool.execute<RowDataPacket[]>(
-    `SELECT p.user_id, p.status, p.type, p.org_id, p.org_unit_id FROM posts p WHERE p.id = ? AND ${visibility.sql}`,
+    `SELECT p.user_id, p.status, p.type, p.org_id, p.org_unit_id, ps.post_id IS NOT NULL AS mirrored
+     FROM posts p LEFT JOIN post_sources ps ON ps.post_id = p.id
+     WHERE p.id = ? AND ${visibility.sql}`,
     [postId, ...visibility.params],
   );
   if (rows.length === 0)
     throw new WeaveError(404, "POST_NOT_FOUND", "Post not found");
   if (rows[0].user_id === initiatorId)
     throw new WeaveError(400, "WEAVE_OWN_POST", "Cannot weave your own post");
+  //* Mirrored Posts take no Weaves: the exchange happens on the Source Post (ADR 0015)
+  if (Number(rows[0].mirrored) === 1)
+    throw new WeaveError(400, "WEAVE_MIRRORED_POST", "Mirrored posts are exchanged on the source post");
   if (rows[0].status !== "active")
     throw new WeaveError(400, "POST_INACTIVE", "This post is no longer active");
   const row = rows[0];

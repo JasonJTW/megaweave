@@ -16,7 +16,10 @@
 //   node scripts/review-pool.mjs codex-mode  RELEVANT, CACHE_HIT, CODEX_PRIMARY, CODEX_VERDICT,
 //                                         RETRY_VERDICT (base64), [CODEX_FALLBACK, CODEX_RESULT,
 //                                         RETRY_RESULT] -> mode, verdict (JSON)
-//   node scripts/review-pool.mjs enforce  LABEL, VERDICT, CACHE_HIT, [VERDICT_DIR] -> cacheable
+//   node scripts/review-pool.mjs codex-comment  VERDICT (JSON), HEAD_SHA, CURRENT_HEAD_SHA, OUT_FILE
+//                                         -> post (body written to OUT_FILE when true)
+//   node scripts/review-pool.mjs enforce  LABEL, VERDICT, CACHE_HIT, [VERDICT_DIR, COMMENT_POSTED]
+//                                         -> cacheable
 //   node scripts/review-pool.mjs auth-writeback  AUTH_FILE, SEED_AUTH_JSON, OUT_FILE -> write
 //
 // Tokens and Codex accounts are only ever named here (Claude "maintainer", "ziyi"; Codex
@@ -210,6 +213,25 @@ export function codexMode({ relevant, cacheHit, hasAuth, codexVerdict }) {
   return parseVerdict(codexVerdict) ? "codex" : "stand-in";
 }
 
+const CODEX_COMMENT_MARKER = "<!-- codex-review -->";
+
+/**
+ * The sticky Codex comment for a verdict, headed with the commit it reviewed. Runs are never
+ * cancelled (they may hold a refreshed auth.json), so one can finish after a newer push: the
+ * comment then belongs to the PR's current head, and this run returns `{ post: false }`. The
+ * verdict still decides its own commit's check (`enforce` never reads this).
+ */
+export function codexComment({ verdict, headSha, currentHeadSha }) {
+  if (currentHeadSha !== headSha) return { post: false };
+  const parsed = parseVerdict(verdict);
+  if (!parsed) return { post: false };
+  const status = parsed.blocking ? "Blocking" : "Not blocking";
+  const body =
+    `${CODEX_COMMENT_MARKER}\n### Codex Review\n\nReviewed \`${headSha.slice(0, 7)}\`\n\n` +
+    `${parsed.comment ?? ""}\n\n**${status}:** ${parsed.summary}`;
+  return { post: true, body };
+}
+
 // ---------------------------------------------------------------------------
 // CLI
 // ---------------------------------------------------------------------------
@@ -380,6 +402,21 @@ function mode() {
   return 0;
 }
 
+function comment() {
+  const headSha = env("HEAD_SHA");
+  const currentHeadSha = env("CURRENT_HEAD_SHA");
+  const decision = codexComment({ verdict: process.env.VERDICT ?? "", headSha, currentHeadSha });
+  if (decision.post) {
+    writeFileSync(env("OUT_FILE"), decision.body);
+  } else if (currentHeadSha !== headSha) {
+    console.log(
+      `::notice::PR head moved to ${currentHeadSha.slice(0, 7)}; not overwriting the Codex comment with the review of ${headSha.slice(0, 7)}`,
+    );
+  }
+  setOutput("post", String(decision.post));
+  return 0;
+}
+
 function enforce() {
   const label = env("LABEL");
   const dir = process.env.VERDICT_DIR || ".review-verdict";
@@ -400,6 +437,13 @@ function enforce() {
   if (verdict.blocking) {
     console.log(`::error::Blocking review findings: ${oneLine(verdict.summary)}`);
     return 1;
+  }
+  // A cached verdict skips the next run's review and its comment, so cache only a verdict
+  // whose comment reached the PR. A superseded Codex run leaves the comment alone; the run
+  // for the new head then reviews again and posts.
+  if (process.env.COMMENT_POSTED === "false") {
+    console.log(`${label} passed: ${oneLine(verdict.summary)} (not cached: its comment was not posted)`);
+    return 0;
   }
   mkdirSync(dir, { recursive: true });
   writeFileSync(file, JSON.stringify({ blocking: false, summary: verdict.summary }));
@@ -430,6 +474,7 @@ const COMMANDS = {
   result,
   scrub,
   "codex-mode": mode,
+  "codex-comment": comment,
   enforce,
   "auth-writeback": writeback,
 };

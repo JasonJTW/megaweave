@@ -9,6 +9,7 @@ import { join } from "node:path";
 import {
   authWriteback,
   cacheKey,
+  codexComment,
   codexMode,
   containsSecret,
   decodeCodexVerdict,
@@ -219,6 +220,31 @@ describe("codexMode", () => {
   it("enforces Codex's verdict, and stands in with Claude when there is none", () => {
     assert.equal(codexMode({ relevant: "true", cacheHit: "", hasAuth: "true", codexVerdict: verdict }), "codex");
     assert.equal(codexMode({ relevant: "true", cacheHit: "", hasAuth: "true", codexVerdict: "" }), "stand-in");
+  });
+});
+
+describe("codexComment", () => {
+  const head = "c3c0be14d4f1de81cae165549fbc4365a6066b50";
+  const verdict = JSON.stringify({ blocking: true, summary: "bug", comment: "- `a.ts:1` — bug" });
+
+  it("heads the sticky comment with the reviewed commit", () => {
+    const { post, body } = codexComment({ verdict, headSha: head, currentHeadSha: head });
+    assert.equal(post, true);
+    assert.equal(
+      body,
+      "<!-- codex-review -->\n### Codex Review\n\nReviewed `c3c0be1`\n\n- `a.ts:1` — bug\n\n**Blocking:** bug",
+    );
+    const passing = codexComment({ verdict: '{"blocking":false,"summary":"ok"}', headSha: head, currentHeadSha: head });
+    assert.match(passing.body, /^<!-- codex-review -->\n/);
+    assert.match(passing.body, /\*\*Not blocking:\*\* ok$/);
+  });
+
+  it("leaves the comment to the newer commit's run once the PR head has moved", () => {
+    assert.deepEqual(codexComment({ verdict, headSha: head, currentHeadSha: "0123456789abcdef" }), { post: false });
+  });
+
+  it("posts nothing without a verdict", () => {
+    assert.deepEqual(codexComment({ verdict: "", headSha: head, currentHeadSha: head }), { post: false });
   });
 });
 
@@ -515,5 +541,59 @@ describe("CLI", () => {
     });
     assert.equal(neither.outputs.mode, "stand-in");
     assert.match(neither.stdout, /Claude stood in for Codex: the Codex run on ziyi and cyrus ended 'cancelled'/);
+  });
+
+  it("codex-comment writes the comment for the current head and skips a superseded one", () => {
+    const verdict = '{"blocking":true,"summary":"bug","comment":"Findings."}';
+    const head = "c3c0be14d4f1de81cae165549fbc4365a6066b50";
+    const outFile = join(mkdtempSync(join(tmpdir(), "codex-comment-")), "comment.md");
+    const current = run("codex-comment", { VERDICT: verdict, HEAD_SHA: head, CURRENT_HEAD_SHA: head, OUT_FILE: outFile });
+    assert.equal(current.status, 0, current.stdout);
+    assert.equal(current.outputs.post, "true");
+    assert.match(readFileSync(outFile, "utf8"), /^<!-- codex-review -->\n### Codex Review\n\nReviewed `c3c0be1`\n/);
+
+    const staleFile = join(mkdtempSync(join(tmpdir(), "codex-comment-")), "comment.md");
+    const stale = run("codex-comment", {
+      VERDICT: verdict,
+      HEAD_SHA: head,
+      CURRENT_HEAD_SHA: "0123456789abcdef",
+      OUT_FILE: staleFile,
+    });
+    assert.equal(stale.status, 0, stale.stdout);
+    assert.equal(stale.outputs.post, "false");
+    assert.match(stale.stdout, /::notice::PR head moved to 0123456; not overwriting the Codex comment with the review of c3c0be1/);
+    assert.throws(() => readFileSync(staleFile), { code: "ENOENT" });
+  });
+
+  it("enforces a superseded run's verdict but does not cache it, so the next run reviews and comments", () => {
+    const workflow = readFileSync(new URL("../.github/workflows/codex-review.yml", import.meta.url), "utf8");
+    const enforce = workflow.slice(workflow.indexOf("- name: Enforce verdict"));
+    const step = enforce.slice(0, enforce.indexOf("\n      - name:", 1));
+    assert.match(step, /VERDICT: \$\{\{ steps\.mode\.outputs\.mode == 'codex' && steps\.mode\.outputs\.verdict/);
+    assert.match(step, /COMMENT_POSTED: \$\{\{ steps\.mode\.outputs\.mode != 'codex' \|\| steps\.post\.outcome == 'success' \}\}/);
+    assert.match(workflow, /- name: Post Codex findings\n\s+id: post\n\s+if: steps\.comment\.outputs\.post == 'true'/);
+
+    // Head moved while a passing review ran: the guard skips the comment...
+    const head = "c3c0be14d4f1de81cae165549fbc4365a6066b50";
+    const outFile = join(mkdtempSync(join(tmpdir(), "codex-comment-")), "comment.md");
+    const skipped = run("codex-comment", {
+      VERDICT: '{"blocking":false,"summary":"fine"}',
+      HEAD_SHA: head,
+      CURRENT_HEAD_SHA: "0123456789abcdef",
+      OUT_FILE: outFile,
+    });
+    assert.equal(skipped.outputs.post, "false");
+    // ...so the check passes without caching, and the new head's run is not a cache hit.
+    const passed = run("enforce", { LABEL: "Codex Review", VERDICT: '{"blocking":false,"summary":"fine"}', COMMENT_POSTED: "false" });
+    assert.equal(passed.status, 0, passed.stdout);
+    assert.equal(passed.outputs.cacheable, "false");
+    assert.match(passed.stdout, /not cached: its comment was not posted/);
+    assert.throws(() => readFileSync(join(passed.dir, ".review-verdict", "verdict.json")), { code: "ENOENT" });
+    // A blocking verdict still fails the superseded commit's check.
+    const blocked = run("enforce", { LABEL: "Codex Review", VERDICT: '{"blocking":true,"summary":"bug"}', COMMENT_POSTED: "false" });
+    assert.equal(blocked.status, 1);
+    // A posted comment keeps the verdict cacheable.
+    const posted = run("enforce", { LABEL: "Codex Review", VERDICT: '{"blocking":false,"summary":"fine"}', COMMENT_POSTED: "true" });
+    assert.equal(posted.outputs.cacheable, "true");
   });
 });

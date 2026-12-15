@@ -16,10 +16,13 @@ export async function prepareFixture(
   const { generateFixture } = await import("./generateFixture");
   const { loadFixture } = await import("./loadFixture");
   const { validateFixture } = await import("./validateFixture");
+  const { assertVectorCapacity } = await import("./vectorCapacity");
 
   const started = Date.now();
   const dataset = generateFixture(options);
   const generateMs = Date.now() - started;
+  // 在重置與寫入前擋下裝不下的資料集：noeviction 下向量寫入會失敗而 Feed 靜默退回 fallback
+  await assertVectorCapacity(stores.vectorRedis, dataset.counts);
   const timings = await loadFixture(stores, dataset);
   const validation = await validateFixture(stores, dataset);
 

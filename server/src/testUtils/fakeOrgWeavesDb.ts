@@ -83,7 +83,7 @@ export function createFakeOrgWeavesDb(
 
     if (
       sql.startsWith(
-        "SELECT p.user_id, p.status, p.type, p.org_id, p.org_unit_id FROM posts p WHERE p.id = ? AND (p.org_id IS NULL OR p.audience_tier = 'public'",
+        "SELECT p.user_id, p.status, p.type, p.org_id, p.org_unit_id, ps.post_id IS NOT NULL AS mirrored FROM posts p LEFT JOIN post_sources ps ON ps.post_id = p.id WHERE p.id = ? AND (p.org_id IS NULL OR p.audience_tier = 'public'",
       )
     ) {
       const post = postById(params[0]);
@@ -96,6 +96,7 @@ export function createFakeOrgWeavesDb(
               type: post.type,
               org_id: post.org_id,
               org_unit_id: post.org_unit_id,
+              mirrored: 0,
             },
           ]
         : [];

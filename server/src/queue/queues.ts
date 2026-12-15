@@ -25,6 +25,8 @@ export const postImageQueue = new Queue<
       type: "exponential",
       delay: 1000,
     },
+    removeOnComplete: { count: 500 },
+    removeOnFail: { age: 7 * 24 * 60 * 60 },
   },
 });
 

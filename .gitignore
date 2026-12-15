@@ -35,6 +35,8 @@ yarn-error.log*
 .env*
 # Templates with safe local defaults only (no secrets): committed
 !.env.example
+# local copies of the benchmark environment files, with real endpoints filled in
+/server/benchmark.*.local.env
 
 # vercel
 .vercel

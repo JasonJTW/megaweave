@@ -1,0 +1,5 @@
+interface:
+  display_name: "fb-mirror"
+  short_description: "Mirror the Facebook group's new posts and re-check mirrored ones"
+policy:
+  allow_implicit_invocation: false

@@ -24,6 +24,7 @@ import {
   Flame,
   Building2,
   ShieldCheck,
+  HandHeart,
   // FileText,
 } from "lucide-react";
 import { useOrgNav } from "@/lib/orgApi";
@@ -215,6 +216,12 @@ const Navbar = () => {
       title: t("about"),
       description: t("aboutDescription"),
       icon: TeamIcon,
+    },
+    {
+      href: "/support",
+      title: t("support"),
+      description: t("supportDescription"),
+      icon: HandHeart,
     },
     {
       href: "/earthday",

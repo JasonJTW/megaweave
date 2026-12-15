@@ -22,6 +22,7 @@ import paymentAPI from "./payments";
 import adminAPI from "./admin";
 import orgAdminAPI from "./orgAdmin";
 import orgItemsAPI from "./orgItems";
+import mirrorAPI from "./mirror";
 
 router.use("/signup", signupAPI);
 router.use("/signin", signinAPI);
@@ -45,5 +46,6 @@ router.use("/payments", paymentAPI);
 router.use("/admin", adminAPI);
 router.use("/org-admin", orgAdminAPI);
 router.use("/orgs", orgItemsAPI);
+router.use("/mirror", mirrorAPI);
 
 export default router;

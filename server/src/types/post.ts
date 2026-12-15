@@ -64,6 +64,10 @@ export interface PostDetail {
   user_id: number;
   title: string;
   content: string;
+  /** Mirrored Posts only: the Source Post on Facebook (ADR 0015) */
+  source_url?: string | null;
+  /** Mirrored Posts only: the Source Post's author, when it was read */
+  source_author?: string | null;
   location_id?: number | null;
   type: PostType;
   status: "active" | "inactive";

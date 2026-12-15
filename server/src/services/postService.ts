@@ -36,7 +36,9 @@ export const POST_COLUMNS_SQL = `
   p.id, p.public_id, p.user_id, p.org_id, p.org_unit_id, p.audience_tier,
   p.title, p.content, p.location_id, p.type, p.status, p.tags,
   p.category_id, p.condition_level, p.expires_at, p.view_count, p.likes_count,
-  p.created_at, p.updated_at, p.comment_count, p.hot_score
+  p.created_at, p.updated_at, p.comment_count, p.hot_score,
+  (SELECT ps.source_url FROM post_sources ps WHERE ps.post_id = p.id) AS source_url,
+  (SELECT ps.source_author FROM post_sources ps WHERE ps.post_id = p.id) AS source_author
 `;
 
 export interface CreatePostInput {
@@ -63,11 +65,24 @@ export interface CreatePostInput {
   stagingKeys?: string[];
 }
 
+/**
+ * Runs inside the createPost transaction, after the post rows are written and before
+ * commit; a throw rolls the whole write back and no queue jobs are dispatched.
+ */
+export type InPostTransaction = (connection: PoolConnection, postId: number) => Promise<void>;
+
+/** An edited item: one with `id` updates that existing item in place, one without is added. */
+export interface EditPostItemInput extends PostItemData {
+  id?: number;
+}
+
 export interface EditPostInput extends Omit<
   Partial<CreatePostInput>,
-  "expiresAt"
+  "expiresAt" | "items"
 > {
   expiresAt?: string | null;
+  /** Non-empty: the post's full item list; an existing item left out is deleted. Empty or absent: items stay. */
+  items?: EditPostItemInput[];
   deleteImageIds?: number[];
   stagingKeys?: string[];
 }
@@ -122,6 +137,7 @@ export class PostService {
   async createPost(
     userId: number,
     input: CreatePostInput,
+    options: { inTransaction?: InPostTransaction } = {},
   ): Promise<RowDataPacket> {
     const categoryExists = await this.validateCategory(input.categoryId);
     if (!categoryExists) {
@@ -219,6 +235,7 @@ export class PostService {
         );
       }
 
+      await options.inTransaction?.(connection, postId);
       await connection.commit();
 
       // 將圖片傳輸非同步排入 BullMQ queue
@@ -642,7 +659,7 @@ export class PostService {
       throw new Error("POST_NOT_FOUND");
     }
 
-    const existing = rows[0];
+    let existing = rows[0];
     const postId = existing.id;
     if (existing.user_id !== userId && userRole !== "admin") {
       throw new Error("FORBIDDEN");
@@ -662,7 +679,22 @@ export class PostService {
 
     const connection = await dbPool.getConnection();
     try {
+      //* 編輯只鎖貼文與 items，不鎖 weave：各 Weave 流程鎖 weave 與貼文的順序不一（actOnWeave 先 weave，
+      //* 層級變更與移交先貼文），編輯若也鎖 weave，不論先後都會與其中一邊互鎖。
+      //* READ COMMITTED 讓 applyItemEdits 不加鎖也讀得到最新已提交的 weave（見該處）
+      await connection.query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
       await connection.beginTransaction();
+
+      // 在交易內鎖住這一列再合併：不在這次編輯裡的欄位以鎖定後的現值為準，
+      // 不會把交易外讀到的舊值寫回去，蓋掉同時提交的編輯或下架（例如 Source Closed）
+      const [locked] = await connection.execute<RowDataPacket[]>(
+        "SELECT * FROM posts WHERE id = ? AND deleted_at IS NULL FOR UPDATE",
+        [postId],
+      );
+      if (locked.length === 0) {
+        throw new Error("POST_NOT_FOUND");
+      }
+      existing = locked[0];
 
       let locationId = existing.location_id;
       if (
@@ -724,21 +756,7 @@ export class PostService {
       );
 
       if (incoming.items?.length) {
-        await connection.execute("DELETE FROM items WHERE post_id = ?", [
-          postId,
-        ]);
-        const placeholders = incoming.items
-          .map(() => "(?, ?, ?, NOW(), NOW())")
-          .join(", ");
-        const values = incoming.items.flatMap((item) => [
-          postId,
-          item.title,
-          item.quantity,
-        ]);
-        await connection.execute(
-          `INSERT INTO items (post_id, title, quantity, created_at, updated_at) VALUES ${placeholders}`,
-          values,
-        );
+        await this.applyItemEdits(connection, postId, incoming.items);
       }
 
       // 先刪 DB 關聯，commit 成功後才能排入 S3 清理工作。
@@ -789,6 +807,15 @@ export class PostService {
 
       await connection.commit();
 
+      // 下架的貼文立即移出公開熱門排行（不等 hot score 重算）
+      if (existing.status === "active" && merged.status === "inactive") {
+        try {
+          await getCacheRedisClient().zRem("feed:trending", String(postId));
+        } catch (redisErr) {
+          console.warn("⚠️ Failed to remove inactive post from feed:trending:", redisErr);
+        }
+      }
+
       if (keysToDelete.length > 0) {
         await enqueuePostDeleteImages({ s3Keys: keysToDelete }).catch((error: unknown) => {
           reportFailure("QUEUE_ENQUEUE_FAILED", error, { queue: "post-image", postId });
@@ -817,6 +844,87 @@ export class PostService {
       throw error;
     } finally {
       connection.release();
+    }
+  }
+
+  /**
+   * Diffs the edited items against the post's items by id, inside the caller's transaction:
+   * an item with `id` is updated in place (so a Weave's weave_items.item_id keeps pointing at it),
+   * one without is inserted, and an existing item left out is deleted. Throws INVALID_REQUEST for
+   * an id of another post or one sent twice, ITEM_IN_ACTIVE_WEAVE when a left-out item is in a
+   * requested or approved Weave (deleting it would SET NULL that Weave's item_id), and
+   * ITEM_QUANTITY_BELOW_RESERVED when a kept item's quantity drops below what approved Weaves reserved.
+   */
+  private async applyItemEdits(
+    connection: PoolConnection,
+    postId: number,
+    items: EditPostItemInput[],
+  ): Promise<void> {
+    // 先鎖 items 再檢查引用：新的 weave_items 寫入要對 items 列做外鍵檢查（共享鎖），
+    // 拿到這把鎖時，引用這些 items 的 weave_items 都已提交，之後也插不進來
+    const [existingRows] = await connection.execute<RowDataPacket[]>(
+      "SELECT id, reserved_quantity FROM items WHERE post_id = ? ORDER BY id FOR UPDATE",
+      [postId],
+    );
+    const reservedById = new Map(
+      existingRows.map((row) => [Number(row.id), Number(row.reserved_quantity)]),
+    );
+    const existingIds = new Set(reservedById.keys());
+
+    const sentIds = new Set<number>();
+    for (const item of items) {
+      if (item.id === undefined) continue;
+      if (!existingIds.has(item.id) || sentIds.has(item.id)) {
+        throw new HttpError(400, "INVALID_REQUEST", "Item ids must belong to this post and be unique");
+      }
+      sentIds.add(item.id);
+      //* 已核准的 Weave 預留了庫存；數量改到比預留少，完成時會扣掉不存在的庫存
+      const reserved = reservedById.get(item.id) ?? 0;
+      if (item.quantity < reserved) {
+        throw new HttpError(
+          409,
+          "ITEM_QUANTITY_BELOW_RESERVED",
+          "An item's quantity cannot drop below what approved weaves reserved",
+          { title: item.title, reserved },
+        );
+      }
+    }
+
+    const removedIds = [...existingIds].filter((id) => !sentIds.has(id));
+    if (removedIds.length > 0) {
+      const ph = removedIds.map(() => "?").join(", ");
+      // 不加鎖的讀（READ COMMITTED，讀最新已提交）：weave 只會從進行中變成結束，
+      // 讀到稍舊的狀態只會多擋一次刪除，不會漏擋
+      const [active] = await connection.execute<RowDataPacket[]>(
+        `SELECT 1 FROM weave_items wi
+         JOIN weaves w ON w.id = wi.weave_id
+         WHERE wi.item_id IN (${ph}) AND w.status IN ('requested', 'approved')
+         LIMIT 1`,
+        removedIds,
+      );
+      if (active.length > 0) {
+        throw new HttpError(409, "ITEM_IN_ACTIVE_WEAVE", "An item in an in-progress weave cannot be removed");
+      }
+      await connection.execute(`DELETE FROM items WHERE id IN (${ph})`, removedIds);
+    }
+
+    for (const item of items) {
+      if (item.id !== undefined) {
+        await connection.execute(
+          "UPDATE items SET title = ?, quantity = ?, updated_at = NOW() WHERE id = ?",
+          [item.title, item.quantity, item.id],
+        );
+      }
+    }
+
+    const added = items.filter((item) => item.id === undefined);
+    if (added.length > 0) {
+      await connection.execute(
+        `INSERT INTO items (post_id, title, quantity, created_at, updated_at) VALUES ${added
+          .map(() => "(?, ?, ?, NOW(), NOW())")
+          .join(", ")}`,
+        added.flatMap((item) => [postId, item.title, item.quantity]),
+      );
     }
   }
 

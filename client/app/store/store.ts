@@ -30,7 +30,13 @@ export const makeStore = () => {
   // Nothing is written until chatHydrated runs, so the stored state can't
   // be clobbered by the empty initial state.
   listener.startListening({
-    matcher: isAnyOf(chatOpened, chatClosed, chatCleared, draftSet, chatHydrated),
+    matcher: isAnyOf(
+      chatOpened,
+      chatClosed,
+      chatCleared,
+      draftSet,
+      chatHydrated,
+    ),
     effect: (_action, api) => persistChatPopup(api.getState() as RootState),
   });
 
@@ -42,4 +48,9 @@ export const makeStore = () => {
 
 export type AppStore = ReturnType<typeof makeStore>;
 export type AppDispatch = AppStore["dispatch"];
-export type AppThunk<R = void> = ThunkAction<R, RootState, unknown, UnknownAction>;
+export type AppThunk<R = void> = ThunkAction<
+  R,
+  RootState,
+  unknown,
+  UnknownAction
+>;

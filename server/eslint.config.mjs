@@ -77,4 +77,11 @@ export default defineConfig([
       "@typescript-eslint/no-floating-promises": "warn",
     },
   },
+  {
+    // Webhook payload 來自外部：只能經 Zod 驗證後取值，不能對 JSON.parse 的 any 取欄位（#110）
+    files: ["src/lalamoveWebhook.ts"],
+    rules: {
+      "@typescript-eslint/no-unsafe-member-access": "error",
+    },
+  },
 ]);

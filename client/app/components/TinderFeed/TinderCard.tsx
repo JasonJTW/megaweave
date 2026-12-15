@@ -430,7 +430,7 @@ export default function TinderCard({
               </>
             ) : (
               <>
-                <ReuseIcon className="h-3.5 w-3.5 text-[#FABE50]" />{" "}
+                <ReuseIcon className="h-3.5 w-3.5 text-megaweave-yellow" />{" "}
                 {t("share")}
               </>
             )}

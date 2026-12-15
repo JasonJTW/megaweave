@@ -10,7 +10,11 @@ const dismissed = `${EN_PROMPT_DISMISSED_COOKIE}=1`;
 describe("shouldOfferEnglish", () => {
   it("offers English on zh-TW pages when the browser's first language is English", () => {
     assert.equal(
-      shouldOfferEnglish({ locale: "zh-TW", languages: ["en-US", "zh-TW"], cookie: "" }),
+      shouldOfferEnglish({
+        locale: "zh-TW",
+        languages: ["en-US", "zh-TW"],
+        cookie: "",
+      }),
       true,
     );
     assert.equal(
@@ -21,7 +25,11 @@ describe("shouldOfferEnglish", () => {
 
   it("does not offer English when English is not the first language", () => {
     assert.equal(
-      shouldOfferEnglish({ locale: "zh-TW", languages: ["zh-TW", "en-US"], cookie: "" }),
+      shouldOfferEnglish({
+        locale: "zh-TW",
+        languages: ["zh-TW", "en-US"],
+        cookie: "",
+      }),
       false,
     );
     assert.equal(
@@ -50,7 +58,11 @@ describe("shouldOfferEnglish", () => {
 
   it("stays hidden once dismissed", () => {
     assert.equal(
-      shouldOfferEnglish({ locale: "zh-TW", languages: ["en-US"], cookie: dismissed }),
+      shouldOfferEnglish({
+        locale: "zh-TW",
+        languages: ["en-US"],
+        cookie: dismissed,
+      }),
       false,
     );
     assert.equal(

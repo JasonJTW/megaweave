@@ -147,9 +147,7 @@ export default function TinderPage() {
         </div>
 
         {/* Tinder Deck Component */}
-        <TinderFeed
-          maxDistanceKm={maxDistanceKm}
-        />
+        <TinderFeed maxDistanceKm={maxDistanceKm} />
       </main>
     </>
   );

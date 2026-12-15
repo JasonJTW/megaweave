@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { logged, type RunLogEntry } from "../src/runLog.ts";
@@ -48,4 +49,19 @@ test("a log that cannot be written leaves the command's result and error alone",
     }),
     /API 502/,
   );
+});
+
+test("a malformed judgement line is kept as its text beside the valid ones, and a corrected retry adds a line", async () => {
+  const dir = tempDir();
+  const file = path.join(dir, runFiles.judgements(1));
+  writeFileSync(file, '{"sourceId":"1","decision":"skip","skipReason":"closed"}\n{"sourceId":"2","decision":\n');
+  await logged(dir, { command: "sync", args: [] }, async () => ({ invalid: ["2"] }));
+  writeFileSync(file, '{"sourceId":"1","decision":"skip","skipReason":"closed"}\n{"sourceId":"2","decision":"skip","skipReason":"other"}\n');
+  await logged(dir, { command: "sync", args: [] }, async () => ({ invalid: [] }));
+
+  const [first, retry] = readJsonl<RunLogEntry>(path.join(dir, runFiles.runLog));
+  assert.deepEqual(first.files, {
+    "judgements.jsonl": [{ sourceId: "1", decision: "skip", skipReason: "closed" }, { unparsable: '{"sourceId":"2","decision":' }],
+  });
+  assert.equal((retry.files?.["judgements.jsonl"] ?? []).length, 2);
 });

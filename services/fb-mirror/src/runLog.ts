@@ -2,9 +2,9 @@
 //* so a failed command or a same-day re-run can be reviewed afterwards. The agent's files that a
 //* re-run replaces (candidates, judgements) are copied into the line of the command that read
 //* or wrote them.
-import { appendFileSync, existsSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { readJsonl, runFiles } from "./runs.ts";
+import { runFiles } from "./runs.ts";
 
 export interface RunLogEntry {
   /** When the command started (ISO) */
@@ -43,12 +43,18 @@ function snapshot(dir: string, names: string[]): Record<string, unknown[]> | und
   for (const name of names) {
     const file = path.join(dir, name);
     if (!existsSync(file)) continue;
-    try {
-      files[name] = readJsonl(file);
-    } catch (error) {
-      //* An invalid line is what sync reports; the log keeps that it could not be parsed
-      files[name] = [{ unparsable: (error as Error).message }];
-    }
+    //* Line by line: a malformed line (which sync reports as invalid) is kept as its raw text,
+    //* and never costs the log the valid lines beside it
+    files[name] = readFileSync(file, "utf8")
+      .split("\n")
+      .filter((line) => line.trim())
+      .map((line) => {
+        try {
+          return JSON.parse(line) as unknown;
+        } catch {
+          return { unparsable: line };
+        }
+      });
   }
   return Object.keys(files).length > 0 ? files : undefined;
 }

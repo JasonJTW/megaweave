@@ -1,7 +1,7 @@
 import { RowDataPacket } from "mysql2";
 import dbPool from "../utils/db";
 import { AppRedisClient, getVectorRedisClient } from "../utils/redis";
-import { backfillPostVectorScopes, vectorScopeOf } from "./postVectorScope";
+import { backfillPostVectorScopes, scopeFromRow } from "./postVectorScope";
 import type { AudienceTier } from "./postVisibility";
 
 export const POST_VECTOR_INDEX = "idx:posts_v";
@@ -117,15 +117,12 @@ function postVectorFields(row: StoredPostVector) {
     v: buffer,
     post_id: row.id,
     status: row.type || "active",
-    scope: vectorScopeOf({
-      orgId: row.org_id === null ? null : Number(row.org_id),
-      audienceTier: row.audience_tier,
-    }),
+    scope: scopeFromRow(row),
   };
 }
 
 /** Write the stored embedding and its search metadata; malformed embeddings are skipped. */
-export async function writePostVector(
+async function writePostVector(
   redis: Pick<AppRedisClient, "hSet">,
   row: StoredPostVector,
 ): Promise<boolean> {
@@ -154,6 +151,28 @@ export async function restorePostVector(
   return Number(await redis.sendCommand([
     "EVAL", RESTORE_POST_VECTOR, "1", `post:${row.id}`, ...args,
   ])) === 1;
+}
+
+const REMOVE_RESTORED_POST_VECTOR = `
+for i = 1, #ARGV, 2 do
+  if redis.call('HGET', KEYS[1], ARGV[i]) ~= ARGV[i + 1] then return 0 end
+end
+return redis.call('DEL', KEYS[1])
+`;
+
+/** Undo our failed publication without removing a concurrently replaced vector. */
+export async function removeRestoredPostVector(
+  redis: Pick<AppRedisClient, "sendCommand">,
+  row: StoredPostVector,
+): Promise<void> {
+  const fields = postVectorFields(row);
+  if (!fields) return;
+  const args = Object.entries(fields).flatMap(([key, value]) => [
+    key, Buffer.isBuffer(value) ? value : String(value),
+  ]);
+  await redis.sendCommand([
+    "EVAL", REMOVE_RESTORED_POST_VECTOR, "1", `post:${row.id}`, ...args,
+  ]);
 }
 
 /**

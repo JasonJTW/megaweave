@@ -2,6 +2,12 @@ import dbPool from "../../utils/db";
 import { closeDatabase, resetDb } from "../../testUtils/db/reset";
 import { createOrg, createPost, createUnit, createUser } from "../../testUtils/db/fixtures";
 import { processPostReconciliation } from "./postReconcile";
+import { loadPostVectorScope } from "../../services/postVectorScope";
+
+jest.mock("../../services/postVectorScope", () => {
+  const actual = jest.requireActual("../../services/postVectorScope");
+  return { ...actual, loadPostVectorScope: jest.fn(actual.loadPostVectorScope) };
+});
 
 jest.mock("../queues", () => ({ enqueuePostEmbedding: jest.fn() }));
 
@@ -23,6 +29,7 @@ beforeEach(async () => {
   redis.hSet.mockReset().mockResolvedValue(1);
   redis.del.mockReset().mockResolvedValue(1);
   getEmbeddingJob.mockReset().mockResolvedValue(undefined);
+  jest.mocked(loadPostVectorScope).mockImplementation(jest.requireActual("../../services/postVectorScope").loadPostVectorScope);
 });
 afterEach(() => jest.restoreAllMocks());
 afterAll(closeDatabase);
@@ -190,11 +197,14 @@ it.each(["delete", "change tier"])("revalidates a vector when another writer com
   await dbPool.execute("UPDATE posts SET embedding = '[0.25, -0.5, 1]' WHERE id = ?", [post.id]);
   const hashes = new Map<string, { scope?: string; v?: Buffer }>();
   redis.exists.mockImplementation(async (key: string) => hashes.has(key) ? 1 : 0);
-  redis.sendCommand.mockImplementation(async (args: (string | Buffer)[]) => {
-    // A competing writer commits MySQL while the missing hash is being restored.
+  redis.exists.mockImplementation(async (key: string) => {
+    // A competing writer commits after the batch scan, before restoration takes its row lock.
     await dbPool.execute(change === "delete"
       ? "UPDATE posts SET deleted_at = NOW() WHERE id = ?"
       : "UPDATE posts SET audience_tier = 'internal' WHERE id = ?", [post.id]);
+    return hashes.has(key) ? 1 : 0;
+  });
+  redis.sendCommand.mockImplementation(async (args: (string | Buffer)[]) => {
     hashes.set(String(args[3]), { v: args[5] as Buffer, scope: String(args[11]) });
     return 1;
   });
@@ -208,7 +218,7 @@ it.each(["delete", "change tier"])("revalidates a vector when another writer com
 
   if (change === "delete") expect(hashes.has(`post:${post.id}`)).toBe(false);
   else expect(hashes.get(`post:${post.id}`)?.scope).toBe(`org:${org.id}:internal`);
-  expect(counts).toEqual({ embeddingsRequeued: 0, vectorsRestored: 1 });
+  expect(counts).toEqual({ embeddingsRequeued: 0, vectorsRestored: change === "delete" ? 0 : 1 });
 });
 
 it("retries a retained failure on a later pass only after its 24-hour cooldown", async () => {
@@ -271,12 +281,11 @@ it("preserves a downgrade between scope revalidation and its Redis write", async
   try {
     // Bound the real lock wait; production's competing update resumes after commit.
     await updater.execute("SET SESSION innodb_lock_wait_timeout = 1");
-    redis.exists.mockResolvedValue(0);
-    redis.sendCommand.mockImplementation(async () => {
+    redis.exists.mockImplementation(async () => {
       await dbPool.execute("UPDATE posts SET audience_tier = 'public' WHERE id = ?", [post.id]);
-      return 1;
+      return 0;
     });
-    redis.hSet.mockImplementation(async (_key: string, fields: { scope: string }) => {
+    redis.sendCommand.mockImplementation(async (args: (string | Buffer)[]) => {
       try {
         await updater.execute("UPDATE posts SET audience_tier = 'internal' WHERE id = ?", [post.id]);
         scope = `org:${org.id}:internal`;
@@ -284,7 +293,7 @@ it("preserves a downgrade between scope revalidation and its Redis write", async
         if ((error as { code?: string }).code !== "ER_LOCK_WAIT_TIMEOUT") throw error;
         blocked = true;
       }
-      scope = fields.scope;
+      scope = String(args[11]);
       return 1;
     });
     await processPostReconciliation({ enqueueEmbedding, getEmbeddingJob, redis });
@@ -298,4 +307,165 @@ it("preserves a downgrade between scope revalidation and its Redis write", async
     await updater.execute("SET SESSION innodb_lock_wait_timeout = DEFAULT");
     updater.release();
   }
+});
+
+
+it("removes a restored vector after a failed scope read and retries the current tier", async () => {
+  const author = await createUser("author");
+  const org = await createOrg("School");
+  const unitId = await createUnit(org, "Library");
+  const post = await createPost(author, { org: { orgId: org.id, unitId }, audienceTier: "public" });
+  await dbPool.execute("UPDATE posts SET embedding = '[0.25, -0.5, 1]' WHERE id = ?", [post.id]);
+  const hashes = new Map<string, string>();
+  redis.exists.mockImplementation(async (key: string) => {
+    await dbPool.execute("UPDATE posts SET audience_tier = 'internal' WHERE id = ?", [post.id]);
+    jest.mocked(loadPostVectorScope).mockRejectedValueOnce(new Error("scope read unavailable"));
+    return hashes.has(key) ? 1 : 0;
+  });
+  redis.sendCommand.mockImplementation(async (args: (string | Buffer)[]) => {
+    if (String(args[1]).includes("HGET")) return hashes.delete(String(args[3])) ? 1 : 0;
+    hashes.set(String(args[3]), String(args[11]));
+    return 1;
+  });
+  redis.hSet.mockImplementation(async (key: string, fields: { scope: string }) => {
+    hashes.set(key, fields.scope);
+    return 1;
+  });
+  redis.del.mockImplementation(async (key: string) => hashes.delete(key) ? 1 : 0);
+  jest.spyOn(console, "warn").mockImplementation(() => undefined);
+
+  await expect(processPostReconciliation({ enqueueEmbedding, getEmbeddingJob, redis })).rejects.toThrow();
+  expect(hashes.has(`post:${post.id}`)).toBe(false);
+  redis.exists.mockImplementation(async (key: string) => hashes.has(key) ? 1 : 0);
+
+  await processPostReconciliation({ enqueueEmbedding, getEmbeddingJob, redis });
+  expect(hashes.get(`post:${post.id}`)).toBe(`org:${org.id}:internal`);
+});
+
+it("continues both passes after individual embedding and vector failures, then reports failure", async () => {
+  const author = await createUser("author");
+  const embeddingFailure = await createPost(author);
+  const embeddingSuccess = await createPost(author);
+  const vectorFailure = await createPost(author);
+  const vectorSuccess = await createPost(author);
+  await dbPool.execute("UPDATE posts SET created_at = NOW() - INTERVAL 10 MINUTE");
+  await dbPool.execute("UPDATE posts SET embedding = '[0.25, -0.5, 1]' WHERE id IN (?, ?)", [vectorFailure.id, vectorSuccess.id]);
+  getEmbeddingJob.mockRejectedValueOnce(new Error("queue unavailable"));
+  redis.exists.mockResolvedValue(0);
+  redis.sendCommand.mockRejectedValueOnce(new Error("vector unavailable"));
+  jest.spyOn(console, "warn").mockImplementation(() => undefined);
+
+  await expect(processPostReconciliation({ enqueueEmbedding, getEmbeddingJob, redis })).rejects.toThrow();
+
+  expect(getEmbeddingJob).toHaveBeenCalledWith(`reconcile-embedding-${embeddingFailure.id}`);
+  expect(enqueueEmbedding).toHaveBeenCalledWith(expect.objectContaining({ postId: embeddingSuccess.id }), expect.anything());
+  expect(redis.sendCommand).toHaveBeenCalledTimes(2);
+  expect(redis.sendCommand).toHaveBeenLastCalledWith(expect.arrayContaining([`post:${vectorSuccess.id}`]));
+});
+
+
+it("preserves a newer embedding writer when a restored vector's scope check fails", async () => {
+  const author = await createUser("author");
+  const post = await createPost(author);
+  await dbPool.execute("UPDATE posts SET embedding = '[0.25, -0.5, 1]' WHERE id = ?", [post.id]);
+  const fresh = Buffer.from(new Float32Array([1, 0, 0]).buffer);
+  let vector: Buffer | undefined;
+  redis.exists.mockResolvedValue(0);
+  redis.sendCommand.mockImplementation(async (args: (string | Buffer)[]) => {
+    if (String(args[1]).includes("HGET")) {
+      // Model compare-and-delete using the exact binary bytes supplied to Redis.
+      if (vector?.equals(args[5] as Buffer)) vector = undefined;
+    } else {
+      vector = args[5] as Buffer;
+    }
+    return 1;
+  });
+  jest.mocked(loadPostVectorScope).mockImplementationOnce(async () => {
+    vector = fresh;
+    throw new Error("scope query failed after embedding writer replaced the hash");
+  });
+  jest.spyOn(console, "warn").mockImplementation(() => undefined);
+
+  await expect(processPostReconciliation({ enqueueEmbedding, getEmbeddingJob, redis })).rejects.toThrow("1 repair error");
+
+  expect(vector).toEqual(fresh);
+  expect(redis.sendCommand).toHaveBeenCalledTimes(2);
+});
+
+it("reloads the latest stored embedding after the batch scan", async () => {
+  const author = await createUser("author");
+  const post = await createPost(author);
+  await dbPool.execute("UPDATE posts SET embedding = '[0.25, -0.5, 1]' WHERE id = ?", [post.id]);
+  redis.exists.mockImplementation(async () => {
+    await dbPool.execute("UPDATE posts SET embedding = '[1, 0, 0]' WHERE id = ?", [post.id]);
+    return 0;
+  });
+
+  await processPostReconciliation({ enqueueEmbedding, getEmbeddingJob, redis });
+
+  const vector = redis.sendCommand.mock.calls[0][0][5] as Buffer;
+  expect([vector.readFloatLE(0), vector.readFloatLE(4), vector.readFloatLE(8)]).toEqual([1, 0, 0]);
+});
+
+
+it("cleans up a failed restoration before a concurrent delete commits and stays absent on retry", async () => {
+  const author = await createUser("author");
+  const post = await createPost(author);
+  await dbPool.execute("UPDATE posts SET embedding = '[0.25, -0.5, 1]' WHERE id = ?", [post.id]);
+  let present = false;
+  let deletion: Promise<unknown> | undefined;
+  redis.exists.mockImplementation(async () => present ? 1 : 0);
+  redis.sendCommand.mockImplementation(async (args: (string | Buffer)[]) => {
+    present = !String(args[1]).includes("HGET");
+    return 1;
+  });
+  jest.mocked(loadPostVectorScope).mockImplementationOnce(async () => {
+    // The delete waits for restoration's lock, then commits as that transaction rolls back.
+    deletion = dbPool.execute("UPDATE posts SET deleted_at = NOW() WHERE id = ?", [post.id]);
+    throw new Error("scope query failed while delete waits");
+  });
+  jest.spyOn(console, "warn").mockImplementation(() => undefined);
+
+  await expect(processPostReconciliation({ enqueueEmbedding, getEmbeddingJob, redis })).rejects.toThrow("1 repair error");
+  await deletion;
+  expect(present).toBe(false);
+
+  expect(await processPostReconciliation({ enqueueEmbedding, getEmbeddingJob, redis }))
+    .toEqual({ embeddingsRequeued: 0, vectorsRestored: 0 });
+  expect(present).toBe(false);
+});
+
+it("counts only successful enqueues toward the 100-post budget after an enqueue failure", async () => {
+  const author = await createUser("author");
+  const ids: number[] = [];
+  for (let i = 0; i < 150; i++) ids.push((await createPost(author)).id);
+  await dbPool.execute("UPDATE posts SET created_at = NOW() - INTERVAL 10 MINUTE");
+  enqueueEmbedding.mockRejectedValueOnce(new Error("enqueue unavailable"));
+  jest.spyOn(console, "warn").mockImplementation(() => undefined);
+
+  await expect(processPostReconciliation({ enqueueEmbedding, getEmbeddingJob, redis })).rejects.toThrow("1 repair error");
+
+  expect(enqueueEmbedding.mock.calls.map(([data]) => data.postId)).toEqual(ids.slice(0, 101));
+});
+
+
+it("retires terminal jobs only for posts admitted within the remaining enqueue budget", async () => {
+  const author = await createUser("author");
+  const ids: number[] = [];
+  for (let i = 0; i < 150; i++) ids.push((await createPost(author)).id);
+  await dbPool.execute("UPDATE posts SET created_at = NOW() - INTERVAL 10 MINUTE");
+  const removals = new Map(ids.slice(100).map(id => [id, jest.fn().mockResolvedValue(undefined)]));
+  getEmbeddingJob.mockImplementation(async (jobId: string) => {
+    const id = Number(jobId.replace("reconcile-embedding-", ""));
+    if (id === ids[99]) return { getState: async () => "waiting" };
+    const remove = removals.get(id);
+    return remove ? { getState: async () => "completed", remove } : undefined;
+  });
+
+  const counts = await processPostReconciliation({ enqueueEmbedding, getEmbeddingJob, redis });
+
+  expect(counts.embeddingsRequeued).toBe(100);
+  expect(enqueueEmbedding.mock.calls.map(([data]) => data.postId)).toEqual([...ids.slice(0, 99), ids[100]]);
+  expect(removals.get(ids[100])).toHaveBeenCalledTimes(1);
+  for (const id of ids.slice(101)) expect(removals.get(id)).not.toHaveBeenCalled();
 });

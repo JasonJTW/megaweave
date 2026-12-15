@@ -4,8 +4,14 @@ import dbPool from "../../utils/db";
 import { getVectorRedisClient, type AppRedisClient } from "../../utils/redis";
 import type { PostItemData, PostType } from "../../types/post";
 import { embeddingQueue, enqueuePostEmbedding } from "../queues";
-import { loadPostVectorScope, vectorScopeOf } from "../../services/postVectorScope";
-import { restorePostVector, type StoredPostVector } from "../../services/vectorIndexService";
+import { loadPostVectorScope, scopeFromRow } from "../../services/postVectorScope";
+import { restorePostVector, removeRestoredPostVector, type StoredPostVector } from "../../services/vectorIndexService";
+
+const EMBEDDING_LIMIT = 100;
+const EMBEDDING_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+const VECTOR_BATCH_SIZE = 500;
+
+type ReportFailure = (postId: number, error: unknown) => void;
 
 interface PostReconciliationDeps {
   enqueueEmbedding?: typeof enqueuePostEmbedding;
@@ -33,10 +39,11 @@ interface ItemRow extends RowDataPacket, PostItemData {
 async function requeueMissingEmbeddings(
   enqueueEmbedding: typeof enqueuePostEmbedding,
   getEmbeddingJob: NonNullable<PostReconciliationDeps["getEmbeddingJob"]>,
+  reportFailure: ReportFailure,
 ): Promise<number> {
   let requeued = 0;
   let cursor: { createdAt: Date; id: number } | undefined;
-  while (requeued < 100) {
+  while (requeued < EMBEDDING_LIMIT) {
     const [posts] = await dbPool.query<MissingEmbeddingRow[]>(
       `SELECT p.id, p.created_at, p.title, p.content, p.type, p.category_id, p.condition_level,
               p.tags, l.city, l.province
@@ -50,18 +57,22 @@ async function requeueMissingEmbeddings(
     if (posts.length === 0) break;
 
     const eligible: MissingEmbeddingRow[] = [];
+    const jobsToRemove = new Map<number, Pick<Job, "remove">>();
     for (const post of posts) {
-      const job = await getEmbeddingJob(`reconcile-embedding-${post.id}`);
-      if (job) {
-        const state = await job.getState();
-        if (state !== "completed" && state !== "failed") continue;
-        // A failed job without a finish timestamp cannot safely be treated as cooled down.
-        if (state === "failed" &&
-          (job.finishedOn === undefined || Date.now() - job.finishedOn < 24 * 60 * 60 * 1000)) continue;
-        await job.remove();
+      try {
+        const job = await getEmbeddingJob(`reconcile-embedding-${post.id}`);
+        if (job) {
+          const state = await job.getState();
+          if (state !== "completed" && state !== "failed") continue;
+          // A failed job without a finish timestamp cannot safely be treated as cooled down.
+          if (state === "failed" &&
+            (job.finishedOn === undefined || Date.now() - job.finishedOn < EMBEDDING_COOLDOWN_MS)) continue;
+          jobsToRemove.set(post.id, job);
+        }
+        eligible.push(post);
+      } catch (error) {
+        reportFailure(post.id, error);
       }
-      eligible.push(post);
-      if (requeued + eligible.length === 100) break;
     }
 
     if (eligible.length > 0) {
@@ -77,24 +88,30 @@ async function requeueMissingEmbeddings(
       }
 
       for (const post of eligible) {
-        await enqueueEmbedding({
-          postId: post.id,
-          post: {
-            title: post.title,
-            content: post.content,
-            type: post.type,
-            categoryId: post.category_id,
-            conditionLevel: post.condition_level,
-            tags: post.tags,
-            items: itemsByPost.get(post.id) ?? [],
-            city: post.city,
-            province: post.province,
-          },
-        }, {
-          jobId: `reconcile-embedding-${post.id}`,
-          backoff: { type: "exponential", delay: 60_000 },
-        });
-        requeued++;
+        if (requeued === EMBEDDING_LIMIT) break;
+        try {
+          await jobsToRemove.get(post.id)?.remove();
+          await enqueueEmbedding({
+            postId: post.id,
+            post: {
+              title: post.title,
+              content: post.content,
+              type: post.type,
+              categoryId: post.category_id,
+              conditionLevel: post.condition_level,
+              tags: post.tags,
+              items: itemsByPost.get(post.id) ?? [],
+              city: post.city,
+              province: post.province,
+            },
+          }, {
+            jobId: `reconcile-embedding-${post.id}`,
+            backoff: { type: "exponential", delay: 60_000 },
+          });
+          requeued++;
+        } catch (error) {
+          reportFailure(post.id, error);
+        }
       }
     }
     const last = posts[posts.length - 1];
@@ -103,27 +120,40 @@ async function requeueMissingEmbeddings(
   return requeued;
 }
 
-/** Hold the post row until Redis reflects the revalidated scope, so tier writes cannot overtake it. */
-async function revalidateRestoredVector(
-  redis: Pick<AppRedisClient, "hSet" | "del">,
-  post: StoredPostVector,
-): Promise<void> {
+/** Lock and reload before publication; keep the lock through post-write scope revalidation. */
+async function restoreAndRevalidateVector(
+  redis: NonNullable<PostReconciliationDeps["redis"]>,
+  postId: number,
+): Promise<boolean> {
   const connection = await dbPool.getConnection();
+  let restoredPost: StoredPostVector | undefined;
   try {
     await connection.beginTransaction();
-    await connection.execute("SELECT id FROM posts WHERE id = ? FOR UPDATE", [post.id]);
-    const scope = await loadPostVectorScope(connection, post.id);
-    if (scope === null) {
-      await redis.del(`post:${post.id}`);
-    } else if (scope !== vectorScopeOf({
-      orgId: post.org_id === null ? null : Number(post.org_id),
-      audienceTier: post.audience_tier,
-    })) {
-      await redis.hSet(`post:${post.id}`, { scope });
+    const [rows] = await connection.execute<StoredPostVector[]>(
+      `SELECT id, type, org_id, audience_tier, embedding FROM posts
+       WHERE id = ? AND deleted_at IS NULL AND embedding IS NOT NULL FOR UPDATE`,
+      [postId],
+    );
+    const post = rows[0];
+    if (post && await restorePostVector(redis, post)) {
+      restoredPost = post;
+      const scope = await loadPostVectorScope(connection, postId);
+      if (scope === null) {
+        await redis.del(`post:${postId}`);
+      } else if (scope !== scopeFromRow(post)) {
+        await redis.hSet(`post:${postId}`, { scope });
+      }
     }
     await connection.commit();
+    return restoredPost !== undefined;
   } catch (error) {
-    await connection.rollback();
+    // Redis does not roll back with MySQL. Remove only the exact hash we published;
+    // a concurrent embedding writer may already have replaced it with newer data.
+    try {
+      if (restoredPost) await removeRestoredPostVector(redis, restoredPost);
+    } finally {
+      await connection.rollback();
+    }
     throw error;
   } finally {
     connection.release();
@@ -131,22 +161,26 @@ async function revalidateRestoredVector(
 }
 
 async function restoreMissingVectors(
-  redis: Pick<AppRedisClient, "exists" | "hSet" | "del" | "sendCommand">,
+  redis: NonNullable<PostReconciliationDeps["redis"]>,
+  reportFailure: ReportFailure,
 ): Promise<number> {
   let cursor = 0;
   let restored = 0;
   while (true) {
-    const [posts] = await dbPool.query<StoredPostVector[]>(
-      `SELECT id, type, org_id, audience_tier, embedding FROM posts
+    const [posts] = await dbPool.query<(RowDataPacket & { id: number })[]>(
+      `SELECT id FROM posts
        WHERE deleted_at IS NULL AND embedding IS NOT NULL AND id > ?
-       ORDER BY id ASC LIMIT 500`,
+       ORDER BY id ASC LIMIT ${VECTOR_BATCH_SIZE}`,
       [cursor],
     );
     if (posts.length === 0) return restored;
     for (const post of posts) {
-      if (!(await redis.exists(`post:${post.id}`)) && await restorePostVector(redis, post)) {
-        restored++;
-        await revalidateRestoredVector(redis, post);
+      try {
+        if (!(await redis.exists(`post:${post.id}`)) && await restoreAndRevalidateVector(redis, post.id)) {
+          restored++;
+        }
+      } catch (error) {
+        reportFailure(post.id, error);
       }
     }
     cursor = posts[posts.length - 1].id;
@@ -157,10 +191,29 @@ async function restoreMissingVectors(
 export async function processPostReconciliation(
   deps: PostReconciliationDeps = {},
 ): Promise<{ embeddingsRequeued: number; vectorsRestored: number }> {
-  const embeddingsRequeued = await requeueMissingEmbeddings(
-    deps.enqueueEmbedding ?? enqueuePostEmbedding,
-    deps.getEmbeddingJob ?? ((jobId) => embeddingQueue.getJob(jobId)),
-  );
-  const vectorsRestored = await restoreMissingVectors(deps.redis ?? getVectorRedisClient());
+  let failures = 0;
+  const reportFailure: ReportFailure = (postId, error) => {
+    failures++;
+    console.warn(`[post-reconcile] Failed repairing post #${postId}:`, error);
+  };
+  let embeddingsRequeued = 0;
+  let vectorsRestored = 0;
+  try {
+    embeddingsRequeued = await requeueMissingEmbeddings(
+      deps.enqueueEmbedding ?? enqueuePostEmbedding,
+      deps.getEmbeddingJob ?? ((jobId) => embeddingQueue.getJob(jobId)),
+      reportFailure,
+    );
+  } catch (error) {
+    failures++;
+    console.warn("[post-reconcile] Missing embedding scan failed:", error);
+  }
+  try {
+    vectorsRestored = await restoreMissingVectors(deps.redis ?? getVectorRedisClient(), reportFailure);
+  } catch (error) {
+    failures++;
+    console.warn("[post-reconcile] Missing vector scan failed:", error);
+  }
+  if (failures > 0) throw new Error(`Post reconciliation failed with ${failures} repair error(s)`);
   return { embeddingsRequeued, vectorsRestored };
 }

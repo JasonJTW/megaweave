@@ -45,7 +45,9 @@ export function buildFeedHeaders(
 ): Record<string, string> {
   return {
     [FEED_STRATEGY_HEADER]: strategy,
-    ...(request.sessionId ? { cookie: `${sessionCookieName}=${request.sessionId}` } : {}),
+    ...(request.sessionId
+      ? { cookie: `${sessionCookieName}=${request.sessionId}` }
+      : {}),
   };
 }
 
@@ -62,12 +64,19 @@ export async function runLoad(options: LoadOptions): Promise<LoadResult> {
     const started = performance.now();
     try {
       const response = await fetch(buildFeedUrl(options.targetUrl, request), {
-        headers: buildFeedHeaders(request, options.strategy, options.sessionCookieName),
-        signal: AbortSignal.timeout(options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS),
+        headers: buildFeedHeaders(
+          request,
+          options.strategy,
+          options.sessionCookieName,
+        ),
+        signal: AbortSignal.timeout(
+          options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS,
+        ),
       });
       const body = await response.arrayBuffer();
       const latencyMs = Math.round((performance.now() - started) * 10) / 10;
-      if (response.headers.get(FEED_STRATEGY_HEADER) !== options.strategy) strategyMismatches++;
+      if (response.headers.get(FEED_STRATEGY_HEADER) !== options.strategy)
+        strategyMismatches++;
       samples.push({
         requestClass: request.requestClass,
         latencyMs,

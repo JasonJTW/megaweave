@@ -51,7 +51,11 @@ export async function cancelOrphanLalamoveOrder(
 export async function adoptLalamoveOrder(
   db: Pool,
   cancel: CancelLalamoveOrderFn | undefined,
-  params: { lalamoveOrderId: string; quotationId: string; shareLink?: string | null },
+  params: {
+    lalamoveOrderId: string;
+    quotationId: string;
+    shareLink?: string | null;
+  },
 ): Promise<{ result: AdoptionResult; deliveryOrderId: number | null }> {
   const { lalamoveOrderId, quotationId, shareLink } = params;
 
@@ -80,7 +84,11 @@ export async function adoptLalamoveOrder(
          VALUES (?, 'ASSIGNING_DRIVER', ?)`,
         [
           deliveryOrderId,
-          JSON.stringify({ source: "lalamove_webhook_adoption", lalamoveOrderId, quotationId }),
+          JSON.stringify({
+            source: "lalamove_webhook_adoption",
+            lalamoveOrderId,
+            quotationId,
+          }),
         ],
       );
       console.warn(
@@ -96,7 +104,9 @@ export async function adoptLalamoveOrder(
     deliveryOrderId,
     lalamoveOrderId,
     reason: `delivery order is ${row.status}${
-      row.lalamove_order_id ? ` and already linked to ${row.lalamove_order_id}` : ""
+      row.lalamove_order_id
+        ? ` and already linked to ${row.lalamove_order_id}`
+        : ""
     }`,
   });
   return { result: "ORPHAN_CANCELLED", deliveryOrderId };

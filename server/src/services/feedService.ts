@@ -270,7 +270,12 @@ const POST_VECTOR_CACHE_MAX = 2000;
 const postVectorMemoryCache = new Map<number, Float32Array>();
 
 // 候選貼文向量讀取統計：累計自 process 啟動，供 benchmark 判斷個人化排序是否因 Redis 讀取失敗而降級
-const candidateVectorReadStats = { reads: 0, failed: 0, missing: 0, cacheHits: 0 };
+const candidateVectorReadStats = {
+  reads: 0,
+  failed: 0,
+  missing: 0,
+  cacheHits: 0,
+};
 
 export function getCandidateVectorReadStats(): {
   reads: number;
@@ -625,7 +630,8 @@ export class FeedService {
           candidateVectorReadStats.reads += missingIds.length;
           candidateVectorReadStats.failed += failedReads;
           // 成功讀取但 Redis 沒有該貼文向量（或長度不符）
-          candidateVectorReadStats.missing += missingIds.length - validVectors - failedReads;
+          candidateVectorReadStats.missing +=
+            missingIds.length - validVectors - failedReads;
           if (failedReads > 0) {
             // 每個請求只記一行，避免高負載時每個 key 各印一次
             console.warn(
@@ -769,7 +775,9 @@ export class FeedService {
       //* 剛下架、還沒被 hot score 重算移出排行的貼文不回傳
       const posts = postIds
         .map((id) => postMap.get(id))
-        .filter((p): p is RowDataPacket => Boolean(p) && p!.status === "active");
+        .filter(
+          (p): p is RowDataPacket => Boolean(p) && p!.status === "active",
+        );
 
       return {
         posts,
@@ -799,7 +807,8 @@ export class FeedService {
    */
   async getSemanticSearchFeed(params: FeedParams): Promise<FeedResult> {
     const query = params.search?.trim() ?? "";
-    if (!query) return this.getFilteredFeed({ ...params, search: undefined }, null);
+    if (!query)
+      return this.getFilteredFeed({ ...params, search: undefined }, null);
     if (query.length > 300) {
       throw new Error("SEARCH_QUERY_TOO_LONG");
     }
@@ -807,13 +816,19 @@ export class FeedService {
     const page = Math.max(1, params.page || 1);
     const limit = Math.max(1, Math.min(50, params.limit || 20));
     // 先過度召回，讓 MySQL 的分類、地點、狀態篩選後仍保有足夠結果。
-    const candidateLimit = Math.min(500, Math.max(100, (page + 1) * limit * 10));
+    const candidateLimit = Math.min(
+      500,
+      Math.max(100, (page + 1) * limit * 10),
+    );
     let queryVector: Buffer;
     try {
       queryVector = await fetchQueryEmbedding(query);
     } catch (error) {
       // OpenAI 暫時不可用時，保留原本的關鍵字搜尋作為可用性 fallback。
-      console.warn("⚠️ Query embedding failed; falling back to keyword search:", error);
+      console.warn(
+        "⚠️ Query embedding failed; falling back to keyword search:",
+        error,
+      );
       return this.getFilteredFeed(params, null);
     }
     const redis = getVectorRedisClient();
@@ -848,7 +863,11 @@ export class FeedService {
         "2",
       ])) as unknown[];
 
-      for (let i = 1; Array.isArray(rawResult) && i < rawResult.length; i += 2) {
+      for (
+        let i = 1;
+        Array.isArray(rawResult) && i < rawResult.length;
+        i += 2
+      ) {
         const postId = Number(String(rawResult[i] ?? "").replace("post:", ""));
         const fields = rawResult[i + 1];
         let distance = 1;
@@ -865,14 +884,22 @@ export class FeedService {
         }
       }
     } catch (error) {
-      console.warn("⚠️ Semantic vector search failed; falling back to keyword search:", error);
+      console.warn(
+        "⚠️ Semantic vector search failed; falling back to keyword search:",
+        error,
+      );
       return this.getFilteredFeed(params, null);
     }
 
     if (candidates.length === 0) {
       return {
         posts: [],
-        pagination: { currentPage: page, totalPages: 1, totalPosts: 0, postsPerPage: limit },
+        pagination: {
+          currentPage: page,
+          totalPages: 1,
+          totalPosts: 0,
+          postsPerPage: limit,
+        },
         isPersonalized: false,
       };
     }
@@ -893,20 +920,40 @@ export class FeedService {
     const matchingById = new Map<number, RowDataPacket>();
     for (const row of matchingRows) matchingById.set(Number(row.id), row);
 
-    const maxHotScore = Math.max(1, ...matchingRows.map((row) => Number(row.hot_score || 0)));
+    const maxHotScore = Math.max(
+      1,
+      ...matchingRows.map((row) => Number(row.hot_score || 0)),
+    );
     const ranked = candidates.flatMap((candidate) => {
       const post = matchingById.get(candidate.postId);
       if (!post) return [];
-      let score = 0.85 * candidate.similarity + 0.15 * (Number(post.hot_score || 0) / maxHotScore);
-      if (params.lat !== undefined && params.lng !== undefined && post.lat !== null && post.lng !== null) {
-        score *= getGeoMultiplier(calculateDistanceKm(params.lat, params.lng, Number(post.lat), Number(post.lng)), params.mode);
+      let score =
+        0.85 * candidate.similarity +
+        0.15 * (Number(post.hot_score || 0) / maxHotScore);
+      if (
+        params.lat !== undefined &&
+        params.lng !== undefined &&
+        post.lat !== null &&
+        post.lng !== null
+      ) {
+        score *= getGeoMultiplier(
+          calculateDistanceKm(
+            params.lat,
+            params.lng,
+            Number(post.lat),
+            Number(post.lng),
+          ),
+          params.mode,
+        );
       }
       return [{ postId: candidate.postId, score }];
     });
     ranked.sort((a, b) => b.score - a.score);
 
     const offset = (page - 1) * limit;
-    const pagePostIds = ranked.slice(offset, offset + limit).map((candidate) => candidate.postId);
+    const pagePostIds = ranked
+      .slice(offset, offset + limit)
+      .map((candidate) => candidate.postId);
     const postMap = await fetchPostsByIds(pagePostIds, params.userId);
     const posts = pagePostIds
       .map((id) => postMap.get(id))

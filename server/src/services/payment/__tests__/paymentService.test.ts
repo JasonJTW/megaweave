@@ -146,7 +146,9 @@ describe("PaymentService (Seam 3: Domain Orchestration & Idempotency)", () => {
 
     it("should reject checkout and roll back when the user has no pending weave for the post", async () => {
       mockPool.query
-        .mockResolvedValueOnce([[{ id: 1, full_address: "Taipei Main Station" }]]) // pickup
+        .mockResolvedValueOnce([
+          [{ id: 1, full_address: "Taipei Main Station" }],
+        ]) // pickup
         .mockResolvedValueOnce([[{ id: 2, full_address: "Taipei 101" }]]); // dropoff
       mockConnection.query.mockResolvedValueOnce([[]]); // pending weave lookup → none
 
@@ -179,7 +181,9 @@ describe("PaymentService (Seam 3: Domain Orchestration & Idempotency)", () => {
 
     it("rejects checkout for an org item: org items are free pickup only (PRD 0001 §5.1)", async () => {
       mockPool.query
-        .mockResolvedValueOnce([[{ id: 1, full_address: "Taipei Main Station" }]]) // pickup
+        .mockResolvedValueOnce([
+          [{ id: 1, full_address: "Taipei Main Station" }],
+        ]) // pickup
         .mockResolvedValueOnce([[{ id: 2, full_address: "Taipei 101" }]]); // dropoff
       mockConnection.query.mockResolvedValueOnce([[{ id: 7, org_id: 10 }]]); // approved weave on an org post
 
@@ -198,7 +202,10 @@ describe("PaymentService (Seam 3: Domain Orchestration & Idempotency)", () => {
           recipientName: "Bob",
           recipientPhone: "+886987654321",
         }),
-      ).rejects.toMatchObject({ statusCode: 400, code: "ORG_ITEM_DELIVERY_UNAVAILABLE" });
+      ).rejects.toMatchObject({
+        statusCode: 400,
+        code: "ORG_ITEM_DELIVERY_UNAVAILABLE",
+      });
       expect(mockConnection.rollback).toHaveBeenCalled();
       expect(mockConnection.commit).not.toHaveBeenCalled();
       expect(mockProvider.createPaymentSession).not.toHaveBeenCalled();
@@ -232,7 +239,8 @@ describe("PaymentService (Seam 3: Domain Orchestration & Idempotency)", () => {
    * 結果為 Error 時拋出。未設定的 SQL 直接失敗，避免測試默默走錯路徑。
    */
   const routes: { match: string; results: unknown[] }[] = [];
-  const onSql = (match: string, ...results: unknown[]) => routes.push({ match, results });
+  const onSql = (match: string, ...results: unknown[]) =>
+    routes.push({ match, results });
   const sqlCalls = (match: string) =>
     mockPool.query.mock.calls.filter((c) => (c[0] as string).includes(match));
 
@@ -278,7 +286,8 @@ describe("PaymentService (Seam 3: Domain Orchestration & Idempotency)", () => {
     mockPool.query.mockImplementation(async (sql: string) => {
       const route = routes.find((r) => sql.includes(r.match));
       if (!route) throw new Error(`Unexpected SQL in test: ${sql}`);
-      const result = route.results.length > 1 ? route.results.shift() : route.results[0];
+      const result =
+        route.results.length > 1 ? route.results.shift() : route.results[0];
       if (result instanceof Error) throw result;
       return result;
     });
@@ -319,14 +328,26 @@ describe("PaymentService (Seam 3: Domain Orchestration & Idempotency)", () => {
       claimable();
       onSql(SQL.recordDispatch, [{ affectedRows: 1 }]);
       onSql(SQL.event, [{ insertId: 1 }]);
-      mockLalamoveService.createLalamoveOrder.mockResolvedValue({ orderId: "LALA_888" });
+      mockLalamoveService.createLalamoveOrder.mockResolvedValue({
+        orderId: "LALA_888",
+      });
 
       const result = await callback();
 
-      expect(result).toEqual({ status: "PROCESSED", message: "Payment processed; dispatch DISPATCHED" });
-      expect(mockScheduleCheck).toHaveBeenCalledWith(201, DISPATCH_CHECK_DELAY_MS, "initial");
+      expect(result).toEqual({
+        status: "PROCESSED",
+        message: "Payment processed; dispatch DISPATCHED",
+      });
+      expect(mockScheduleCheck).toHaveBeenCalledWith(
+        201,
+        DISPATCH_CHECK_DELAY_MS,
+        "initial",
+      );
       expect(mockLalamoveService.createLalamoveOrder).toHaveBeenCalledWith(
-        expect.objectContaining({ quotationId: "QUOTE_12345", metadata: { deliveryOrderId: "201" } }),
+        expect.objectContaining({
+          quotationId: "QUOTE_12345",
+          metadata: { deliveryOrderId: "201" },
+        }),
       );
       expect(sqlCalls(SQL.recordDispatch)[0][1][0]).toBe("LALA_888");
       expect(mockEnqueueRefund).not.toHaveBeenCalled();
@@ -339,7 +360,9 @@ describe("PaymentService (Seam 3: Domain Orchestration & Idempotency)", () => {
       onSql(SQL.recordDispatch, [{ affectedRows: 1 }]);
       onSql(SQL.event, [{ insertId: 1 }]);
       mockScheduleCheck.mockRejectedValue(new Error("Redis down"));
-      mockLalamoveService.createLalamoveOrder.mockResolvedValue({ orderId: "LALA_888" });
+      mockLalamoveService.createLalamoveOrder.mockResolvedValue({
+        orderId: "LALA_888",
+      });
 
       await callback();
 
@@ -389,7 +412,9 @@ describe("PaymentService (Seam 3: Domain Orchestration & Idempotency)", () => {
       onSql(SQL.claim, [{ affectedRows: 0 }]);
 
       await expect(dispatch()).resolves.toBe("NOT_CLAIMED");
-      expect(sqlCalls(SQL.claim)[0][0]).toContain("dispatch_attempted_at IS NULL");
+      expect(sqlCalls(SQL.claim)[0][0]).toContain(
+        "dispatch_attempted_at IS NULL",
+      );
       expect(mockLalamoveService.createLalamoveOrder).not.toHaveBeenCalled();
     });
 
@@ -399,12 +424,19 @@ describe("PaymentService (Seam 3: Domain Orchestration & Idempotency)", () => {
         onSql(SQL.fail, [{ affectedRows: 1 }]);
         onSql(SQL.event, [{ insertId: 1 }]);
         mockLalamoveService.createLalamoveOrder.mockRejectedValue(
-          new LalamoveDispatchError("ERR_INVALID_QUOTATION_ID", "REJECTED", 422),
+          new LalamoveDispatchError(
+            "ERR_INVALID_QUOTATION_ID",
+            "REJECTED",
+            422,
+          ),
         );
 
         await expect(dispatch()).resolves.toBe("FAILED");
 
-        expect(sqlCalls(SQL.fail)[0][1]).toEqual(["ERR_INVALID_QUOTATION_ID", 201]);
+        expect(sqlCalls(SQL.fail)[0][1]).toEqual([
+          "ERR_INVALID_QUOTATION_ID",
+          201,
+        ]);
         expect(mockNotify).toHaveBeenCalledWith(201, "DISPATCH_FAILED");
         expect(mockEnqueueRefund).toHaveBeenCalledWith({
           deliveryOrderId: 201,
@@ -442,8 +474,12 @@ describe("PaymentService (Seam 3: Domain Orchestration & Idempotency)", () => {
 
     describe("T3 (retryable) failure → retry, never refund", () => {
       beforeEach(() => {
-        mockLalamoveService.createLalamoveOrder.mockResolvedValue({ orderId: "LALA_1" });
-        jest.spyOn(global, "setTimeout").mockImplementation(((fn: () => void) => {
+        mockLalamoveService.createLalamoveOrder.mockResolvedValue({
+          orderId: "LALA_1",
+        });
+        jest.spyOn(global, "setTimeout").mockImplementation(((
+          fn: () => void,
+        ) => {
           fn();
           return 0;
         }) as unknown as typeof setTimeout);
@@ -455,7 +491,9 @@ describe("PaymentService (Seam 3: Domain Orchestration & Idempotency)", () => {
 
       it("retries a transient DB error and records the dispatch", async () => {
         claimable();
-        onSql(SQL.recordDispatch, new Error("ECONNRESET"), [{ affectedRows: 1 }]);
+        onSql(SQL.recordDispatch, new Error("ECONNRESET"), [
+          { affectedRows: 1 },
+        ]);
         onSql(SQL.event, [{ insertId: 1 }]);
 
         await expect(dispatch()).resolves.toBe("DISPATCHED");
@@ -479,7 +517,9 @@ describe("PaymentService (Seam 3: Domain Orchestration & Idempotency)", () => {
       it("does nothing when a webhook already adopted the same Lalamove order", async () => {
         claimable();
         onSql(SQL.recordDispatch, [{ affectedRows: 0 }]);
-        onSql(SQL.conflictRead, [[{ status: "ASSIGNING_DRIVER", lalamove_order_id: "LALA_1" }]]);
+        onSql(SQL.conflictRead, [
+          [{ status: "ASSIGNING_DRIVER", lalamove_order_id: "LALA_1" }],
+        ]);
 
         await dispatch();
 
@@ -489,19 +529,26 @@ describe("PaymentService (Seam 3: Domain Orchestration & Idempotency)", () => {
       it("cancels the Lalamove order when the delivery order was already failed and refunded", async () => {
         claimable();
         onSql(SQL.recordDispatch, [{ affectedRows: 0 }]);
-        onSql(SQL.conflictRead, [[{ status: "FAILED", lalamove_order_id: null }]]);
+        onSql(SQL.conflictRead, [
+          [{ status: "FAILED", lalamove_order_id: null }],
+        ]);
         onSql(SQL.linkOrphan, [{ affectedRows: 1 }]);
 
         await dispatch();
 
-        expect(mockLalamoveService.cancelLalamoveOrder).toHaveBeenCalledWith("LALA_1");
+        expect(mockLalamoveService.cancelLalamoveOrder).toHaveBeenCalledWith(
+          "LALA_1",
+        );
         expect(mockEnqueueRefund).not.toHaveBeenCalled();
       });
     });
 
     describe("expired quotation → re-quote", () => {
       const expired = () =>
-        order({ quotation_id: "OLD_QUOTE", expires_at: new Date(Date.now() - 60 * 1000) });
+        order({
+          quotation_id: "OLD_QUOTE",
+          expires_at: new Date(Date.now() - 60 * 1000),
+        });
       const locationRows = [
         { id: 1, lat: "25.0478", lng: "121.5170" },
         { id: 2, lat: "25.0339", lng: "121.5644" },
@@ -518,12 +565,18 @@ describe("PaymentService (Seam 3: Domain Orchestration & Idempotency)", () => {
         onSql(SQL.requote, [{ affectedRows: 1 }]);
         onSql(SQL.recordDispatch, [{ affectedRows: 1 }]);
         onSql(SQL.event, [{ insertId: 1 }]);
-        mockLalamoveService.requestLalamoveQuotation.mockResolvedValue(quote("140"));
-        mockLalamoveService.createLalamoveOrder.mockResolvedValue({ orderId: "LALA_1" });
+        mockLalamoveService.requestLalamoveQuotation.mockResolvedValue(
+          quote("140"),
+        );
+        mockLalamoveService.createLalamoveOrder.mockResolvedValue({
+          orderId: "LALA_1",
+        });
 
         await expect(dispatch()).resolves.toBe("DISPATCHED");
 
-        expect(mockLalamoveService.requestLalamoveQuotation).toHaveBeenCalledWith(
+        expect(
+          mockLalamoveService.requestLalamoveQuotation,
+        ).toHaveBeenCalledWith(
           expect.objectContaining({
             serviceType: "MOTORCYCLE",
             stops: [
@@ -532,7 +585,11 @@ describe("PaymentService (Seam 3: Domain Orchestration & Idempotency)", () => {
             ],
           }),
         );
-        expect(sqlCalls(SQL.requote)[0][1]).toEqual(["NEW_QUOTE", expect.any(Date), 201]);
+        expect(sqlCalls(SQL.requote)[0][1]).toEqual([
+          "NEW_QUOTE",
+          expect.any(Date),
+          201,
+        ]);
         expect(mockLalamoveService.createLalamoveOrder).toHaveBeenCalledWith(
           expect.objectContaining({ quotationId: "NEW_QUOTE" }),
         );
@@ -544,7 +601,9 @@ describe("PaymentService (Seam 3: Domain Orchestration & Idempotency)", () => {
         onSql(SQL.locations, [locationRows]);
         onSql(SQL.fail, [{ affectedRows: 1 }]);
         onSql(SQL.event, [{ insertId: 1 }]);
-        mockLalamoveService.requestLalamoveQuotation.mockResolvedValue(quote("180"));
+        mockLalamoveService.requestLalamoveQuotation.mockResolvedValue(
+          quote("180"),
+        );
 
         await expect(dispatch()).resolves.toBe("FAILED");
 
@@ -560,13 +619,24 @@ describe("PaymentService (Seam 3: Domain Orchestration & Idempotency)", () => {
 
   describe("checkPlacingOrder (60s check job / reconcile backstop)", () => {
     const check = () => paymentService.checkPlacingOrder(201);
-    const placing = (dispatchAttemptedAt: Date | null, waitRemainingMs: number | null) =>
+    const placing = (
+      dispatchAttemptedAt: Date | null,
+      waitRemainingMs: number | null,
+    ) =>
       onSql(SQL.checkRead, [
-        [{ status: "ORDER_PLACING", dispatch_attempted_at: dispatchAttemptedAt, wait_remaining_ms: waitRemainingMs }],
+        [
+          {
+            status: "ORDER_PLACING",
+            dispatch_attempted_at: dispatchAttemptedAt,
+            wait_remaining_ms: waitRemainingMs,
+          },
+        ],
       ]);
 
     it("is a no-op once the order left ORDER_PLACING", async () => {
-      onSql(SQL.checkRead, [[{ status: "ASSIGNING_DRIVER", dispatch_attempted_at: new Date() }]]);
+      onSql(SQL.checkRead, [
+        [{ status: "ASSIGNING_DRIVER", dispatch_attempted_at: new Date() }],
+      ]);
 
       await expect(check()).resolves.toBe("NOOP");
       expect(mockLalamoveService.createLalamoveOrder).not.toHaveBeenCalled();
@@ -577,7 +647,9 @@ describe("PaymentService (Seam 3: Domain Orchestration & Idempotency)", () => {
       claimable();
       onSql(SQL.recordDispatch, [{ affectedRows: 1 }]);
       onSql(SQL.event, [{ insertId: 1 }]);
-      mockLalamoveService.createLalamoveOrder.mockResolvedValue({ orderId: "LALA_1" });
+      mockLalamoveService.createLalamoveOrder.mockResolvedValue({
+        orderId: "LALA_1",
+      });
 
       await expect(check()).resolves.toBe("DISPATCHED");
       expect(mockLalamoveService.createLalamoveOrder).toHaveBeenCalledTimes(1);
@@ -600,7 +672,10 @@ describe("PaymentService (Seam 3: Domain Orchestration & Idempotency)", () => {
 
       await expect(check()).resolves.toBe("FAILED");
 
-      expect(sqlCalls(SQL.fail)[0][1]).toEqual(["DISPATCH_OUTCOME_UNKNOWN", 201]);
+      expect(sqlCalls(SQL.fail)[0][1]).toEqual([
+        "DISPATCH_OUTCOME_UNKNOWN",
+        201,
+      ]);
       expect(mockNotify).toHaveBeenCalledWith(201, "DISPATCH_FAILED");
       expect(mockEnqueueRefund).toHaveBeenCalledWith({
         deliveryOrderId: 201,
@@ -622,14 +697,21 @@ describe("PaymentService (Seam 3: Domain Orchestration & Idempotency)", () => {
     it("reserves a PENDING refund under a row lock, then marks it SUCCESS and the payment REFUNDED", async () => {
       mockConnection.query
         .mockResolvedValueOnce([[paidPayment]]) // SELECT ... FOR UPDATE
-        .mockResolvedValueOnce([[{ total_refunded: 0, total_reserved: 0, refund_count: 0 }]])
+        .mockResolvedValueOnce([
+          [{ total_refunded: 0, total_reserved: 0, refund_count: 0 }],
+        ])
         .mockResolvedValueOnce([{ insertId: 55 }]); // INSERT PENDING
-      mockProvider.refundPayment.mockResolvedValue({ isSuccess: true, rtnCode: 1 });
+      mockProvider.refundPayment.mockResolvedValue({
+        isSuccess: true,
+        rtnCode: 1,
+      });
       mockPool.query
         .mockResolvedValueOnce([{ affectedRows: 1 }]) // UPDATE payment_refunds
         .mockResolvedValueOnce([{ affectedRows: 1 }]); // UPDATE payments
 
-      await expect(paymentService.refund(101, "AUTO_REFUND: test")).resolves.toBe(true);
+      await expect(
+        paymentService.refund(101, "AUTO_REFUND: test"),
+      ).resolves.toBe(true);
 
       expect(mockConnection.query.mock.calls[0][0]).toContain("FOR UPDATE");
       const [insertSql, insertParams] = mockConnection.query.mock.calls[2];
@@ -646,28 +728,38 @@ describe("PaymentService (Seam 3: Domain Orchestration & Idempotency)", () => {
     it("refuses a second refund while the first is still PENDING (concurrent / retried call)", async () => {
       mockConnection.query
         .mockResolvedValueOnce([[paidPayment]])
-        .mockResolvedValueOnce([[{ total_refunded: 0, total_reserved: 150, refund_count: 1 }]]);
+        .mockResolvedValueOnce([
+          [{ total_refunded: 0, total_reserved: 150, refund_count: 1 }],
+        ]);
 
-      await expect(paymentService.refund(101, "AUTO_REFUND: retry")).rejects.toThrow(
-        /exceeds remaining refundable balance/,
-      );
+      await expect(
+        paymentService.refund(101, "AUTO_REFUND: retry"),
+      ).rejects.toThrow(/exceeds remaining refundable balance/);
       expect(mockConnection.rollback).toHaveBeenCalled();
       expect(mockProvider.refundPayment).not.toHaveBeenCalled();
     });
 
     it("refuses to refund a payment that is not PAID", async () => {
-      mockConnection.query.mockResolvedValueOnce([[{ ...paidPayment, status: "CANCELLED" }]]);
+      mockConnection.query.mockResolvedValueOnce([
+        [{ ...paidPayment, status: "CANCELLED" }],
+      ]);
 
-      await expect(paymentService.refund(101, "x")).rejects.toThrow(/not refundable/);
+      await expect(paymentService.refund(101, "x")).rejects.toThrow(
+        /not refundable/,
+      );
       expect(mockProvider.refundPayment).not.toHaveBeenCalled();
     });
 
     it("keeps the refund PENDING when the provider outcome is unknown", async () => {
       mockConnection.query
         .mockResolvedValueOnce([[paidPayment]])
-        .mockResolvedValueOnce([[{ total_refunded: 0, total_reserved: 0, refund_count: 0 }]])
+        .mockResolvedValueOnce([
+          [{ total_refunded: 0, total_reserved: 0, refund_count: 0 }],
+        ])
         .mockResolvedValueOnce([{ insertId: 55 }]);
-      mockProvider.refundPayment.mockRejectedValue(new Error("The operation was aborted due to timeout"));
+      mockProvider.refundPayment.mockRejectedValue(
+        new Error("The operation was aborted due to timeout"),
+      );
 
       await expect(paymentService.refund(101, "x")).rejects.toThrow(/timeout/);
       expect(mockPool.query).not.toHaveBeenCalled();

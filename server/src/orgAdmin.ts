@@ -165,7 +165,9 @@ router.patch(
     try {
       const display = PublisherDisplaySettingSchema.safeParse(req.body ?? {});
       if (!display.success) {
-        return next(new HttpError(400, "INVALID_REQUEST", "Invalid publisher display"));
+        return next(
+          new HttpError(400, "INVALID_REQUEST", "Invalid publisher display"),
+        );
       }
       const parsed = OrgSettingsSchema.safeParse(req.body ?? {});
       if (!parsed.success) return next(parsed.error);

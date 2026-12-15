@@ -22,11 +22,17 @@ const IMAGE_LIMIT = parseInt(process.env.UPLOAD_IMAGE_LIMIT || "5");
 const MAX_LIST_LIMIT = 500;
 
 const SourceIdSchema = z.string().regex(/^\d{5,32}$/);
-const StagingKeySchema = z.string().regex(/^staging\/posts\/[\w-]+\.(?:jpe?g|png|webp)$/);
+const StagingKeySchema = z
+  .string()
+  .regex(/^staging\/posts\/[\w-]+\.(?:jpe?g|png|webp)$/);
 
 const MirrorPostSchema = z
   .object({
-    sourceUrl: z.string().url().max(500).startsWith("https://www.facebook.com/"),
+    sourceUrl: z
+      .string()
+      .url()
+      .max(500)
+      .startsWith("https://www.facebook.com/"),
     sourceAuthor: z.string().trim().min(1).max(100).optional(),
     title: z.string().min(5).max(60),
     content: z.string().min(3).max(1000),
@@ -52,7 +58,9 @@ const MirrorPostSchema = z
   })
   .strict();
 
-const RecheckSchema = z.object({ sourceStatus: z.enum(["open", "closed"]) }).strict();
+const RecheckSchema = z
+  .object({ sourceStatus: z.enum(["open", "closed"]) })
+  .strict();
 
 const ListQuerySchema = z.union([
   z
@@ -64,7 +72,12 @@ const ListQuerySchema = z.union([
   z
     .object({
       mirroredSince: z.string().datetime({ offset: true }),
-      limit: z.coerce.number().int().min(1).max(MAX_LIST_LIMIT).default(MAX_LIST_LIMIT),
+      limit: z.coerce
+        .number()
+        .int()
+        .min(1)
+        .max(MAX_LIST_LIMIT)
+        .default(MAX_LIST_LIMIT),
     })
     .strict(),
 ]);
@@ -85,7 +98,11 @@ const ImageUploadsSchema = z
   })
   .strict();
 
-const EXT_BY_TYPE = { "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp" } as const;
+const EXT_BY_TYPE = {
+  "image/jpeg": ".jpg",
+  "image/png": ".png",
+  "image/webp": ".webp",
+} as const;
 
 function invalid(message: string) {
   return new HttpError(400, "INVALID_REQUEST", message);
@@ -95,12 +112,16 @@ router.get(
   "/posts",
   asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     const query = ListQuerySchema.safeParse(req.query);
-    if (!query.success) return next(invalid("Pass either due=true or mirroredSince"));
+    if (!query.success)
+      return next(invalid("Pass either due=true or mirroredSince"));
 
     const sources =
       "due" in query.data
         ? await mirrorService.listDueForRecheck(query.data.limit)
-        : await mirrorService.listMirroredSince(new Date(query.data.mirroredSince), query.data.limit);
+        : await mirrorService.listMirroredSince(
+            new Date(query.data.mirroredSince),
+            query.data.limit,
+          );
     res.json({ sources });
   }),
 );
@@ -111,10 +132,21 @@ router.put(
     const sourceId = SourceIdSchema.safeParse(req.params.sourceId);
     const body = MirrorPostSchema.safeParse(req.body);
     if (!sourceId.success) return next(invalid("Invalid source id"));
-    if (!body.success) return next(invalid(body.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")));
+    if (!body.success)
+      return next(
+        invalid(
+          body.error.issues
+            .map((i) => `${i.path.join(".")}: ${i.message}`)
+            .join("; "),
+        ),
+      );
 
     try {
-      const { created, source } = await mirrorService.mirror(mirrorBotUserId(), sourceId.data, body.data);
+      const { created, source } = await mirrorService.mirror(
+        mirrorBotUserId(),
+        sourceId.data,
+        body.data,
+      );
       res.status(created ? 201 : 200).json({ source });
     } catch (error) {
       if (error instanceof Error && error.message === "INVALID_CATEGORY") {
@@ -130,10 +162,17 @@ router.patch(
   asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     const sourceId = SourceIdSchema.safeParse(req.params.sourceId);
     const body = RecheckSchema.safeParse(req.body);
-    if (!sourceId.success || !body.success) return next(invalid("Invalid source id or sourceStatus"));
+    if (!sourceId.success || !body.success)
+      return next(invalid("Invalid source id or sourceStatus"));
 
-    const source = await mirrorService.recordCheck(sourceId.data, body.data.sourceStatus);
-    if (!source) return next(new HttpError(404, "POST_NOT_FOUND", "Source Post was never mirrored"));
+    const source = await mirrorService.recordCheck(
+      sourceId.data,
+      body.data.sourceStatus,
+    );
+    if (!source)
+      return next(
+        new HttpError(404, "POST_NOT_FOUND", "Source Post was never mirrored"),
+      );
     res.json({ source });
   }),
 );
@@ -146,9 +185,16 @@ router.post(
 
     const uploads = await Promise.all(
       body.data.files.map(async (file) => {
-        const base = path.basename(file.filename, path.extname(file.filename)).replace(/[^\w-]/g, "").slice(0, 40);
+        const base = path
+          .basename(file.filename, path.extname(file.filename))
+          .replace(/[^\w-]/g, "")
+          .slice(0, 40);
         const stagingKey = `staging/posts/mirror-${Date.now()}-${randomUUID()}${base ? `-${base}` : ""}${EXT_BY_TYPE[file.contentType]}`;
-        const presignedUrl = await defaultImageStorage.getPresignedUploadUrl(stagingKey, file.contentType, 300);
+        const presignedUrl = await defaultImageStorage.getPresignedUploadUrl(
+          stagingKey,
+          file.contentType,
+          300,
+        );
         return { stagingKey, presignedUrl };
       }),
     );

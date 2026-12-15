@@ -20,14 +20,22 @@ export interface QueueBurstSummaryInput {
   workerConnections: Record<string, number>;
 }
 
-const format = (value: number | null | undefined, unit = "") => (value === null || value === undefined ? "n/a" : `${value}${unit}`);
-const formatChange = (value: number | null) => (value === null ? "n/a" : `${value > 0 ? "+" : ""}${value}%`);
+const format = (value: number | null | undefined, unit = "") =>
+  value === null || value === undefined ? "n/a" : `${value}${unit}`;
+const formatChange = (value: number | null) =>
+  value === null ? "n/a" : `${value > 0 ? "+" : ""}${value}%`;
 const formatRate = (value: number) => `${(value * 100).toFixed(2)}%`;
-const seconds = (ms: number | null) => (ms === null ? "n/a" : `${(ms / 1000).toFixed(1)} s`);
+const seconds = (ms: number | null) =>
+  ms === null ? "n/a" : `${(ms / 1000).toFixed(1)} s`;
 const distribution = (summary: LatencySummary | null) =>
   summary ? `${summary.p50} / ${summary.p95} / ${summary.max} ms` : "n/a";
 
-function queueRow(name: string, account: QueueAccount, concurrency: number | undefined, workers: number | undefined): string {
+function queueRow(
+  name: string,
+  account: QueueAccount,
+  concurrency: number | undefined,
+  workers: number | undefined,
+): string {
   const cells = [
     name,
     `${account.submitted}`,
@@ -38,12 +46,17 @@ function queueRow(name: string, account: QueueAccount, concurrency: number | und
     distribution(account.queueWaitMs),
     distribution(account.processingMs),
     format(account.completedPerHour),
-    concurrency === undefined || workers === undefined ? "n/a" : `${concurrency} × ${workers}`,
+    concurrency === undefined || workers === undefined
+      ? "n/a"
+      : `${concurrency} × ${workers}`,
   ];
   return `| ${cells.join(" | ")} |`;
 }
 
-const GROUP_LABEL: Record<TrafficGroup, string> = { feed: "Feed", "post-creation": "Post creation" };
+const GROUP_LABEL: Record<TrafficGroup, string> = {
+  feed: "Feed",
+  "post-creation": "Post creation",
+};
 
 export function renderQueueBurstSummary(input: QueueBurstSummaryInput): string {
   const burst = input.accounting.byOrigin.burst;
@@ -56,14 +69,23 @@ export function renderQueueBurstSummary(input: QueueBurstSummaryInput): string {
       `Time to zero backlog after the last enqueue: ${seconds(input.timeToZeroBacklogMs)}. ` +
       `Peak depth: ${input.backlog.peak.depth} jobs at ${seconds(input.backlog.peak.atOffsetMs)} after injection started.`,
     "",
-    `Staged burst images by source: ${Object.entries(input.stagedImagesByVariant).map(([name, count]) => `${name} ${count}`).join(", ")}.`,
+    `Staged burst images by source: ${Object.entries(
+      input.stagedImagesByVariant,
+    )
+      .map(([name, count]) => `${name} ${count}`)
+      .join(", ")}.`,
     "",
     "### Burst jobs",
     "",
     "| Queue | Submitted | Completed | Terminal failures | Unfinished | Retries | Queue wait p50 / p95 / max | Processing p50 / p95 / max | Completed/hour | Concurrency × workers |",
     "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ...Object.entries(burst.byQueue).map(([queue, account]) =>
-      queueRow(queue, account, input.queueConcurrency[queue], input.workerConnections[queue]),
+      queueRow(
+        queue,
+        account,
+        input.queueConcurrency[queue],
+        input.workerConnections[queue],
+      ),
     ),
     queueRow("all", burst.total, undefined, undefined),
     "",
@@ -88,7 +110,10 @@ export function renderQueueBurstSummary(input: QueueBurstSummaryInput): string {
 
   const thin = input.phases.flatMap((phase) =>
     (Object.keys(GROUP_LABEL) as TrafficGroup[])
-      .filter((group) => (phase.groups[group].latencyMs?.count ?? 0) < MIN_SAMPLES_FOR_P99)
+      .filter(
+        (group) =>
+          (phase.groups[group].latencyMs?.count ?? 0) < MIN_SAMPLES_FOR_P99,
+      )
       .map((group) => `${GROUP_LABEL[group].toLowerCase()} in ${phase.name}`),
   );
   lines.push(
@@ -104,7 +129,8 @@ export function renderQueueBurstSummary(input: QueueBurstSummaryInput): string {
     "### Durable consistency",
     "",
     ...input.consistency.checks.map(
-      (check) => `- ${check.ok ? "PASS" : "FAIL"} ${check.name}: ${check.actual}/${check.expected}${check.missing.length ? ` (e.g. ${check.missing.slice(0, 3).join("; ")})` : ""}`,
+      (check) =>
+        `- ${check.ok ? "PASS" : "FAIL"} ${check.name}: ${check.actual}/${check.expected}${check.missing.length ? ` (e.g. ${check.missing.slice(0, 3).join("; ")})` : ""}`,
     ),
     `- Repeated uploads of the same key (idempotent retries): ${input.consistency.duplicateUploads}`,
     "",

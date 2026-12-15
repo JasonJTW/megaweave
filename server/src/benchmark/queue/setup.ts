@@ -8,18 +8,26 @@ import type { AppStores } from "../../isolation/appStores";
 import type { BurstCandidates, BurstUnit } from "./burstPlan";
 import type { BurstPost } from "./injection";
 
-export async function loadBurstCandidates(mysql: Pool): Promise<BurstCandidates> {
+export async function loadBurstCandidates(
+  mysql: Pool,
+): Promise<BurstCandidates> {
   const [[users], [posts], [locations]] = await Promise.all([
     mysql.query<RowDataPacket[]>("SELECT id FROM users ORDER BY id"),
     mysql.query<RowDataPacket[]>(
       "SELECT id FROM posts WHERE status = 'active' AND deleted_at IS NULL AND embedding IS NOT NULL ORDER BY id",
     ),
-    mysql.query<RowDataPacket[]>("SELECT id, province, city FROM locations ORDER BY id"),
+    mysql.query<RowDataPacket[]>(
+      "SELECT id, province, city FROM locations ORDER BY id",
+    ),
   ]);
   return {
     userIds: users.map((row) => Number(row.id)),
     interactionPostIds: posts.map((row) => Number(row.id)),
-    locations: locations.map((row) => ({ id: Number(row.id), province: String(row.province), city: String(row.city) })),
+    locations: locations.map((row) => ({
+      id: Number(row.id),
+      province: String(row.province),
+      city: String(row.city),
+    })),
   };
 }
 
@@ -27,7 +35,11 @@ export async function loadBurstCandidates(mysql: Pool): Promise<BurstCandidates>
  * 以 production createPost 相同的欄位寫入 burst 貼文（貼文、物品、圖片 key），等同 API 已提交交易、尚待 worker 處理的狀態。
  * 寫入在量測開始前完成，burst 只量測 queue 與 worker。
  */
-export async function insertBurstPosts(mysql: Pool, units: readonly BurstUnit[], runId: string): Promise<BurstPost[]> {
+export async function insertBurstPosts(
+  mysql: Pool,
+  units: readonly BurstUnit[],
+  runId: string,
+): Promise<BurstPost[]> {
   const connection = await mysql.getConnection();
   try {
     await connection.beginTransaction();
@@ -39,19 +51,51 @@ export async function insertBurstPosts(mysql: Pool, units: readonly BurstUnit[],
            public_id, user_id, title, content, status, type, location_id, tags,
            category_id, condition_level, expires_at, created_at, updated_at, view_count, likes_count
          ) VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL 30 DAY), NOW(), NOW(), 0, 0)`,
-        [randomUUID(), post.userId, post.title, post.content, post.type, post.location?.id ?? null, post.tags,
-          post.categoryId, post.conditionLevel],
+        [
+          randomUUID(),
+          post.userId,
+          post.title,
+          post.content,
+          post.type,
+          post.location?.id ?? null,
+          post.tags,
+          post.categoryId,
+          post.conditionLevel,
+        ],
       );
       const postId = result.insertId;
-      await connection.query("INSERT INTO items (post_id, title, quantity, created_at, updated_at) VALUES ?", [
-        post.items.map((item) => [postId, item.title, item.quantity, new Date(), new Date()]),
-      ]);
+      await connection.query(
+        "INSERT INTO items (post_id, title, quantity, created_at, updated_at) VALUES ?",
+        [
+          post.items.map((item) => [
+            postId,
+            item.title,
+            item.quantity,
+            new Date(),
+            new Date(),
+          ]),
+        ],
+      );
       const serial = String(unit.index + 1).padStart(4, "0");
-      const stagingKeys = Array.from({ length: unit.images }, (_, i) => `staging/posts/benchmark-${runId}-${serial}-${i + 1}.jpg`);
-      const s3Keys = Array.from({ length: unit.images }, (_, i) => `posts/benchmark-${runId}-${serial}-${i + 1}.webp`);
-      await connection.query("INSERT INTO images (post_id, s3_key, alt_text, created_at) VALUES ?", [
-        s3Keys.map((key) => [postId, key, `Image for post ${postId}`, new Date()]),
-      ]);
+      const stagingKeys = Array.from(
+        { length: unit.images },
+        (_, i) => `staging/posts/benchmark-${runId}-${serial}-${i + 1}.jpg`,
+      );
+      const s3Keys = Array.from(
+        { length: unit.images },
+        (_, i) => `posts/benchmark-${runId}-${serial}-${i + 1}.webp`,
+      );
+      await connection.query(
+        "INSERT INTO images (post_id, s3_key, alt_text, created_at) VALUES ?",
+        [
+          s3Keys.map((key) => [
+            postId,
+            key,
+            `Image for post ${postId}`,
+            new Date(),
+          ]),
+        ],
+      );
       posts.push({ unit, postId, stagingKeys, s3Keys });
     }
     await connection.commit();

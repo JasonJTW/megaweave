@@ -32,15 +32,25 @@ const mockUrlSchema = z
 const mockEnvironmentSchema = z.object({
   OPENAI_BASE_URL: mockUrlSchema,
   AWS_ENDPOINT_URL_S3: mockUrlSchema,
-  BUCKET_NAME: z.string({ error: "is required; load server/benchmark.env" }).min(1),
-  STAGING_BUCKET_NAME: z.string({ error: "is required; load server/benchmark.env" }).min(1),
+  BUCKET_NAME: z
+    .string({ error: "is required; load server/benchmark.env" })
+    .min(1),
+  STAGING_BUCKET_NAME: z
+    .string({ error: "is required; load server/benchmark.env" })
+    .min(1),
 });
 
-export function resolveMockEndpoints(env: NodeJS.ProcessEnv = process.env): MockEndpoints {
+export function resolveMockEndpoints(
+  env: NodeJS.ProcessEnv = process.env,
+): MockEndpoints {
   const parsed = mockEnvironmentSchema.safeParse(env);
   if (!parsed.success) {
-    const issues = parsed.error.issues.map((issue) => `${issue.path.join(".")} ${issue.message}`).join("; ");
-    throw new BenchmarkSafetyError(`Unsafe external service configuration: ${issues}`);
+    const issues = parsed.error.issues
+      .map((issue) => `${issue.path.join(".")} ${issue.message}`)
+      .join("; ");
+    throw new BenchmarkSafetyError(
+      `Unsafe external service configuration: ${issues}`,
+    );
   }
   return {
     openAiPort: parsed.data.OPENAI_BASE_URL,

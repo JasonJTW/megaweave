@@ -9,15 +9,21 @@ describe("isWholePostRequest", () => {
 
   it("counts a weave with no specific item as the whole post", () => {
     expect(isWholePostRequest([], [chair])).toBe(true);
-    expect(isWholePostRequest([{ itemId: null, quantity: 1 }], [chair])).toBe(true);
+    expect(isWholePostRequest([{ itemId: null, quantity: 1 }], [chair])).toBe(
+      true,
+    );
   });
 
   it("does not count part of the only item as the whole post", () => {
-    expect(isWholePostRequest([{ itemId: 123, quantity: 2 }], [chair])).toBe(false);
+    expect(isWholePostRequest([{ itemId: 123, quantity: 2 }], [chair])).toBe(
+      false,
+    );
   });
 
   it("counts every unit of the only item as the whole post", () => {
-    expect(isWholePostRequest([{ itemId: 123, quantity: 5 }], [chair])).toBe(true);
+    expect(isWholePostRequest([{ itemId: 123, quantity: 5 }], [chair])).toBe(
+      true,
+    );
   });
 
   it("needs every item at full quantity when the post has several", () => {
@@ -39,6 +45,8 @@ describe("isWholePostRequest", () => {
         [chair, desk],
       ),
     ).toBe(true);
-    expect(isWholePostRequest([{ itemId: 123, quantity: 5 }], [chair, desk])).toBe(false);
+    expect(
+      isWholePostRequest([{ itemId: 123, quantity: 5 }], [chair, desk]),
+    ).toBe(false);
   });
 });

@@ -6,10 +6,14 @@ output:
 
 pre-commit:
   commands:
-    # Only client/ is Prettier-formatted (client/.prettierrc); server/ is left to ESLint.
     format-client:
       root: "client/"
       glob: "*.{js,mjs,cjs,ts,mts,cts,tsx,json,md,css}"
+      run: npx prettier --write --ignore-unknown {staged_files}
+      stage_fixed: true
+    format-server:
+      root: "server/"
+      glob: "*.{js,mjs,cjs,ts,mts,cts,jsx,tsx,json,md,css,yml,yaml}"
       run: npx prettier --write --ignore-unknown {staged_files}
       stage_fixed: true
     lint-client:

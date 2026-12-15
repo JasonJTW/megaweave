@@ -50,14 +50,22 @@ export function resolveActingUnit(
 ): number | null {
   if (units.length === 0) {
     if (requested === undefined || requested === null) return null;
-    throw new HttpError(400, "INVALID_REQUEST", "You cannot request on behalf of a unit");
+    throw new HttpError(
+      400,
+      "INVALID_REQUEST",
+      "You cannot request on behalf of a unit",
+    );
   }
   if (requested === undefined) {
     throw new HttpError(400, "INVALID_REQUEST", "Choose a unit or yourself");
   }
   if (requested === null) return null;
   if (!units.some((unit) => unit.id === requested)) {
-    throw new HttpError(400, "INVALID_REQUEST", "You cannot request on behalf of this unit");
+    throw new HttpError(
+      400,
+      "INVALID_REQUEST",
+      "You cannot request on behalf of this unit",
+    );
   }
   return requested;
 }
@@ -86,7 +94,10 @@ export async function canReviewOrgRequest(
 }
 
 /** 能審核這個單位物品申請的人：所屬單位的所有窗口與該組織的所有 Org Admin（新申請通知所有人） */
-export async function orgReviewerIds(db: SqlExecutor, owner: OrgPostOwner): Promise<number[]> {
+export async function orgReviewerIds(
+  db: SqlExecutor,
+  owner: OrgPostOwner,
+): Promise<number[]> {
   const [rows] = await db.execute<RowDataPacket[]>(
     `SELECT m.user_id FROM org_memberships m
      WHERE m.org_id = ?

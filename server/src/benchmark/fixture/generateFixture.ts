@@ -27,7 +27,8 @@ const POSTS_PER_LOCATION = 25;
 const MIN_LIKES_FOR_INTEREST_VECTOR = 3;
 
 export type FixturePostType = "share" | "wish" | "commons";
-export type FixtureWeaveStatus = "approved" | "completed" | "cancelled" | "requested";
+export type FixtureWeaveStatus =
+  "approved" | "completed" | "cancelled" | "requested";
 
 export interface FixtureOptions {
   seed: number;
@@ -196,7 +197,9 @@ function generateUsers(random: Random, count: number): FixtureUser[] {
 }
 
 function generateLocations(random: Random, count: number): FixtureLocation[] {
-  const districtWeights = DISTRICTS.map((district) => [district, district.weight] as const);
+  const districtWeights = DISTRICTS.map(
+    (district) => [district, district.weight] as const,
+  );
 
   return Array.from({ length: count }, (_, index) => {
     const id = index + 1;
@@ -220,10 +223,18 @@ function generateLocations(random: Random, count: number): FixtureLocation[] {
 
 /** Zipf-like 抽樣：少數活躍使用者發佈大部分貼文 */
 function pickActiveUserId(random: Random, userCount: number): number {
-  return Math.min(userCount, 1 + Math.floor(Math.pow(random.next(), 2.2) * userCount));
+  return Math.min(
+    userCount,
+    1 + Math.floor(Math.pow(random.next(), 2.2) * userCount),
+  );
 }
 
-export function buildTitle(random: Random, type: FixturePostType, noun: string, conditionLevel: number): string {
+export function buildTitle(
+  random: Random,
+  type: FixturePostType,
+  noun: string,
+  conditionLevel: number,
+): string {
   const prefix = random.pick(TITLE_PREFIX[type]);
   if (type === "wish") {
     return `${prefix}${random.pick(["二手", "堪用的", "不用的", ""])}${noun}`;
@@ -234,14 +245,31 @@ export function buildTitle(random: Random, type: FixturePostType, noun: string, 
 
 export function buildContent(random: Random, noun: string): string {
   // 長度分佈：多數短文、少數長文，讓 response bytes 接近真實貼文
-  const sentences = random.weighted([[1, 20], [2, 30], [4, 25], [8, 15], [20, 7], [45, 3]] as const);
+  const sentences = random.weighted([
+    [1, 20],
+    [2, 30],
+    [4, 25],
+    [8, 15],
+    [20, 7],
+    [45, 3],
+  ] as const);
   const parts = [`${noun}，${random.pick(CONTENT_SENTENCES)}`];
-  for (let i = 1; i < sentences; i++) parts.push(random.pick(CONTENT_SENTENCES));
+  for (let i = 1; i < sentences; i++)
+    parts.push(random.pick(CONTENT_SENTENCES));
   return parts.join("").slice(0, 1000);
 }
 
-export function buildTags(random: Random, categoryTags: readonly string[]): string | null {
-  const count = random.weighted([[0, 25], [1, 25], [2, 25], [3, 15], [4, 10]] as const);
+export function buildTags(
+  random: Random,
+  categoryTags: readonly string[],
+): string | null {
+  const count = random.weighted([
+    [0, 25],
+    [1, 25],
+    [2, 25],
+    [3, 15],
+    [4, 10],
+  ] as const);
   if (count === 0) return null;
   const pool = [...categoryTags, ...GENERIC_TAGS];
   const tags = new Set<string>();
@@ -266,7 +294,11 @@ function pickLikers(
   const affinityUsers = usersByCategory.get(post.category_id) ?? [];
   const maxAttempts = count * 20;
 
-  for (let attempt = 0; likers.size < count && attempt < maxAttempts; attempt++) {
+  for (
+    let attempt = 0;
+    likers.size < count && attempt < maxAttempts;
+    attempt++
+  ) {
     const userId =
       affinityUsers.length > 0 && random.chance(0.7)
         ? random.pick(affinityUsers)
@@ -276,7 +308,9 @@ function pickLikers(
   return Array.from(likers);
 }
 
-function computeFingerprint(dataset: Omit<FixtureDataset, "fingerprint" | "likedPostIdsByUser">): string {
+function computeFingerprint(
+  dataset: Omit<FixtureDataset, "fingerprint" | "likedPostIdsByUser">,
+): string {
   const hash = createHash("sha256");
   hash.update(`${dataset.version}|${dataset.seed}|${dataset.embeddingModel}\n`);
   const tables = [
@@ -314,7 +348,9 @@ export function generateFixture(options: FixtureOptions): FixtureDataset {
     Math.max(50, Math.ceil(options.posts / POSTS_PER_LOCATION)),
   );
 
-  const interactiveUserIds = users.filter((user) => !user.lurker).map((user) => user.id);
+  const interactiveUserIds = users
+    .filter((user) => !user.lurker)
+    .map((user) => user.id);
   const usersByCategory = new Map<number, number[]>();
   for (const user of users) {
     if (user.lurker) continue;
@@ -334,8 +370,18 @@ export function generateFixture(options: FixtureOptions): FixtureDataset {
     const category = CATEGORIES.find((c) => c.id === categoryId)!;
     const topic = postRandom.int(0, category.nouns.length - 1);
     const noun = category.nouns[topic];
-    const type = postRandom.weighted([["share", 60], ["wish", 30], ["commons", 10]] as const);
-    const conditionLevel = postRandom.weighted([[1, 10], [2, 30], [3, 35], [4, 18], [5, 7]] as const);
+    const type = postRandom.weighted([
+      ["share", 60],
+      ["wish", 30],
+      ["commons", 10],
+    ] as const);
+    const conditionLevel = postRandom.weighted([
+      [1, 10],
+      [2, 30],
+      [3, 35],
+      [4, 18],
+      [5, 7],
+    ] as const);
     const viewCount = sampleViewCount(postRandom);
 
     const post: FixturePost = {
@@ -344,7 +390,9 @@ export function generateFixture(options: FixtureOptions): FixtureDataset {
       user_id: pickActiveUserId(postRandom, userCount),
       title: buildTitle(postRandom, type, noun, conditionLevel),
       content: buildContent(postRandom, noun),
-      location_id: postRandom.chance(0.85) ? postRandom.int(1, locations.length) : null,
+      location_id: postRandom.chance(0.85)
+        ? postRandom.int(1, locations.length)
+        : null,
       type,
       status: postRandom.chance(0.85) ? "active" : "inactive",
       tags: buildTags(postRandom, category.tags),
@@ -352,8 +400,15 @@ export function generateFixture(options: FixtureOptions): FixtureDataset {
       condition_level: conditionLevel,
       topic,
       // 指數分佈：多數貼文集中在近一個半月，最舊一年
-      created_offset_s: Math.min(365 * DAY_SECONDS, Math.floor(-Math.log(1 - postRandom.next()) * 45 * DAY_SECONDS)),
-      expires_after_s: postRandom.weighted([[14 * DAY_SECONDS, 70], [30 * DAY_SECONDS, 20], [null, 10]] as const),
+      created_offset_s: Math.min(
+        365 * DAY_SECONDS,
+        Math.floor(-Math.log(1 - postRandom.next()) * 45 * DAY_SECONDS),
+      ),
+      expires_after_s: postRandom.weighted([
+        [14 * DAY_SECONDS, 70],
+        [30 * DAY_SECONDS, 20],
+        [null, 10],
+      ] as const),
       view_count: viewCount,
       // 以按讚率決定目標讚數，實際值以產生的 post_likes 為準
       likes_count: Math.min(
@@ -366,17 +421,36 @@ export function generateFixture(options: FixtureOptions): FixtureDataset {
     };
     posts.push(post);
 
-    const itemCount = postRandom.weighted([[0, 30], [1, 35], [2, 15], [3, 10], [4, 5], [5, 5]] as const);
+    const itemCount = postRandom.weighted([
+      [0, 30],
+      [1, 35],
+      [2, 15],
+      [3, 10],
+      [4, 5],
+      [5, 5],
+    ] as const);
     for (let i = 0; i < itemCount; i++) {
       items.push({
         id: items.length + 1,
         post_id: id,
         title: i === 0 ? noun : postRandom.pick(category.nouns),
-        quantity: postRandom.weighted([[1, 60], [2, 20], [3, 10], [5, 10]] as const),
+        quantity: postRandom.weighted([
+          [1, 60],
+          [2, 20],
+          [3, 10],
+          [5, 10],
+        ] as const),
       });
     }
 
-    const imageCount = postRandom.weighted([[0, 15], [1, 30], [2, 20], [3, 15], [4, 10], [5, 10]] as const);
+    const imageCount = postRandom.weighted([
+      [0, 15],
+      [1, 30],
+      [2, 20],
+      [3, 15],
+      [4, 10],
+      [5, 10],
+    ] as const);
     for (let i = 0; i < imageCount; i++) {
       const [width, height] = postRandom.pick(IMAGE_SIZES);
       images.push({
@@ -399,7 +473,13 @@ export function generateFixture(options: FixtureOptions): FixtureDataset {
   const likedPostIdsByUser = new Map<number, number[]>();
 
   for (const post of posts) {
-    const likers = pickLikers(interactionRandom, post.likes_count, post, usersByCategory, interactiveUserIds);
+    const likers = pickLikers(
+      interactionRandom,
+      post.likes_count,
+      post,
+      usersByCategory,
+      interactiveUserIds,
+    );
     post.likes_count = likers.length;
     for (const userId of likers) {
       postLikes.push({
@@ -431,8 +511,14 @@ export function generateFixture(options: FixtureOptions): FixtureDataset {
 
     if (post.type !== "wish" && interactionRandom.chance(0.06)) {
       let receiverId = interactionRandom.int(1, userCount);
-      if (receiverId === post.user_id) receiverId = (receiverId % userCount) + 1;
-      const status = interactionRandom.weighted([["completed", 50], ["approved", 20], ["requested", 20], ["cancelled", 10]] as const);
+      if (receiverId === post.user_id)
+        receiverId = (receiverId % userCount) + 1;
+      const status = interactionRandom.weighted([
+        ["completed", 50],
+        ["approved", 20],
+        ["requested", 20],
+        ["cancelled", 10],
+      ] as const);
       const createdOffset = interactionRandom.int(0, post.created_offset_s);
       weaves.push({
         id: weaves.length + 1,
@@ -443,7 +529,10 @@ export function generateFixture(options: FixtureOptions): FixtureDataset {
         giver_confirmed: status === "completed",
         receiver_confirmed: status === "completed",
         created_offset_s: createdOffset,
-        completed_offset_s: status === "completed" ? interactionRandom.int(0, createdOffset) : null,
+        completed_offset_s:
+          status === "completed"
+            ? interactionRandom.int(0, createdOffset)
+            : null,
       });
       post.weave_count = 1;
     }
@@ -454,14 +543,20 @@ export function generateFixture(options: FixtureOptions): FixtureDataset {
     user_id: user.id,
     custom_name: profileRandom.chance(0.3) ? `測試用戶${user.id}` : null,
     bio: profileRandom.chance(0.4) ? "這是 benchmark 用的虛構使用者。" : null,
-    has_interest_vector: (likedPostIdsByUser.get(user.id)?.length ?? 0) >= MIN_LIKES_FOR_INTEREST_VECTOR,
+    has_interest_vector:
+      (likedPostIdsByUser.get(user.id)?.length ?? 0) >=
+      MIN_LIKES_FOR_INTEREST_VECTOR,
   }));
 
-  const liveActivePosts = posts.filter((post) => !post.deleted && post.status === "active").length;
+  const liveActivePosts = posts.filter(
+    (post) => !post.deleted && post.status === "active",
+  ).length;
   const counts: FixtureCounts = {
     users: users.length,
     userProfiles: userProfiles.length,
-    userInterestVectors: userProfiles.filter((profile) => profile.has_interest_vector).length,
+    userInterestVectors: userProfiles.filter(
+      (profile) => profile.has_interest_vector,
+    ).length,
     locations: locations.length,
     posts: posts.length,
     activePosts: liveActivePosts,

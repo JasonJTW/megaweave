@@ -45,7 +45,10 @@ const INFORMAL_YOU_ALLOWLIST: ReadonlySet<string> = new Set([]);
 describe("zh-TW form of address", () => {
   it("addresses the user as 您 in every message", () => {
     const offenders = [...flatten(catalogs["zh-TW"])]
-      .filter(([key, message]) => message.includes("你") && !INFORMAL_YOU_ALLOWLIST.has(key))
+      .filter(
+        ([key, message]) =>
+          message.includes("你") && !INFORMAL_YOU_ALLOWLIST.has(key),
+      )
       .map(([key]) => key);
     expect(offenders).toEqual([]);
   });

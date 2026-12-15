@@ -1,6 +1,10 @@
 import { createServer, Server } from "http";
 import { AddressInfo } from "net";
-import { ComparisonPlan, evaluateInvariants, runComparison } from "./comparison";
+import {
+  ComparisonPlan,
+  evaluateInvariants,
+  runComparison,
+} from "./comparison";
 import type { ResourceSnapshot } from "./observations";
 import type { FeedPersona } from "./workload";
 
@@ -42,7 +46,9 @@ describe("feed strategy comparison", () => {
       //（8ms 對 1ms 時，pre-commit 與 E2E 同時跑會讓 p50 比較翻盤）
       setTimeout(() => res.end("{}"), strategy === "full-hydration" ? 40 : 1);
     });
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve),
+    );
     targetUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   });
 
@@ -80,7 +86,9 @@ describe("feed strategy comparison", () => {
       strategyMismatches: 0,
       summary: { errors: 0 },
     });
-    expect(result.runs[0].latenciesMs.length).toBe(result.runs[0].summary.requests);
+    expect(result.runs[0].latenciesMs.length).toBe(
+      result.runs[0].summary.requests,
+    );
     expect(result.scenarios).toHaveLength(4);
     expect(result.scenarios[0]).toMatchObject({
       cacheState: "cold",
@@ -89,7 +97,9 @@ describe("feed strategy comparison", () => {
       current: { repetitions: 2 },
       currentVsBaseline: { p50ChangePercent: expect.any(Number) },
     });
-    expect(result.scenarios[0].currentVsBaseline.p50ChangePercent!).toBeLessThan(0);
+    expect(
+      result.scenarios[0].currentVsBaseline.p50ChangePercent!,
+    ).toBeLessThan(0);
   });
 
   it("alternates which strategy runs first so drift does not favour one strategy", async () => {
@@ -113,26 +123,49 @@ describe("feed strategy comparison", () => {
     expect(coldRun).toEqual(["reset"]);
 
     const firstWarm = result.runs.findIndex((r) => r.cacheState === "warm");
-    const resets = events.reduce<number[]>((indexes, event, index) => (event === "reset" ? [...indexes, index] : indexes), []);
-    const warmRunEvents = events.slice(resets[firstWarm], events.indexOf("snapshot", resets[firstWarm]));
+    const resets = events.reduce<number[]>(
+      (indexes, event, index) =>
+        event === "reset" ? [...indexes, index] : indexes,
+      [],
+    );
+    const warmRunEvents = events.slice(
+      resets[firstWarm],
+      events.indexOf("snapshot", resets[firstWarm]),
+    );
     // warm-up 期間的請求發生在量測快照之前，且不計入結果
-    expect(warmRunEvents.filter((e) => e.startsWith("request")).length).toBeGreaterThan(0);
+    expect(
+      warmRunEvents.filter((e) => e.startsWith("request")).length,
+    ).toBeGreaterThan(0);
     expect(result.runs[firstWarm].warmUpRequests).toBeGreaterThan(0);
     expect(result.runs[0].warmUpRequests).toBe(0);
   });
 
   it("fails invariants for HTTP errors, ignored strategies, and candidate vector read failures", async () => {
     const result = await run();
-    expect(evaluateInvariants(result).every((invariant) => invariant.ok)).toBe(true);
+    expect(evaluateInvariants(result).every((invariant) => invariant.ok)).toBe(
+      true,
+    );
 
     result.runs[3].summary.errors = 2;
     result.runs[5].strategyMismatches = 1;
     result.runs[6].observations.feedCaches.candidateVectorReadFailures = 4;
 
     expect(evaluateInvariants(result)).toEqual([
-      { name: "no-http-errors", ok: false, detail: expect.stringContaining("2 failed requests") },
-      { name: "requested-strategy-applied", ok: false, detail: expect.stringContaining("1 response") },
-      { name: "no-candidate-vector-read-failures", ok: false, detail: expect.stringContaining("4 failed") },
+      {
+        name: "no-http-errors",
+        ok: false,
+        detail: expect.stringContaining("2 failed requests"),
+      },
+      {
+        name: "requested-strategy-applied",
+        ok: false,
+        detail: expect.stringContaining("1 response"),
+      },
+      {
+        name: "no-candidate-vector-read-failures",
+        ok: false,
+        detail: expect.stringContaining("4 failed"),
+      },
     ]);
   });
 });

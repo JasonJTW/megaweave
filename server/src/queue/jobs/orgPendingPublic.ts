@@ -5,6 +5,7 @@ import { runPendingPublic } from "../../services/orgPendingPublicService";
 
 export async function processOrgPendingPublic(job: Job) {
   const result = await runPendingPublic(new Date());
-  if (result.published > 0) await job.log(`Published ${result.published} pending items`);
+  if (result.published > 0)
+    await job.log(`Published ${result.published} pending items`);
   return result;
 }

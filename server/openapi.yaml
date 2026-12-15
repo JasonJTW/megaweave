@@ -66,7 +66,8 @@ paths:
                 required: [status, uptime, timestamp, ssl]
                 properties:
                   status: { type: string, const: OK }
-                  uptime: { type: number, description: Process uptime in seconds }
+                  uptime:
+                    { type: number, description: Process uptime in seconds }
                   timestamp: { type: string, format: date-time }
                   ssl: { type: boolean }
                   benchmarkEnvironment: { type: string, const: isolated }
@@ -367,7 +368,11 @@ paths:
         - { name: province, in: query, schema: { type: string } }
         - { name: status, in: query, schema: { type: string, default: active } }
         - { name: search, in: query, schema: { type: string } }
-        - { name: type, in: query, schema: { $ref: "#/components/schemas/PostType" } }
+        - {
+            name: type,
+            in: query,
+            schema: { $ref: "#/components/schemas/PostType" },
+          }
       responses:
         "200":
           description: Page of posts
@@ -411,7 +416,12 @@ paths:
       description: Only active, undeleted personal or Public organization posts. UUID keyset pagination; no numeric database ids.
       parameters:
         - { name: cursor, in: query, schema: { type: string, format: uuid } }
-        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 10000, default: 10000 } }
+        - {
+            name: limit,
+            in: query,
+            schema:
+              { type: integer, minimum: 1, maximum: 10000, default: 10000 },
+          }
       responses:
         "200":
           description: One page, ordered by public_id ascending
@@ -446,7 +456,11 @@ paths:
       parameters:
         - { $ref: "#/components/parameters/Page" }
         - { name: limit, in: query, schema: { type: integer, default: 20 } }
-        - { name: type, in: query, schema: { $ref: "#/components/schemas/PostType" } }
+        - {
+            name: type,
+            in: query,
+            schema: { $ref: "#/components/schemas/PostType" },
+          }
         - { name: category_id, in: query, schema: { type: integer } }
         - { name: search, in: query, schema: { type: string, maxLength: 300 } }
         - { name: location, in: query, schema: { type: string } }
@@ -454,7 +468,12 @@ paths:
         - { name: province, in: query, schema: { type: string } }
         - { name: lat, in: query, schema: { type: number } }
         - { name: lng, in: query, schema: { type: number } }
-        - { name: radius, in: query, schema: { type: number }, description: Kilometres }
+        - {
+            name: radius,
+            in: query,
+            schema: { type: number },
+            description: Kilometres,
+          }
         - { name: mode, in: query, schema: { type: string } }
       responses:
         "200":
@@ -707,7 +726,12 @@ paths:
       operationId: getCondition
       summary: One active condition level
       parameters:
-        - { name: level, in: path, required: true, schema: { type: integer, minimum: 1, maximum: 5 } }
+        - {
+            name: level,
+            in: path,
+            required: true,
+            schema: { type: integer, minimum: 1, maximum: 5 },
+          }
       responses:
         "200":
           description: Condition
@@ -767,7 +791,13 @@ paths:
       summary: A user's public profile
       description: Public, so it never carries the account email; `contact_email` and `contact_phone` are the contact details the user chose to publish.
       parameters:
-        - { name: uuid, in: path, required: true, description: User `public_id`, schema: { type: string, format: uuid } }
+        - {
+            name: uuid,
+            in: path,
+            required: true,
+            description: User `public_id`,
+            schema: { type: string, format: uuid },
+          }
       responses:
         "200":
           description: Profile
@@ -778,7 +808,12 @@ paths:
                 required: [public_id, username, bio]
                 properties:
                   public_id: { type: string, format: uuid }
-                  username: { type: string, description: custom_name when set, else username }
+                  username:
+                    {
+                      type: string,
+                      description: custom_name when set,
+                      else username,
+                    }
                   avatar_url: { type: [string, "null"] }
                   avatar_key: { type: [string, "null"] }
                   role: { $ref: "#/components/schemas/UserRole" }
@@ -794,7 +829,12 @@ paths:
       operationId: listMembers
       summary: Team member cards for the about page
       parameters:
-        - { name: userId, in: query, description: Only this user's card, schema: { type: integer } }
+        - {
+            name: userId,
+            in: query,
+            description: Only this user's card,
+            schema: { type: integer },
+          }
       responses:
         "200":
           description: "`members` rows ordered by sort_order"
@@ -827,7 +867,11 @@ paths:
                     location: { type: string }
                     email: { type: string }
                     member_bio: { type: string }
-                    websites: { type: array, items: { $ref: "#/components/schemas/MemberWebsite" } }
+                    websites:
+                      {
+                        type: array,
+                        items: { $ref: "#/components/schemas/MemberWebsite" },
+                      }
                     title: { type: string }
       responses:
         "200": { $ref: "#/components/responses/Message" }
@@ -1044,7 +1088,13 @@ paths:
       summary: A user's public stats and public posts
       description: Lists personal posts only (ADR 0003, ADR 0004), with only the columns a post card renders.
       parameters:
-        - { name: uuid, in: path, required: true, description: User `public_id`, schema: { type: string, format: uuid } }
+        - {
+            name: uuid,
+            in: path,
+            required: true,
+            description: User `public_id`,
+            schema: { type: string, format: uuid },
+          }
       responses:
         "200":
           description: Stats (all zero when not calculated yet)
@@ -1081,8 +1131,17 @@ paths:
         - name: type
           in: query
           description: Unknown values sort by points but are echoed back
-          schema: { type: string, enum: [points, givers, weaves, posts], default: points }
-        - { name: limit, in: query, schema: { type: integer, default: 10, maximum: 100 } }
+          schema:
+            {
+              type: string,
+              enum: [points, givers, weaves, posts],
+              default: points,
+            }
+        - {
+            name: limit,
+            in: query,
+            schema: { type: integer, default: 10, maximum: 100 },
+          }
       responses:
         "200":
           description: Leaderboard
@@ -1100,7 +1159,12 @@ paths:
                       required: [rank, userId, username]
                       properties:
                         rank: { type: integer }
-                        userId: { type: string, format: uuid, description: User `public_id` }
+                        userId:
+                          {
+                            type: string,
+                            format: uuid,
+                            description: User `public_id`,
+                          }
                         username: { type: string }
                         avatarUrl: { type: [string, "null"] }
                         postCount: { type: integer }
@@ -1119,7 +1183,13 @@ paths:
       description: 404 when the viewer cannot see the post.
       security: [{}, { sessionCookie: [] }]
       parameters:
-        - { name: post_id, in: query, required: true, description: Numeric post id, schema: { type: integer } }
+        - {
+            name: post_id,
+            in: query,
+            required: true,
+            description: Numeric post id,
+            schema: { type: integer },
+          }
         - { name: item_id, in: query, schema: { type: integer } }
       responses:
         "200":
@@ -1159,7 +1229,11 @@ paths:
                     - { type: string, pattern: "^\\d+$" }
                 item_id: { type: [integer, "null"] }
                 parent_id: { type: [integer, "null"] }
-                user_id: { type: [integer, "null"], description: Must be the session user when present }
+                user_id:
+                  {
+                    type: [integer, "null"],
+                    description: Must be the session user when present,
+                  }
                 content: { type: string, minLength: 1 }
       responses:
         "201":
@@ -1181,7 +1255,12 @@ paths:
       summary: Comment counts per item of a post
       security: [{}, { sessionCookie: [] }]
       parameters:
-        - { name: post_id, in: query, required: true, schema: { type: integer } }
+        - {
+            name: post_id,
+            in: query,
+            required: true,
+            schema: { type: integer },
+          }
       responses:
         "200":
           description: Counts keyed by `all` or `item_<id>`
@@ -1276,9 +1355,17 @@ paths:
       summary: Weaves where the user is giver or receiver
       security: [{ sessionCookie: [] }]
       parameters:
-        - { name: role, in: query, schema: { $ref: "#/components/schemas/WeaveRole" } }
+        - {
+            name: role,
+            in: query,
+            schema: { $ref: "#/components/schemas/WeaveRole" },
+          }
         - { name: postId, in: query, schema: { type: integer, minimum: 1 } }
-        - { name: status, in: query, schema: { $ref: "#/components/schemas/WeaveStatus" } }
+        - {
+            name: status,
+            in: query,
+            schema: { $ref: "#/components/schemas/WeaveStatus" },
+          }
       responses:
         "200":
           description: Newest first
@@ -1288,7 +1375,11 @@ paths:
                 type: object
                 required: [weaves]
                 properties:
-                  weaves: { type: array, items: { $ref: "#/components/schemas/Weave" } }
+                  weaves:
+                    {
+                      type: array,
+                      items: { $ref: "#/components/schemas/Weave" },
+                    }
         "4XX": { $ref: "#/components/responses/ClientError" }
         "5XX": { $ref: "#/components/responses/ServerError" }
     post:
@@ -1343,7 +1434,12 @@ paths:
       description: An empty list means the client hides the "on behalf of" choice (ADR 0004).
       security: [{ sessionCookie: [] }]
       parameters:
-        - { name: postId, in: query, required: true, schema: { type: integer, minimum: 1 } }
+        - {
+            name: postId,
+            in: query,
+            required: true,
+            schema: { type: integer, minimum: 1 },
+          }
       responses:
         "200":
           description: Units
@@ -1353,7 +1449,11 @@ paths:
                 type: object
                 required: [units]
                 properties:
-                  units: { type: array, items: { $ref: "#/components/schemas/OrgUnitRef" } }
+                  units:
+                    {
+                      type: array,
+                      items: { $ref: "#/components/schemas/OrgUnitRef" },
+                    }
         "4XX": { $ref: "#/components/responses/ClientError" }
         "5XX": { $ref: "#/components/responses/ServerError" }
   /api/weaves/public/{uuid}:
@@ -1363,7 +1463,13 @@ paths:
       summary: A user's public weave history
       description: Only personal and Public org posts (ADR 0003); handovers given as an org contact are omitted (ADR 0004). `notes` and `conversation_id` belong to the two parties and are never returned.
       parameters:
-        - { name: uuid, in: path, required: true, description: User `public_id`, schema: { type: string } }
+        - {
+            name: uuid,
+            in: path,
+            required: true,
+            description: User `public_id`,
+            schema: { type: string },
+          }
       responses:
         "200":
           description: Newest first
@@ -1373,7 +1479,11 @@ paths:
                 type: object
                 required: [weaves]
                 properties:
-                  weaves: { type: array, items: { $ref: "#/components/schemas/PublicWeave" } }
+                  weaves:
+                    {
+                      type: array,
+                      items: { $ref: "#/components/schemas/PublicWeave" },
+                    }
         "4XX": { $ref: "#/components/responses/ClientError" }
         "5XX": { $ref: "#/components/responses/ServerError" }
   /api/weaves/{id}:
@@ -1445,7 +1555,11 @@ paths:
                 type: object
                 required: [notifications, unreadCount]
                 properties:
-                  notifications: { type: array, items: { $ref: "#/components/schemas/Notification" } }
+                  notifications:
+                    {
+                      type: array,
+                      items: { $ref: "#/components/schemas/Notification" },
+                    }
                   unreadCount: { type: integer }
         "4XX": { $ref: "#/components/responses/ClientError" }
         "5XX": { $ref: "#/components/responses/ServerError" }
@@ -1490,11 +1604,35 @@ paths:
                 props:
                   oneOf:
                     - type: object
-                      required: [template, recipientId, action, actorName, postTitle, weaveId, items, recipientRole, ctaUrl]
+                      required:
+                        [
+                          template,
+                          recipientId,
+                          action,
+                          actorName,
+                          postTitle,
+                          weaveId,
+                          items,
+                          recipientRole,
+                          ctaUrl,
+                        ]
                       properties:
                         template: { const: weave-status }
                         recipientId: { type: integer, minimum: 1 }
-                        action: { type: string, enum: [requested, approved, declined, cancelled, withdrawn, confirmed, completed] }
+                        action:
+                          {
+                            type: string,
+                            enum:
+                              [
+                                requested,
+                                approved,
+                                declined,
+                                cancelled,
+                                withdrawn,
+                                confirmed,
+                                completed,
+                              ],
+                          }
                         actorName: { type: string }
                         postTitle: { type: string }
                         weaveId: { type: integer, minimum: 1 }
@@ -1506,14 +1644,33 @@ paths:
                             properties:
                               title: { type: [string, "null"] }
                               quantity: { type: [integer, "null"], minimum: 1 }
-                        recipientRole: { $ref: "#/components/schemas/WeaveRole" }
+                        recipientRole:
+                          { $ref: "#/components/schemas/WeaveRole" }
                         ctaUrl: { type: string, format: uri }
                     - type: object
-                      required: [template, recipientId, event, merchantTradeNo, amount, ctaUrl]
+                      required:
+                        [
+                          template,
+                          recipientId,
+                          event,
+                          merchantTradeNo,
+                          amount,
+                          ctaUrl,
+                        ]
                       properties:
                         template: { const: delivery-notice }
                         recipientId: { type: integer, minimum: 1 }
-                        event: { type: string, enum: [DISPATCH_FAILED, PAID_AFTER_ORDER_CLOSED, REFUNDED, REFUND_FAILED] }
+                        event:
+                          {
+                            type: string,
+                            enum:
+                              [
+                                DISPATCH_FAILED,
+                                PAID_AFTER_ORDER_CLOSED,
+                                REFUNDED,
+                                REFUND_FAILED,
+                              ],
+                          }
                         reason: { type: string }
                         merchantTradeNo: { type: string }
                         amount: { type: number, minimum: 0 }
@@ -1566,7 +1723,8 @@ paths:
               type: object
               required: [recipient_public_id]
               properties:
-                recipient_public_id: { type: string, minLength: 1, maxLength: 64 }
+                recipient_public_id:
+                  { type: string, minLength: 1, maxLength: 64 }
       responses:
         "200":
           description: Conversation id
@@ -1594,7 +1752,11 @@ paths:
                 type: object
                 required: [conversations]
                 properties:
-                  conversations: { type: array, items: { $ref: "#/components/schemas/Conversation" } }
+                  conversations:
+                    {
+                      type: array,
+                      items: { $ref: "#/components/schemas/Conversation" },
+                    }
         "4XX": { $ref: "#/components/responses/ClientError" }
         "5XX": { $ref: "#/components/responses/ServerError" }
   /api/messages/conversations/{id}:
@@ -1605,7 +1767,12 @@ paths:
       security: [{ sessionCookie: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: integer } }
-        - { name: before_id, in: query, description: Return messages older than this message id, schema: { type: integer } }
+        - {
+            name: before_id,
+            in: query,
+            description: Return messages older than this message id,
+            schema: { type: integer },
+          }
       responses:
         "200":
           description: Messages and the conversation
@@ -1615,7 +1782,11 @@ paths:
                 type: object
                 required: [messages, conversation, hasMore]
                 properties:
-                  messages: { type: array, items: { $ref: "#/components/schemas/Message" } }
+                  messages:
+                    {
+                      type: array,
+                      items: { $ref: "#/components/schemas/Message" },
+                    }
                   conversation:
                     oneOf:
                       - { $ref: "#/components/schemas/Conversation" }
@@ -1642,7 +1813,12 @@ paths:
       summary: Lalamove Taiwan market cities and vehicle types
       description: Market info is cached for 30 minutes; callers cannot bypass the cache.
       parameters:
-        - { name: city, in: query, description: Filter cities by id or name substring, schema: { type: string } }
+        - {
+            name: city,
+            in: query,
+            description: Filter cities by id or name substring,
+            schema: { type: string },
+          }
       responses:
         "200":
           description: Market info
@@ -1663,7 +1839,12 @@ paths:
                         id: { type: string }
                         name: { type: string }
                       additionalProperties: true
-                  allSupportedTypes: { type: array, items: { $ref: "#/components/schemas/LalamoveServiceType" } }
+                  allSupportedTypes:
+                    {
+                      type: array,
+                      items:
+                        { $ref: "#/components/schemas/LalamoveServiceType" },
+                    }
         "4XX": { $ref: "#/components/responses/ClientError" }
         "5XX": { $ref: "#/components/responses/ServerError" }
   /api/lalamove/quotation:
@@ -1681,7 +1862,8 @@ paths:
               type: object
               required: [stops]
               properties:
-                serviceType: { $ref: "#/components/schemas/LalamoveServiceType" }
+                serviceType:
+                  { $ref: "#/components/schemas/LalamoveServiceType" }
                 serviceTypes:
                   type: array
                   minItems: 1
@@ -1715,7 +1897,11 @@ paths:
                 required: [success, quotations, primary]
                 properties:
                   success: { type: boolean, const: true }
-                  quotations: { type: array, items: { $ref: "#/components/schemas/LalamoveQuotation" } }
+                  quotations:
+                    {
+                      type: array,
+                      items: { $ref: "#/components/schemas/LalamoveQuotation" },
+                    }
                   primary: { $ref: "#/components/schemas/LalamoveQuotation" }
         "4XX": { $ref: "#/components/responses/ClientError" }
         "5XX": { $ref: "#/components/responses/ServerError" }
@@ -1769,7 +1955,12 @@ paths:
       security: [{ sessionCookie: [] }]
       parameters:
         - { $ref: "#/components/parameters/DeliveryOrderId" }
-        - { name: driverId, in: query, required: true, schema: { type: string } }
+        - {
+            name: driverId,
+            in: query,
+            required: true,
+            schema: { type: string },
+          }
       responses:
         "200":
           description: Driver
@@ -1780,7 +1971,12 @@ paths:
                 required: [success, driver]
                 properties:
                   success: { type: boolean, const: true }
-                  driver: { type: object, description: Lalamove driver detail, additionalProperties: true }
+                  driver:
+                    {
+                      type: object,
+                      description: Lalamove driver detail,
+                      additionalProperties: true,
+                    }
         "4XX": { $ref: "#/components/responses/ClientError" }
         "5XX": { $ref: "#/components/responses/ServerError" }
   /api/lalamove/webhook:
@@ -1963,13 +2159,27 @@ paths:
           application/json:
             schema:
               type: object
-              required: [postId, serviceType, quotationId, feeTotal, expiresAt, pickup, dropoff, senderName, senderPhone, recipientName, recipientPhone]
+              required:
+                [
+                  postId,
+                  serviceType,
+                  quotationId,
+                  feeTotal,
+                  expiresAt,
+                  pickup,
+                  dropoff,
+                  senderName,
+                  senderPhone,
+                  recipientName,
+                  recipientPhone,
+                ]
               properties:
                 postId: { type: integer, minimum: 1 }
                 serviceType: { type: string, minLength: 1 }
                 quotationId: { type: string, minLength: 1 }
                 feeTotal: { type: integer, minimum: 1, description: TWD }
-                expiresAt: { type: string, description: Quotation expiry (date string) }
+                expiresAt:
+                  { type: string, description: Quotation expiry (date string) }
                 pickup: { $ref: "#/components/schemas/CheckoutLocation" }
                 pickupRemarks: { type: string, maxLength: 255 }
                 dropoff: { $ref: "#/components/schemas/CheckoutLocation" }
@@ -1991,12 +2201,14 @@ paths:
                   success: { type: boolean, const: true }
                   session:
                     type: object
-                    required: [provider, paymentMethod, checkoutActionUrl, formData]
+                    required:
+                      [provider, paymentMethod, checkoutActionUrl, formData]
                     properties:
                       provider: { type: string }
                       paymentMethod: { type: string }
                       checkoutActionUrl: { type: string }
-                      formData: { type: object, additionalProperties: { type: string } }
+                      formData:
+                        { type: object, additionalProperties: { type: string } }
                       htmlForm: { type: string }
                       token: { type: string }
         "4XX": { $ref: "#/components/responses/ClientError" }
@@ -2008,7 +2220,12 @@ paths:
       summary: Payment and dispatch state of one of the user's payments
       security: [{ sessionCookie: [] }]
       parameters:
-        - { name: merchantTradeNo, in: path, required: true, schema: { type: string } }
+        - {
+            name: merchantTradeNo,
+            in: path,
+            required: true,
+            schema: { type: string },
+          }
       responses:
         "200":
           description: State; `outcome` is what the result page shows
@@ -2016,7 +2233,15 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [success, isPaid, paymentStatus, outcome, amount, lalamoveOrderId]
+                required:
+                  [
+                    success,
+                    isPaid,
+                    paymentStatus,
+                    outcome,
+                    amount,
+                    lalamoveOrderId,
+                  ]
                 properties:
                   success: { type: boolean, const: true }
                   isPaid: { type: boolean }
@@ -2024,7 +2249,15 @@ paths:
                   deliveryStatus: { type: [string, "null"] }
                   outcome:
                     type: string
-                    enum: [AWAITING_PAYMENT, PAYMENT_FAILED, PLACING, DISPATCHED, REFUNDING, REFUNDED]
+                    enum:
+                      [
+                        AWAITING_PAYMENT,
+                        PAYMENT_FAILED,
+                        PLACING,
+                        DISPATCHED,
+                        REFUNDING,
+                        REFUNDED,
+                      ]
                   amount: { type: number }
                   lalamoveOrderId: { type: [string, "null"] }
                   rtnMsg: { type: [string, "null"] }
@@ -2149,7 +2382,11 @@ paths:
                 type: object
                 required: [orgs]
                 properties:
-                  orgs: { type: array, items: { $ref: "#/components/schemas/OrgSummary" } }
+                  orgs:
+                    {
+                      type: array,
+                      items: { $ref: "#/components/schemas/OrgSummary" },
+                    }
         "4XX": { $ref: "#/components/responses/ClientError" }
         "5XX": { $ref: "#/components/responses/ServerError" }
     post:
@@ -2167,11 +2404,18 @@ paths:
               required: [name, orgAdminEmail]
               properties:
                 name: { type: string, minLength: 1, maxLength: 100 }
-                publisherDisplay: { $ref: "#/components/schemas/PublisherDisplay" }
+                publisherDisplay:
+                  { $ref: "#/components/schemas/PublisherDisplay" }
                 isDemo: { type: boolean, default: false }
                 autoReleaseEnabled: { type: boolean, default: true }
-                autoReleaseDays: { type: integer, minimum: 1, maximum: 365, default: 30 }
-                orgAdminEmail: { type: string, format: email, description: Email of a registered account }
+                autoReleaseDays:
+                  { type: integer, minimum: 1, maximum: 365, default: 30 }
+                orgAdminEmail:
+                  {
+                    type: string,
+                    format: email,
+                    description: Email of a registered account,
+                  }
       responses:
         "201":
           description: Created
@@ -2186,7 +2430,13 @@ paths:
         "5XX": { $ref: "#/components/responses/ServerError" }
   /api/admin/orgs/{id}:
     parameters:
-      - { name: id, in: path, required: true, description: Organisation `public_id`, schema: { type: string, format: uuid } }
+      - {
+          name: id,
+          in: path,
+          required: true,
+          description: Organisation `public_id`,
+          schema: { type: string, format: uuid },
+        }
     get:
       tags: [admin]
       operationId: getOrganization
@@ -2219,7 +2469,8 @@ paths:
               type: object
               properties:
                 name: { type: string, minLength: 1, maxLength: 100 }
-                publisherDisplay: { $ref: "#/components/schemas/PublisherDisplay" }
+                publisherDisplay:
+                  { $ref: "#/components/schemas/PublisherDisplay" }
                 isDemo: { type: boolean }
                 autoReleaseEnabled: { type: boolean }
                 autoReleaseDays: { type: integer, minimum: 1, maximum: 365 }
@@ -2284,8 +2535,16 @@ paths:
                     properties:
                       id: { type: string, format: uuid }
                       name: { type: string }
-                  units: { type: array, items: { $ref: "#/components/schemas/OrgUnitRef" } }
-                  members: { type: array, items: { $ref: "#/components/schemas/OrgMember" } }
+                  units:
+                    {
+                      type: array,
+                      items: { $ref: "#/components/schemas/OrgUnitRef" },
+                    }
+                  members:
+                    {
+                      type: array,
+                      items: { $ref: "#/components/schemas/OrgMember" },
+                    }
         "4XX": { $ref: "#/components/responses/ClientError" }
         "5XX": { $ref: "#/components/responses/ServerError" }
   /api/org-admin/orgs/{orgId}/settings:
@@ -2314,7 +2573,8 @@ paths:
               properties:
                 autoReleaseEnabled: { type: boolean }
                 autoReleaseDays: { type: integer, minimum: 1, maximum: 365 }
-                publisherDisplay: { $ref: "#/components/schemas/PublisherDisplay" }
+                publisherDisplay:
+                  { $ref: "#/components/schemas/PublisherDisplay" }
       responses:
         "200": { $ref: "#/components/responses/OrgSettings" }
         "4XX": { $ref: "#/components/responses/ClientError" }
@@ -2367,7 +2627,13 @@ paths:
               properties:
                 email: { type: string, format: email }
                 role: { $ref: "#/components/schemas/OrgRole" }
-                unitIds: { type: array, maxItems: 100, default: [], items: { type: integer, minimum: 1 } }
+                unitIds:
+                  {
+                    type: array,
+                    maxItems: 100,
+                    default: [],
+                    items: { type: integer, minimum: 1 },
+                  }
       responses:
         "201":
           description: Added
@@ -2383,7 +2649,13 @@ paths:
   /api/org-admin/orgs/{orgId}/members/{memberId}:
     parameters:
       - { $ref: "#/components/parameters/OrgId" }
-      - { name: memberId, in: path, required: true, description: Membership id, schema: { type: integer, minimum: 1 } }
+      - {
+          name: memberId,
+          in: path,
+          required: true,
+          description: Membership id,
+          schema: { type: integer, minimum: 1 },
+        }
     patch:
       tags: [org-admin]
       operationId: updateOrgMember
@@ -2399,7 +2671,12 @@ paths:
               required: [role, unitIds]
               properties:
                 role: { $ref: "#/components/schemas/OrgRole" }
-                unitIds: { type: array, maxItems: 100, items: { type: integer, minimum: 1 } }
+                unitIds:
+                  {
+                    type: array,
+                    maxItems: 100,
+                    items: { type: integer, minimum: 1 },
+                  }
       responses:
         "200":
           description: Updated
@@ -2441,7 +2718,8 @@ paths:
                 properties:
                   report:
                     type: object
-                    required: [listing, circulation, tiers, units, value, emissions]
+                    required:
+                      [listing, circulation, tiers, units, value, emissions]
                     properties:
                       listing:
                         type: object
@@ -2454,8 +2732,16 @@ paths:
                           weaveCount: { type: integer }
                           quantity: { type: integer }
                           rate: { type: [number, "null"] }
-                      tiers: { type: array, items: { type: object, additionalProperties: true } }
-                      units: { type: array, items: { type: object, additionalProperties: true } }
+                      tiers:
+                        {
+                          type: array,
+                          items: { type: object, additionalProperties: true },
+                        }
+                      units:
+                        {
+                          type: array,
+                          items: { type: object, additionalProperties: true },
+                        }
                       value:
                         type: object
                         properties:
@@ -2493,7 +2779,12 @@ paths:
                           type: object
                           required: [id, email, isMember]
                           properties:
-                            id: { type: string, format: uuid, description: User `public_id` }
+                            id:
+                              {
+                                type: string,
+                                format: uuid,
+                                description: User `public_id`,
+                              }
                             email: { type: string }
                             isMember: { type: boolean }
                         unit: { $ref: "#/components/schemas/OrgUnitRef" }
@@ -2514,9 +2805,11 @@ paths:
               type: object
               required: [fromUserId, unitId, toMemberId]
               properties:
-                fromUserId: { type: string, format: uuid, description: User `public_id` }
+                fromUserId:
+                  { type: string, format: uuid, description: User `public_id` }
                 unitId: { type: integer, minimum: 1 }
-                toMemberId: { type: integer, minimum: 1, description: Membership id }
+                toMemberId:
+                  { type: integer, minimum: 1, description: Membership id }
       responses:
         "200":
           description: Counts moved
@@ -2555,7 +2848,8 @@ paths:
                         name: { type: string }
                         examples: { type: string }
                         defaultWeightKg: { type: [number, "null"] }
-                        defaultWeightSource: { type: [object, "null"], additionalProperties: true }
+                        defaultWeightSource:
+                          { type: [object, "null"], additionalProperties: true }
                       additionalProperties: true
   /api/orgs:
     get:
@@ -2572,7 +2866,11 @@ paths:
                 type: object
                 required: [orgs]
                 properties:
-                  orgs: { type: array, items: { $ref: "#/components/schemas/OrgAccess" } }
+                  orgs:
+                    {
+                      type: array,
+                      items: { $ref: "#/components/schemas/OrgAccess" },
+                    }
         "4XX": { $ref: "#/components/responses/ClientError" }
         "5XX": { $ref: "#/components/responses/ServerError" }
   /api/orgs/{orgId}:
@@ -2613,7 +2911,11 @@ paths:
                 type: object
                 required: [posts]
                 properties:
-                  posts: { type: array, items: { type: object, additionalProperties: true } }
+                  posts:
+                    {
+                      type: array,
+                      items: { type: object, additionalProperties: true },
+                    }
         "4XX": { $ref: "#/components/responses/ClientError" }
         "5XX": { $ref: "#/components/responses/ServerError" }
   /api/orgs/{orgId}/items:
@@ -2626,9 +2928,21 @@ paths:
       security: [{ sessionCookie: [] }]
       parameters:
         - { name: unitId, in: query, schema: { type: integer, minimum: 1 } }
-        - { name: tier, in: query, schema: { $ref: "#/components/schemas/AudienceTier" } }
-        - { name: status, in: query, schema: { type: string, enum: [active, inactive] } }
-        - { name: weaveStatus, in: query, schema: { type: string, enum: [requested, approved, completed] } }
+        - {
+            name: tier,
+            in: query,
+            schema: { $ref: "#/components/schemas/AudienceTier" },
+          }
+        - {
+            name: status,
+            in: query,
+            schema: { type: string, enum: [active, inactive] },
+          }
+        - {
+            name: weaveStatus,
+            in: query,
+            schema: { type: string, enum: [requested, approved, completed] },
+          }
       responses:
         "200":
           description: Items with their outcomes
@@ -2646,7 +2960,12 @@ paths:
                         - type: object
                           required: [outcomes]
                           properties:
-                            outcomes: { type: array, items: { type: object, additionalProperties: true } }
+                            outcomes:
+                              {
+                                type: array,
+                                items:
+                                  { type: object, additionalProperties: true },
+                              }
         "4XX": { $ref: "#/components/responses/ClientError" }
         "5XX": { $ref: "#/components/responses/ServerError" }
     post:
@@ -2660,7 +2979,15 @@ paths:
           application/json:
             schema:
               type: object
-              required: [unitId, orgCategory, conditionLevel, title, quantity, unitWeightKg]
+              required:
+                [
+                  unitId,
+                  orgCategory,
+                  conditionLevel,
+                  title,
+                  quantity,
+                  unitWeightKg,
+                ]
               properties:
                 unitId: { type: integer, minimum: 1 }
                 orgCategory: { $ref: "#/components/schemas/OrgItemCategoryId" }
@@ -2673,9 +3000,11 @@ paths:
                 title: { type: string, minLength: 1, maxLength: 60 }
                 content: { type: string, maxLength: 1000, default: "" }
                 quantity: { type: integer, minimum: 1, maximum: 10000 }
-                unitWeightKg: { type: number, exclusiveMinimum: 0, maximum: 100000 }
+                unitWeightKg:
+                  { type: number, exclusiveMinimum: 0, maximum: 100000 }
                 assetNumber: { type: [string, "null"], maxLength: 100 }
-                estimatedValueTwd: { type: [integer, "null"], minimum: 0, maximum: 2000000000 }
+                estimatedValueTwd:
+                  { type: [integer, "null"], minimum: 0, maximum: 2000000000 }
       responses:
         "201":
           description: Created
@@ -2706,7 +3035,11 @@ paths:
                 type: object
                 required: [requests]
                 properties:
-                  requests: { type: array, items: { $ref: "#/components/schemas/OrgItemRequest" } }
+                  requests:
+                    {
+                      type: array,
+                      items: { $ref: "#/components/schemas/OrgItemRequest" },
+                    }
         "4XX": { $ref: "#/components/responses/ClientError" }
         "5XX": { $ref: "#/components/responses/ServerError" }
   /api/orgs/{orgId}/items/{itemId}/tier:
@@ -2881,7 +3214,11 @@ paths:
                 type: object
                 required: [events]
                 properties:
-                  events: { type: array, items: { type: object, additionalProperties: true } }
+                  events:
+                    {
+                      type: array,
+                      items: { type: object, additionalProperties: true },
+                    }
         "4XX": { $ref: "#/components/responses/ClientError" }
         "5XX": { $ref: "#/components/responses/ServerError" }
   /api/orgs/{orgId}/items/{itemId}/timeline:
@@ -2902,7 +3239,11 @@ paths:
                 type: object
                 required: [timeline]
                 properties:
-                  timeline: { type: array, items: { type: object, additionalProperties: true } }
+                  timeline:
+                    {
+                      type: array,
+                      items: { type: object, additionalProperties: true },
+                    }
         "4XX": { $ref: "#/components/responses/ClientError" }
         "5XX": { $ref: "#/components/responses/ServerError" }
   /api/mirror/posts:
@@ -2917,8 +3258,22 @@ paths:
       security: [{ mirrorToken: [] }]
       parameters:
         - { name: due, in: query, schema: { type: string, enum: ["true"] } }
-        - { name: mirroredSince, in: query, schema: { type: string, format: date-time } }
-        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, description: "Default 60 with due, 500 with mirroredSince" } }
+        - {
+            name: mirroredSince,
+            in: query,
+            schema: { type: string, format: date-time },
+          }
+        - {
+            name: limit,
+            in: query,
+            schema:
+              {
+                type: integer,
+                minimum: 1,
+                maximum: 500,
+                description: "Default 60 with due, 500 with mirroredSince",
+              },
+          }
       responses:
         "200":
           description: OK
@@ -2928,7 +3283,11 @@ paths:
                 type: object
                 required: [sources]
                 properties:
-                  sources: { type: array, items: { $ref: "#/components/schemas/MirroredSource" } }
+                  sources:
+                    {
+                      type: array,
+                      items: { $ref: "#/components/schemas/MirroredSource" },
+                    }
         "4XX": { $ref: "#/components/responses/ClientError" }
         "5XX": { $ref: "#/components/responses/ServerError" }
 
@@ -2955,10 +3314,24 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [sourceUrl, title, content, type, categoryId, conditionLevel]
+              required:
+                [sourceUrl, title, content, type, categoryId, conditionLevel]
               properties:
-                sourceUrl: { type: string, format: uri, maxLength: 500, pattern: "^https://www\\.facebook\\.com/" }
-                sourceAuthor: { type: string, minLength: 1, maxLength: 100, pattern: "\\S", description: "The Source Post author's name, shown with its link; trimmed, so it needs a non-space character" }
+                sourceUrl:
+                  {
+                    type: string,
+                    format: uri,
+                    maxLength: 500,
+                    pattern: "^https://www\\.facebook\\.com/",
+                  }
+                sourceAuthor:
+                  {
+                    type: string,
+                    minLength: 1,
+                    maxLength: 100,
+                    pattern: "\\S",
+                    description: "The Source Post author's name, shown with its link; trimmed, so it needs a non-space character",
+                  }
                 title: { type: string, minLength: 5, maxLength: 60 }
                 content: { type: string, minLength: 3, maxLength: 1000 }
                 type: { type: string, enum: [share, wish] }
@@ -2968,7 +3341,11 @@ paths:
                   type: array
                   maxItems: 5
                   description: Keys from `POST /api/mirror/image-uploads`
-                  items: { type: string, pattern: "^staging/posts/[\\w-]+\\.(?:jpe?g|png|webp)$" }
+                  items:
+                    {
+                      type: string,
+                      pattern: "^staging/posts/[\\w-]+\\.(?:jpe?g|png|webp)$",
+                    }
                 location:
                   type: object
                   additionalProperties: false
@@ -3039,7 +3416,11 @@ paths:
                     required: [filename, contentType]
                     properties:
                       filename: { type: string, minLength: 1, maxLength: 255 }
-                      contentType: { type: string, enum: [image/jpeg, image/png, image/webp] }
+                      contentType:
+                        {
+                          type: string,
+                          enum: [image/jpeg, image/png, image/webp],
+                        }
       responses:
         "201":
           description: Created
@@ -3157,11 +3538,13 @@ components:
             properties:
               settings:
                 type: object
-                required: [autoReleaseEnabled, autoReleaseDays, publisherDisplay]
+                required:
+                  [autoReleaseEnabled, autoReleaseDays, publisherDisplay]
                 properties:
                   autoReleaseEnabled: { type: boolean }
                   autoReleaseDays: { type: integer }
-                  publisherDisplay: { $ref: "#/components/schemas/PublisherDisplay" }
+                  publisherDisplay:
+                    { $ref: "#/components/schemas/PublisherDisplay" }
     SandboxError:
       description: Sandbox error (dev-only protocol, not `ApiError`)
       content:
@@ -3185,11 +3568,13 @@ components:
     MirroredSource:
       type: object
       additionalProperties: false
-      required: [sourceId, sourceUrl, postId, sourceStatus, lastCheckedAt, mirroredAt]
+      required:
+        [sourceId, sourceUrl, postId, sourceStatus, lastCheckedAt, mirroredAt]
       properties:
         sourceId: { type: string }
         sourceUrl: { type: string, format: uri }
-        postId: { type: string, format: uuid, description: Mirrored Post `public_id` }
+        postId:
+          { type: string, format: uuid, description: Mirrored Post `public_id` }
         sourceStatus: { type: string, enum: [open, closed] }
         lastCheckedAt: { type: [string, "null"], format: date-time }
         mirroredAt: { type: string, format: date-time }
@@ -3201,7 +3586,12 @@ components:
         Zod failures (`VALIDATION_FAILED`) add the zod issues as `errorDetails`.
       required: [code, errorMessage]
       properties:
-        code: { type: string, examples: [VALIDATION_FAILED, INVALID_REQUEST, UNAUTHENTICATED, NOT_FOUND] }
+        code:
+          {
+            type: string,
+            examples:
+              [VALIDATION_FAILED, INVALID_REQUEST, UNAUTHENTICATED, NOT_FOUND],
+          }
         errorMessage: { type: string }
         params:
           type: object
@@ -3231,7 +3621,16 @@ components:
         joined_at: { type: string, format: date-time }
     UserStats:
       type: object
-      required: [postCount, weaveCount, points, giveSuccessRate, totalLikes, totalViews, lastCalculatedAt]
+      required:
+        [
+          postCount,
+          weaveCount,
+          points,
+          giveSuccessRate,
+          totalLikes,
+          totalViews,
+          lastCalculatedAt,
+        ]
       properties:
         postCount: { type: integer }
         weaveCount: { type: integer }
@@ -3266,11 +3665,28 @@ components:
         - { $ref: "#/components/schemas/DetailedUserStats" }
         - type: object
           properties:
-            posts: { type: array, items: { $ref: "#/components/schemas/PublicPostSummary" } }
+            posts:
+              {
+                type: array,
+                items: { $ref: "#/components/schemas/PublicPostSummary" },
+              }
     PublicPostSummary:
       type: object
       description: A personal post on a public profile. Internal columns (embedding, location_id, user_id, org fields) are never returned.
-      required: [id, public_id, title, content, type, status, category_id, condition_level, view_count, likes_count, created_at]
+      required:
+        [
+          id,
+          public_id,
+          title,
+          content,
+          type,
+          status,
+          category_id,
+          condition_level,
+          view_count,
+          likes_count,
+          created_at,
+        ]
       properties:
         id: { type: integer }
         public_id: { type: string, format: uuid }
@@ -3285,7 +3701,12 @@ components:
         view_count: { type: [integer, "null"] }
         likes_count: { type: [integer, "null"] }
         created_at: { type: [string, "null"], format: date-time }
-        s3_keys: { type: [string, "null"], description: Comma-separated image keys, oldest first }
+        s3_keys:
+          {
+            type: [string, "null"],
+            description: Comma-separated image keys,
+            oldest first,
+          }
       additionalProperties: false
     PostType:
       type: string
@@ -3300,7 +3721,12 @@ components:
       type: object
       required: [title, quantity]
       properties:
-        id: { type: integer, minimum: 1, description: "existing item id; omit to add a new item" }
+        id:
+          {
+            type: integer,
+            minimum: 1,
+            description: "existing item id; omit to add a new item",
+          }
         title: { type: string, minLength: 1, maxLength: 20 }
         quantity: { type: integer, minimum: 1 }
     Post:
@@ -3367,7 +3793,8 @@ components:
       allOf:
         - { $ref: "#/components/schemas/PostLocationFields" }
         - type: object
-          required: [title, content, type, categoryId, conditionLevel, expiresAt]
+          required:
+            [title, content, type, categoryId, conditionLevel, expiresAt]
           properties:
             title: { type: string, minLength: 5, maxLength: 60 }
             content: { type: string, minLength: 3, maxLength: 1000 }
@@ -3413,7 +3840,8 @@ components:
                 below what approved weaves reserved, responds 409 and changes nothing. A malformed id
                 responds 400 INVALID_REQUEST.
               items: { $ref: "#/components/schemas/UpdatePostItem" }
-            deleteImageIds: { type: array, items: { type: integer, minimum: 1 } }
+            deleteImageIds:
+              { type: array, items: { type: integer, minimum: 1 } }
             stagingKeys: { type: array, items: { type: string } }
     Category:
       type: object
@@ -3431,7 +3859,11 @@ components:
       properties:
         id: { type: integer }
         level: { type: integer, minimum: 1, maximum: 5 }
-        name: { type: string, description: English source string; the UI shows its own wording by level }
+        name:
+          {
+            type: string,
+            description: English source string; the UI shows its own wording by level,
+          }
         description: { type: [string, "null"] }
         status: { type: string, enum: [active, inactive] }
         created_at: { type: string, format: date-time }
@@ -3452,7 +3884,11 @@ components:
         user_role: { type: [string, "null"] }
         location: { type: [string, "null"] }
         email: { type: [string, "null"] }
-        websites: { type: [array, "null"], items: { $ref: "#/components/schemas/MemberWebsite" } }
+        websites:
+          {
+            type: [array, "null"],
+            items: { $ref: "#/components/schemas/MemberWebsite" },
+          }
         avatar_url: { type: [string, "null"] }
         avatar_key: { type: [string, "null"] }
         title: { type: [string, "null"] }
@@ -3483,7 +3919,11 @@ components:
         - type: object
           required: [children]
           properties:
-            children: { type: array, items: { $ref: "#/components/schemas/CommentNode" } }
+            children:
+              {
+                type: array,
+                items: { $ref: "#/components/schemas/CommentNode" },
+              }
     WeaveStatus:
       type: string
       enum: [requested, approved, completed, declined, cancelled, withdrawn]
@@ -3499,7 +3939,18 @@ components:
     Weave:
       type: object
       description: Item handover between giver and receiver (GLOSSARY.md). Org givers show as the organisation (ADR 0004).
-      required: [id, post_id, items, giver_id, receiver_id, status, giver_confirmed, receiver_confirmed, post]
+      required:
+        [
+          id,
+          post_id,
+          items,
+          giver_id,
+          receiver_id,
+          status,
+          giver_confirmed,
+          receiver_confirmed,
+          post,
+        ]
       properties:
         id: { type: integer }
         post_id: { type: integer }
@@ -3513,7 +3964,12 @@ components:
               item_id: { type: [integer, "null"] }
               quantity: { type: integer }
               title: { type: [string, "null"] }
-        item_id: { type: [integer, "null"], deprecated: true, description: First item (legacy) }
+        item_id:
+          {
+            type: [integer, "null"],
+            deprecated: true,
+            description: First item (legacy),
+          }
         item_title: { type: [string, "null"], deprecated: true }
         quantity: { type: integer, deprecated: true }
         giver_id: { type: [integer, "null"] }
@@ -3545,10 +4001,16 @@ components:
       description: The signed-in viewer's part in this Weave and the commands they may send now. Reviewer only applies while Requested; confirm drops out once the viewer confirmed their own side.
       required: [role, isInitiator, isReviewer, commands]
       properties:
-        role: { type: [string, "null"], enum: [giver, receiver, null], description: Item direction (ADR 0001); null for a Reviewer who is not a party }
+        role:
+          {
+            type: [string, "null"],
+            enum: [giver, receiver, null],
+            description: Item direction (ADR 0001); null for a Reviewer who is not a party,
+          }
         isInitiator: { type: boolean }
         isReviewer: { type: boolean }
-        commands: { type: array, items: { $ref: "#/components/schemas/WeaveCommand" } }
+        commands:
+          { type: array, items: { $ref: "#/components/schemas/WeaveCommand" } }
     PublicWeave:
       description: A Weave on a public profile, without the parties' `notes` and `conversation_id`
       allOf:
@@ -3636,7 +4098,17 @@ components:
     LalamoveServiceType:
       type: string
       description: Supported Lalamove TW vehicle types (`ALL_SUPPORTED_SERVICE_TYPES`)
-      enum: [MOTORCYCLE, MOTORCYCLE_INTERCITY, MOTORCYCLE_LARGELALABAG, VAN, SUV, TRUCK175, TRUCK330, TRUCK500]
+      enum:
+        [
+          MOTORCYCLE,
+          MOTORCYCLE_INTERCITY,
+          MOTORCYCLE_LARGELALABAG,
+          VAN,
+          SUV,
+          TRUCK175,
+          TRUCK330,
+          TRUCK500,
+        ]
     LalamoveQuotation:
       type: object
       description: Lalamove quotation plus the requested `serviceName`
@@ -3719,7 +4191,16 @@ components:
       description: ADR 0003
     OrgSummary:
       type: object
-      required: [id, name, publisherDisplay, isDemo, autoReleaseEnabled, autoReleaseDays, orgAdmins]
+      required:
+        [
+          id,
+          name,
+          publisherDisplay,
+          isDemo,
+          autoReleaseEnabled,
+          autoReleaseDays,
+          orgAdmins,
+        ]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
@@ -3744,14 +4225,25 @@ components:
         unitIds: { type: array, items: { type: integer } }
     OrgAccess:
       type: object
-      required: [id, name, accessLevel, isAdmin, isPlatformAdmin, manageableUnits, autoRelease, isDemo]
+      required:
+        [
+          id,
+          name,
+          accessLevel,
+          isAdmin,
+          isPlatformAdmin,
+          manageableUnits,
+          autoRelease,
+          isDemo,
+        ]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
         accessLevel: { type: string, enum: [internal, member] }
         isAdmin: { type: boolean }
         isPlatformAdmin: { type: boolean }
-        manageableUnits: { type: array, items: { $ref: "#/components/schemas/OrgUnitRef" } }
+        manageableUnits:
+          { type: array, items: { $ref: "#/components/schemas/OrgUnitRef" } }
         autoRelease:
           type: object
           required: [enabled, days]
@@ -3765,7 +4257,20 @@ components:
     OrgItem:
       type: object
       description: Back-office item row (`server/src/services/orgItemService.ts` `OrgItem`)
-      required: [id, title, type, audienceTier, status, createdAt, unit, s3Keys, pendingRequestCount, autoRelease, pendingPublic]
+      required:
+        [
+          id,
+          title,
+          type,
+          audienceTier,
+          status,
+          createdAt,
+          unit,
+          s3Keys,
+          pendingRequestCount,
+          autoRelease,
+          pendingPublic,
+        ]
       properties:
         id: { type: string, format: uuid }
         title: { type: string }
@@ -3847,7 +4352,12 @@ components:
       properties:
         categoryId: { type: integer, minimum: 1 }
         tags: { type: [string, "null"], maxLength: 500 }
-        expiresAt: { type: string, format: date-time, description: Must be in the future }
+        expiresAt:
+          {
+            type: string,
+            format: date-time,
+            description: Must be in the future,
+          }
         location:
           type: object
           required: [place_id, full_address, lat, lng]

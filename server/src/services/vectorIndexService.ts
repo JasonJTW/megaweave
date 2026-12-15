@@ -66,7 +66,10 @@ export function ftInfoHasField(rawInfo: unknown, field: string): boolean {
       if (!Array.isArray(attr)) return false;
       for (let j = 0; j < attr.length; j += 2) {
         const key = String(attr[j]);
-        if ((key === "identifier" || key === "attribute") && String(attr[j + 1]) === field) {
+        if (
+          (key === "identifier" || key === "attribute") &&
+          String(attr[j + 1]) === field
+        ) {
           return true;
         }
       }
@@ -146,11 +149,20 @@ export async function restorePostVector(
   const fields = postVectorFields(row);
   if (!fields) return false;
   const args = Object.entries(fields).flatMap(([key, value]) => [
-    key, Buffer.isBuffer(value) ? value : String(value),
+    key,
+    Buffer.isBuffer(value) ? value : String(value),
   ]);
-  return Number(await redis.sendCommand([
-    "EVAL", RESTORE_POST_VECTOR, "1", `post:${row.id}`, ...args,
-  ])) === 1;
+  return (
+    Number(
+      await redis.sendCommand([
+        "EVAL",
+        RESTORE_POST_VECTOR,
+        "1",
+        `post:${row.id}`,
+        ...args,
+      ]),
+    ) === 1
+  );
 }
 
 const REMOVE_RESTORED_POST_VECTOR = `
@@ -168,10 +180,15 @@ export async function removeRestoredPostVector(
   const fields = postVectorFields(row);
   if (!fields) return;
   const args = Object.entries(fields).flatMap(([key, value]) => [
-    key, Buffer.isBuffer(value) ? value : String(value),
+    key,
+    Buffer.isBuffer(value) ? value : String(value),
   ]);
   await redis.sendCommand([
-    "EVAL", REMOVE_RESTORED_POST_VECTOR, "1", `post:${row.id}`, ...args,
+    "EVAL",
+    REMOVE_RESTORED_POST_VECTOR,
+    "1",
+    `post:${row.id}`,
+    ...args,
   ]);
 }
 
@@ -216,7 +233,10 @@ export async function syncVectorsFromMySQL(): Promise<number> {
         try {
           if (await writePostVector(redis, row)) synced++;
         } catch (itemErr) {
-          console.warn(`⚠️ Failed to sync vector for post #${row.id}:`, itemErr);
+          console.warn(
+            `⚠️ Failed to sync vector for post #${row.id}:`,
+            itemErr,
+          );
         }
       }),
     );
@@ -282,7 +302,9 @@ export async function ensureVectorIndexExists(): Promise<void> {
 
     if (!ftInfoHasField(info, "scope")) {
       //* 舊索引沒有 scope：補欄位，否則 `@scope:{public}` 預先過濾會選不到任何貼文
-      console.log("⚙️  Adding scope TAG to Redis Vector Index (idx:posts_v)...");
+      console.log(
+        "⚙️  Adding scope TAG to Redis Vector Index (idx:posts_v)...",
+      );
       await addScopeFieldToPostVectorIndex(redis);
     }
 

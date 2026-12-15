@@ -93,7 +93,12 @@ const DeliveryNoticeEmail = ({
             </Heading>
 
             <Text
-              style={{ fontSize: 15, color: "#6b7280", lineHeight: 1.7, margin: "0 0 24px" }}
+              style={{
+                fontSize: 15,
+                color: "#6b7280",
+                lineHeight: 1.7,
+                margin: "0 0 24px",
+              }}
             >
               {t("greeting", { name: username })}
               <br />
@@ -122,13 +127,20 @@ const DeliveryNoticeEmail = ({
               </Text>
               <Row>
                 <Column>
-                  <Text style={{ fontSize: 14, color: "#6b7280", margin: "4px 0" }}>
+                  <Text
+                    style={{ fontSize: 14, color: "#6b7280", margin: "4px 0" }}
+                  >
                     {t("delivery.tradeNo")}
                   </Text>
                 </Column>
                 <Column align="right">
                   <Text
-                    style={{ fontSize: 14, color: "#111827", margin: "4px 0", fontFamily: "monospace" }}
+                    style={{
+                      fontSize: 14,
+                      color: "#111827",
+                      margin: "4px 0",
+                      fontFamily: "monospace",
+                    }}
                   >
                     {merchantTradeNo}
                   </Text>
@@ -136,12 +148,16 @@ const DeliveryNoticeEmail = ({
               </Row>
               <Row>
                 <Column>
-                  <Text style={{ fontSize: 14, color: "#6b7280", margin: "4px 0" }}>
+                  <Text
+                    style={{ fontSize: 14, color: "#6b7280", margin: "4px 0" }}
+                  >
                     {t("delivery.amount")}
                   </Text>
                 </Column>
                 <Column align="right">
-                  <Text style={{ fontSize: 14, color: "#111827", margin: "4px 0" }}>
+                  <Text
+                    style={{ fontSize: 14, color: "#111827", margin: "4px 0" }}
+                  >
                     NT${amount}
                   </Text>
                 </Column>
@@ -172,7 +188,14 @@ const DeliveryNoticeEmail = ({
           <Hr style={{ borderColor: "#e5e7eb", margin: "0 32px" }} />
 
           <Section style={{ padding: "16px 32px 24px" }}>
-            <Text style={{ fontSize: 13, color: "#9ca3af", lineHeight: 1.7, margin: 0 }}>
+            <Text
+              style={{
+                fontSize: 13,
+                color: "#9ca3af",
+                lineHeight: 1.7,
+                margin: 0,
+              }}
+            >
               {t("footerNotice", { email: toEmail })}
             </Text>
           </Section>

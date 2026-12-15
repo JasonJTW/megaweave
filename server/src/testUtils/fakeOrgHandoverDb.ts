@@ -40,9 +40,13 @@ const LIST_PENDING_SQL =
 const OPEN = ["requested", "approved"];
 
 /** `createBase` 讓別的層（例如 fakeOrgTierDb）墊在下面，一次測交接與層級變更 */
-export function createFakeOrgHandoverDb<Base extends FakeOrgWeavesDb = FakeOrgWeavesDb>(
+export function createFakeOrgHandoverDb<
+  Base extends FakeOrgWeavesDb = FakeOrgWeavesDb,
+>(
   seed: Parameters<typeof createFakeOrgWeavesDb>[0],
-  createBase: (seed: Parameters<typeof createFakeOrgWeavesDb>[0]) => Base = createFakeOrgWeavesDb as never,
+  createBase: (
+    seed: Parameters<typeof createFakeOrgWeavesDb>[0],
+  ) => Base = createFakeOrgWeavesDb as never,
 ): FakeOrgHandoverDb & Base {
   const base = createBase(seed);
   let events: FakeHandoverEventRow[] = [];
@@ -129,13 +133,21 @@ export function createFakeOrgHandoverDb<Base extends FakeOrgWeavesDb = FakeOrgWe
 
     if (sql === LIST_PENDING_SQL) {
       const orgId = params[0];
-      const groups = new Map<string, { userId: number; unitId: number; posts: number[] }>();
+      const groups = new Map<
+        string,
+        { userId: number; unitId: number; posts: number[] }
+      >();
       for (const p of base.posts) {
         if (p.org_id !== orgId || p.deleted_at !== null) continue;
         if (isContactOrAdmin(p.user_id, p.org_id, p.org_unit_id)) continue;
-        if (base.users.find((u) => u.id === p.user_id)?.role === "admin") continue;
+        if (base.users.find((u) => u.id === p.user_id)?.role === "admin")
+          continue;
         const key = `${p.user_id}:${p.org_unit_id}`;
-        const group = groups.get(key) ?? { userId: p.user_id, unitId: p.org_unit_id, posts: [] };
+        const group = groups.get(key) ?? {
+          userId: p.user_id,
+          unitId: p.org_unit_id,
+          posts: [],
+        };
         group.posts.push(p.id);
         groups.set(key, group);
       }
@@ -184,7 +196,9 @@ export function createFakeOrgHandoverDb<Base extends FakeOrgWeavesDb = FakeOrgWe
       const ok =
         membership &&
         base.unitContacts.some(
-          (c) => c.membership_id === membership.id && c.org_unit_id === Number(unitId),
+          (c) =>
+            c.membership_id === membership.id &&
+            c.org_unit_id === Number(unitId),
         );
       return [ok ? [{ user_id: membership.user_id }] : [], []];
     }
@@ -251,7 +265,15 @@ export function createFakeOrgHandoverDb<Base extends FakeOrgWeavesDb = FakeOrgWe
       "INSERT INTO org_handover_events (org_id, org_unit_id, post_id, weave_id, from_user_id, to_user_id, operator_user_id) VALUES ?"
     ) {
       const rows = params[0] as unknown[][];
-      for (const [org_id, org_unit_id, post_id, weave_id, from, to, operator] of rows) {
+      for (const [
+        org_id,
+        org_unit_id,
+        post_id,
+        weave_id,
+        from,
+        to,
+        operator,
+      ] of rows) {
         events.push({
           id: nextEventId++,
           org_id: Number(org_id),
@@ -275,7 +297,9 @@ export function createFakeOrgHandoverDb<Base extends FakeOrgWeavesDb = FakeOrgWe
     }
 
     //* 對話的組織脈絡：假資料不存對話，一律當成個人對話（不遮蔽；遮蔽另有測試）
-    if (sql === "SELECT id, org_id, org_user_id FROM conversations WHERE id = ?") {
+    if (
+      sql === "SELECT id, org_id, org_user_id FROM conversations WHERE id = ?"
+    ) {
       return [[], []];
     }
 
@@ -292,8 +316,10 @@ export function createFakeOrgHandoverDb<Base extends FakeOrgWeavesDb = FakeOrgWe
   Object.defineProperty(db, "handoverEvents", { get: () => events });
   db.connection = {
     ...baseConnection,
-    query: async (sql, params) => run(sql, params) ?? baseConnection.query(sql, params),
-    execute: async (sql, params) => run(sql, params) ?? baseConnection.execute(sql, params),
+    query: async (sql, params) =>
+      run(sql, params) ?? baseConnection.query(sql, params),
+    execute: async (sql, params) =>
+      run(sql, params) ?? baseConnection.execute(sql, params),
     beginTransaction: async () => {
       snapshot = events.map((e) => ({ ...e }));
       await baseConnection.beginTransaction();

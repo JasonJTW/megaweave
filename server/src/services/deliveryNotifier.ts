@@ -9,7 +9,10 @@ import { createNotification } from "../utils/notificationService";
 import { enqueueSendEmail } from "../queue/queues";
 import { resolveLocale } from "../utils/i18n";
 import { getAppOrigin } from "../utils/env";
-import { getDeliveryNoticeCopy, type DeliveryNoticeEvent } from "./deliveryNoticeCopy";
+import {
+  getDeliveryNoticeCopy,
+  type DeliveryNoticeEvent,
+} from "./deliveryNoticeCopy";
 
 export async function notifyDeliveryUser(
   deliveryOrderId: number,
@@ -46,7 +49,10 @@ export async function notifyDeliveryUser(
         link,
       });
     } catch (notifyErr) {
-      console.error(`[delivery-notice] In-app notification failed for #${deliveryOrderId}:`, notifyErr);
+      console.error(
+        `[delivery-notice] In-app notification failed for #${deliveryOrderId}:`,
+        notifyErr,
+      );
     }
 
     if (target.email) {
@@ -61,6 +67,9 @@ export async function notifyDeliveryUser(
       });
     }
   } catch (err) {
-    console.error(`[delivery-notice] ${event} notice failed for #${deliveryOrderId}:`, err);
+    console.error(
+      `[delivery-notice] ${event} notice failed for #${deliveryOrderId}:`,
+      err,
+    );
   }
 }

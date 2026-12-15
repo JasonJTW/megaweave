@@ -6,7 +6,10 @@
  */
 import type { Express } from "express";
 import { request } from "./testUtils/testApi";
-import { fakeOnPublicSurface, POSTS_BY_TIER } from "./testUtils/fakePostVisibility";
+import {
+  fakeOnPublicSurface,
+  POSTS_BY_TIER,
+} from "./testUtils/fakePostVisibility";
 
 const normalize = (sql: string) => sql.replace(/\s+/g, " ").trim();
 
@@ -15,21 +18,24 @@ jest.mock("./utils/db", () => ({
   default: {
     execute: jest.fn(async (rawSql: string) => {
       const sql = normalize(rawSql);
-      if (sql.startsWith("SELECT id FROM users WHERE public_id = ?")) return [[{ id: 10 }]];
+      if (sql.startsWith("SELECT id FROM users WHERE public_id = ?"))
+        return [[{ id: 10 }]];
       if (sql.includes("FROM weaves w")) {
         // 每篇貼文各有一筆交換
         return [
-          POSTS_BY_TIER.filter((post) => fakeOnPublicSurface(sql, post)).map((post) => ({
-            id: 100 + post.id,
-            post_id: post.id,
-            giver_id: 20,
-            receiver_id: 10,
-            status: "completed",
-            notes: "my phone is 0912-345-678",
-            conversation_id: 900 + post.id,
-            post_id_original: post.id,
-            post_title: post.title,
-          })),
+          POSTS_BY_TIER.filter((post) => fakeOnPublicSurface(sql, post)).map(
+            (post) => ({
+              id: 100 + post.id,
+              post_id: post.id,
+              giver_id: 20,
+              receiver_id: 10,
+              status: "completed",
+              notes: "my phone is 0912-345-678",
+              conversation_id: 900 + post.id,
+              post_id_original: post.id,
+              post_title: post.title,
+            }),
+          ),
         ];
       }
       throw new Error(`unexpected SQL: ${sql}`);
@@ -44,7 +50,8 @@ describe("GET /api/weaves/public/:uuid", () => {
   let app: Express;
 
   beforeAll(async () => {
-    process.env.GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID ?? "test-client-id";
+    process.env.GOOGLE_CLIENT_ID =
+      process.env.GOOGLE_CLIENT_ID ?? "test-client-id";
     const { createApp } = await import("./app");
     app = createApp({ corsOrigins: [], enableHttps: false });
   });
@@ -53,10 +60,9 @@ describe("GET /api/weaves/public/:uuid", () => {
     const res = await request(app).get(`/api/weaves/public/${USER_UUID}`);
 
     expect(res.status).toBe(200);
-    expect(res.body.weaves.map((w: { post: { title: string } }) => w.post.title)).toEqual([
-      "personal",
-      "org-public",
-    ]);
+    expect(
+      res.body.weaves.map((w: { post: { title: string } }) => w.post.title),
+    ).toEqual(["personal", "org-public"]);
   });
 
   it("does not return the weave notes or the conversation id", async () => {

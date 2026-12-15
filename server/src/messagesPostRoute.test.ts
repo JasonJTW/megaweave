@@ -22,7 +22,9 @@ const SENDER = { userId: 20, public_id: "sender-pub", role: "user" };
 const RECIPIENT_ID = 30;
 const INTERNAL_POST = { id: 5, org_id: 7, audience_tier: "internal" };
 
-const INTERNAL_ACCESS: FakeMembership[] = [{ org_id: 7, access_level: "internal" }];
+const INTERNAL_ACCESS: FakeMembership[] = [
+  { org_id: 7, access_level: "internal" },
+];
 
 const normalize = (sql: string) => sql.replace(/\s+/g, " ").trim();
 
@@ -34,7 +36,8 @@ jest.mock("./utils/db", () => ({
   default: {
     execute: jest.fn(async (rawSql: string, params: unknown[]) => {
       const sql = normalize(rawSql);
-      if (sql === MEMBERSHIP_SQL) return [mockMemberships[params[0] as number] ?? []];
+      if (sql === MEMBERSHIP_SQL)
+        return [mockMemberships[params[0] as number] ?? []];
       if (sql.startsWith("SELECT 1 FROM posts p WHERE p.id = ?")) {
         const visible =
           params[0] === INTERNAL_POST.id &&
@@ -102,7 +105,11 @@ describe("POST /api/messages with post info", () => {
   it.each(["abc", "1.5", "-1", "0", "5abc"])(
     "rejects a malformed post_id (%s) with INVALID_REQUEST and sends nothing",
     async (postId) => {
-      const res = await send({ item_id: "9", item_title: "Projector", post_id: postId });
+      const res = await send({
+        item_id: "9",
+        item_title: "Projector",
+        post_id: postId,
+      });
 
       expect(res.status).toBe(400);
       expect(res.body.code).toBe("INVALID_REQUEST");
@@ -113,19 +120,26 @@ describe("POST /api/messages with post info", () => {
   it.each([
     ["with item info", { item_id: "9", item_title: "Projector" }],
     ["without item info", {}],
-  ])("returns 404 for a post the sender cannot see (%s) and sends nothing", async (_name, item) => {
-    const res = await send({ ...item, post_id: String(INTERNAL_POST.id) });
+  ])(
+    "returns 404 for a post the sender cannot see (%s) and sends nothing",
+    async (_name, item) => {
+      const res = await send({ ...item, post_id: String(INTERNAL_POST.id) });
 
-    expect(res.status).toBe(404);
-    expect(res.body.code).toBe("POST_NOT_FOUND");
-    expect(messageService.createMessage).not.toHaveBeenCalled();
-  });
+      expect(res.status).toBe(404);
+      expect(res.body.code).toBe("POST_NOT_FOUND");
+      expect(messageService.createMessage).not.toHaveBeenCalled();
+    },
+  );
 
   it("returns 404 when only the sender can see the post, before uploading or sending", async () => {
     mockMemberships = { [SENDER.userId]: INTERNAL_ACCESS };
 
     const res = await send(
-      { item_id: "9", item_title: "Projector", post_id: String(INTERNAL_POST.id) },
+      {
+        item_id: "9",
+        item_title: "Projector",
+        post_id: String(INTERNAL_POST.id),
+      },
       true,
     );
 

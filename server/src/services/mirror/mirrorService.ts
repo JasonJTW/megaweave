@@ -21,7 +21,6 @@ const SPARSE_RECHECK_MIN_HOURS = 44;
 
 export type SourceStatus = "open" | "closed";
 
-
 export interface MirroredPostLocation {
   placeId: string;
   fullAddress: string;
@@ -171,7 +170,13 @@ export const mirrorService = {
           inTransaction: async (connection, postId) => {
             await connection.execute(
               "INSERT INTO post_sources (post_id, source_platform, source_id, source_url, source_author) VALUES (?, ?, ?, ?, ?)",
-              [postId, SOURCE_PLATFORM, sourceId, input.sourceUrl, input.sourceAuthor ?? null],
+              [
+                postId,
+                SOURCE_PLATFORM,
+                sourceId,
+                input.sourceUrl,
+                input.sourceAuthor ?? null,
+              ],
             );
           },
         },
@@ -208,7 +213,10 @@ export const mirrorService = {
         try {
           await getCacheRedisClient().zRem("feed:trending", String(postId));
         } catch (error) {
-          console.warn("⚠️ Failed to remove closed Mirrored Post from feed:trending:", error);
+          console.warn(
+            "⚠️ Failed to remove closed Mirrored Post from feed:trending:",
+            error,
+          );
         }
       }
     } else {
@@ -222,7 +230,10 @@ export const mirrorService = {
   },
 
   /** Source Posts mirrored at or after `since`, newest first: the scraper's known set */
-  async listMirroredSince(since: Date, limit: number): Promise<MirroredSource[]> {
+  async listMirroredSince(
+    since: Date,
+    limit: number,
+  ): Promise<MirroredSource[]> {
     const [rows] = await dbPool.query<RowDataPacket[]>(
       `${SOURCE_SELECT} WHERE ps.source_platform = ? AND ps.created_at >= ?
        ORDER BY ps.created_at DESC LIMIT ?`,
@@ -250,7 +261,13 @@ export const mirrorService = {
          )
        ORDER BY ps.last_checked_at IS NOT NULL, ps.last_checked_at, ps.created_at
        LIMIT ?`,
-      [SOURCE_PLATFORM, DAILY_RECHECK_DAYS, DAILY_RECHECK_MIN_HOURS, SPARSE_RECHECK_MIN_HOURS, limit],
+      [
+        SOURCE_PLATFORM,
+        DAILY_RECHECK_DAYS,
+        DAILY_RECHECK_MIN_HOURS,
+        SPARSE_RECHECK_MIN_HOURS,
+        limit,
+      ],
     );
     return rows.map(toSource);
   },

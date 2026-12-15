@@ -3,17 +3,30 @@ import { DepthSample, summarizeBacklog } from "./backlog";
 const sample = (atMs: number, embedding: number, image = 0): DepthSample => ({
   atMs,
   byQueue: {
-    "post-embedding": { waiting: embedding, delayed: 0, prioritized: 0, active: 0 },
+    "post-embedding": {
+      waiting: embedding,
+      delayed: 0,
+      prioritized: 0,
+      active: 0,
+    },
     "post-image": { waiting: 0, delayed: image, prioritized: 0, active: 0 },
   },
 });
 
 describe("queue backlog summary", () => {
   it("reports the peak unfinished depth per queue and across queues", () => {
-    const summary = summarizeBacklog([sample(0, 0), sample(1_000, 40, 10), sample(2_000, 60, 0), sample(3_000, 5, 30)], {
-      injectionStartedAtMs: 0,
-      injectionEndedAtMs: 1_500,
-    });
+    const summary = summarizeBacklog(
+      [
+        sample(0, 0),
+        sample(1_000, 40, 10),
+        sample(2_000, 60, 0),
+        sample(3_000, 5, 30),
+      ],
+      {
+        injectionStartedAtMs: 0,
+        injectionEndedAtMs: 1_500,
+      },
+    );
 
     expect(summary.peak).toEqual({ depth: 60, atOffsetMs: 2_000 });
     expect(summary.peakByQueue).toEqual({
@@ -27,7 +40,14 @@ describe("queue backlog summary", () => {
       [
         {
           atMs: 0,
-          byQueue: { "user-vector": { waiting: 1, delayed: 2, prioritized: 3, active: 4 } },
+          byQueue: {
+            "user-vector": {
+              waiting: 1,
+              delayed: 2,
+              prioritized: 3,
+              active: 4,
+            },
+          },
         },
       ],
       { injectionStartedAtMs: 0, injectionEndedAtMs: 0 },
@@ -38,7 +58,14 @@ describe("queue backlog summary", () => {
 
   it("measures the first sampled zero backlog after injection stops", () => {
     const summary = summarizeBacklog(
-      [sample(0, 0), sample(1_000, 20), sample(2_000, 0), sample(3_000, 8), sample(4_000, 2), sample(5_000, 0)],
+      [
+        sample(0, 0),
+        sample(1_000, 20),
+        sample(2_000, 0),
+        sample(3_000, 8),
+        sample(4_000, 2),
+        sample(5_000, 0),
+      ],
       { injectionStartedAtMs: 500, injectionEndedAtMs: 2_500 },
     );
 

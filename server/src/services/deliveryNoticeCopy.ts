@@ -30,6 +30,10 @@ export function getDeliveryNoticeCopy(
   const t = getTranslator(locale, "DeliveryNotice");
   return {
     title: t(`${event}.title`),
-    content: t(`${event}.content`, { tradeNo, amount, reason: reason ?? "none" }),
+    content: t(`${event}.content`, {
+      tradeNo,
+      amount,
+      reason: reason ?? "none",
+    }),
   };
 }

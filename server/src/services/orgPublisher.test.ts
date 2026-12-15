@@ -17,19 +17,29 @@ describe("publisherName", () => {
     ["org_unit", "甲公司 · 總務部"],
     ["anonymous", ANONYMOUS_PUBLISHER_NAME],
   ] as const)("shows %s as %s", (display, expected) => {
-    expect(publisherName({ display, orgName: "甲公司", unitName: "總務部" })).toBe(expected);
+    expect(
+      publisherName({ display, orgName: "甲公司", unitName: "總務部" }),
+    ).toBe(expected);
   });
 
   it("falls back to the org name when the unit is unknown", () => {
-    expect(publisherName({ display: "org_unit", orgName: "甲公司", unitName: null })).toBe("甲公司");
+    expect(
+      publisherName({ display: "org_unit", orgName: "甲公司", unitName: null }),
+    ).toBe("甲公司");
   });
 });
 
 describe("contact tokens", () => {
   it("round-trips a post token and rejects anything else", () => {
     const id = "33333333-3333-4333-8333-333333333333";
-    expect(parseContactToken(orgPostContactToken(id))).toEqual({ kind: "post", postPublicId: id });
-    expect(parseContactToken("org-conv:12")).toEqual({ kind: "conversation", conversationId: 12 });
+    expect(parseContactToken(orgPostContactToken(id))).toEqual({
+      kind: "post",
+      postPublicId: id,
+    });
+    expect(parseContactToken("org-conv:12")).toEqual({
+      kind: "conversation",
+      conversationId: 12,
+    });
     expect(parseContactToken("u-1")).toBeNull();
     expect(parseContactToken("org-post:not-a-uuid")).toBeNull();
     expect(parseContactToken("org-conv:abc")).toBeNull();
@@ -40,9 +50,13 @@ describe("maskOrgPublishers", () => {
   const db = {
     query: jest.fn(async (sql: string) => {
       if (sql.includes("FROM organizations")) {
-        return [[{ id: 10, name: "甲公司", publisher_display: "org_unit" }], []];
+        return [
+          [{ id: 10, name: "甲公司", publisher_display: "org_unit" }],
+          [],
+        ];
       }
-      if (sql.includes("FROM org_units")) return [[{ id: 201, name: "總務部" }], []];
+      if (sql.includes("FROM org_units"))
+        return [[{ id: 201, name: "總務部" }], []];
       throw new Error(`unexpected SQL ${sql}`);
     }),
   };
@@ -71,7 +85,10 @@ describe("maskOrgPublishers", () => {
   };
 
   it("replaces every trace of the contact on org posts and leaves personal posts alone", async () => {
-    const [org, personal] = await maskOrgPublishers(db, [contactRow(), { ...personalRow }]);
+    const [org, personal] = await maskOrgPublishers(db, [
+      contactRow(),
+      { ...personalRow },
+    ]);
 
     expect(org).toMatchObject({
       username: "甲公司 · 總務部",
@@ -87,7 +104,9 @@ describe("maskOrgPublishers", () => {
   });
 
   it("keeps the contact's own view of their item unmasked", async () => {
-    const [org] = await maskOrgPublishers(db, [contactRow()], { viewerUserId: 2 });
+    const [org] = await maskOrgPublishers(db, [contactRow()], {
+      viewerUserId: 2,
+    });
     expect(org.username).toBe("王小明");
   });
 
@@ -103,22 +122,66 @@ describe("maskOrgComments", () => {
   const db = {
     query: jest.fn(async (sql: string) => {
       if (sql.includes("FROM posts")) {
-        return [[{ public_id: "33333333-3333-4333-8333-333333333333", user_id: 2, org_id: 10, org_unit_id: 201 }], []];
+        return [
+          [
+            {
+              public_id: "33333333-3333-4333-8333-333333333333",
+              user_id: 2,
+              org_id: 10,
+              org_unit_id: 201,
+            },
+          ],
+          [],
+        ];
       }
-      if (sql.includes("FROM organizations")) return [[{ id: 10, name: "甲公司", publisher_display: "org" }], []];
+      if (sql.includes("FROM organizations"))
+        return [[{ id: 10, name: "甲公司", publisher_display: "org" }], []];
       if (sql.includes("FROM org_memberships")) {
-        return [[{ user_id: 1 }, { user_id: 2 }, { user_id: 7 }, { user_id: 9 }], []];
+        return [
+          [{ user_id: 1 }, { user_id: 2 }, { user_id: 7 }, { user_id: 9 }],
+          [],
+        ];
       }
       return [[{ id: 201, name: "總務部" }], []];
     }),
   };
 
   const comments = () => [
-    { id: 1, user_id: 5, username: "Alice", avatar_url: "a.png", public_id: "u-5" },
-    { id: 2, user_id: 2, username: "王小明", avatar_url: "ming.png", public_id: "u-2" },
-    { id: 3, user_id: 7, username: "陳同事", avatar_url: "c.png", public_id: "u-7" },
-    { id: 4, user_id: 1, username: "管理員", avatar_url: "m.png", public_id: "u-1" },
-    { id: 5, user_id: 9, username: "前窗口", avatar_url: "p.png", public_id: "u-9" },
+    {
+      id: 1,
+      user_id: 5,
+      username: "Alice",
+      avatar_url: "a.png",
+      public_id: "u-5",
+    },
+    {
+      id: 2,
+      user_id: 2,
+      username: "王小明",
+      avatar_url: "ming.png",
+      public_id: "u-2",
+    },
+    {
+      id: 3,
+      user_id: 7,
+      username: "陳同事",
+      avatar_url: "c.png",
+      public_id: "u-7",
+    },
+    {
+      id: 4,
+      user_id: 1,
+      username: "管理員",
+      avatar_url: "m.png",
+      public_id: "u-1",
+    },
+    {
+      id: 5,
+      user_id: 9,
+      username: "前窗口",
+      avatar_url: "p.png",
+      public_id: "u-9",
+    },
   ];
   const asOrg = {
     username: "甲公司",
@@ -128,14 +191,24 @@ describe("maskOrgComments", () => {
   };
 
   it("shows every contact, Org Admin and earlier handler as the org and leaves the public alone", async () => {
-    const [publicComment, ...orgSide] = await maskOrgComments(db, 1000, comments());
+    const [publicComment, ...orgSide] = await maskOrgComments(
+      db,
+      1000,
+      comments(),
+    );
 
-    expect(publicComment).toMatchObject({ username: "Alice", public_id: "u-5", user_id: 5 });
+    expect(publicComment).toMatchObject({
+      username: "Alice",
+      public_id: "u-5",
+      user_id: 5,
+    });
     for (const comment of orgSide) expect(comment).toMatchObject(asOrg);
   });
 
   it("keeps a viewer's own comments unmasked so they can edit them", async () => {
-    const rows = await maskOrgComments(db, 1000, comments(), { viewerUserId: 7 });
+    const rows = await maskOrgComments(db, 1000, comments(), {
+      viewerUserId: 7,
+    });
 
     expect(rows[2]).toMatchObject({ username: "陳同事", user_id: 7 });
     expect(rows[1]).toMatchObject(asOrg);

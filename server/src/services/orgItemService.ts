@@ -34,7 +34,11 @@ import {
   startPendingPublic,
 } from "./orgPendingPublicService";
 import type { PublicListing, PublicListingInput } from "./orgPublicListing";
-import { buildTimeline, findTimelinePost, TimelineEntry } from "./orgTimelineService";
+import {
+  buildTimeline,
+  findTimelinePost,
+  TimelineEntry,
+} from "./orgTimelineService";
 import {
   defaultUnitWeightKg,
   OrgItemCategoryId,
@@ -70,9 +74,7 @@ export interface OrgAccess {
 
 /** 單件 Auto Release 覆寫（#139）：org = 跟組織設定；auto 帶天數；manual = 不自動升級 */
 export type ItemAutoReleaseInput =
-  | { mode: "org" }
-  | { mode: "manual" }
-  | { mode: "auto"; days: number };
+  { mode: "org" } | { mode: "manual" } | { mode: "auto"; days: number };
 
 export interface CreateOrgItemInput {
   unitId: number;
@@ -88,7 +90,11 @@ export interface CreateOrgItemInput {
 }
 
 /** 後台依 Weave 狀態篩選：有這個狀態的申請的物品（requested = 待核可） */
-export const ORG_ITEM_WEAVE_STATUSES = ["requested", "approved", "completed"] as const;
+export const ORG_ITEM_WEAVE_STATUSES = [
+  "requested",
+  "approved",
+  "completed",
+] as const;
 export type OrgItemWeaveStatus = (typeof ORG_ITEM_WEAVE_STATUSES)[number];
 
 export interface OrgItemFilters {
@@ -152,11 +158,18 @@ export interface ManagedOrgItem extends OrgItem {
 /** 組織頁卡片：不含財產編號與估算價值 */
 export type OrgPagePost = Pick<
   OrgItem,
-  "id" | "title" | "audienceTier" | "createdAt" | "unit" | "orgCategory" | "quantity" | "remainingQuantity" | "s3Keys"
+  | "id"
+  | "title"
+  | "audienceTier"
+  | "createdAt"
+  | "unit"
+  | "orgCategory"
+  | "quantity"
+  | "remainingQuantity"
+  | "s3Keys"
 >;
 
 const LIST_LIMIT = 500;
-
 
 interface MembershipRow extends RowDataPacket {
   id: number;
@@ -239,7 +252,9 @@ async function loadAccesses(
 }
 
 /** 這些組織各自的全部單位，依名稱排序。IN (?) 需要 query() 展開陣列，空陣列就不查 */
-async function listUnitsByOrg(orgIds: number[]): Promise<Map<number, OrgUnitRef[]>> {
+async function listUnitsByOrg(
+  orgIds: number[],
+): Promise<Map<number, OrgUnitRef[]>> {
   const byOrg = new Map<number, OrgUnitRef[]>();
   if (orgIds.length === 0) return byOrg;
   const [rows] = await dbPool.query<RowDataPacket[]>(
@@ -261,7 +276,6 @@ export function visibleTiers(accessLevel: AccessLevel): AudienceTier[] {
   return [...access.tiers, "public"];
 }
 
-
 /**
  * 誰能改成哪一層（PRD 0001 §5.1）：Unit Contact 只能把自己單位的物品從 Internal 升到 Members；
  * Org Admin 可升降任何單位的物品，含從 Public 降級。升到 Public 一律走待公開流程（#140，
@@ -275,11 +289,15 @@ function assertTierChangeAllowed(
   assertManages(access, post.orgUnitId);
   if (toTier === "public") throw tierNotAllowed();
   if (access.isAdmin) return;
-  if (!(post.fromTier === "internal" && toTier === "members")) throw tierNotAllowed();
+  if (!(post.fromTier === "internal" && toTier === "members"))
+    throw tierNotAllowed();
 }
 
 /** 後台：能管這件物品所屬單位的人才找得到它，否則 404／403 */
-async function findManagedPost(access: OrgAccess, itemPublicId: string): Promise<number> {
+async function findManagedPost(
+  access: OrgAccess,
+  itemPublicId: string,
+): Promise<number> {
   if (access.manageableUnits.length === 0) throw unitNotManaged();
   const [posts] = await dbPool.execute<RowDataPacket[]>(
     `SELECT p.id, p.org_unit_id FROM posts p
@@ -312,9 +330,12 @@ function toOrgItem(row: RowDataPacket): OrgItem {
     quantity: row.quantity === null ? null : Number(row.quantity),
     remainingQuantity:
       row.remaining_quantity == null ? null : Number(row.remaining_quantity),
-    unitWeightKg: row.unit_weight_kg === null ? null : Number(row.unit_weight_kg),
+    unitWeightKg:
+      row.unit_weight_kg === null ? null : Number(row.unit_weight_kg),
     weightIsDefault:
-      row.weight_is_default === null ? null : Boolean(Number(row.weight_is_default)),
+      row.weight_is_default === null
+        ? null
+        : Boolean(Number(row.weight_is_default)),
     assetNumber: row.asset_number ?? null,
     estimatedValueTwd:
       row.estimated_value_twd === null ? null : Number(row.estimated_value_twd),
@@ -322,7 +343,8 @@ function toOrgItem(row: RowDataPacket): OrgItem {
     pendingRequestCount: Number(row.pending_request_count ?? 0),
     autoRelease: {
       override: row.auto_release_override ?? null,
-      days: row.auto_release_days == null ? null : Number(row.auto_release_days),
+      days:
+        row.auto_release_days == null ? null : Number(row.auto_release_days),
     },
     pendingPublic: row.pending_public_due_at
       ? { dueAt: new Date(row.pending_public_due_at).toISOString() }
@@ -331,7 +353,9 @@ function toOrgItem(row: RowDataPacket): OrgItem {
 }
 
 /** 這些貼文完成的 Weave，依完成時間排；key 是 posts.id */
-async function queryOutcomes(postIds: number[]): Promise<Map<number, OrgItemOutcome[]>> {
+async function queryOutcomes(
+  postIds: number[],
+): Promise<Map<number, OrgItemOutcome[]>> {
   const byPost = new Map<number, OrgItemOutcome[]>();
   if (postIds.length === 0) return byPost;
   //* IN (?) 需要 query() 展開陣列
@@ -359,7 +383,10 @@ async function queryOutcomes(postIds: number[]): Promise<Map<number, OrgItemOutc
       receiverUnit:
         row.receiver_org_unit_id == null
           ? null
-          : { id: Number(row.receiver_org_unit_id), name: String(row.receiver_org_unit_name) },
+          : {
+              id: Number(row.receiver_org_unit_id),
+              name: String(row.receiver_org_unit_name),
+            },
     });
     byPost.set(postId, list);
   }
@@ -375,7 +402,10 @@ interface ListQuery {
 }
 
 /** 組織物品清單（組織頁、後台、上架後回傳共用）；條件都是參數，不拼使用者輸入 */
-async function queryItems(orgId: number, filters: ListQuery): Promise<OrgItem[]> {
+async function queryItems(
+  orgId: number,
+  filters: ListQuery,
+): Promise<OrgItem[]> {
   return (await queryItemRows(orgId, filters)).map((row) => row.item);
 }
 
@@ -399,7 +429,8 @@ async function queryItemRows(
     params.push(filters.status);
   }
   if (filters.weaveStatus) {
-    where += " AND EXISTS (SELECT 1 FROM weaves w WHERE w.post_id = p.id AND w.status = ?)";
+    where +=
+      " AND EXISTS (SELECT 1 FROM weaves w WHERE w.post_id = p.id AND w.status = ?)";
     params.push(filters.weaveStatus);
   }
   if (filters.publicId) {
@@ -446,29 +477,31 @@ export const orgItemService = {
       tiers: visibleTiers(access.accessLevel),
       status: "active",
     });
-    return items.filter((item) => item.remainingQuantity !== 0).map(
-      ({
-        id,
-        title,
-        audienceTier,
-        createdAt,
-        unit,
-        orgCategory,
-        quantity,
-        remainingQuantity,
-        s3Keys,
-      }) => ({
-        id,
-        title,
-        audienceTier,
-        createdAt,
-        unit,
-        orgCategory,
-        quantity,
-        remainingQuantity,
-        s3Keys,
-      }),
-    );
+    return items
+      .filter((item) => item.remainingQuantity !== 0)
+      .map(
+        ({
+          id,
+          title,
+          audienceTier,
+          createdAt,
+          unit,
+          orgCategory,
+          quantity,
+          remainingQuantity,
+          s3Keys,
+        }) => ({
+          id,
+          title,
+          audienceTier,
+          createdAt,
+          unit,
+          orgCategory,
+          quantity,
+          remainingQuantity,
+          s3Keys,
+        }),
+      );
   },
 
   /**
@@ -529,7 +562,10 @@ export const orgItemService = {
       receiverUnit:
         row.receiver_org_unit_id == null
           ? null
-          : { id: Number(row.receiver_org_unit_id), name: String(row.receiver_org_unit_name) },
+          : {
+              id: Number(row.receiver_org_unit_id),
+              name: String(row.receiver_org_unit_name),
+            },
     }));
   },
 
@@ -547,7 +583,11 @@ export const orgItemService = {
     if (access.manageableUnits.length === 0) throw unitNotManaged();
     const result = await withTransaction(async (connection) => {
       //* 待公開期間不能改層級，要先取消（否則時間到時會從新的層級直接公開）
-      const pending = await lockPendingRow(connection, access.orgId, itemPublicId);
+      const pending = await lockPendingRow(
+        connection,
+        access.orgId,
+        itemPublicId,
+      );
       if (pending.dueAt) {
         assertManages(access, pending.orgUnitId);
         throw itemPendingPublic();
@@ -560,7 +600,11 @@ export const orgItemService = {
         authorize: (post) => assertTierChangeAllowed(access, post, toTier),
       });
     });
-    await afterTierChange(result, { io, actorName: access.name, actorUserId: userId });
+    await afterTierChange(result, {
+      io,
+      actorName: access.name,
+      actorUserId: userId,
+    });
     const [item] = await queryItems(access.orgId, { publicId: itemPublicId });
     return item;
   },
@@ -588,7 +632,10 @@ export const orgItemService = {
   },
 
   /** 後台：公開確認框預填目前的公開資訊（地點、到期日、分類、標籤）；只給 Org Admin */
-  getPublicListing(access: OrgAccess, itemPublicId: string): Promise<PublicListing> {
+  getPublicListing(
+    access: OrgAccess,
+    itemPublicId: string,
+  ): Promise<PublicListing> {
     return getPublicListing(access, itemPublicId);
   },
 
@@ -630,7 +677,10 @@ export const orgItemService = {
   },
 
   /** 後台：一件物品的層級紀錄（誰、何時、從哪層到哪層），舊的在前 */
-  async listItemTierEvents(access: OrgAccess, itemPublicId: string): Promise<TierEvent[]> {
+  async listItemTierEvents(
+    access: OrgAccess,
+    itemPublicId: string,
+  ): Promise<TierEvent[]> {
     const postId = await findManagedPost(access, itemPublicId);
     return listTierEvents(dbPool, postId);
   },
@@ -639,7 +689,10 @@ export const orgItemService = {
    * 後台：一件物品的流轉時間軸（E9-1），舊的在前。只給能管這個單位的窗口或 Org Admin；
    * 已刪除的物品也查得到，紀錄不因刪除而消失
    */
-  async listItemTimeline(access: OrgAccess, itemPublicId: string): Promise<TimelineEntry[]> {
+  async listItemTimeline(
+    access: OrgAccess,
+    itemPublicId: string,
+  ): Promise<TimelineEntry[]> {
     if (access.manageableUnits.length === 0) throw unitNotManaged();
     const post = await findTimelinePost(dbPool, access.orgId, itemPublicId);
     if (!post) throw new HttpError(404, "POST_NOT_FOUND", "Item not found");
@@ -657,7 +710,8 @@ export const orgItemService = {
     const publicId = randomUUID();
     const defaultWeight = defaultUnitWeightKg(input.orgCategory);
     const weightIsDefault =
-      defaultWeight !== null && Math.abs(defaultWeight - input.unitWeightKg) < 1e-9;
+      defaultWeight !== null &&
+      Math.abs(defaultWeight - input.unitWeightKg) < 1e-9;
 
     const { postId, fileJobs } = await withTransaction(async (connection) => {
       const [post] = await connection.execute<ResultSetHeader>(
@@ -705,16 +759,27 @@ export const orgItemService = {
       if (fileJobs.length > 0) {
         await connection.query(
           "INSERT INTO images (post_id, s3_key, alt_text) VALUES ?",
-          [fileJobs.map((job) => [postId, job.s3Key, `Image for post ${postId}`])],
+          [
+            fileJobs.map((job) => [
+              postId,
+              job.s3Key,
+              `Image for post ${postId}`,
+            ]),
+          ],
         );
       }
       return { postId, fileJobs };
     });
 
     if (fileJobs.length > 0) {
-      await enqueuePostUploadImages({ postId, files: fileJobs }).catch((error: unknown) => {
-        reportFailure("QUEUE_ENQUEUE_FAILED", error, { queue: "post-image", postId });
-      });
+      await enqueuePostUploadImages({ postId, files: fileJobs }).catch(
+        (error: unknown) => {
+          reportFailure("QUEUE_ENQUEUE_FAILED", error, {
+            queue: "post-image",
+            postId,
+          });
+        },
+      );
     }
     await enqueuePostEmbedding({
       postId,
@@ -727,7 +792,10 @@ export const orgItemService = {
         items: [{ title: input.title, quantity: input.quantity }],
       },
     }).catch((error: unknown) => {
-      reportFailure("QUEUE_ENQUEUE_FAILED", error, { queue: "post-embedding", postId });
+      reportFailure("QUEUE_ENQUEUE_FAILED", error, {
+        queue: "post-embedding",
+        postId,
+      });
     });
 
     const [item] = await queryItems(access.orgId, { publicId });

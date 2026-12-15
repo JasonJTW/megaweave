@@ -55,7 +55,9 @@ describe("authenticateSocket", () => {
 
     await authenticateSocket(socket, next);
 
-    expect(mockGetUserFromCookies).toHaveBeenCalledWith({ "session-id": "abc" });
+    expect(mockGetUserFromCookies).toHaveBeenCalledWith({
+      "session-id": "abc",
+    });
     expect(next).toHaveBeenCalledWith();
     expect(socket.data.user).toEqual(buyer);
   });
@@ -150,6 +152,9 @@ describe("handleJoinDelivery", () => {
     await handleJoinDelivery(socket, "LL-123", ack);
 
     expect(socket.join).not.toHaveBeenCalled();
-    expect(ack).toHaveBeenCalledWith({ ok: false, error: "Internal server error" });
+    expect(ack).toHaveBeenCalledWith({
+      ok: false,
+      error: "Internal server error",
+    });
   });
 });

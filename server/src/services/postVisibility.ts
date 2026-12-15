@@ -33,7 +33,9 @@ export interface ViewerScope {
   orgs: readonly OrgTierAccess[];
 }
 
-export const PUBLIC_SCOPE: ViewerScope = Object.freeze({ orgs: Object.freeze([]) });
+export const PUBLIC_SCOPE: ViewerScope = Object.freeze({
+  orgs: Object.freeze([]),
+});
 
 const TIERS_BY_ACCESS_LEVEL: Record<AccessLevel, readonly AudienceTier[]> = {
   internal: ["internal", "members"],
@@ -56,7 +58,8 @@ const SQL_ALIAS = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 function column(alias: string, name: string): string {
   // alias 會直接拼進 SQL，只接受識別字
-  if (!SQL_ALIAS.test(alias)) throw new Error(`Invalid SQL table alias: ${alias}`);
+  if (!SQL_ALIAS.test(alias))
+    throw new Error(`Invalid SQL table alias: ${alias}`);
   return `${alias}.${name}`;
 }
 
@@ -79,14 +82,17 @@ export function postVisibleIn(scope: ViewerScope, alias = "p"): SqlFragment {
   const params: Array<string | number> = [];
   for (const access of scope.orgs) {
     if (access.tiers.length === 0) continue;
-    clauses.push(`(${orgId} = ? AND ${tier} IN (${access.tiers.map(() => "?").join(", ")}))`);
+    clauses.push(
+      `(${orgId} = ? AND ${tier} IN (${access.tiers.map(() => "?").join(", ")}))`,
+    );
     params.push(access.orgId, ...access.tiers);
   }
   return { sql: `(${clauses.join(" OR ")})`, params };
 }
 
 /** 能執行查詢的 pool 或交易中的 connection */
-export type SqlExecutor = Pick<Pool, "execute"> | Pick<PoolConnection, "execute">;
+export type SqlExecutor =
+  Pick<Pool, "execute"> | Pick<PoolConnection, "execute">;
 
 /**
  * 檢視者的成員資格；Platform Admin（users.role = 'admin'）在每個組織另有一列 Internal（ADR 0003，2026-11-09）。

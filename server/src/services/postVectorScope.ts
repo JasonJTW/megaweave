@@ -26,7 +26,10 @@ export interface PostScopeSource {
   audienceTier: AudienceTier;
 }
 
-export function vectorScopeOf({ orgId, audienceTier }: PostScopeSource): string {
+export function vectorScopeOf({
+  orgId,
+  audienceTier,
+}: PostScopeSource): string {
   if (orgId === null || audienceTier === "public") return PUBLIC_VECTOR_SCOPE;
   return `org:${orgId}:${audienceTier}`;
 }

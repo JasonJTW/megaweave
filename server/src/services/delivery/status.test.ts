@@ -50,8 +50,12 @@ describe("delivery status state machine", () => {
 
 describe("lalamoveFailureReason", () => {
   it("derives reason from the raw Lalamove status for refundable statuses", () => {
-    expect(lalamoveFailureReason("FAILED", "REJECTED")).toBe("LALAMOVE_REJECTED");
-    expect(lalamoveFailureReason("EXPIRED", "expired")).toBe("LALAMOVE_EXPIRED");
+    expect(lalamoveFailureReason("FAILED", "REJECTED")).toBe(
+      "LALAMOVE_REJECTED",
+    );
+    expect(lalamoveFailureReason("EXPIRED", "expired")).toBe(
+      "LALAMOVE_EXPIRED",
+    );
   });
 
   it("returns null for non-failure statuses", () => {
@@ -62,8 +66,10 @@ describe("lalamoveFailureReason", () => {
 
 describe("refunds", () => {
   it("refunds a paid order that Lalamove failed, expired or cancelled", () => {
-    for (const status of ["FAILED", "EXPIRED", "CANCELLED"]) expect(isRefundableStatus(status)).toBe(true);
-    for (const status of ["COMPLETED", "PICKED_UP", "PAYMENT_PENDING"]) expect(isRefundableStatus(status)).toBe(false);
+    for (const status of ["FAILED", "EXPIRED", "CANCELLED"])
+      expect(isRefundableStatus(status)).toBe(true);
+    for (const status of ["COMPLETED", "PICKED_UP", "PAYMENT_PENDING"])
+      expect(isRefundableStatus(status)).toBe(false);
   });
 
   it("does not sweep CANCELLED: orders cancelled before refunds existed may have been refunded by hand", () => {

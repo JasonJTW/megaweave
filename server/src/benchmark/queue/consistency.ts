@@ -27,7 +27,10 @@ export interface ConsistencyInput {
 }
 
 export interface ObservedState {
-  embeddings: ReadonlyMap<number, { mysqlDimensions: number | null; redisVectorBytes: number }>;
+  embeddings: ReadonlyMap<
+    number,
+    { mysqlDimensions: number | null; redisVectorBytes: number }
+  >;
   /** MySQL images 資料表中每篇貼文的 s3_key */
   imageKeysByPost: ReadonlyMap<number, readonly string[]>;
   storage: {
@@ -50,14 +53,22 @@ export interface ConsistencyResult {
   /** 同一個 key 被上傳超過一次的數量；重試時會重新上傳，屬於冪等行為 */
   duplicateUploads: number;
   /** job 終止失敗或未完成，因此不預期其結果存在的數量 */
-  effectsNotExpected: Record<"post-embedding" | "post-images" | "user-vector", number>;
+  effectsNotExpected: Record<
+    "post-embedding" | "post-images" | "user-vector",
+    number
+  >;
 }
 
-function check(name: string, expected: number, problems: string[]): ConsistencyCheck {
+function check(
+  name: string,
+  expected: number,
+  problems: string[],
+): ConsistencyCheck {
   return {
     name,
     expected,
-    actual: expected - new Set(problems.map((problem) => problem.split(":")[0])).size,
+    actual:
+      expected - new Set(problems.map((problem) => problem.split(":")[0])).size,
     ok: problems.length === 0,
     missing: problems.slice(0, MAX_LISTED),
   };
@@ -73,11 +84,19 @@ export function expectDurableEffects(input: {
   injection: Pick<BurstInjection, "jobIdsByUnit" | "startedAtMs">;
   createdPosts: readonly CreatedPost[];
 }): ConsistencyInput {
-  const states = new Map(input.accounting.jobs.map((job) => [`${job.queue}/${job.jobId}`, job.state]));
+  const states = new Map(
+    input.accounting.jobs.map((job) => [
+      `${job.queue}/${job.jobId}`,
+      job.state,
+    ]),
+  );
   const stateOf = (queue: string, jobId: string | undefined): JobState =>
     (jobId !== undefined && states.get(`${queue}/${jobId}`)) || "unobserved";
   const traffic = input.accounting.byOrigin.traffic.total;
-  const trafficState: JobState = isSettled(traffic) && traffic.terminalFailed === 0 ? "completed" : "unfinished";
+  const trafficState: JobState =
+    isSettled(traffic) && traffic.terminalFailed === 0
+      ? "completed"
+      : "unfinished";
 
   return {
     posts: [
@@ -101,21 +120,36 @@ export function expectDurableEffects(input: {
     ],
     userVectors: input.burstPosts.map((post) => ({
       userId: post.unit.interaction.userId,
-      job: stateOf("user-vector", input.injection.jobIdsByUnit.get(post.unit.index)?.userVector),
+      job: stateOf(
+        "user-vector",
+        input.injection.jobIdsByUnit.get(post.unit.index)?.userVector,
+      ),
     })),
     userVectorsUpdatedSinceMs: input.injection.startedAtMs,
   };
 }
 
-export function evaluateConsistency(input: ConsistencyInput, observed: ObservedState): ConsistencyResult {
-  const embeddingPosts = input.posts.filter((post) => post.embeddingJob === "completed");
-  const imagePosts = input.posts.filter((post) => post.imageJob === "completed" && post.stagingKeys.length > 0);
-  const vectorUsers = input.userVectors.filter((user) => user.job === "completed");
+export function evaluateConsistency(
+  input: ConsistencyInput,
+  observed: ObservedState,
+): ConsistencyResult {
+  const embeddingPosts = input.posts.filter(
+    (post) => post.embeddingJob === "completed",
+  );
+  const imagePosts = input.posts.filter(
+    (post) => post.imageJob === "completed" && post.stagingKeys.length > 0,
+  );
+  const vectorUsers = input.userVectors.filter(
+    (user) => user.job === "completed",
+  );
 
   const embeddingProblems = embeddingPosts
     .filter((post) => {
       const embedding = observed.embeddings.get(post.postId);
-      return embedding?.mysqlDimensions !== EMBEDDING_DIMENSIONS || embedding.redisVectorBytes !== VECTOR_BYTES;
+      return (
+        embedding?.mysqlDimensions !== EMBEDDING_DIMENSIONS ||
+        embedding.redisVectorBytes !== VECTOR_BYTES
+      );
     })
     .map((post) => `post ${post.postId}`);
 
@@ -132,28 +166,46 @@ export function evaluateConsistency(input: ConsistencyInput, observed: ObservedS
   });
 
   const duplicateRowProblems = input.posts
-    .filter((post) => (observed.imageKeysByPost.get(post.postId)?.length ?? 0) !== post.stagingKeys.length)
+    .filter(
+      (post) =>
+        (observed.imageKeysByPost.get(post.postId)?.length ?? 0) !==
+        post.stagingKeys.length,
+    )
     .map(
       (post) =>
         `post ${post.postId}: ${observed.imageKeysByPost.get(post.postId)?.length ?? 0} image rows for ${post.stagingKeys.length} uploads`,
     );
 
   const vectorProblems = vectorUsers
-    .filter((user) => (observed.userVectorUpdatedAtMs.get(user.userId) ?? 0) < input.userVectorsUpdatedSinceMs)
+    .filter(
+      (user) =>
+        (observed.userVectorUpdatedAtMs.get(user.userId) ?? 0) <
+        input.userVectorsUpdatedSinceMs,
+    )
     .map((user) => `user ${user.userId}`);
 
-  const imageKeys = input.posts.flatMap((post) => observed.imageKeysByPost.get(post.postId) ?? []);
+  const imageKeys = input.posts.flatMap(
+    (post) => observed.imageKeysByPost.get(post.postId) ?? [],
+  );
   return {
     checks: [
       check("embeddings-persisted", embeddingPosts.length, embeddingProblems),
       check("images-processed", imagePosts.length, imageProblems),
-      check("no-duplicate-image-rows", input.posts.length, duplicateRowProblems),
+      check(
+        "no-duplicate-image-rows",
+        input.posts.length,
+        duplicateRowProblems,
+      ),
       check("user-vectors-updated", vectorUsers.length, vectorProblems),
     ],
-    duplicateUploads: imageKeys.filter((key) => (observed.storage.uploadsByKey.get(key) ?? 0) > 1).length,
+    duplicateUploads: imageKeys.filter(
+      (key) => (observed.storage.uploadsByKey.get(key) ?? 0) > 1,
+    ).length,
     effectsNotExpected: {
       "post-embedding": input.posts.length - embeddingPosts.length,
-      "post-images": input.posts.filter((post) => post.stagingKeys.length > 0).length - imagePosts.length,
+      "post-images":
+        input.posts.filter((post) => post.stagingKeys.length > 0).length -
+        imagePosts.length,
       "user-vector": input.userVectors.length - vectorUsers.length,
     },
   };

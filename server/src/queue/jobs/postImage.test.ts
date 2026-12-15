@@ -55,7 +55,11 @@ describe("processPostUploadImages", () => {
 
     expect(storage.exists).toHaveBeenCalledTimes(1);
     expect(storage.exists).toHaveBeenCalledWith("posts/1/image-0.webp");
-    expect(storage.upload.mock.calls.map(([, folder, name]) => `${folder}/${name}`).sort()).toEqual([
+    expect(
+      storage.upload.mock.calls
+        .map(([, folder, name]) => `${folder}/${name}`)
+        .sort(),
+    ).toEqual([
       "posts/1/image-1.webp",
       "posts/1/image-2.webp",
       "posts/1/image-3.webp",
@@ -67,7 +71,9 @@ describe("processPostUploadImages", () => {
       "staging/posts/1-3.jpg",
       "staging/posts/1-4.jpg",
     ]);
-    expect(job.log).toHaveBeenCalledWith(expect.stringContaining("already uploaded"));
+    expect(job.log).toHaveBeenCalledWith(
+      expect.stringContaining("already uploaded"),
+    );
   });
 
   it("uploads every image and deletes its staging object", async () => {
@@ -75,9 +81,11 @@ describe("processPostUploadImages", () => {
 
     await processPostUploadImages(makeJob(5));
 
-    expect(storage.upload.mock.calls.map(([, folder, name]) => `${folder}/${name}`).sort()).toEqual(
-      [0, 1, 2, 3, 4].map((i) => `posts/1/image-${i}.webp`),
-    );
+    expect(
+      storage.upload.mock.calls
+        .map(([, folder, name]) => `${folder}/${name}`)
+        .sort(),
+    ).toEqual([0, 1, 2, 3, 4].map((i) => `posts/1/image-${i}.webp`));
     expect(storage.delete.mock.calls.map(([keys]) => keys[0]).sort()).toEqual(
       [0, 1, 2, 3, 4].map((i) => `staging/posts/1-${i}.jpg`),
     );
@@ -89,7 +97,9 @@ describe("processPostUploadImages", () => {
     storage.getObjectBuffer.mockRejectedValue(stagingError);
     storage.exists.mockResolvedValue(false);
 
-    await expect(processPostUploadImages(makeJob(1))).rejects.toBe(stagingError);
+    await expect(processPostUploadImages(makeJob(1))).rejects.toBe(
+      stagingError,
+    );
 
     expect(storage.exists).toHaveBeenCalledWith("posts/1/image-0.webp");
     expect(storage.upload).not.toHaveBeenCalled();
@@ -101,7 +111,9 @@ describe("processPostUploadImages", () => {
     storage.getObjectBuffer.mockRejectedValue(new Error("No such key"));
     storage.exists.mockRejectedValue(storageError);
 
-    await expect(processPostUploadImages(makeJob(1))).rejects.toBe(storageError);
+    await expect(processPostUploadImages(makeJob(1))).rejects.toBe(
+      storageError,
+    );
 
     expect(storage.upload).not.toHaveBeenCalled();
     expect(storage.delete).not.toHaveBeenCalled();
@@ -142,7 +154,9 @@ describe("processPostUploadImages", () => {
       return Buffer.from("not-an-image");
     });
 
-    await expect(processPostUploadImages(makeJob(3))).rejects.toThrow("S3 unavailable");
+    await expect(processPostUploadImages(makeJob(3))).rejects.toThrow(
+      "S3 unavailable",
+    );
     expect(storage.upload).toHaveBeenCalledTimes(2);
   });
 });

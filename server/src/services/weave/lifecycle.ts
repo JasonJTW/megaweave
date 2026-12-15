@@ -1,6 +1,10 @@
 //* Weave 生命週期：建立請求、人為轉移（狀態機見 transitions.ts）、系統代為婉拒。
 //* 每個操作在一個交易裡改狀態、庫存與組織流轉紀錄，commit 之後才發通知與推播（effects.ts）
-import type { PoolConnection, ResultSetHeader, RowDataPacket } from "mysql2/promise";
+import type {
+  PoolConnection,
+  ResultSetHeader,
+  RowDataPacket,
+} from "mysql2/promise";
 import type { Server } from "socket.io";
 import dbPool from "../../utils/db";
 import { acquireConnection } from "../../utils/acquireConnection";
@@ -8,10 +12,17 @@ import { messageService } from "../../utils/messageService";
 import { withTransaction } from "../../utils/transaction";
 import { viewerVisibility } from "../postVisibility";
 import { emitNewMessage } from "../orgConversation";
-import { actingUnitsFor, orgReviewerIds, resolveActingUnit } from "../orgWeaveService";
+import {
+  actingUnitsFor,
+  orgReviewerIds,
+  resolveActingUnit,
+} from "../orgWeaveService";
 import type { OrgUnitRef } from "../orgItemService";
 import type { Queryable } from "../orgService";
-import { type OrgWeaveEventAction, recordOrgWeaveEvents } from "../orgWeaveEvents";
+import {
+  type OrgWeaveEventAction,
+  recordOrgWeaveEvents,
+} from "../orgWeaveEvents";
 import {
   announceTransition,
   buildSystemMessageMeta,
@@ -28,7 +39,11 @@ import {
   validateItems,
 } from "./inventory";
 import { rolesOf } from "./roles";
-import { decideTransition, SYSTEM_DECLINE, type WeaveCommand } from "./transitions";
+import {
+  decideTransition,
+  SYSTEM_DECLINE,
+  type WeaveCommand,
+} from "./transitions";
 import { WeaveError, type WeaveStatus } from "./types";
 
 export interface RequestWeaveParams {
@@ -78,7 +93,11 @@ async function validatePost(
     throw new WeaveError(400, "WEAVE_OWN_POST", "Cannot weave your own post");
   //* Mirrored Posts take no Weaves: the exchange happens on the Source Post (ADR 0015)
   if (Number(rows[0].mirrored) === 1)
-    throw new WeaveError(400, "WEAVE_MIRRORED_POST", "Mirrored posts are exchanged on the source post");
+    throw new WeaveError(
+      400,
+      "WEAVE_MIRRORED_POST",
+      "Mirrored posts are exchanged on the source post",
+    );
   if (rows[0].status !== "active")
     throw new WeaveError(400, "POST_INACTIVE", "This post is no longer active");
   const row = rows[0];
@@ -133,9 +152,14 @@ export async function requestWeave(
   if (
     post.org_id !== null &&
     !isWish &&
-    (items.length === 0 || items.some((item) => !item.itemId || item.quantity < 1))
+    (items.length === 0 ||
+      items.some((item) => !item.itemId || item.quantity < 1))
   ) {
-    throw new WeaveError(400, "INVALID_REQUEST", "Org items must be requested by item and quantity");
+    throw new WeaveError(
+      400,
+      "INVALID_REQUEST",
+      "Org items must be requested by item and quantity",
+    );
   }
   await validateItems(items, postId);
   // ADR 0004：組織物品（只會是 Share）流向申請人，記下他代表的單位；個人貼文一律 NULL
@@ -161,7 +185,9 @@ export async function requestWeave(
     conversationId = await messageService.getConversationId(
       initiator.id,
       targetUserId,
-      post.org_id !== null ? { orgId: post.org_id, orgUserId: postOwnerId } : undefined,
+      post.org_id !== null
+        ? { orgId: post.org_id, orgUserId: postOwnerId }
+        : undefined,
     );
   } catch (e) {
     console.error("[requestWeave] Failed to get conversationId:", e);
@@ -172,7 +198,14 @@ export async function requestWeave(
     const [result] = await connection.execute<ResultSetHeader>(
       `INSERT INTO weaves (post_id, giver_id, receiver_id, receiver_org_unit_id, conversation_id, status, notes)
        VALUES (?, ?, ?, ?, ?, 'requested', ?)`,
-      [postId, giverId, receiverId, receiverOrgUnitId, conversationId, notes ?? null],
+      [
+        postId,
+        giverId,
+        receiverId,
+        receiverOrgUnitId,
+        conversationId,
+        notes ?? null,
+      ],
     );
     for (const item of items) {
       await connection.execute(
@@ -214,7 +247,8 @@ export async function requestWeave(
         orgUnitId: post.org_unit_id,
       });
       for (const reviewerId of reviewers) {
-        if (reviewerId === initiator.id || reviewerId === targetUserId) continue;
+        if (reviewerId === initiator.id || reviewerId === targetUserId)
+          continue;
         await notifyWeaveStatusChange({
           io,
           weaveId: Number(weaveId),
@@ -254,7 +288,13 @@ export async function requestWeave(
       );
       if (io) {
         //* 系統訊息的 metadata 帶發文者 public_id：組織對話依各自的視角遮蔽（#140）
-        await emitNewMessage(io, dbPool, sysMsg, [targetUserId, initiator.id], initiator.publicId);
+        await emitNewMessage(
+          io,
+          dbPool,
+          sysMsg,
+          [targetUserId, initiator.id],
+          initiator.publicId,
+        );
       }
     } catch (e) {
       console.error("[requestWeave] System message failed:", e);
@@ -310,7 +350,8 @@ export async function actOnWeave(
        WHERE w.id = ? FOR UPDATE`,
       [weaveId],
     );
-    if (weaves.length === 0) throw new WeaveError(404, "WEAVE_NOT_FOUND", "Not found");
+    if (weaves.length === 0)
+      throw new WeaveError(404, "WEAVE_NOT_FOUND", "Not found");
     weave = weaves[0];
 
     const roles = await rolesOf(
@@ -328,14 +369,21 @@ export async function actOnWeave(
     const transition = decideTransition(weave.status, roles, command);
 
     if (transition.command === "confirm") {
-      ({ newStatus, eventAction } = await confirmSide(connection, weaveId, roles.isGiver));
-    } else {
-      if (transition.inventory === "reserve") await reserveInventory(connection, weaveId);
-      if (transition.inventory === "release") await releaseInventory(connection, weaveId);
-      //* transition.to 來自轉移表的常數，不是 client 輸入
-      await connection.execute(`UPDATE weaves SET status = '${transition.to}' WHERE id = ?`, [
+      ({ newStatus, eventAction } = await confirmSide(
+        connection,
         weaveId,
-      ]);
+        roles.isGiver,
+      ));
+    } else {
+      if (transition.inventory === "reserve")
+        await reserveInventory(connection, weaveId);
+      if (transition.inventory === "release")
+        await releaseInventory(connection, weaveId);
+      //* transition.to 來自轉移表的常數，不是 client 輸入
+      await connection.execute(
+        `UPDATE weaves SET status = '${transition.to}' WHERE id = ?`,
+        [weaveId],
+      );
       newStatus = transition.to;
       eventAction = transition.to as OrgWeaveEventAction;
     }
@@ -384,12 +432,18 @@ async function confirmSide(
   isGiver: boolean,
 ): Promise<{ newStatus: WeaveStatus; eventAction: OrgWeaveEventAction }> {
   const confirmField = isGiver ? "giver_confirmed" : "receiver_confirmed";
-  await connection.execute(`UPDATE weaves SET ${confirmField} = 1 WHERE id = ?`, [weaveId]);
+  await connection.execute(
+    `UPDATE weaves SET ${confirmField} = 1 WHERE id = ?`,
+    [weaveId],
+  );
   const [check] = await connection.execute<RowDataPacket[]>(
     `SELECT giver_confirmed, receiver_confirmed FROM weaves WHERE id = ?`,
     [weaveId],
   );
-  if (Boolean(check[0].giver_confirmed) && Boolean(check[0].receiver_confirmed)) {
+  if (
+    Boolean(check[0].giver_confirmed) &&
+    Boolean(check[0].receiver_confirmed)
+  ) {
     await deductInventory(connection, weaveId);
     await connection.execute(
       `UPDATE weaves SET status = 'completed', completed_at = NOW() WHERE id = ?`,

@@ -12,7 +12,11 @@ describe("resolveE2eUser", () => {
         E2E_USER_PASSWORD: "password-123",
         E2E_USER_NAME: "E2E",
       }),
-    ).toEqual({ email: "e2e@megaweave.test", password: "password-123", username: "E2E" });
+    ).toEqual({
+      email: "e2e@megaweave.test",
+      password: "password-123",
+      username: "E2E",
+    });
   });
 
   it("rejects missing configuration", () => {
@@ -21,16 +25,20 @@ describe("resolveE2eUser", () => {
 });
 
 describe("resetAndSeedE2e", () => {
-  const user = { email: "e2e@megaweave.test", password: "password-123", username: "E2E" };
+  const user = {
+    email: "e2e@megaweave.test",
+    password: "password-123",
+    username: "E2E",
+  };
 
   it.each([null, "production"])(
     "touches no data store and seeds nothing when the queue marker is %p",
     async (queueMarker) => {
       const { stores, queueRedis, writes } = createFakeStores({ queueMarker });
 
-      await expect(resetAndSeedE2e(stores, queueRedis, user)).rejects.toBeInstanceOf(
-        IsolationSafetyError,
-      );
+      await expect(
+        resetAndSeedE2e(stores, queueRedis, user),
+      ).rejects.toBeInstanceOf(IsolationSafetyError);
       expect(writes()).toEqual([]);
     },
   );
@@ -54,14 +62,17 @@ describe("seedE2eUser", () => {
 
     expect(id).toBe(42);
     const [insertUser, insertProfile] = queries;
-    const [username, email, hashed, salt, providers, role] = insertUser.params as string[];
+    const [username, email, hashed, salt, providers, role] =
+      insertUser.params as string[];
     expect([username, email, providers, role]).toEqual([
       "E2E",
       "e2e@megaweave.test",
       '["native"]',
       "user",
     ]);
-    await expect(verifyPassword("password-123", salt, hashed)).resolves.toBe(true);
+    await expect(verifyPassword("password-123", salt, hashed)).resolves.toBe(
+      true,
+    );
     expect(insertProfile.params).toEqual([42, "e2e@megaweave.test", "E2E"]);
   });
 });

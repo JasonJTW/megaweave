@@ -14,7 +14,13 @@ export interface QueueObserver {
   stop(): Promise<void>;
 }
 
-const OBSERVED_EVENTS: readonly JobEventType[] = ["added", "active", "completed", "failed", "stalled"];
+const OBSERVED_EVENTS: readonly JobEventType[] = [
+  "added",
+  "active",
+  "completed",
+  "failed",
+  "stalled",
+];
 
 /** 事件串流 ID 為 "<毫秒時間戳>-<序號>"，時間戳來自 Redis 伺服器時鐘 */
 const streamTimeMs = (id: string) => Number(id.split("-")[0]);
@@ -59,7 +65,9 @@ export async function startQueueObserver(
   const sample = async () => {
     const atMs = Date.now();
     const counts = await Promise.all(
-      queues.map((queue) => queue.getJobCounts("waiting", "delayed", "prioritized", "active")),
+      queues.map((queue) =>
+        queue.getJobCounts("waiting", "delayed", "prioritized", "active"),
+      ),
     );
     depthSamples.push({
       atMs,
@@ -105,7 +113,11 @@ export async function startQueueObserver(
 }
 
 /** 在觀察器仍在收事件時等待條件成立；逾時回傳 false 而不丟出錯誤，由呼叫端決定如何回報 */
-export async function waitFor(condition: () => boolean, timeoutMs: number, pollMs = 250): Promise<boolean> {
+export async function waitFor(
+  condition: () => boolean,
+  timeoutMs: number,
+  pollMs = 250,
+): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
   while (!condition()) {
     if (Date.now() >= deadline) return false;

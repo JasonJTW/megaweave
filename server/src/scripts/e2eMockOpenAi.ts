@@ -6,7 +6,9 @@ import { startMockOpenAi } from "../benchmark/mocks/mockOpenAi";
 async function main(): Promise<void> {
   const baseUrl = new URL(process.env.OPENAI_BASE_URL ?? "");
   if (baseUrl.hostname !== "127.0.0.1" || !baseUrl.port) {
-    throw new Error("OPENAI_BASE_URL must point to 127.0.0.1 with an explicit port; load server/e2e.env");
+    throw new Error(
+      "OPENAI_BASE_URL must point to 127.0.0.1 with an explicit port; load server/e2e.env",
+    );
   }
 
   const mock = await startMockOpenAi({
@@ -24,6 +26,9 @@ async function main(): Promise<void> {
 }
 
 main().catch((error) => {
-  console.error("❌ Mock OpenAI failed:", error instanceof Error ? error.message : error);
+  console.error(
+    "❌ Mock OpenAI failed:",
+    error instanceof Error ? error.message : error,
+  );
   process.exit(1);
 });

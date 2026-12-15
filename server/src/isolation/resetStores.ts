@@ -18,7 +18,11 @@ import {
 } from "./dataStoreGuard";
 
 /** 參考資料由 reference-data.sql 匯入，reset 時保留 */
-const PRESERVED_TABLES = new Set(["categories", "conditions", ISOLATED_MARKER_TABLE]);
+const PRESERVED_TABLES = new Set([
+  "categories",
+  "conditions",
+  ISOLATED_MARKER_TABLE,
+]);
 
 /** BullMQ 使用的 ioredis client 需要的最小介面 */
 export interface QueueRedis {
@@ -57,7 +61,8 @@ async function dropPostVectorIndex(redis: AppRedisClient): Promise<void> {
     await redis.sendCommand(["FT.DROPINDEX", POST_VECTOR_INDEX]);
   } catch (error) {
     const message = String((error as Error)?.message ?? error).toLowerCase();
-    if (!message.includes("unknown index") && !message.includes("not found")) throw error;
+    if (!message.includes("unknown index") && !message.includes("not found"))
+      throw error;
   }
 }
 

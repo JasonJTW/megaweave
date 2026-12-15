@@ -43,7 +43,12 @@ async function addMember(
   const [membership] = await mysql.query<ResultSetHeader>(
     `INSERT INTO org_memberships (org_id, user_id, access_level, org_role)
      VALUES (?, ?, ?, ?)`,
-    [orgId, userId, role === "admin" || unitId !== null ? "internal" : "member", role],
+    [
+      orgId,
+      userId,
+      role === "admin" || unitId !== null ? "internal" : "member",
+      role,
+    ],
   );
   if (unitId !== null) {
     await mysql.query(
@@ -65,18 +70,28 @@ async function listItem(
        (public_id, user_id, org_id, org_unit_id, audience_tier, title, content, type,
         category_id, condition_level, expires_at)
      VALUES (?, ?, ?, ?, 'internal', ?, ?, 'share', 1, 2, NULL)`,
-    [randomUUID(), userId, orgId, unitId, title, "Seeded by the E2E handover fixture"],
+    [
+      randomUUID(),
+      userId,
+      orgId,
+      unitId,
+      title,
+      "Seeded by the E2E handover fixture",
+    ],
   );
-  await mysql.query("INSERT INTO items (post_id, title, quantity) VALUES (?, ?, ?)", [
-    post.insertId,
-    title,
-    1,
-  ]);
+  await mysql.query(
+    "INSERT INTO items (post_id, title, quantity) VALUES (?, ?, ?)",
+    [post.insertId, title, 1],
+  );
   return post.insertId;
 }
 
 /** 與 messageService.getConversationId 相同的一對一對話 */
-async function conversationOf(mysql: Pool, a: number, b: number): Promise<number> {
+async function conversationOf(
+  mysql: Pool,
+  a: number,
+  b: number,
+): Promise<number> {
   const [conversation] = await mysql.query<ResultSetHeader>(
     "INSERT INTO conversations (user1_id, user2_id) VALUES (?, ?)",
     [Math.min(a, b), Math.max(a, b)],
@@ -112,11 +127,23 @@ export async function seedOrgHandoverFixture(mysql: Pool): Promise<void> {
   await addMember(mysql, orgId, successor, "member", handoverUnit.insertId);
   await addMember(mysql, orgId, requester, "member", receivingUnit.insertId);
 
-  const item = await listItem(mysql, orgId, handoverUnit.insertId, leaver, HANDOVER_ITEM_TITLE);
+  const item = await listItem(
+    mysql,
+    orgId,
+    handoverUnit.insertId,
+    leaver,
+    HANDOVER_ITEM_TITLE,
+  );
   const [approved] = await mysql.query<ResultSetHeader>(
     `INSERT INTO weaves (post_id, giver_id, receiver_id, receiver_org_unit_id, conversation_id, status)
      VALUES (?, ?, ?, ?, ?, 'approved')`,
-    [item, leaver, requester, receivingUnit.insertId, await conversationOf(mysql, leaver, requester)],
+    [
+      item,
+      leaver,
+      requester,
+      receivingUnit.insertId,
+      await conversationOf(mysql, leaver, requester),
+    ],
   );
   // 組織物品的申請一定指定品項（requestWeave）
   await mysql.query(

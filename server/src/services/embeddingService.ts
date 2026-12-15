@@ -3,13 +3,18 @@ import OpenAI from "openai";
 let openaiClient: OpenAI | null = null;
 const QUERY_EMBEDDING_CACHE_TTL_MS = 5 * 60 * 1000;
 const QUERY_EMBEDDING_CACHE_MAX = 200;
-const queryEmbeddingCache = new Map<string, { buffer: Buffer; expiresAt: number }>();
+const queryEmbeddingCache = new Map<
+  string,
+  { buffer: Buffer; expiresAt: number }
+>();
 
 function getOpenAIClient(): OpenAI {
   if (!openaiClient) {
     const apiKey = process.env.OPENAI_API_KEY;
     if (!apiKey) {
-      throw new Error("Configuration Error: Missing OPENAI_API_KEY environment variable.");
+      throw new Error(
+        "Configuration Error: Missing OPENAI_API_KEY environment variable.",
+      );
     }
     openaiClient = new OpenAI({ apiKey });
   }

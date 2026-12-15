@@ -95,7 +95,9 @@ describe("vectorIndexService", () => {
     });
 
     it("handles database query errors gracefully without throwing", async () => {
-      (dbPool.query as jest.Mock).mockRejectedValue(new Error("DB_DISCONNECTED"));
+      (dbPool.query as jest.Mock).mockRejectedValue(
+        new Error("DB_DISCONNECTED"),
+      );
       const count = await syncVectorsFromMySQL();
       expect(count).toBe(0);
     });
@@ -108,11 +110,10 @@ describe("vectorIndexService", () => {
 
       const count = await autoSyncVectorsIfEmpty();
       expect(count).toBe(0);
-      expect(mockRedis.set).toHaveBeenCalledWith(
-        "lock:vector_boot_sync",
-        "1",
-        { NX: true, EX: 120 },
-      );
+      expect(mockRedis.set).toHaveBeenCalledWith("lock:vector_boot_sync", "1", {
+        NX: true,
+        EX: 120,
+      });
       expect(mockRedis.del).toHaveBeenCalledWith("lock:vector_boot_sync");
     });
 
@@ -197,7 +198,10 @@ describe("vectorIndexService", () => {
       (dbPool.query as jest.Mock).mockResolvedValue([[]]);
 
       await ensureVectorIndexExists();
-      expect(mockRedis.sendCommand).toHaveBeenCalledWith(["FT.INFO", "idx:posts_v"]);
+      expect(mockRedis.sendCommand).toHaveBeenCalledWith([
+        "FT.INFO",
+        "idx:posts_v",
+      ]);
       expect(mockRedis.set).toHaveBeenCalledWith(
         "lock:vector_boot_sync",
         "1",

@@ -27,7 +27,8 @@ export interface BacklogSummary {
   firstZeroAfterInjectionMs: number | null;
 }
 
-const depthOf = (depth: QueueDepth) => depth.waiting + depth.delayed + depth.prioritized + depth.active;
+const depthOf = (depth: QueueDepth) =>
+  depth.waiting + depth.delayed + depth.prioritized + depth.active;
 const totalDepth = (sample: DepthSample) =>
   Object.values(sample.byQueue).reduce((sum, depth) => sum + depthOf(depth), 0);
 
@@ -41,17 +42,26 @@ export function summarizeBacklog(
 
   for (const sample of samples) {
     const total = totalDepth(sample);
-    if (total > peak.depth) Object.assign(peak, { depth: total, atOffsetMs: offset(sample.atMs) });
+    if (total > peak.depth)
+      Object.assign(peak, { depth: total, atOffsetMs: offset(sample.atMs) });
     for (const [queue, depth] of Object.entries(sample.byQueue)) {
       const current = peakByQueue[queue] ?? { depth: 0, atOffsetMs: 0 };
-      peakByQueue[queue] = depthOf(depth) > current.depth ? { depth: depthOf(depth), atOffsetMs: offset(sample.atMs) } : current;
+      peakByQueue[queue] =
+        depthOf(depth) > current.depth
+          ? { depth: depthOf(depth), atOffsetMs: offset(sample.atMs) }
+          : current;
     }
   }
 
-  const zero = samples.find((sample) => sample.atMs >= window.injectionEndedAtMs && totalDepth(sample) === 0);
+  const zero = samples.find(
+    (sample) =>
+      sample.atMs >= window.injectionEndedAtMs && totalDepth(sample) === 0,
+  );
   return {
     peak,
     peakByQueue,
-    firstZeroAfterInjectionMs: zero ? zero.atMs - window.injectionEndedAtMs : null,
+    firstZeroAfterInjectionMs: zero
+      ? zero.atMs - window.injectionEndedAtMs
+      : null,
   };
 }

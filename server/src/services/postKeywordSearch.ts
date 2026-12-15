@@ -17,7 +17,9 @@ function escapeLike(term: string): string {
 }
 
 /** 回傳 null 表示沒有可搜尋的詞（空字串或只有空白） */
-export function buildPostKeywordSearchCondition(search: string): SqlFragment | null {
+export function buildPostKeywordSearchCondition(
+  search: string,
+): SqlFragment | null {
   const terms = search.trim().split(/\s+/).filter(Boolean);
   if (terms.length === 0) return null;
 
@@ -28,7 +30,9 @@ export function buildPostKeywordSearchCondition(search: string): SqlFragment | n
   const params: string[] = [];
 
   if (fulltextTerms.length > 0) {
-    conditions.push("MATCH(p.title, p.content, p.tags) AGAINST(? IN BOOLEAN MODE)");
+    conditions.push(
+      "MATCH(p.title, p.content, p.tags) AGAINST(? IN BOOLEAN MODE)",
+    );
     params.push(fulltextTerms.map((t) => `+"${t}"`).join(" "));
   }
   for (const term of likeTerms) {

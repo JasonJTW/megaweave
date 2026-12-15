@@ -44,7 +44,10 @@ export function createFixtureProfile(options: {
   posts: number;
   seed?: number;
 }): BenchmarkProfile {
-  const fixtureOptions = { posts: options.posts, seed: options.seed ?? DEFAULT_FIXTURE_SEED };
+  const fixtureOptions = {
+    posts: options.posts,
+    seed: options.seed ?? DEFAULT_FIXTURE_SEED,
+  };
   let stores: AppStores | null = null;
 
   return {
@@ -59,7 +62,8 @@ export function createFixtureProfile(options: {
     dependencies: { mysql: "benchmark", redis: "benchmark", openai: "mock" },
 
     async assertSafeToRun() {
-      const { assertIsolatedDataStores, assertIsolatedMysql } = await import("../../isolation/dataStoreGuard");
+      const { assertIsolatedDataStores, assertIsolatedMysql } =
+        await import("../../isolation/dataStoreGuard");
       const { openAppStores } = await import("../../isolation/appStores");
       stores = await openAppStores();
       // 先確認 MySQL 標記再連 Redis：指向錯誤資料庫時立即失敗，不必等待 Redis 重連逾時
@@ -71,7 +75,8 @@ export function createFixtureProfile(options: {
     run: async () => prepareFixture(stores!, fixtureOptions),
 
     async describeServices() {
-      const { describeDataStores } = await import("../../isolation/dataStoreGuard");
+      const { describeDataStores } =
+        await import("../../isolation/dataStoreGuard");
       return describeDataStores(stores!);
     },
 

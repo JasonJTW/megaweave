@@ -9,13 +9,16 @@ describe("defaultTestDatabase", () => {
     const dir = path.join(root, name);
     mkdirSync(dir);
     if (git === "dir") mkdirSync(path.join(dir, ".git"));
-    if (git === "file") writeFileSync(path.join(dir, ".git"), "gitdir: /elsewhere\n");
+    if (git === "file")
+      writeFileSync(path.join(dir, ".git"), "gitdir: /elsewhere\n");
     return dir;
   };
 
   it("keeps megaweave_test in the main checkout and a tree without .git", () => {
     expect(defaultTestDatabase(checkout("main", "dir"))).toBe("megaweave_test");
-    expect(defaultTestDatabase(checkout("export", "none"))).toBe("megaweave_test");
+    expect(defaultTestDatabase(checkout("export", "none"))).toBe(
+      "megaweave_test",
+    );
   });
 
   it("gives each linked worktree its own database that globalSetup accepts", () => {

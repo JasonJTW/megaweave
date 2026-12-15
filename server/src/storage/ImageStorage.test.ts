@@ -1,5 +1,14 @@
-import { HeadObjectCommand, NotFound, S3Client, S3ServiceException } from "@aws-sdk/client-s3";
-import { defaultImageStorage, InMemoryImageStorage, S3ImageStorage } from "./ImageStorage";
+import {
+  HeadObjectCommand,
+  NotFound,
+  S3Client,
+  S3ServiceException,
+} from "@aws-sdk/client-s3";
+import {
+  defaultImageStorage,
+  InMemoryImageStorage,
+  S3ImageStorage,
+} from "./ImageStorage";
 
 describe("ImageStorage Module Tests", () => {
   describe("InMemoryImageStorage", () => {
@@ -7,7 +16,11 @@ describe("ImageStorage Module Tests", () => {
 
     it("reports whether an image exists, including after deletion", async () => {
       await expect(storage.exists("posts/missing.webp")).resolves.toBe(false);
-      const { key } = await storage.upload(Buffer.from("image"), "posts", "exists.webp");
+      const { key } = await storage.upload(
+        Buffer.from("image"),
+        "posts",
+        "exists.webp",
+      );
 
       await expect(storage.exists(key)).resolves.toBe(true);
       await storage.delete([key]);
@@ -48,8 +61,13 @@ describe("ImageStorage Module Tests", () => {
 
     it("should generate mock presigned upload URL and retrieve buffer", async () => {
       const stagingKey = "staging/posts/mock-id.jpg";
-      const presignedUrl = await storage.getPresignedUploadUrl(stagingKey, "image/jpeg");
-      expect(presignedUrl).toBe(`https://cdn.megaweaving.net/mock-upload/${stagingKey}`);
+      const presignedUrl = await storage.getPresignedUploadUrl(
+        stagingKey,
+        "image/jpeg",
+      );
+      expect(presignedUrl).toBe(
+        `https://cdn.megaweaving.net/mock-upload/${stagingKey}`,
+      );
 
       storage.setFile(stagingKey, Buffer.from("raw-image-bytes"));
       const retrieved = await storage.getObjectBuffer(stagingKey);
@@ -68,7 +86,9 @@ describe("ImageStorage Module Tests", () => {
         BUCKET_NAME: "main-bucket",
         STAGING_BUCKET_NAME: "staging-bucket",
       });
-      const send = jest.spyOn(S3Client.prototype, "send").mockResolvedValue({} as never);
+      const send = jest
+        .spyOn(S3Client.prototype, "send")
+        .mockResolvedValue({} as never);
       const storage = new S3ImageStorage();
 
       await expect(storage.exists("posts/image.webp")).resolves.toBe(true);
@@ -95,7 +115,9 @@ describe("ImageStorage Module Tests", () => {
         throw error;
       });
 
-      await expect(new S3ImageStorage().exists("posts/missing.webp")).resolves.toBe(false);
+      await expect(
+        new S3ImageStorage().exists("posts/missing.webp"),
+      ).resolves.toBe(false);
     });
 
     it.each([
@@ -114,7 +136,9 @@ describe("ImageStorage Module Tests", () => {
         throw error;
       });
 
-      await expect(new S3ImageStorage().exists("posts/image.webp")).rejects.toBe(error);
+      await expect(
+        new S3ImageStorage().exists("posts/image.webp"),
+      ).rejects.toBe(error);
     });
   });
 

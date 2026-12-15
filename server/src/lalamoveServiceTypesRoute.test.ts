@@ -19,17 +19,22 @@ describe("GET /api/lalamove/service-types", () => {
   let app: Express;
 
   beforeAll(async () => {
-    process.env.GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID ?? "test-client-id";
+    process.env.GOOGLE_CLIENT_ID =
+      process.env.GOOGLE_CLIENT_ID ?? "test-client-id";
     process.env.LALAMOVE_API_KEY = "test-key";
     process.env.LALAMOVE_API_SECRET = "test-secret";
-    retrieveMarket.mockResolvedValue({ cities: [{ id: "TW_TPE", name: "台北" }] });
+    retrieveMarket.mockResolvedValue({
+      cities: [{ id: "TW_TPE", name: "台北" }],
+    });
     const { createApp } = await import("./app");
     app = createApp({ corsOrigins: [], enableHttps: false });
   });
 
   it("serves the cached market info even when the caller asks for refresh=true", async () => {
     const first = await request(app).get("/api/lalamove/service-types");
-    const second = await request(app).get("/api/lalamove/service-types?refresh=true");
+    const second = await request(app).get(
+      "/api/lalamove/service-types?refresh=true",
+    );
 
     expect(first.status).toBe(200);
     expect(second.status).toBe(200);

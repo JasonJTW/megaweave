@@ -21,19 +21,22 @@ const CONDITION_COLUMNS = `
 `;
 
 // 獲取所有狀況等級
-router.get("/", asyncHandler(async (_req: Request, res: Response) => {
-  const [conditions] = await dbPool.query<RowDataPacket[]>(
-    `SELECT ${CONDITION_COLUMNS}
+router.get(
+  "/",
+  asyncHandler(async (_req: Request, res: Response) => {
+    const [conditions] = await dbPool.query<RowDataPacket[]>(
+      `SELECT ${CONDITION_COLUMNS}
        FROM conditions
        WHERE status = 'active'
        ORDER BY level ASC`,
-  );
+    );
 
-  res.status(200).json({
-    message: "Conditions retrieved successfully",
-    conditions,
-  });
-}));
+    res.status(200).json({
+      message: "Conditions retrieved successfully",
+      conditions,
+    });
+  }),
+);
 
 // 獲取單個狀況等級詳情
 router.get(

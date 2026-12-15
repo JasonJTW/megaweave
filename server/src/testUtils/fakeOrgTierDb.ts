@@ -43,7 +43,12 @@ export function createFakeOrgTierDb(
       "SELECT id, org_id, org_unit_id, audience_tier FROM posts WHERE org_id = ? AND public_id = ? AND deleted_at IS NULL FOR UPDATE"
     ) {
       const rows = base.posts
-        .filter((p) => p.org_id === params[0] && p.public_id === params[1] && p.deleted_at === null)
+        .filter(
+          (p) =>
+            p.org_id === params[0] &&
+            p.public_id === params[1] &&
+            p.deleted_at === null,
+        )
         .map((p) => ({
           id: p.id,
           org_id: p.org_id,
@@ -63,7 +68,8 @@ export function createFakeOrgTierDb(
       sql ===
       "INSERT INTO org_post_tier_events (post_id, org_id, from_tier, to_tier, actor_type, actor_user_id) VALUES (?, ?, ?, ?, ?, ?)"
     ) {
-      const [post_id, org_id, from_tier, to_tier, actor_type, actor_user_id] = params;
+      const [post_id, org_id, from_tier, to_tier, actor_type, actor_user_id] =
+        params;
       tierEvents.push({
         id: nextEventId++,
         post_id: Number(post_id),
@@ -97,7 +103,10 @@ export function createFakeOrgTierDb(
       return [rows, []];
     }
 
-    if (sql === "UPDATE weaves SET status = 'declined' WHERE id IN (?) AND status = 'requested'") {
+    if (
+      sql ===
+      "UPDATE weaves SET status = 'declined' WHERE id IN (?) AND status = 'requested'"
+    ) {
       const ids = (params[0] as number[]).map(Number);
       let affected = 0;
       for (const w of base.weaves) {
@@ -109,7 +118,10 @@ export function createFakeOrgTierDb(
       return [{ affectedRows: affected }, []];
     }
 
-    if (sql === "SELECT org_id, audience_tier FROM posts WHERE id = ? AND deleted_at IS NULL") {
+    if (
+      sql ===
+      "SELECT org_id, audience_tier FROM posts WHERE id = ? AND deleted_at IS NULL"
+    ) {
       const post = postById(params[0]);
       const rows =
         post && post.deleted_at === null
@@ -124,14 +136,18 @@ export function createFakeOrgTierDb(
     ) {
       const rows = tierEvents
         .filter((e) => e.post_id === Number(params[0]))
-        .sort((a, b) => a.created_at.getTime() - b.created_at.getTime() || a.id - b.id)
+        .sort(
+          (a, b) =>
+            a.created_at.getTime() - b.created_at.getTime() || a.id - b.id,
+        )
         .map((e) => ({
           from_tier: e.from_tier,
           to_tier: e.to_tier,
           actor_type: e.actor_type,
           created_at: e.created_at,
           //* 假資料的 username 與 signInAs 一致
-          actor_name: e.actor_user_id == null ? null : `user-${e.actor_user_id}`,
+          actor_name:
+            e.actor_user_id == null ? null : `user-${e.actor_user_id}`,
         }));
       return [rows, []];
     }
@@ -144,8 +160,10 @@ export function createFakeOrgTierDb(
   Object.defineProperty(db, "tierEvents", { get: () => tierEvents });
   db.connection = {
     ...baseConnection,
-    query: async (sql, params) => run(sql, params) ?? baseConnection.query(sql, params),
-    execute: async (sql, params) => run(sql, params) ?? baseConnection.execute(sql, params),
+    query: async (sql, params) =>
+      run(sql, params) ?? baseConnection.query(sql, params),
+    execute: async (sql, params) =>
+      run(sql, params) ?? baseConnection.execute(sql, params),
     beginTransaction: async () => {
       snapshot = tierEvents.map((r) => ({ ...r }));
       await baseConnection.beginTransaction();

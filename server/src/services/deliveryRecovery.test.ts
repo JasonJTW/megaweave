@@ -1,10 +1,17 @@
 import { Pool } from "mysql2/promise";
-import { adoptLalamoveOrder, cancelOrphanLalamoveOrder } from "./deliveryRecovery";
+import {
+  adoptLalamoveOrder,
+  cancelOrphanLalamoveOrder,
+} from "./deliveryRecovery";
 
 const query = jest.fn();
 const db = { query } as unknown as Pool;
 const cancel = jest.fn();
-const params = { lalamoveOrderId: "L1", quotationId: "Q1", shareLink: "https://s" };
+const params = {
+  lalamoveOrderId: "L1",
+  quotationId: "Q1",
+  shareLink: "https://s",
+};
 const sqls = () => query.mock.calls.map((c) => c[0] as string);
 
 beforeEach(() => {
@@ -26,7 +33,9 @@ describe("adoptLalamoveOrder", () => {
 
   it("adopts an ORDER_PLACING order whose orderId was never recorded", async () => {
     query
-      .mockResolvedValueOnce([[{ id: 7, status: "ORDER_PLACING", lalamove_order_id: null }]])
+      .mockResolvedValueOnce([
+        [{ id: 7, status: "ORDER_PLACING", lalamove_order_id: null }],
+      ])
       .mockResolvedValueOnce([{ affectedRows: 1 }])
       .mockResolvedValueOnce([{}]);
 
@@ -34,14 +43,18 @@ describe("adoptLalamoveOrder", () => {
 
     expect(result).toBe("ADOPTED");
     const [sql, values] = query.mock.calls[1];
-    expect(sql).toContain("status = 'ORDER_PLACING' AND lalamove_order_id IS NULL");
+    expect(sql).toContain(
+      "status = 'ORDER_PLACING' AND lalamove_order_id IS NULL",
+    );
     expect(values).toEqual(["L1", "https://s", 7]);
     expect(sqls()[2]).toContain("INSERT INTO delivery_order_events");
     expect(cancel).not.toHaveBeenCalled();
   });
 
   it("is a no-op when T3 already recorded the same order", async () => {
-    query.mockResolvedValueOnce([[{ id: 7, status: "ASSIGNING_DRIVER", lalamove_order_id: "L1" }]]);
+    query.mockResolvedValueOnce([
+      [{ id: 7, status: "ASSIGNING_DRIVER", lalamove_order_id: "L1" }],
+    ]);
     const { result } = await adoptLalamoveOrder(db, cancel, params);
     expect(result).toBe("ALREADY_LINKED");
     expect(query).toHaveBeenCalledTimes(1);
@@ -49,7 +62,9 @@ describe("adoptLalamoveOrder", () => {
 
   it("cancels the Lalamove order when the delivery order already failed (timed out + refunded)", async () => {
     query
-      .mockResolvedValueOnce([[{ id: 7, status: "FAILED", lalamove_order_id: null }]])
+      .mockResolvedValueOnce([
+        [{ id: 7, status: "FAILED", lalamove_order_id: null }],
+      ])
       .mockResolvedValueOnce([{ affectedRows: 1 }]); // link orphan orderId
 
     const { result } = await adoptLalamoveOrder(db, cancel, params);
@@ -60,7 +75,9 @@ describe("adoptLalamoveOrder", () => {
 
   it("cancels a duplicate Lalamove order when the delivery order is linked to another one", async () => {
     query
-      .mockResolvedValueOnce([[{ id: 7, status: "ON_GOING", lalamove_order_id: "L0" }]])
+      .mockResolvedValueOnce([
+        [{ id: 7, status: "ON_GOING", lalamove_order_id: "L0" }],
+      ])
       .mockResolvedValueOnce([{ affectedRows: 0 }]);
 
     const { result } = await adoptLalamoveOrder(db, cancel, params);
@@ -71,9 +88,13 @@ describe("adoptLalamoveOrder", () => {
 
   it("re-reads after losing the adoption race", async () => {
     query
-      .mockResolvedValueOnce([[{ id: 7, status: "ORDER_PLACING", lalamove_order_id: null }]])
+      .mockResolvedValueOnce([
+        [{ id: 7, status: "ORDER_PLACING", lalamove_order_id: null }],
+      ])
       .mockResolvedValueOnce([{ affectedRows: 0 }]) // T3 won
-      .mockResolvedValueOnce([[{ id: 7, status: "ASSIGNING_DRIVER", lalamove_order_id: "L1" }]]);
+      .mockResolvedValueOnce([
+        [{ id: 7, status: "ASSIGNING_DRIVER", lalamove_order_id: "L1" }],
+      ]);
 
     const { result } = await adoptLalamoveOrder(db, cancel, params);
 
@@ -88,7 +109,11 @@ describe("cancelOrphanLalamoveOrder", () => {
     cancel.mockRejectedValue(new Error("ERR_CANCELLATION_FORBIDDEN"));
 
     await expect(
-      cancelOrphanLalamoveOrder(db, cancel, { deliveryOrderId: 7, lalamoveOrderId: "L1", reason: "x" }),
+      cancelOrphanLalamoveOrder(db, cancel, {
+        deliveryOrderId: 7,
+        lalamoveOrderId: "L1",
+        reason: "x",
+      }),
     ).resolves.toBe(false);
     expect(console.error).toHaveBeenCalledWith(
       expect.stringContaining("manual action required"),

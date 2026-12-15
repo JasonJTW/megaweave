@@ -113,7 +113,11 @@ function conversationOf(a: number, b: number) {
 }
 
 //* Socket 推播：記下每一則 (房間, 事件, 內容)
-let emitted: Array<{ room: string; event: string; payload: Record<string, unknown> }> = [];
+let emitted: Array<{
+  room: string;
+  event: string;
+  payload: Record<string, unknown>;
+}> = [];
 
 function makeApp() {
   const app = express();
@@ -178,7 +182,16 @@ async function requestAs(
   signInAs(userId);
   const res = await api()
     .post("/api/weaves")
-    .send({ postId, items: [{ itemId: fakeDb.items.find((i) => i.post_id === postId)!.id, quantity: 1 }], ...extra });
+    .send({
+      postId,
+      items: [
+        {
+          itemId: fakeDb.items.find((i) => i.post_id === postId)!.id,
+          quantity: 1,
+        },
+      ],
+      ...extra,
+    });
   expect(res.status).toBe(201);
   return res.body.weaveId as number;
 }
@@ -204,7 +217,8 @@ function weaveRow(weaveId: number) {
 const consoleError = console.error;
 beforeAll(() => {
   jest.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
-    if (String(args[0]).startsWith("[requestWeave] System message failed")) return;
+    if (String(args[0]).startsWith("[requestWeave] System message failed"))
+      return;
     consoleError(...args);
   });
 });
@@ -240,12 +254,48 @@ beforeEach(() => {
       },
     ],
     memberships: [
-      { id: 101, org_id: 10, user_id: ORG_ADMIN, org_role: "admin", access_level: "internal" },
-      { id: 102, org_id: 10, user_id: GA_CONTACT, org_role: "member", access_level: "internal" },
-      { id: 103, org_id: 10, user_id: IT_CONTACT, org_role: "member", access_level: "internal" },
-      { id: 104, org_id: 10, user_id: ORG_MEMBER, org_role: "member", access_level: "member" },
-      { id: 107, org_id: 10, user_id: GA_CONTACT_2, org_role: "member", access_level: "internal" },
-      { id: 108, org_id: 10, user_id: ADMIN_IT_CONTACT, org_role: "admin", access_level: "internal" },
+      {
+        id: 101,
+        org_id: 10,
+        user_id: ORG_ADMIN,
+        org_role: "admin",
+        access_level: "internal",
+      },
+      {
+        id: 102,
+        org_id: 10,
+        user_id: GA_CONTACT,
+        org_role: "member",
+        access_level: "internal",
+      },
+      {
+        id: 103,
+        org_id: 10,
+        user_id: IT_CONTACT,
+        org_role: "member",
+        access_level: "internal",
+      },
+      {
+        id: 104,
+        org_id: 10,
+        user_id: ORG_MEMBER,
+        org_role: "member",
+        access_level: "member",
+      },
+      {
+        id: 107,
+        org_id: 10,
+        user_id: GA_CONTACT_2,
+        org_role: "member",
+        access_level: "internal",
+      },
+      {
+        id: 108,
+        org_id: 10,
+        user_id: ADMIN_IT_CONTACT,
+        org_role: "admin",
+        access_level: "internal",
+      },
     ],
     units: [
       { id: GENERAL_AFFAIRS, org_id: 10, name: "總務部" },
@@ -263,9 +313,15 @@ beforeEach(() => {
 describe("DELETE /api/org-admin/orgs/:orgId/members/:memberId: the member's open requests", () => {
   it("declines their Requested requests on Internal items and keeps the Approved ones", async () => {
     const postId = await listItem();
-    const pending = await requestAs(IT_CONTACT, postId, { actingUnitId: IT_DEPT });
-    const approved = await requestAs(IT_CONTACT, postId, { actingUnitId: IT_DEPT });
-    expect((await setStatus(GA_CONTACT, approved, "approved")).status).toBe(200);
+    const pending = await requestAs(IT_CONTACT, postId, {
+      actingUnitId: IT_DEPT,
+    });
+    const approved = await requestAs(IT_CONTACT, postId, {
+      actingUnitId: IT_DEPT,
+    });
+    expect((await setStatus(GA_CONTACT, approved, "approved")).status).toBe(
+      200,
+    );
     jest.clearAllMocks();
 
     await removeMember(IT_CONTACT);
@@ -286,8 +342,12 @@ describe("DELETE /api/org-admin/orgs/:orgId/members/:memberId: the member's open
   it("keeps their personal request on a Public item, which they can still see", async () => {
     const postId = await listItem();
     fakeDb.posts.find((p) => p.id === postId)!.audience_tier = "public";
-    const personal = await requestAs(IT_CONTACT, postId, { actingUnitId: null });
-    const onBehalf = await requestAs(IT_CONTACT, postId, { actingUnitId: IT_DEPT });
+    const personal = await requestAs(IT_CONTACT, postId, {
+      actingUnitId: null,
+    });
+    const onBehalf = await requestAs(IT_CONTACT, postId, {
+      actingUnitId: IT_DEPT,
+    });
 
     await removeMember(IT_CONTACT);
 
@@ -298,15 +358,21 @@ describe("DELETE /api/org-admin/orgs/:orgId/members/:memberId: the member's open
 
   it("leaves other members' requests and requests on the removed person's own items alone", async () => {
     const postId = await listItem();
-    const toRemoved = await requestAs(IT_CONTACT, postId, { actingUnitId: IT_DEPT });
-    const byOther = await requestAs(ADMIN_IT_CONTACT, postId, { actingUnitId: IT_DEPT });
+    const toRemoved = await requestAs(IT_CONTACT, postId, {
+      actingUnitId: IT_DEPT,
+    });
+    const byOther = await requestAs(ADMIN_IT_CONTACT, postId, {
+      actingUnitId: IT_DEPT,
+    });
 
     await removeMember(GA_CONTACT);
 
     //* 物品屬於單位：申請仍可由總務部其他窗口或 Org Admin 審核
     expect(weaveRow(toRemoved).status).toBe("requested");
     expect(weaveRow(byOther).status).toBe("requested");
-    expect((await setStatus(GA_CONTACT_2, toRemoved, "approved")).status).toBe(200);
+    expect((await setStatus(GA_CONTACT_2, toRemoved, "approved")).status).toBe(
+      200,
+    );
   });
 
   it("declines nothing when the removal is refused", async () => {
@@ -327,7 +393,11 @@ describe("DELETE /api/org-admin/orgs/:orgId/members/:memberId: the member's open
 });
 
 describe("PATCH /api/org-admin/orgs/:orgId/members/:memberId: dropping a unit", () => {
-  async function setUnits(userId: keyof typeof MEMBERSHIP, unitIds: number[], role = "member") {
+  async function setUnits(
+    userId: keyof typeof MEMBERSHIP,
+    unitIds: number[],
+    role = "member",
+  ) {
     signInAs(ORG_ADMIN);
     const res = await api()
       .patch(`/api/org-admin/orgs/${ORG}/members/${MEMBERSHIP[userId]}`)
@@ -338,11 +408,19 @@ describe("PATCH /api/org-admin/orgs/:orgId/members/:memberId: dropping a unit", 
 
   it("declines the Requested requests they made on behalf of that unit and tells the requester", async () => {
     const postId = await listItem();
-    const onBehalf = await requestAs(ADMIN_IT_CONTACT, postId, { actingUnitId: IT_DEPT });
-    const personal = await requestAs(IT_CONTACT, postId, { actingUnitId: null });
-    const approved = await requestAs(IT_CONTACT, postId, { actingUnitId: IT_DEPT });
+    const onBehalf = await requestAs(ADMIN_IT_CONTACT, postId, {
+      actingUnitId: IT_DEPT,
+    });
+    const personal = await requestAs(IT_CONTACT, postId, {
+      actingUnitId: null,
+    });
+    const approved = await requestAs(IT_CONTACT, postId, {
+      actingUnitId: IT_DEPT,
+    });
     await setStatus(GA_CONTACT, approved, "approved");
-    const stillContact = await requestAs(IT_CONTACT, postId, { actingUnitId: IT_DEPT });
+    const stillContact = await requestAs(IT_CONTACT, postId, {
+      actingUnitId: IT_DEPT,
+    });
     jest.clearAllMocks();
 
     //* Org Admin 兼資訊部窗口不再負責資訊部；資訊部窗口照舊
@@ -366,7 +444,9 @@ describe("PATCH /api/org-admin/orgs/:orgId/members/:memberId: dropping a unit", 
 
   it("declines nothing when the units stay the same", async () => {
     const postId = await listItem();
-    const onBehalf = await requestAs(IT_CONTACT, postId, { actingUnitId: IT_DEPT });
+    const onBehalf = await requestAs(IT_CONTACT, postId, {
+      actingUnitId: IT_DEPT,
+    });
 
     await setUnits(IT_CONTACT, [IT_DEPT, GENERAL_AFFAIRS]);
 
@@ -385,7 +465,9 @@ describe("GET /api/org-admin/orgs/:orgId/handovers: who still handles items they
   it("lists a removed contact's items in their unit, with the open Weaves they give", async () => {
     const postId = await listItem();
     await listItem();
-    const approved = await requestAs(IT_CONTACT, postId, { actingUnitId: IT_DEPT });
+    const approved = await requestAs(IT_CONTACT, postId, {
+      actingUnitId: IT_DEPT,
+    });
     await setStatus(GA_CONTACT, approved, "approved");
     await requestAs(ADMIN_IT_CONTACT, postId, { actingUnitId: IT_DEPT });
     const done = await requestAs(ORG_ADMIN, postId);
@@ -395,7 +477,11 @@ describe("GET /api/org-admin/orgs/:orgId/handovers: who still handles items they
 
     expect(await pending()).toEqual([
       {
-        user: { id: publicIdOf(GA_CONTACT), email: "user2@example.com", isMember: false },
+        user: {
+          id: publicIdOf(GA_CONTACT),
+          email: "user2@example.com",
+          isMember: false,
+        },
         unit: { id: GENERAL_AFFAIRS, name: "總務部" },
         itemCount: 2,
         openWeaveCount: 2,
@@ -412,7 +498,11 @@ describe("GET /api/org-admin/orgs/:orgId/handovers: who still handles items they
 
     expect(await pending()).toEqual([
       expect.objectContaining({
-        user: { id: publicIdOf(GA_CONTACT), email: "user2@example.com", isMember: true },
+        user: {
+          id: publicIdOf(GA_CONTACT),
+          email: "user2@example.com",
+          isMember: true,
+        },
         unit: { id: GENERAL_AFFAIRS, name: "總務部" },
       }),
     ]);
@@ -461,9 +551,13 @@ describe("POST /api/org-admin/orgs/:orgId/handovers: handing items to another co
 
   it("lets the new contact carry on an Approved Weave in their own conversation", async () => {
     const postId = await listItem();
-    const weaveId = await requestAs(IT_CONTACT, postId, { actingUnitId: IT_DEPT });
+    const weaveId = await requestAs(IT_CONTACT, postId, {
+      actingUnitId: IT_DEPT,
+    });
     await setStatus(GA_CONTACT, weaveId, "approved");
-    expect(weaveRow(weaveId).conversation_id).toBe(conversationOf(GA_CONTACT, IT_CONTACT));
+    expect(weaveRow(weaveId).conversation_id).toBe(
+      conversationOf(GA_CONTACT, IT_CONTACT),
+    );
     await removeMember(GA_CONTACT);
 
     const res = await handOver(TO_GA_CONTACT_2);
@@ -486,14 +580,22 @@ describe("POST /api/org-admin/orgs/:orgId/handovers: handing items to another co
     //* 新窗口看得到這筆 Weave、能確認交接；原窗口不再是這筆 Weave 的一方
     signInAs(GA_CONTACT_2);
     expect((await api().get(`/api/weaves/${weaveId}`)).status).toBe(200);
-    expect((await setStatus(GA_CONTACT, weaveId, "completed")).status).toBe(403);
-    expect((await setStatus(GA_CONTACT_2, weaveId, "completed")).status).toBe(200);
-    expect((await setStatus(IT_CONTACT, weaveId, "completed")).body.fullyCompleted).toBe(true);
+    expect((await setStatus(GA_CONTACT, weaveId, "completed")).status).toBe(
+      403,
+    );
+    expect((await setStatus(GA_CONTACT_2, weaveId, "completed")).status).toBe(
+      200,
+    );
+    expect(
+      (await setStatus(IT_CONTACT, weaveId, "completed")).body.fullyCompleted,
+    ).toBe(true);
   });
 
   it("tells both conversations about the handover and points each to the other", async () => {
     const postId = await listItem();
-    const weaveId = await requestAs(IT_CONTACT, postId, { actingUnitId: IT_DEPT });
+    const weaveId = await requestAs(IT_CONTACT, postId, {
+      actingUnitId: IT_DEPT,
+    });
     await setStatus(GA_CONTACT, weaveId, "approved");
     await removeMember(GA_CONTACT);
     const oldConversation = conversationOf(GA_CONTACT, IT_CONTACT);
@@ -537,7 +639,9 @@ describe("POST /api/org-admin/orgs/:orgId/handovers: handing items to another co
     ]);
     //* 跟交接的其他寫入在同一個交易：用交易的連線，不另開
     expect(calls[0][6]).toBeDefined();
-    expect((messageService.getConversationId as jest.Mock).mock.calls[0][3]).toBe(calls[0][6]);
+    expect(
+      (messageService.getConversationId as jest.Mock).mock.calls[0][3],
+    ).toBe(calls[0][6]);
 
     //* 兩個對話的參與者都即時收到
     const rooms = emitted
@@ -577,11 +681,15 @@ describe("POST /api/org-admin/orgs/:orgId/handovers: handing items to another co
 
   it("changes nothing when moving a conversation fails", async () => {
     const postId = await listItem();
-    const weaveId = await requestAs(IT_CONTACT, postId, { actingUnitId: IT_DEPT });
+    const weaveId = await requestAs(IT_CONTACT, postId, {
+      actingUnitId: IT_DEPT,
+    });
     await removeMember(GA_CONTACT);
     jest.clearAllMocks();
     jest.spyOn(console, "error").mockImplementation(() => {});
-    (messageService.getConversationId as jest.Mock).mockRejectedValueOnce(new Error("db down"));
+    (messageService.getConversationId as jest.Mock).mockRejectedValueOnce(
+      new Error("db down"),
+    );
 
     const res = await handOver(TO_GA_CONTACT_2);
 
@@ -602,11 +710,17 @@ describe("POST /api/org-admin/orgs/:orgId/handovers: handing items to another co
     await handOver(TO_GA_CONTACT_2);
 
     //* 私訊與新申請都送給 posts.user_id（經手人）
-    expect(fakeDb.posts.find((p) => p.id === postId)!.user_id).toBe(GA_CONTACT_2);
-    const weaveId = await requestAs(IT_CONTACT, postId, { actingUnitId: IT_DEPT });
+    expect(fakeDb.posts.find((p) => p.id === postId)!.user_id).toBe(
+      GA_CONTACT_2,
+    );
+    const weaveId = await requestAs(IT_CONTACT, postId, {
+      actingUnitId: IT_DEPT,
+    });
     expect(weaveRow(weaveId).giver_id).toBe(GA_CONTACT_2);
     //* 申請人的「撤回」仍只屬於申請人：接手的人不會被當成申請人
-    expect((await setStatus(GA_CONTACT_2, weaveId, "withdrawn")).status).toBe(403);
+    expect((await setStatus(GA_CONTACT_2, weaveId, "withdrawn")).status).toBe(
+      403,
+    );
   });
 
   it("keeps finished Weaves with the original contact and records who handed over what", async () => {
@@ -620,8 +734,21 @@ describe("POST /api/org-admin/orgs/:orgId/handovers: handing items to another co
 
     expect(weaveRow(declined).giver_id).toBe(GA_CONTACT);
     expect(fakeDb.handoverEvents).toEqual([
-      expect.objectContaining({ post_id: postId, weave_id: null, from_user_id: GA_CONTACT, to_user_id: GA_CONTACT_2, operator_user_id: ORG_ADMIN, org_unit_id: GENERAL_AFFAIRS }),
-      expect.objectContaining({ post_id: postId, weave_id: open, from_user_id: GA_CONTACT, to_user_id: GA_CONTACT_2, operator_user_id: ORG_ADMIN }),
+      expect.objectContaining({
+        post_id: postId,
+        weave_id: null,
+        from_user_id: GA_CONTACT,
+        to_user_id: GA_CONTACT_2,
+        operator_user_id: ORG_ADMIN,
+        org_unit_id: GENERAL_AFFAIRS,
+      }),
+      expect.objectContaining({
+        post_id: postId,
+        weave_id: open,
+        from_user_id: GA_CONTACT,
+        to_user_id: GA_CONTACT_2,
+        operator_user_id: ORG_ADMIN,
+      }),
     ]);
   });
 
@@ -635,7 +762,9 @@ describe("POST /api/org-admin/orgs/:orgId/handovers: handing items to another co
 
     await handOver(TO_GA_CONTACT_2);
 
-    expect(fakeDb.posts.find((p) => p.id === gaItem)!.user_id).toBe(GA_CONTACT_2);
+    expect(fakeDb.posts.find((p) => p.id === gaItem)!.user_id).toBe(
+      GA_CONTACT_2,
+    );
     expect(fakeDb.posts.find((p) => p.id === itItem)!.user_id).toBe(GA_CONTACT);
   });
 
@@ -654,7 +783,10 @@ describe("POST /api/org-admin/orgs/:orgId/handovers: handing items to another co
   });
 
   it.each([
-    ["a member who is not a contact of the unit", { toMemberId: MEMBERSHIP[IT_CONTACT] }],
+    [
+      "a member who is not a contact of the unit",
+      { toMemberId: MEMBERSHIP[IT_CONTACT] },
+    ],
     ["the person handing over", { toMemberId: MEMBERSHIP[GA_CONTACT] }],
     ["an unknown handler", { fromUserId: publicIdOf(999) }],
     ["a malformed body", { unitId: "總務部" }],

@@ -282,8 +282,18 @@ describe("estimateItem", () => {
     expect(result.weightSource).toBe("category_default");
     expect(result.weightKg).toBe(24);
     const report = estimateReport([
-      { categoryId: "office_chair", quantity: 2, unitWeightKg: 12, weightIsDefault: true },
-      { categoryId: "office_chair", quantity: 1, unitWeightKg: 20, weightIsDefault: false },
+      {
+        categoryId: "office_chair",
+        quantity: 2,
+        unitWeightKg: 12,
+        weightIsDefault: true,
+      },
+      {
+        categoryId: "office_chair",
+        quantity: 1,
+        unitWeightKg: 20,
+        weightIsDefault: false,
+      },
     ]);
     expect(report.defaultWeightKg).toBe(24);
     expect(report.totalWeightKg).toBe(44);

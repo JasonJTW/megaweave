@@ -12,7 +12,9 @@ function digest(value: string): Buffer {
 export const requireMirrorToken: RequestHandler = (req, _res, next) => {
   const expectedHex = process.env.MIRROR_API_TOKEN_SHA256?.trim().toLowerCase();
   const header = req.headers.authorization ?? "";
-  const token = header.startsWith("Bearer ") ? header.slice("Bearer ".length).trim() : "";
+  const token = header.startsWith("Bearer ")
+    ? header.slice("Bearer ".length).trim()
+    : "";
 
   if (!expectedHex || !/^[0-9a-f]{64}$/.test(expectedHex) || !token) {
     return next(new HttpError(401, "UNAUTHENTICATED", "Mirror token required"));
@@ -27,7 +29,11 @@ export const requireMirrorToken: RequestHandler = (req, _res, next) => {
 export function mirrorBotUserId(): number {
   const id = Number(process.env.MIRROR_BOT_USER_ID);
   if (!Number.isInteger(id) || id <= 0) {
-    throw new HttpError(503, "SERVICE_UNAVAILABLE", "MIRROR_BOT_USER_ID is not configured");
+    throw new HttpError(
+      503,
+      "SERVICE_UNAVAILABLE",
+      "MIRROR_BOT_USER_ID is not configured",
+    );
   }
   return id;
 }

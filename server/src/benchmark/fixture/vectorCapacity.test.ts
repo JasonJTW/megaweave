@@ -17,9 +17,8 @@ const counts = (posts: number, users: number) => ({
 
 function stubVectorRedis(maxmemory: string | undefined) {
   return {
-    configGet: jest.fn(
-      async (): Promise<Record<string, string>> =>
-        maxmemory === undefined ? {} : { maxmemory },
+    configGet: jest.fn(async (): Promise<Record<string, string>> =>
+      maxmemory === undefined ? {} : { maxmemory },
     ),
   };
 }
@@ -68,13 +67,19 @@ describe("assertVectorCapacity", () => {
   it("refuses a dataset that only fits without headroom", async () => {
     const needed = estimateVectorMemoryBytes(counts(10_000, 1_600));
     await expect(
-      assertVectorCapacity(stubVectorRedis(String(needed + 1)), counts(10_000, 1_600)),
+      assertVectorCapacity(
+        stubVectorRedis(String(needed + 1)),
+        counts(10_000, 1_600),
+      ),
     ).rejects.toThrow(/headroom/);
   });
 
   it("names the ceiling and the requirement so the sizing can be corrected", async () => {
     await expect(
-      assertVectorCapacity(stubVectorRedis(String(384 * 1024 * 1024)), counts(50_000, 8_000)),
+      assertVectorCapacity(
+        stubVectorRedis(String(384 * 1024 * 1024)),
+        counts(50_000, 8_000),
+      ),
     ).rejects.toThrow(/384 MB[\s\S]*needs/);
   });
 
@@ -86,7 +91,8 @@ describe("assertVectorCapacity", () => {
 
   it("reads the ceiling from a RESP3 map reply", async () => {
     const redis = {
-      configGet: async () => new Map([["maxmemory", String(4 * 1024 * 1024 * 1024)]]),
+      configGet: async () =>
+        new Map([["maxmemory", String(4 * 1024 * 1024 * 1024)]]),
     };
     await expect(
       assertVectorCapacity(redis, counts(50_000, 8_000)),

@@ -22,7 +22,11 @@ import {
   summarizeRun,
   summarizeScenario,
 } from "./stats";
-import { createVirtualUserScript, FeedPersona, WorkloadCatalog } from "./workload";
+import {
+  createVirtualUserScript,
+  FeedPersona,
+  WorkloadCatalog,
+} from "./workload";
 
 export type CacheState = "cold" | "warm";
 
@@ -84,7 +88,9 @@ export interface ComparisonOptions {
   sessionCookieName: string;
   resetCaches(): Promise<void>;
   takeSnapshot(): Promise<ResourceSnapshot>;
-  startMemorySampler?: () => { stop(): { rssBytes: number; heapUsedBytes: number }[] };
+  startMemorySampler?: () => {
+    stop(): { rssBytes: number; heapUsedBytes: number }[];
+  };
   log?: (message: string) => void;
 }
 
@@ -103,16 +109,22 @@ function buildVirtualUsers(
   scenarioKey: string,
 ): VirtualUser[] {
   if (options.personas.length < count) {
-    throw new Error(`Feed comparison needs ${count} personas but only ${options.personas.length} were prepared`);
+    throw new Error(
+      `Feed comparison needs ${count} personas but only ${options.personas.length} were prepared`,
+    );
   }
   // 請求序列與 think time 由 scenario + 使用者編號決定，兩種策略在同一輪收到完全相同的序列
   return options.personas.slice(0, count).map((persona, index) => ({
     nextRequest: createVirtualUserScript(
       persona,
       options.catalog,
-      createRandom(deriveSeed(options.plan.seed, "requests", scenarioKey, index)),
+      createRandom(
+        deriveSeed(options.plan.seed, "requests", scenarioKey, index),
+      ),
     ),
-    random: createRandom(deriveSeed(options.plan.seed, "think-time", scenarioKey, index)),
+    random: createRandom(
+      deriveSeed(options.plan.seed, "think-time", scenarioKey, index),
+    ),
   }));
 }
 
@@ -136,10 +148,14 @@ function medianWork(runs: readonly RunRecord[]): PerRequestWork {
   };
 }
 
-export async function runComparison(options: ComparisonOptions): Promise<ComparisonResult> {
+export async function runComparison(
+  options: ComparisonOptions,
+): Promise<ComparisonResult> {
   const { plan } = options;
   const log = options.log ?? ((message: string) => console.log(message));
-  const startSampler = options.startMemorySampler ?? (() => startApiMemorySampler(options.targetUrl));
+  const startSampler =
+    options.startMemorySampler ??
+    (() => startApiMemorySampler(options.targetUrl));
   const loadOptions = {
     targetUrl: options.targetUrl,
     thinkTimeMs: plan.thinkTimeMs,
@@ -147,7 +163,8 @@ export async function runComparison(options: ComparisonOptions): Promise<Compari
   };
   const runs: RunRecord[] = [];
   const scenarios: ScenarioRecord[] = [];
-  const totalRuns = plan.cacheStates.length * plan.virtualUsers.length * plan.repetitions * 2;
+  const totalRuns =
+    plan.cacheStates.length * plan.virtualUsers.length * plan.repetitions * 2;
 
   for (const cacheState of plan.cacheStates) {
     for (const virtualUsers of plan.virtualUsers) {
@@ -161,7 +178,11 @@ export async function runComparison(options: ComparisonOptions): Promise<Compari
             const warmUp = await runLoad({
               ...loadOptions,
               strategy,
-              virtualUsers: buildVirtualUsers(options, virtualUsers, `${scenarioKey}:warm-up`),
+              virtualUsers: buildVirtualUsers(
+                options,
+                virtualUsers,
+                `${scenarioKey}:warm-up`,
+              ),
               durationMs: plan.warmUpMs,
             });
             warmUpRequests = warmUp.samples.length;
@@ -188,7 +209,9 @@ export async function runComparison(options: ComparisonOptions): Promise<Compari
             summary,
             strategyMismatches: load.strategyMismatches,
             latenciesMs: load.samples.filter(isSuccess).map((s) => s.latencyMs),
-            failedSamples: load.samples.filter((s) => !isSuccess(s)).slice(0, MAX_FAILED_SAMPLES),
+            failedSamples: load.samples
+              .filter((s) => !isSuccess(s))
+              .slice(0, MAX_FAILED_SAMPLES),
             observations: diffSnapshots(start, end, memorySamples),
           });
           log(
@@ -198,10 +221,17 @@ export async function runComparison(options: ComparisonOptions): Promise<Compari
         }
       }
 
-      const scenarioRuns = runs.filter((r) => r.cacheState === cacheState && r.virtualUsers === virtualUsers);
-      const byStrategy = (strategy: FeedStrategy) => scenarioRuns.filter((r) => r.strategy === strategy);
-      const baseline = summarizeScenario(byStrategy("full-hydration").map((r) => r.summary));
-      const current = summarizeScenario(byStrategy("late-materialization").map((r) => r.summary));
+      const scenarioRuns = runs.filter(
+        (r) => r.cacheState === cacheState && r.virtualUsers === virtualUsers,
+      );
+      const byStrategy = (strategy: FeedStrategy) =>
+        scenarioRuns.filter((r) => r.strategy === strategy);
+      const baseline = summarizeScenario(
+        byStrategy("full-hydration").map((r) => r.summary),
+      );
+      const current = summarizeScenario(
+        byStrategy("late-materialization").map((r) => r.summary),
+      );
       scenarios.push({
         cacheState,
         virtualUsers,
@@ -210,7 +240,9 @@ export async function runComparison(options: ComparisonOptions): Promise<Compari
         currentVsBaseline: compareStrategies(baseline, current),
         medianPerRequest: {
           "full-hydration": medianWork(byStrategy("full-hydration")),
-          "late-materialization": medianWork(byStrategy("late-materialization")),
+          "late-materialization": medianWork(
+            byStrategy("late-materialization"),
+          ),
         },
       });
     }
@@ -219,19 +251,35 @@ export async function runComparison(options: ComparisonOptions): Promise<Compari
   return { runs, scenarios };
 }
 
-export function evaluateInvariants(result: ComparisonResult): BenchmarkInvariant[] {
-  const requests = result.runs.reduce((sum, run) => sum + run.summary.requests, 0);
-  const errors = result.runs.reduce((sum, run) => sum + run.summary.errors, 0);
-  const mismatches = result.runs.reduce((sum, run) => sum + run.strategyMismatches, 0);
-  const vectorFailures = result.runs.reduce(
-    (sum, run) => sum + (run.observations.feedCaches.candidateVectorReadFailures ?? 0),
+export function evaluateInvariants(
+  result: ComparisonResult,
+): BenchmarkInvariant[] {
+  const requests = result.runs.reduce(
+    (sum, run) => sum + run.summary.requests,
     0,
   );
-  const invariant = (name: string, ok: boolean, detail: string): BenchmarkInvariant =>
-    ok ? { name, ok } : { name, ok, detail };
+  const errors = result.runs.reduce((sum, run) => sum + run.summary.errors, 0);
+  const mismatches = result.runs.reduce(
+    (sum, run) => sum + run.strategyMismatches,
+    0,
+  );
+  const vectorFailures = result.runs.reduce(
+    (sum, run) =>
+      sum + (run.observations.feedCaches.candidateVectorReadFailures ?? 0),
+    0,
+  );
+  const invariant = (
+    name: string,
+    ok: boolean,
+    detail: string,
+  ): BenchmarkInvariant => (ok ? { name, ok } : { name, ok, detail });
 
   return [
-    invariant("no-http-errors", errors === 0, `${errors} failed requests out of ${requests}`),
+    invariant(
+      "no-http-errors",
+      errors === 0,
+      `${errors} failed requests out of ${requests}`,
+    ),
     invariant(
       "requested-strategy-applied",
       mismatches === 0,

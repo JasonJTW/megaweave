@@ -451,7 +451,10 @@ describe("Org Admin settings", () => {
     ["a Unit Contact", () => GA_CONTACT],
     ["an Org Member", () => ORG_MEMBER],
   ])("hides the settings from %s", async (_who, getUserId) => {
-    const res = await setOrgSettings({ autoReleaseEnabled: false }, getUserId());
+    const res = await setOrgSettings(
+      { autoReleaseEnabled: false },
+      getUserId(),
+    );
 
     expect(res.status).toBe(404);
     expect(res.body.code).toBe("ORG_NOT_FOUND");

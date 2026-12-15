@@ -66,7 +66,11 @@ export function publicListingIncomplete() {
 
 /** 公開前的檢查：有地點、有分類、到期日在未來 */
 export function isPublicListingComplete(
-  post: { locationId: number | null; expiresAt: Date | null; categoryId: number | null },
+  post: {
+    locationId: number | null;
+    expiresAt: Date | null;
+    categoryId: number | null;
+  },
   now: Date,
 ): boolean {
   return (
@@ -90,14 +94,26 @@ export async function savePublicListing(
   if (categories.length === 0) {
     throw new HttpError(400, "INVALID_CATEGORY", "Invalid category");
   }
-  const locationId = await locationService.findOrCreateLocation(connection, input.location);
+  const locationId = await locationService.findOrCreateLocation(
+    connection,
+    input.location,
+  );
   await connection.execute(
     "UPDATE posts SET category_id = ?, tags = ?, expires_at = ?, location_id = ? WHERE id = ?",
-    [input.categoryId, input.tags || null, new Date(input.expiresAt), locationId, postId],
+    [
+      input.categoryId,
+      input.tags || null,
+      new Date(input.expiresAt),
+      locationId,
+      postId,
+    ],
   );
 }
 
-export async function loadPublicListing(db: SqlExecutor, postId: number): Promise<PublicListing> {
+export async function loadPublicListing(
+  db: SqlExecutor,
+  postId: number,
+): Promise<PublicListing> {
   const [rows] = await db.execute<RowDataPacket[]>(
     `SELECT p.category_id, p.tags, p.expires_at, l.place_id, l.name, l.url, l.full_address,
             l.province, l.city, l.route, l.zip_code, l.lat, l.lng

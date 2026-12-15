@@ -18,7 +18,7 @@ export interface ImageStorage {
     buffer: Buffer,
     folder: string,
     fileName: string,
-    contentType?: string
+    contentType?: string,
   ): Promise<{ key: string; url: string }>;
   delete(fileKeys: string[]): Promise<void>;
   getUrl(s3Key?: string | null, size?: ImageSize): string;
@@ -58,7 +58,7 @@ export class S3ImageStorage implements ImageStorage {
     buffer: Buffer,
     folder: string,
     fileName: string,
-    contentType: string = "image/webp"
+    contentType: string = "image/webp",
   ): Promise<{ key: string; url: string }> {
     const key = `${folder}/${fileName}`;
     const command = new PutObjectCommand({
@@ -88,7 +88,9 @@ export class S3ImageStorage implements ImageStorage {
       Key: key,
       ContentType: contentType,
     });
-    return getSignedUrl(this.s3Client, command, { expiresIn: expiresInSeconds });
+    return getSignedUrl(this.s3Client, command, {
+      expiresIn: expiresInSeconds,
+    });
   }
 
   async getObjectBuffer(key: string): Promise<Buffer> {
@@ -109,10 +111,12 @@ export class S3ImageStorage implements ImageStorage {
 
   async exists(key: string): Promise<boolean> {
     try {
-      await this.s3Client.send(new HeadObjectCommand({
-        Bucket: this.bucketName,
-        Key: key,
-      }));
+      await this.s3Client.send(
+        new HeadObjectCommand({
+          Bucket: this.bucketName,
+          Key: key,
+        }),
+      );
       return true;
     } catch (error) {
       if (
@@ -162,10 +166,15 @@ export class S3ImageStorage implements ImageStorage {
     const segments = s3Key.split("/");
     const category = segments[0];
     const rest = segments.slice(1);
-    const filename = (rest[rest.length - 1] ?? s3Key).replace(/\.[^.]+$/, ".webp");
+    const filename = (rest[rest.length - 1] ?? s3Key).replace(
+      /\.[^.]+$/,
+      ".webp",
+    );
     const subDirs = rest.slice(0, -1);
 
-    const thumbKey = ["thumbnails", category, size, ...subDirs, filename].join("/");
+    const thumbKey = ["thumbnails", category, size, ...subDirs, filename].join(
+      "/",
+    );
     return this.cloudfrontUrl ? `${this.cloudfrontUrl}/${thumbKey}` : thumbKey;
   }
 }
@@ -181,7 +190,7 @@ export class InMemoryImageStorage implements ImageStorage {
   async upload(
     buffer: Buffer,
     folder: string,
-    fileName: string
+    fileName: string,
   ): Promise<{ key: string; url: string }> {
     const key = `${folder}/${fileName}`;
     this.storage.set(key, buffer);
@@ -230,10 +239,15 @@ export class InMemoryImageStorage implements ImageStorage {
     const segments = s3Key.split("/");
     const category = segments[0];
     const rest = segments.slice(1);
-    const filename = (rest[rest.length - 1] ?? s3Key).replace(/\.[^.]+$/, ".webp");
+    const filename = (rest[rest.length - 1] ?? s3Key).replace(
+      /\.[^.]+$/,
+      ".webp",
+    );
     const subDirs = rest.slice(0, -1);
 
-    const thumbKey = ["thumbnails", category, size, ...subDirs, filename].join("/");
+    const thumbKey = ["thumbnails", category, size, ...subDirs, filename].join(
+      "/",
+    );
     return `${this.baseUrl}/${thumbKey}`;
   }
 

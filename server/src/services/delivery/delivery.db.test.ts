@@ -9,9 +9,18 @@ import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import type { Server } from "socket.io";
 import dbPool from "../../utils/db";
 import { closeDatabase, resetDb } from "../../testUtils/db/reset";
-import { createPost, createUser, type TestUser } from "../../testUtils/db/fixtures";
+import {
+  createPost,
+  createUser,
+  type TestUser,
+} from "../../testUtils/db/fixtures";
 import { enqueueDeliveryRefund } from "../../queue/queues";
-import { deliveryAccessFor, listOrdersOwedRefund, transitionDeliveryOrder, type DeliveryStatus } from ".";
+import {
+  deliveryAccessFor,
+  listOrdersOwedRefund,
+  transitionDeliveryOrder,
+  type DeliveryStatus,
+} from ".";
 
 jest.mock("../../queue/queues", () => ({
   enqueueDeliveryRefund: jest.fn().mockResolvedValue(undefined),
@@ -20,7 +29,8 @@ jest.mock("../../queue/queues", () => ({
 const emits: Array<{ room: string; payload: { status: string } }> = [];
 const io = {
   to: (room: string) => ({
-    emit: (_event: string, payload: { status: string }) => emits.push({ room, payload }),
+    emit: (_event: string, payload: { status: string }) =>
+      emits.push({ room, payload }),
   }),
 } as unknown as Server;
 
@@ -31,15 +41,19 @@ beforeEach(() => {
 });
 afterAll(closeDatabase);
 
-async function insert(sql: string, params: Array<string | number | null | Date>) {
+async function insert(
+  sql: string,
+  params: Array<string | number | null | Date>,
+) {
   const [result] = await dbPool.execute<ResultSetHeader>(sql, params);
   return result.insertId;
 }
 
 async function location() {
-  return insert("INSERT INTO locations (place_id, full_address, lat, lng) VALUES (?, 'Taipei', 25.03, 121.56)", [
-    `place-${randomUUID()}`,
-  ]);
+  return insert(
+    "INSERT INTO locations (place_id, full_address, lat, lng) VALUES (?, 'Taipei', 25.03, 121.56)",
+    [`place-${randomUUID()}`],
+  );
 }
 
 async function order(
@@ -60,7 +74,11 @@ async function order(
 ) {
   const paymentId = await insert(
     "INSERT INTO payments (user_id, merchant_trade_no, amount, status) VALUES (?, ?, 150, ?)",
-    [orderer.id, `MW${randomUUID().replace(/-/g, "").slice(0, 16)}`, paymentStatus],
+    [
+      orderer.id,
+      `MW${randomUUID().replace(/-/g, "").slice(0, 16)}`,
+      paymentStatus,
+    ],
   );
   const pickup = await location();
   const dropoff = await location();
@@ -97,7 +115,10 @@ async function row(id: number) {
 
 /** 讓外送單的最後變動落在退款補排的寬限期之前 */
 async function ageOrder(id: number) {
-  await dbPool.execute("UPDATE delivery_orders SET updated_at = NOW() - INTERVAL 1 HOUR WHERE id = ?", [id]);
+  await dbPool.execute(
+    "UPDATE delivery_orders SET updated_at = NOW() - INTERVAL 1 HOUR WHERE id = ?",
+    [id],
+  );
 }
 
 async function events(id: number) {
@@ -112,11 +133,20 @@ describe("transitionDeliveryOrder guards", () => {
   it("applies a legal move and records one event", async () => {
     const user = await createUser("u");
     const o = await order(user, { status: "ON_GOING" });
-    const result = await transitionDeliveryOrder(dbPool, { id: o.id }, "PICKED_UP", {
-      source: "sandbox",
-      payload: { source: "test" },
+    const result = await transitionDeliveryOrder(
+      dbPool,
+      { id: o.id },
+      "PICKED_UP",
+      {
+        source: "sandbox",
+        payload: { source: "test" },
+      },
+    );
+    expect(result).toEqual({
+      applied: true,
+      deliveryOrderId: o.id,
+      lalamoveOrderId: o.lalamoveOrderId,
     });
-    expect(result).toEqual({ applied: true, deliveryOrderId: o.id, lalamoveOrderId: o.lalamoveOrderId });
     expect((await row(o.id)).status).toBe("PICKED_UP");
     expect(await events(o.id)).toEqual(["PICKED_UP"]);
   });
@@ -124,11 +154,16 @@ describe("transitionDeliveryOrder guards", () => {
   it("refuses an illegal move (a late ON_GOING after COMPLETED) and writes nothing", async () => {
     const user = await createUser("u");
     const o = await order(user, { status: "COMPLETED" });
-    const result = await transitionDeliveryOrder(dbPool, { id: o.id }, "ON_GOING", {
-      source: "lalamove_webhook",
-      payload: {},
-      io,
-    });
+    const result = await transitionDeliveryOrder(
+      dbPool,
+      { id: o.id },
+      "ON_GOING",
+      {
+        source: "lalamove_webhook",
+        payload: {},
+        io,
+      },
+    );
     expect(result.applied).toBe(false);
     expect((await row(o.id)).status).toBe("COMPLETED");
     expect(await events(o.id)).toEqual([]);
@@ -138,11 +173,16 @@ describe("transitionDeliveryOrder guards", () => {
   it("gives up when the scanned status changed meanwhile (expectedFrom)", async () => {
     const user = await createUser("u");
     const o = await order(user, { status: "PICKED_UP" });
-    const result = await transitionDeliveryOrder(dbPool, { id: o.id }, "COMPLETED", {
-      source: "background_reconciliation_worker",
-      expectedFrom: "ON_GOING",
-      payload: {},
-    });
+    const result = await transitionDeliveryOrder(
+      dbPool,
+      { id: o.id },
+      "COMPLETED",
+      {
+        source: "background_reconciliation_worker",
+        expectedFrom: "ON_GOING",
+        payload: {},
+      },
+    );
     expect(result.applied).toBe(false);
     expect((await row(o.id)).status).toBe("PICKED_UP");
   });
@@ -158,12 +198,17 @@ describe("transitionDeliveryOrder guards", () => {
       payload: { e: 2 },
     });
     //* 司機拒單退回 ASSIGNING_DRIVER 是合法轉移，但這個事件比已套用的舊
-    const stale = await transitionDeliveryOrder(dbPool, ref, "ASSIGNING_DRIVER", {
-      source: "lalamove_webhook",
-      eventTime: new Date("2026-10-15T08:00:00Z"),
-      eventId: `E-${randomUUID()}`,
-      payload: { e: 1 },
-    });
+    const stale = await transitionDeliveryOrder(
+      dbPool,
+      ref,
+      "ASSIGNING_DRIVER",
+      {
+        source: "lalamove_webhook",
+        eventTime: new Date("2026-10-15T08:00:00Z"),
+        eventId: `E-${randomUUID()}`,
+        payload: { e: 1 },
+      },
+    );
     expect(stale.applied).toBe(false);
     expect((await row(o.id)).status).toBe("ON_GOING");
   });
@@ -180,20 +225,33 @@ describe("transitionDeliveryOrder side effects", () => {
         payload: {},
         refundReason: "WHY",
       });
-      expect(enqueueDeliveryRefund).toHaveBeenCalledWith({ deliveryOrderId: o.id, reason: "WHY" });
+      expect(enqueueDeliveryRefund).toHaveBeenCalledWith({
+        deliveryOrderId: o.id,
+        reason: "WHY",
+      });
     },
   );
 
   it("keeps the move when the refund enqueue fails, and the sweep picks the order up", async () => {
     const user = await createUser("u");
     const o = await order(user, { status: "ASSIGNING_DRIVER" });
-    (enqueueDeliveryRefund as jest.Mock).mockRejectedValueOnce(new Error("redis down"));
+    (enqueueDeliveryRefund as jest.Mock).mockRejectedValueOnce(
+      new Error("redis down"),
+    );
     jest.spyOn(console, "error").mockImplementationOnce(() => {});
 
-    const result = await transitionDeliveryOrder(dbPool, { id: o.id }, "CANCELLED", { source: "user", payload: {} });
+    const result = await transitionDeliveryOrder(
+      dbPool,
+      { id: o.id },
+      "CANCELLED",
+      { source: "user", payload: {} },
+    );
 
     expect(result.applied).toBe(true);
-    expect(await row(o.id)).toMatchObject({ status: "CANCELLED", payment_status: "PAID" });
+    expect(await row(o.id)).toMatchObject({
+      status: "CANCELLED",
+      payment_status: "PAID",
+    });
     await ageOrder(o.id);
     expect(await listOrdersOwedRefund(dbPool, 10)).toContain(o.id);
   });
@@ -217,13 +275,20 @@ describe("transitionDeliveryOrder side effects", () => {
   it("does not refund a non-terminal move", async () => {
     const user = await createUser("u");
     const o = await order(user, { status: "ASSIGNING_DRIVER" });
-    await transitionDeliveryOrder(dbPool, { id: o.id }, "ON_GOING", { source: "sandbox", payload: {} });
+    await transitionDeliveryOrder(dbPool, { id: o.id }, "ON_GOING", {
+      source: "sandbox",
+      payload: {},
+    });
     expect(enqueueDeliveryRefund).not.toHaveBeenCalled();
   });
 
   it("closing the payment window cancels the still-pending payment", async () => {
     const user = await createUser("u");
-    const o = await order(user, { status: "PAYMENT_PENDING", paymentStatus: "PENDING", lalamoveOrderId: null });
+    const o = await order(user, {
+      status: "PAYMENT_PENDING",
+      paymentStatus: "PENDING",
+      lalamoveOrderId: null,
+    });
     await transitionDeliveryOrder(dbPool, { id: o.id }, "EXPIRED", {
       source: "background_reconciliation_worker",
       expectedFrom: "PAYMENT_PENDING",
@@ -240,14 +305,21 @@ describe("transitionDeliveryOrder side effects", () => {
   it("leaves a paid payment alone (the refund worker handles it)", async () => {
     const user = await createUser("u");
     const o = await order(user, { status: "ASSIGNING_DRIVER" });
-    await transitionDeliveryOrder(dbPool, { id: o.id }, "CANCELLED", { source: "user", payload: {} });
+    await transitionDeliveryOrder(dbPool, { id: o.id }, "CANCELLED", {
+      source: "user",
+      payload: {},
+    });
     expect((await row(o.id)).payment_status).toBe("PAID");
   });
 
   it("pushes delivery_update to both the Lalamove id and the local id rooms", async () => {
     const user = await createUser("u");
     const o = await order(user, { status: "ON_GOING" });
-    await transitionDeliveryOrder(dbPool, { id: o.id }, "PICKED_UP", { source: "sandbox", payload: {}, io });
+    await transitionDeliveryOrder(dbPool, { id: o.id }, "PICKED_UP", {
+      source: "sandbox",
+      payload: {},
+      io,
+    });
     expect(emits.map((e) => e.room).sort()).toEqual(
       [`delivery_${o.id}`, `delivery_${o.lalamoveOrderId}`].sort(),
     );
@@ -261,7 +333,10 @@ describe("listOrdersOwedRefund (the reconcile sweep)", () => {
     const failed = await order(user, { status: "FAILED" }); // e.g. written by PaymentService's saga
     const expired = await order(user, { status: "EXPIRED" });
     const cancelled = await order(user, { status: "ASSIGNING_DRIVER" });
-    await transitionDeliveryOrder(dbPool, { id: cancelled.id }, "CANCELLED", { source: "user", payload: {} });
+    await transitionDeliveryOrder(dbPool, { id: cancelled.id }, "CANCELLED", {
+      source: "user",
+      payload: {},
+    });
     for (const o of [failed, expired, cancelled]) await ageOrder(o.id);
 
     expect(await listOrdersOwedRefund(dbPool, 10)).toEqual(
@@ -278,8 +353,15 @@ describe("listOrdersOwedRefund (the reconcile sweep)", () => {
 
   it("skips unpaid orders, live orders and orders still inside the grace period", async () => {
     const user = await createUser("u");
-    const unpaid = await order(user, { status: "PAYMENT_PENDING", paymentStatus: "PENDING", lalamoveOrderId: null });
-    await transitionDeliveryOrder(dbPool, { id: unpaid.id }, "EXPIRED", { source: "sandbox", payload: {} });
+    const unpaid = await order(user, {
+      status: "PAYMENT_PENDING",
+      paymentStatus: "PENDING",
+      lalamoveOrderId: null,
+    });
+    await transitionDeliveryOrder(dbPool, { id: unpaid.id }, "EXPIRED", {
+      source: "sandbox",
+      payload: {},
+    });
     const live = await order(user, { status: "ON_GOING" });
     const fresh = await order(user, { status: "FAILED" });
     await ageOrder(unpaid.id);
@@ -331,10 +413,18 @@ describe("who may see an order (ADR 0001)", () => {
 
 describe("weave_id backfill (migration 20261123055113)", () => {
   const migration = readFileSync(
-    path.resolve(__dirname, "../../../db/migrations/20261123055113_delivery_orders_weave_id.sql"),
+    path.resolve(
+      __dirname,
+      "../../../db/migrations/20261123055113_delivery_orders_weave_id.sql",
+    ),
     "utf8",
   );
-  const backfill = migration.slice(migration.indexOf("UPDATE `delivery_orders`"), migration.indexOf("-- migrate:down")).trim();
+  const backfill = migration
+    .slice(
+      migration.indexOf("UPDATE `delivery_orders`"),
+      migration.indexOf("-- migrate:down"),
+    )
+    .trim();
 
   it("links an old order only when exactly one Approved or Completed Weave has the orderer as a party", async () => {
     const giver = await createUser("giver");
@@ -345,18 +435,16 @@ describe("weave_id backfill (migration 20261123055113)", () => {
       "INSERT INTO weaves (post_id, giver_id, receiver_id, status) VALUES (?, ?, ?, 'completed')",
       [single.id, giver.id, receiver.id],
     );
-    await insert("INSERT INTO weaves (post_id, giver_id, receiver_id, status) VALUES (?, ?, ?, 'declined')", [
-      single.id,
-      giver.id,
-      other.id,
-    ]);
+    await insert(
+      "INSERT INTO weaves (post_id, giver_id, receiver_id, status) VALUES (?, ?, ?, 'declined')",
+      [single.id, giver.id, other.id],
+    );
     const ambiguous = await createPost(giver, { type: "share" });
     for (const r of [receiver, other]) {
-      await insert("INSERT INTO weaves (post_id, giver_id, receiver_id, status) VALUES (?, ?, ?, 'approved')", [
-        ambiguous.id,
-        giver.id,
-        r.id,
-      ]);
+      await insert(
+        "INSERT INTO weaves (post_id, giver_id, receiver_id, status) VALUES (?, ?, ?, 'approved')",
+        [ambiguous.id, giver.id, r.id],
+      );
     }
     const linked = await order(receiver, { postId: single.id });
     const unlinked = await order(giver, { postId: ambiguous.id });
@@ -367,6 +455,8 @@ describe("weave_id backfill (migration 20261123055113)", () => {
       "SELECT id, weave_id FROM delivery_orders WHERE id IN (?, ?) ORDER BY id",
       [linked.id, unlinked.id],
     );
-    expect(rows.map((r) => (r.weave_id == null ? null : Number(r.weave_id)))).toEqual([weaveId, null]);
+    expect(
+      rows.map((r) => (r.weave_id == null ? null : Number(r.weave_id))),
+    ).toEqual([weaveId, null]);
   });
 });

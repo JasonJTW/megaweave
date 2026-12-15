@@ -56,28 +56,61 @@ function execute(rawSql: string, params: unknown[] = []): [unknown, unknown] {
   if (sql === MEMBERSHIP_SQL) return [fake.memberships, undefined];
 
   // like.ts applyLike
-  if (sql.startsWith("SELECT p.id, p.user_id, p.title FROM posts p WHERE p.public_id = ?")) {
+  if (
+    sql.startsWith(
+      "SELECT p.id, p.user_id, p.title FROM posts p WHERE p.public_id = ?",
+    )
+  ) {
     const row = params[0] === post.public_id ? visiblePost(sql, params) : null;
-    return [row ? [{ id: row.id, user_id: row.user_id, title: row.title }] : [], undefined];
+    return [
+      row ? [{ id: row.id, user_id: row.user_id, title: row.title }] : [],
+      undefined,
+    ];
   }
   // postVisibility.isPostVisibleTo（留言）與 weaveService.validatePost
   if (
-    /^SELECT (1|p\.user_id, p\.status, p\.type, p\.org_id, p\.org_unit_id, ps\.post_id IS NOT NULL AS mirrored) FROM posts p (LEFT JOIN post_sources ps ON ps\.post_id = p\.id )?WHERE p\.id = \?/.test(sql)
+    /^SELECT (1|p\.user_id, p\.status, p\.type, p\.org_id, p\.org_unit_id, ps\.post_id IS NOT NULL AS mirrored) FROM posts p (LEFT JOIN post_sources ps ON ps\.post_id = p\.id )?WHERE p\.id = \?/.test(
+      sql,
+    )
   ) {
     const row = params[0] === post.id ? visiblePost(sql, params) : null;
-    return [row ? [{ 1: 1, user_id: row.user_id, status: row.status, type: row.type, mirrored: 0 }] : [], undefined];
+    return [
+      row
+        ? [
+            {
+              1: 1,
+              user_id: row.user_id,
+              status: row.status,
+              type: row.type,
+              mirrored: 0,
+            },
+          ]
+        : [],
+      undefined,
+    ];
   }
 
   // 正向對照用：按讚與留言成功寫入
-  if (sql === "SELECT 1 FROM post_likes WHERE user_id = ? AND post_id = ?") return [[], undefined];
-  if (/^(INSERT INTO post_likes|UPDATE posts SET likes_count|UPDATE comments SET root_id)/.test(sql)) {
+  if (sql === "SELECT 1 FROM post_likes WHERE user_id = ? AND post_id = ?")
+    return [[], undefined];
+  if (
+    /^(INSERT INTO post_likes|UPDATE posts SET likes_count|UPDATE comments SET root_id)/.test(
+      sql,
+    )
+  ) {
     return [{ affectedRows: 1 }, undefined];
   }
-  if (sql === "SELECT likes_count FROM posts WHERE id = ?") return [[{ likes_count: 1 }], undefined];
-  if (sql.startsWith("INSERT INTO comments")) return [{ insertId: 7 }, undefined];
-  if (/FROM comments c LEFT JOIN users u/.test(sql)) return [[{ id: 7, username: "viewer" }], undefined];
+  if (sql === "SELECT likes_count FROM posts WHERE id = ?")
+    return [[{ likes_count: 1 }], undefined];
+  if (sql.startsWith("INSERT INTO comments"))
+    return [{ insertId: 7 }, undefined];
+  if (/FROM comments c LEFT JOIN users u/.test(sql))
+    return [[{ id: 7, username: "viewer" }], undefined];
   if (sql === "SELECT user_id, title, public_id FROM posts WHERE id = ?") {
-    return [[{ user_id: post.user_id, title: post.title, public_id: post.public_id }], undefined];
+    return [
+      [{ user_id: post.user_id, title: post.title, public_id: post.public_id }],
+      undefined,
+    ];
   }
 
   throw new Error(`fake DB: unexpected SQL: ${sql}`);
@@ -149,7 +182,8 @@ function seedPost(audience_tier: FakePost["audience_tier"]) {
 
 const actions = {
   like: () => request(app).put("/api/posts/pub-1/like").send({ liked: true }),
-  comment: () => request(app).post("/api/comments").send({ post_id: 1, content: "mine?" }),
+  comment: () =>
+    request(app).post("/api/comments").send({ post_id: 1, content: "mine?" }),
   weave: () => request(app).post("/api/weaves").send({ postId: 1 }),
 };
 
@@ -165,8 +199,16 @@ beforeEach(() => {
 describe.each([
   ["an outsider", "internal", []],
   ["an outsider", "members", []],
-  ["an Org Member (members access)", "internal", [{ org_id: FAKE_ORG_ID, access_level: "member" }]],
-  ["Internal access to another org", "members", [{ org_id: FAKE_ORG_ID + 1, access_level: "internal" }]],
+  [
+    "an Org Member (members access)",
+    "internal",
+    [{ org_id: FAKE_ORG_ID, access_level: "member" }],
+  ],
+  [
+    "Internal access to another org",
+    "members",
+    [{ org_id: FAKE_ORG_ID + 1, access_level: "internal" }],
+  ],
 ] as const)("%s acting on a post of tier %s", (_viewer, tier, memberships) => {
   it.each(Object.keys(actions) as Array<keyof typeof actions>)(
     "%s gets 404 and pushes no socket event or notification",

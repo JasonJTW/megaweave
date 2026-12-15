@@ -213,110 +213,113 @@ async function findOrCreateUser(
 }
 
 // Native sign in
-router.post("/", asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
-  console.log("API signin called");
-  const user = {
-    email: req.body.email,
-    password: req.body.password,
-  };
+router.post(
+  "/",
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    console.log("API signin called");
+    const user = {
+      email: req.body.email,
+      password: req.body.password,
+    };
 
-  // 1. 驗證輸入
-  let validationResult: SigninUserSchemaType | undefined;
-  try {
-    validationResult = SigninUserSchema.parse(user);
-  } catch (error) {
-    console.error("signin validation error: ", error);
-    return next(error);
-  }
+    // 1. 驗證輸入
+    let validationResult: SigninUserSchemaType | undefined;
+    try {
+      validationResult = SigninUserSchema.parse(user);
+    } catch (error) {
+      console.error("signin validation error: ", error);
+      return next(error);
+    }
 
-  if (!validationResult) {
-    return next(new HttpError(400, "INVALID_REQUEST", "Invalid input"));
-  }
+    if (!validationResult) {
+      return next(new HttpError(400, "INVALID_REQUEST", "Invalid input"));
+    }
 
-  // 2. 查找用戶
-  const query = `
+    // 2. 查找用戶
+    const query = `
       SELECT u.*, up.custom_name 
       FROM users u 
       LEFT JOIN user_profiles up ON u.id = up.user_id 
       WHERE u.email = ?
     `;
-  const [rows] = await dbPool.execute<RowDataPacket[]>(query, [user.email]);
+    const [rows] = await dbPool.execute<RowDataPacket[]>(query, [user.email]);
 
-  if (rows.length === 0) {
-    return next(
-      new HttpError(401, "INVALID_CREDENTIALS", "Invalid email or password"),
+    if (rows.length === 0) {
+      return next(
+        new HttpError(401, "INVALID_CREDENTIALS", "Invalid email or password"),
+      );
+    }
+
+    const foundUser = rows[0];
+    // 3. 檢查用戶是否支持 native 登入
+    const userProviders: string[] = parseProviders(foundUser.providers);
+    // 檢查是否支持 native 登入
+    const hasPasswordCredentials = Boolean(
+      foundUser.password && foundUser.salt,
     );
-  }
+    if (!userProviders.includes("native") && !hasPasswordCredentials) {
+      // 取得用戶支持的登入方式（品牌名不翻譯，直接帶進 client 的翻譯字串）
+      const providerNames: Record<string, string> = {
+        google: "Google",
+        facebook: "Facebook",
+      };
+      const availableProviders = userProviders
+        .filter((p) => p !== "native")
+        .map((p) => providerNames[p] ?? p);
+      const providers =
+        availableProviders.length > 0
+          ? availableProviders.join(" / ")
+          : "Google / Facebook";
 
-  const foundUser = rows[0];
-  // 3. 檢查用戶是否支持 native 登入
-  const userProviders: string[] = parseProviders(foundUser.providers);
-  // 檢查是否支持 native 登入
-  const hasPasswordCredentials = Boolean(
-    foundUser.password && foundUser.salt,
-  );
-  if (!userProviders.includes("native") && !hasPasswordCredentials) {
-    // 取得用戶支持的登入方式（品牌名不翻譯，直接帶進 client 的翻譯字串）
-    const providerNames: Record<string, string> = {
-      google: "Google",
-      facebook: "Facebook",
+      return next(
+        new HttpError(
+          400,
+          "USE_SOCIAL_SIGNIN",
+          `This email is registered with ${providers}. Please use ${providers} to sign in.`,
+          { providers },
+        ),
+      );
+    }
+
+    // providers 有 native 但缺密碼資料（資料不一致），視為登入失敗
+    if (!hasPasswordCredentials) {
+      return next(
+        new HttpError(401, "INVALID_CREDENTIALS", "Invalid email or password"),
+      );
+    }
+
+    // 4. 驗證密碼
+    const isCorrectPassword = await verifyPassword(
+      user.password,
+      foundUser.salt,
+      foundUser.password,
+    );
+
+    if (!isCorrectPassword) {
+      return next(
+        new HttpError(401, "INVALID_CREDENTIALS", "Invalid email or password"),
+      );
+    }
+
+    // 5. 創建 session
+    const validUser: UserSession = {
+      username:
+        (foundUser.custom_name && foundUser.custom_name.trim()) ||
+        foundUser.username,
+      email: foundUser.email,
+      role: foundUser.role,
+      userId: Number(foundUser.id),
+      provider: "native",
+      avatar_url: foundUser.avatar_url || null,
+      avatar_key: foundUser.avatar_key || null,
+      public_id: foundUser.public_id,
+      joined_at: foundUser.created_at,
     };
-    const availableProviders = userProviders
-      .filter((p) => p !== "native")
-      .map((p) => providerNames[p] ?? p);
-    const providers =
-      availableProviders.length > 0
-        ? availableProviders.join(" / ")
-        : "Google / Facebook";
 
-    return next(
-      new HttpError(
-        400,
-        "USE_SOCIAL_SIGNIN",
-        `This email is registered with ${providers}. Please use ${providers} to sign in.`,
-        { providers },
-      ),
-    );
-  }
-
-  // providers 有 native 但缺密碼資料（資料不一致），視為登入失敗
-  if (!hasPasswordCredentials) {
-    return next(
-      new HttpError(401, "INVALID_CREDENTIALS", "Invalid email or password"),
-    );
-  }
-
-  // 4. 驗證密碼
-  const isCorrectPassword = await verifyPassword(
-    user.password,
-    foundUser.salt,
-    foundUser.password,
-  );
-
-  if (!isCorrectPassword) {
-    return next(
-      new HttpError(401, "INVALID_CREDENTIALS", "Invalid email or password"),
-    );
-  }
-
-  // 5. 創建 session
-  const validUser: UserSession = {
-    username:
-      (foundUser.custom_name && foundUser.custom_name.trim()) ||
-      foundUser.username,
-    email: foundUser.email,
-    role: foundUser.role,
-    userId: Number(foundUser.id),
-    provider: "native",
-    avatar_url: foundUser.avatar_url || null,
-    avatar_key: foundUser.avatar_key || null,
-    public_id: foundUser.public_id,
-    joined_at: foundUser.created_at,
-  };
-
-  await createUserSession(validUser, req, res);
-  res.status(200).json({ message: "Signin successful" });
-}));
+    await createUserSession(validUser, req, res);
+    res.status(200).json({ message: "Signin successful" });
+  }),
+);
 
 //* Google sign in
 
@@ -355,9 +358,7 @@ router.post(
     const googleUser = await verifyGoogleCredential(credential);
 
     if (!googleUser || !googleUser.email) {
-      return next(
-        new HttpError(400, "INVALID_REQUEST", "Invalid Google user"),
-      );
+      return next(new HttpError(400, "INVALID_REQUEST", "Invalid Google user"));
     }
 
     // 檢查必要的 Google 用戶資料

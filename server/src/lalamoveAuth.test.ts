@@ -44,7 +44,10 @@ interface RouterLayer {
   };
 }
 
-function getRouteHandlers(path: string, method: "get" | "post" | "delete"): RequestHandler[] {
+function getRouteHandlers(
+  path: string,
+  method: "get" | "post" | "delete",
+): RequestHandler[] {
   const layers = (lalamoveRouter as unknown as { stack: RouterLayer[] }).stack;
   const match = layers.find(
     (l) => l.route?.path === path && l.route?.methods[method] === true,
@@ -63,7 +66,8 @@ describe("Lalamove Routes Authentication & Ownership Protection", () => {
   //* 叫車只能經由付款流程（paymentService 建 delivery_orders 後派單）；
   //* 曾有一條只檢查登入就直接向 Lalamove 下單的 POST /orders
   it("does not expose POST /orders for placing orders outside the payment flow", () => {
-    const layers = (lalamoveRouter as unknown as { stack: RouterLayer[] }).stack;
+    const layers = (lalamoveRouter as unknown as { stack: RouterLayer[] })
+      .stack;
     const placeOrder = layers.find(
       (l) => l.route?.path === "/orders" && l.route?.methods.post === true,
     );
@@ -135,7 +139,8 @@ describe("Lalamove Routes Authentication & Ownership Protection", () => {
       expect(res.status).toHaveBeenCalledWith(403);
       expect(res.json).toHaveBeenCalledWith({
         code: "FORBIDDEN",
-        errorMessage: "Forbidden: You do not have permission to view this order",
+        errorMessage:
+          "Forbidden: You do not have permission to view this order",
       });
     });
 
@@ -278,7 +283,14 @@ describe("Lalamove Routes Authentication & Ownership Protection", () => {
 
     it("cancels at Lalamove first, then moves the order to CANCELLED with a user-cancel refund", async () => {
       (dbPool.query as jest.Mock).mockResolvedValueOnce([
-        [{ id: 1, status: "ASSIGNING_DRIVER", user_id: 42, lalamove_order_id: "LALA_123" }],
+        [
+          {
+            id: 1,
+            status: "ASSIGNING_DRIVER",
+            user_id: 42,
+            lalamove_order_id: "LALA_123",
+          },
+        ],
       ]);
       (lalamoveService.cancelLalamoveOrder as jest.Mock).mockResolvedValueOnce({
         orderId: "LALA_123",
@@ -288,12 +300,17 @@ describe("Lalamove Routes Authentication & Ownership Protection", () => {
 
       await cancelHandler(req, res, nextThroughErrorMiddleware(res));
 
-      expect(lalamoveService.cancelLalamoveOrder).toHaveBeenCalledWith("LALA_123");
+      expect(lalamoveService.cancelLalamoveOrder).toHaveBeenCalledWith(
+        "LALA_123",
+      );
       expect(transitionDeliveryOrder).toHaveBeenCalledWith(
         dbPool,
         { lalamoveOrderId: "LALA_123" },
         "CANCELLED",
-        expect.objectContaining({ source: "user", refundReason: "USER_CANCELLED" }),
+        expect.objectContaining({
+          source: "user",
+          refundReason: "USER_CANCELLED",
+        }),
       );
       expect(res.json).toHaveBeenCalledWith({
         success: true,
@@ -303,12 +320,23 @@ describe("Lalamove Routes Authentication & Ownership Protection", () => {
 
     it("lets Lalamove refuse (409): answers ORDER_NOT_CANCELLABLE and syncs the real status, without cancelling", async () => {
       (dbPool.query as jest.Mock).mockResolvedValueOnce([
-        [{ id: 1, status: "ON_GOING", user_id: 42, lalamove_order_id: "LALA_123" }],
+        [
+          {
+            id: 1,
+            status: "ON_GOING",
+            user_id: 42,
+            lalamove_order_id: "LALA_123",
+          },
+        ],
       ]);
       (lalamoveService.cancelLalamoveOrder as jest.Mock).mockRejectedValueOnce(
-        Object.assign(new Error("ERR_CANCELLATION_FORBIDDEN"), { httpStatus: 409 }),
+        Object.assign(new Error("ERR_CANCELLATION_FORBIDDEN"), {
+          httpStatus: 409,
+        }),
       );
-      (lalamoveService.getLalamoveOrderDetail as jest.Mock).mockResolvedValueOnce({
+      (
+        lalamoveService.getLalamoveOrderDetail as jest.Mock
+      ).mockResolvedValueOnce({
         status: "PICKED_UP",
       });
       const { req, res } = cancelRequest();
@@ -330,7 +358,14 @@ describe("Lalamove Routes Authentication & Ownership Protection", () => {
 
     it("cancels locally when no Lalamove order was placed yet (still awaiting payment)", async () => {
       (dbPool.query as jest.Mock).mockResolvedValueOnce([
-        [{ id: 1, status: "PAYMENT_PENDING", user_id: 42, lalamove_order_id: null }],
+        [
+          {
+            id: 1,
+            status: "PAYMENT_PENDING",
+            user_id: 42,
+            lalamove_order_id: null,
+          },
+        ],
       ]);
       const { req, res } = cancelRequest();
 
@@ -343,7 +378,9 @@ describe("Lalamove Routes Authentication & Ownership Protection", () => {
         "CANCELLED",
         expect.objectContaining({ source: "user" }),
       );
-      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ success: true }));
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({ success: true }),
+      );
     });
   });
 
@@ -395,9 +432,18 @@ describe("Lalamove Routes Authentication & Ownership Protection", () => {
 
     it("should return driver detail if user is authorized", async () => {
       (dbPool.query as jest.Mock).mockResolvedValueOnce([
-        [{ id: 1, orderer_id: 42, post_author_id: 59, lalamove_order_id: "LALA_123" }],
+        [
+          {
+            id: 1,
+            orderer_id: 42,
+            post_author_id: 59,
+            lalamove_order_id: "LALA_123",
+          },
+        ],
       ]);
-      (lalamoveService.getLalamoveDriverDetail as jest.Mock).mockResolvedValueOnce({
+      (
+        lalamoveService.getLalamoveDriverDetail as jest.Mock
+      ).mockResolvedValueOnce({
         name: "Driver Lee",
         phone: "0900111222",
       });

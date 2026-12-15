@@ -149,7 +149,9 @@ router.get(
     ]);
     if (weaveRows.length === 0)
       return next(new HttpError(404, "WEAVE_NOT_FOUND", "Weave not found"));
-    const processed = await processWeaveRows(weaveRows, { viewerUserId: userId });
+    const processed = await processWeaveRows(weaveRows, {
+      viewerUserId: userId,
+    });
     return res.status(200).json({ weave: processed[0] });
   }),
 );

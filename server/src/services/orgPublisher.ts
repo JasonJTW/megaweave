@@ -28,7 +28,8 @@ export function publisherName(input: {
   unitName: string | null;
 }): string {
   if (input.display === "anonymous") return ANONYMOUS_PUBLISHER_NAME;
-  if (input.display === "org_unit" && input.unitName) return `${input.orgName} · ${input.unitName}`;
+  if (input.display === "org_unit" && input.unitName)
+    return `${input.orgName} · ${input.unitName}`;
   return input.orgName;
 }
 
@@ -54,11 +55,15 @@ export type ContactToken =
 export function parseContactToken(value: string): ContactToken | null {
   if (value.startsWith(POST_TOKEN)) {
     const id = value.slice(POST_TOKEN.length);
-    return UUID.test(id) ? { kind: "post", postPublicId: id.toLowerCase() } : null;
+    return UUID.test(id)
+      ? { kind: "post", postPublicId: id.toLowerCase() }
+      : null;
   }
   if (value.startsWith(CONVERSATION_TOKEN)) {
     const raw = value.slice(CONVERSATION_TOKEN.length);
-    return /^[1-9]\d{0,17}$/.test(raw) ? { kind: "conversation", conversationId: Number(raw) } : null;
+    return /^[1-9]\d{0,17}$/.test(raw)
+      ? { kind: "conversation", conversationId: Number(raw) }
+      : null;
   }
   return null;
 }
@@ -68,7 +73,11 @@ export interface OrgPublisherInfo {
   display: PublisherDisplay;
 }
 
-async function rowsOf(db: PublisherDb, sql: string, params: unknown[]): Promise<RowDataPacket[]> {
+async function rowsOf(
+  db: PublisherDb,
+  sql: string,
+  params: unknown[],
+): Promise<RowDataPacket[]> {
   const [rows] = (await db.query(sql, params)) as [RowDataPacket[], unknown];
   return rows;
 }
@@ -77,9 +86,14 @@ async function rowsOf(db: PublisherDb, sql: string, params: unknown[]): Promise<
 export async function loadPublisherNames(
   db: PublisherDb,
   pairs: ReadonlyArray<{ orgId: number; unitId: number | null }>,
-): Promise<{ orgName: (orgId: number) => string; nameOf: (orgId: number, unitId: number | null) => string }> {
+): Promise<{
+  orgName: (orgId: number) => string;
+  nameOf: (orgId: number, unitId: number | null) => string;
+}> {
   const orgIds = [...new Set(pairs.map((p) => p.orgId))];
-  const unitIds = [...new Set(pairs.flatMap((p) => (p.unitId == null ? [] : [p.unitId])))];
+  const unitIds = [
+    ...new Set(pairs.flatMap((p) => (p.unitId == null ? [] : [p.unitId]))),
+  ];
   const orgs = new Map<number, { name: string; display: PublisherDisplay }>();
   const units = new Map<number, string>();
   if (orgIds.length > 0) {
@@ -95,7 +109,11 @@ export async function loadPublisherNames(
     }
   }
   if (unitIds.length > 0) {
-    for (const row of await rowsOf(db, "SELECT id, name FROM org_units WHERE id IN (?)", [unitIds])) {
+    for (const row of await rowsOf(
+      db,
+      "SELECT id, name FROM org_units WHERE id IN (?)",
+      [unitIds],
+    )) {
       units.set(Number(row.id), String(row.name));
     }
   }
@@ -140,7 +158,10 @@ export async function maskOrgPublishers<T extends object>(
   const orgRows = rows.filter(
     (row) =>
       row.org_id != null &&
-      !(options.viewerUserId != null && Number(row.user_id) === Number(options.viewerUserId)),
+      !(
+        options.viewerUserId != null &&
+        Number(row.user_id) === Number(options.viewerUserId)
+      ),
   );
   if (orgRows.length === 0) return input;
   const names = await loadPublisherNames(
@@ -151,7 +172,10 @@ export async function maskOrgPublishers<T extends object>(
     })),
   );
   for (const row of orgRows) {
-    const name = names.nameOf(Number(row.org_id), row.org_unit_id == null ? null : Number(row.org_unit_id));
+    const name = names.nameOf(
+      Number(row.org_id),
+      row.org_unit_id == null ? null : Number(row.org_unit_id),
+    );
     Object.assign(row, {
       username: name,
       author_public_id: orgPostContactToken(row.public_id),
@@ -181,7 +205,11 @@ export async function memberOrgIds(
 }
 
 /** 使用者是不是這個組織的成員（同組織的同事在 Weave、通知、私訊裡照舊看到彼此） */
-export async function isOrgMember(db: PublisherDb, orgId: number, userId: number): Promise<boolean> {
+export async function isOrgMember(
+  db: PublisherDb,
+  orgId: number,
+  userId: number,
+): Promise<boolean> {
   const rows = await rowsOf(
     db,
     "SELECT 1 FROM org_memberships WHERE org_id = ? AND user_id = ? LIMIT 1",
@@ -199,14 +227,25 @@ export async function orgSideNameFor(
   postId: number,
   viewerUserId: number,
 ): Promise<string | null> {
-  const posts = await rowsOf(db, "SELECT org_id, org_unit_id FROM posts WHERE id = ?", [postId]);
+  const posts = await rowsOf(
+    db,
+    "SELECT org_id, org_unit_id FROM posts WHERE id = ?",
+    [postId],
+  );
   if (posts.length === 0 || posts[0].org_id == null) return null;
   const orgId = Number(posts[0].org_id);
   if (await isOrgMember(db, orgId, viewerUserId)) return null;
   const names = await loadPublisherNames(db, [
-    { orgId, unitId: posts[0].org_unit_id == null ? null : Number(posts[0].org_unit_id) },
+    {
+      orgId,
+      unitId:
+        posts[0].org_unit_id == null ? null : Number(posts[0].org_unit_id),
+    },
   ]);
-  return names.nameOf(orgId, posts[0].org_unit_id == null ? null : Number(posts[0].org_unit_id));
+  return names.nameOf(
+    orgId,
+    posts[0].org_unit_id == null ? null : Number(posts[0].org_unit_id),
+  );
 }
 
 /**
@@ -229,9 +268,12 @@ export async function maskOrgComments<T extends object>(
   );
   if (posts.length === 0 || posts[0].org_id == null) return comments;
   const post = posts[0];
-  const viewerId = options.viewerUserId == null ? null : Number(options.viewerUserId);
+  const viewerId =
+    options.viewerUserId == null ? null : Number(options.viewerUserId);
   const rows = comments as unknown as Array<Record<string, unknown>>;
-  const candidates = rows.filter((c) => c.user_id != null && Number(c.user_id) !== viewerId);
+  const candidates = rows.filter(
+    (c) => c.user_id != null && Number(c.user_id) !== viewerId,
+  );
   if (candidates.length === 0) return comments;
   const orgId = Number(post.org_id);
   const unitId = post.org_unit_id == null ? null : Number(post.org_unit_id);
@@ -251,7 +293,10 @@ export async function maskOrgComments<T extends object>(
   }
   const masked = candidates.filter((c) => orgSide.has(Number(c.user_id)));
   if (masked.length === 0) return comments;
-  const name = (await loadPublisherNames(db, [{ orgId, unitId }])).nameOf(orgId, unitId);
+  const name = (await loadPublisherNames(db, [{ orgId, unitId }])).nameOf(
+    orgId,
+    unitId,
+  );
   for (const c of masked) {
     Object.assign(c, {
       username: name,

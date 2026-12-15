@@ -28,7 +28,14 @@ import { LocationInputData } from "../types/location";
 import { publicSurfaceCondition, viewerVisibility } from "./postVisibility";
 import { locationService } from "./locationService";
 import { loadPostVectorScope } from "./postVectorScope";
-export type { PostType, PostItemData, PostTextInput, PostTextRendered, PostDetail, PostImage };
+export type {
+  PostType,
+  PostItemData,
+  PostTextInput,
+  PostTextRendered,
+  PostDetail,
+  PostImage,
+};
 export type LocationData = LocationInputData;
 
 /** Post response columns (posts alias p): embeddings and deletion markers stay internal. */
@@ -69,7 +76,10 @@ export interface CreatePostInput {
  * Runs inside the createPost transaction, after the post rows are written and before
  * commit; a throw rolls the whole write back and no queue jobs are dispatched.
  */
-export type InPostTransaction = (connection: PoolConnection, postId: number) => Promise<void>;
+export type InPostTransaction = (
+  connection: PoolConnection,
+  postId: number,
+) => Promise<void>;
 
 /** An edited item: one with `id` updates that existing item in place, one without is added. */
 export interface EditPostItemInput extends PostItemData {
@@ -101,7 +111,10 @@ export interface ListPostsParams {
 
 export class PostService {
   /** Lean keyset pagination for sitemap generation; never exposes database ids. */
-  async listSitemapPosts({ cursor, limit = 10000 }: { cursor?: string; limit?: number } = {}) {
+  async listSitemapPosts({
+    cursor,
+    limit = 10000,
+  }: { cursor?: string; limit?: number } = {}) {
     const [rows] = await dbPool.query<RowDataPacket[]>(
       `SELECT p.public_id, p.updated_at FROM posts p
        WHERE p.status = 'active' AND p.deleted_at IS NULL
@@ -114,7 +127,11 @@ export class PostService {
       public_id: row.public_id as string,
       updated_at: row.updated_at as Date,
     }));
-    return { posts, nextCursor: rows.length > limit ? posts[posts.length - 1].public_id : null };
+    return {
+      posts,
+      nextCursor:
+        rows.length > limit ? posts[posts.length - 1].public_id : null,
+    };
   }
 
   /** 驗證分類是否存在與 active */
@@ -214,7 +231,9 @@ export class PostService {
       const stagingKeys = input.stagingKeys || [];
       if (stagingKeys.length > 0) {
         const dbImageValues: (number | string)[] = [];
-        const placeholders = stagingKeys.map(() => "(?, ?, ?, NOW())").join(", ");
+        const placeholders = stagingKeys
+          .map(() => "(?, ?, ?, NOW())")
+          .join(", ");
 
         for (const stagingKey of stagingKeys) {
           const fileId = randomUUID();
@@ -244,7 +263,10 @@ export class PostService {
           postId,
           files: fileJobs,
         }).catch((error: unknown) => {
-          reportFailure("QUEUE_ENQUEUE_FAILED", error, { queue: "post-image", postId });
+          reportFailure("QUEUE_ENQUEUE_FAILED", error, {
+            queue: "post-image",
+            postId,
+          });
         });
       }
 
@@ -263,7 +285,10 @@ export class PostService {
           province: input.province,
         },
       }).catch((error: unknown) => {
-        reportFailure("QUEUE_ENQUEUE_FAILED", error, { queue: "post-embedding", postId });
+        reportFailure("QUEUE_ENQUEUE_FAILED", error, {
+          queue: "post-embedding",
+          postId,
+        });
       });
 
       // 🌟 即時將新貼文寫入 Redis feed:trending (熱門推薦榜) 與更新 hot_score
@@ -473,7 +498,11 @@ export class PostService {
     const status = params.status || "active";
 
     // 公開的貼文列表／關鍵字搜尋：排除 Internal／Members 組織貼文（ADR 0003）
-    const whereConditions = ["p.status = ?", "p.deleted_at IS NULL", publicSurfaceCondition("p")];
+    const whereConditions = [
+      "p.status = ?",
+      "p.deleted_at IS NULL",
+      publicSurfaceCondition("p"),
+    ];
     const queryParams: (string | number)[] = [status];
 
     if (params.category_id) {
@@ -493,7 +522,9 @@ export class PostService {
         queryParams.push(params.city);
       }
     } else if (params.location) {
-      const condition = locationService.buildLocationSearchCondition(params.location);
+      const condition = locationService.buildLocationSearchCondition(
+        params.location,
+      );
       whereConditions.push(condition.sql);
       queryParams.push(...condition.params);
     }
@@ -666,8 +697,16 @@ export class PostService {
     }
 
     // 組織物品只能是 Share（PRD 0001 §5.1）；編輯表單送出別的類型是 client bug
-    if (existing.org_id != null && incoming.type !== undefined && incoming.type !== "share") {
-      throw new HttpError(400, "INVALID_REQUEST", "Org items can only be shares");
+    if (
+      existing.org_id != null &&
+      incoming.type !== undefined &&
+      incoming.type !== "share"
+    ) {
+      throw new HttpError(
+        400,
+        "INVALID_REQUEST",
+        "Org items can only be shares",
+      );
     }
 
     if (incoming.categoryId !== undefined) {
@@ -784,7 +823,9 @@ export class PostService {
       const stagingKeys = incoming.stagingKeys || [];
       if (stagingKeys.length > 0) {
         const dbImageValues: (number | string)[] = [];
-        const placeholders = stagingKeys.map(() => "(?, ?, ?, NOW())").join(", ");
+        const placeholders = stagingKeys
+          .map(() => "(?, ?, ?, NOW())")
+          .join(", ");
 
         for (const stagingKey of stagingKeys) {
           const fileId = randomUUID();
@@ -812,14 +853,22 @@ export class PostService {
         try {
           await getCacheRedisClient().zRem("feed:trending", String(postId));
         } catch (redisErr) {
-          console.warn("⚠️ Failed to remove inactive post from feed:trending:", redisErr);
+          console.warn(
+            "⚠️ Failed to remove inactive post from feed:trending:",
+            redisErr,
+          );
         }
       }
 
       if (keysToDelete.length > 0) {
-        await enqueuePostDeleteImages({ s3Keys: keysToDelete }).catch((error: unknown) => {
-          reportFailure("QUEUE_ENQUEUE_FAILED", error, { queue: "post-image", postId });
-        });
+        await enqueuePostDeleteImages({ s3Keys: keysToDelete }).catch(
+          (error: unknown) => {
+            reportFailure("QUEUE_ENQUEUE_FAILED", error, {
+              queue: "post-image",
+              postId,
+            });
+          },
+        );
       }
 
       // 排入 BullMQ queue 處理 S3 上傳
@@ -828,14 +877,20 @@ export class PostService {
           postId,
           files: fileJobs,
         }).catch((error: unknown) => {
-          reportFailure("QUEUE_ENQUEUE_FAILED", error, { queue: "post-image", postId });
+          reportFailure("QUEUE_ENQUEUE_FAILED", error, {
+            queue: "post-image",
+            postId,
+          });
         });
       }
 
       // 標題、內文、分類、狀況、物品與地點都會影響語意搜尋；編輯後必須重建向量。
       // 從已提交的資料讀回完整貼文，避免 partial edit 漏掉既有 items 或 location。
       await this.enqueueEmbeddingForPost(postId).catch((error: unknown) => {
-        reportFailure("QUEUE_ENQUEUE_FAILED", error, { queue: "post-embedding", postId });
+        reportFailure("QUEUE_ENQUEUE_FAILED", error, {
+          queue: "post-embedding",
+          postId,
+        });
       });
 
       return await this.getPostDetailsQuery(postId);
@@ -867,7 +922,10 @@ export class PostService {
       [postId],
     );
     const reservedById = new Map(
-      existingRows.map((row) => [Number(row.id), Number(row.reserved_quantity)]),
+      existingRows.map((row) => [
+        Number(row.id),
+        Number(row.reserved_quantity),
+      ]),
     );
     const existingIds = new Set(reservedById.keys());
 
@@ -875,7 +933,11 @@ export class PostService {
     for (const item of items) {
       if (item.id === undefined) continue;
       if (!existingIds.has(item.id) || sentIds.has(item.id)) {
-        throw new HttpError(400, "INVALID_REQUEST", "Item ids must belong to this post and be unique");
+        throw new HttpError(
+          400,
+          "INVALID_REQUEST",
+          "Item ids must belong to this post and be unique",
+        );
       }
       sentIds.add(item.id);
       //* 已核准的 Weave 預留了庫存；數量改到比預留少，完成時會扣掉不存在的庫存
@@ -903,9 +965,16 @@ export class PostService {
         removedIds,
       );
       if (active.length > 0) {
-        throw new HttpError(409, "ITEM_IN_ACTIVE_WEAVE", "An item in an in-progress weave cannot be removed");
+        throw new HttpError(
+          409,
+          "ITEM_IN_ACTIVE_WEAVE",
+          "An item in an in-progress weave cannot be removed",
+        );
       }
-      await connection.execute(`DELETE FROM items WHERE id IN (${ph})`, removedIds);
+      await connection.execute(
+        `DELETE FROM items WHERE id IN (${ph})`,
+        removedIds,
+      );
     }
 
     for (const item of items) {
@@ -929,7 +998,11 @@ export class PostService {
   }
 
   /** 刪除貼文 (Soft Delete，使用 public_id) */
-  async deletePost(publicId: string, userId: number, userRole?: string): Promise<void> {
+  async deletePost(
+    publicId: string,
+    userId: number,
+    userRole?: string,
+  ): Promise<void> {
     const [rows] = await dbPool.execute<RowDataPacket[]>(
       "SELECT id, user_id FROM posts WHERE public_id = ? AND deleted_at IS NULL",
       [publicId],

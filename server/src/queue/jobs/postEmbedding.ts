@@ -19,7 +19,9 @@ let lastCategoryCacheTime = 0;
 let lastConditionCacheTime = 0;
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 小時快取刷新（分類與狀況為低頻變動的靜態字典）
 
-async function getCategoryName(categoryId: number): Promise<string | undefined> {
+async function getCategoryName(
+  categoryId: number,
+): Promise<string | undefined> {
   const now = Date.now();
   const isExpired = now - lastCategoryCacheTime > CACHE_TTL_MS;
   const isMissing = categoryCache && !categoryCache.has(categoryId);

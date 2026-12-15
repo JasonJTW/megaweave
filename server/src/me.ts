@@ -9,7 +9,11 @@ import { RowDataPacket } from "mysql2";
 import dbPool from "./utils/db";
 import { POST_COLUMNS_SQL } from "./services/postService";
 import { requireAuth } from "./middleware/auth";
-import { WEAVE_QUERY_BASE, type WeaveOutput, processWeaveRows } from "./services/weave";
+import {
+  WEAVE_QUERY_BASE,
+  type WeaveOutput,
+  processWeaveRows,
+} from "./services/weave";
 import { UpdateLocaleSchema } from "./validations";
 
 const router = Router();

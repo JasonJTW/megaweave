@@ -30,7 +30,8 @@ class LoopbackTest extends supertest.Test {
     const done: CallbackHandler = (err, res) => {
       server.close(() => callback?.(err, res));
     };
-    const onListenError = (error: Error) => callback?.(error, undefined as never);
+    const onListenError = (error: Error) =>
+      callback?.(error, undefined as never);
     server.once("error", onListenError);
     server.listen(0, HOST, () => {
       server.off("error", onListenError);
@@ -44,7 +45,8 @@ class LoopbackTest extends supertest.Test {
 
 /** supertest 的 request(app)，但先綁 127.0.0.1 再送出 */
 export function request(app: RequestListener) {
-  const forMethod = (method: string) => (path: string) => new LoopbackTest(app, method, path);
+  const forMethod = (method: string) => (path: string) =>
+    new LoopbackTest(app, method, path);
   return {
     get: forMethod("get"),
     post: forMethod("post"),

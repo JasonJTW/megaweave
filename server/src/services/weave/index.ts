@@ -16,7 +16,11 @@ export {
   type RequestWeaveParams,
   type RequestWeaveResult,
 } from "./lifecycle";
-export { announceAutoDeclined, type AutoDeclinedWeave, type WeaveActionType } from "./effects";
+export {
+  announceAutoDeclined,
+  type AutoDeclinedWeave,
+  type WeaveActionType,
+} from "./effects";
 export {
   WEAVE_QUERY_BASE,
   processWeaveRows,

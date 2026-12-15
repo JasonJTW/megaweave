@@ -11,7 +11,7 @@ const REDIS_VIEW_KEY_PREFIX = "view_cooldown";
  */
 export async function shouldIncrementView(
   postId: number,
-  viewerIdentifier: string
+  viewerIdentifier: string,
 ): Promise<boolean> {
   const redis = getCacheRedisClient();
   const key = `${REDIS_VIEW_KEY_PREFIX}:${postId}:${viewerIdentifier}`;

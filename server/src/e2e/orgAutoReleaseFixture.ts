@@ -55,9 +55,8 @@ export async function seedOrgAutoReleaseFixture(mysql: Pool): Promise<void> {
      VALUES (?, 'display', 1, 5, 0)`,
     [post.insertId],
   );
-  await mysql.query("INSERT INTO items (post_id, title, quantity) VALUES (?, ?, ?)", [
-    post.insertId,
-    AUTO_RELEASE_ITEM_TITLE,
-    1,
-  ]);
+  await mysql.query(
+    "INSERT INTO items (post_id, title, quantity) VALUES (?, ?, ?)",
+    [post.insertId, AUTO_RELEASE_ITEM_TITLE, 1],
+  );
 }

@@ -15,11 +15,19 @@ import orgItemsRouter from "./orgItems";
 import * as sessionModule from "./session";
 import { errorMiddleware } from "./utils/errorHandler";
 import { createNotification } from "./utils/notificationService";
-import { runPendingPublic, PENDING_PUBLIC_DELAY_MS } from "./services/orgPendingPublicService";
+import {
+  runPendingPublic,
+  PENDING_PUBLIC_DELAY_MS,
+} from "./services/orgPendingPublicService";
 import type { RowDataPacket } from "mysql2/promise";
 import dbPool from "./utils/db";
 import { closeDatabase, resetDb } from "./testUtils/db/reset";
-import { addMember, createOrg, createUnit, createUser } from "./testUtils/db/fixtures";
+import {
+  addMember,
+  createOrg,
+  createUnit,
+  createUser,
+} from "./testUtils/db/fixtures";
 import { enqueuePostEmbedding } from "./queue/queues";
 
 //* 向量索引：每篇貼文都已在索引裡，記下最後寫入的 scope；熱門排行記下成員
@@ -122,7 +130,8 @@ async function listItem(
     .send({ ...MONITOR, unitId, ...extra });
   expect(res.status).toBe(201);
   const [rows] = await dbPool.execute<RowDataPacket[]>(
-    "SELECT id FROM posts WHERE public_id = ?", [res.body.item.id],
+    "SELECT id FROM posts WHERE public_id = ?",
+    [res.body.item.id],
   );
   return { postId: Number(rows[0].id), publicId: String(res.body.item.id) };
 }
@@ -148,7 +157,12 @@ function listing(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function startPendingAs(userId: number, publicId: string, body: Record<string, unknown> = {}, org = ORG) {
+function startPendingAs(
+  userId: number,
+  publicId: string,
+  body: Record<string, unknown> = {},
+  org = ORG,
+) {
   signInAs(userId);
   return api()
     .post(`/api/orgs/${org}/items/${publicId}/pending-public`)
@@ -171,18 +185,25 @@ function skipPendingAs(userId: number, publicId: string, org = ORG) {
 }
 
 async function postRow(postId: number) {
-  const [rows] = await dbPool.execute<RowDataPacket[]>("SELECT * FROM posts WHERE id = ?", [postId]);
+  const [rows] = await dbPool.execute<RowDataPacket[]>(
+    "SELECT * FROM posts WHERE id = ?",
+    [postId],
+  );
   return rows[0];
 }
 
 async function pendingEvents() {
-  const [rows] = await dbPool.execute<RowDataPacket[]>(`SELECT action, actor_user_id, CAST(asset_disposal_confirmed AS UNSIGNED) AS asset_disposal_confirmed
+  const [rows] = await dbPool.execute<
+    RowDataPacket[]
+  >(`SELECT action, actor_user_id, CAST(asset_disposal_confirmed AS UNSIGNED) AS asset_disposal_confirmed
      FROM org_pending_public_events ORDER BY id`);
   return rows;
 }
 
 async function tierEvents() {
-  const [rows] = await dbPool.execute<RowDataPacket[]>("SELECT * FROM org_post_tier_events ORDER BY id");
+  const [rows] = await dbPool.execute<RowDataPacket[]>(
+    "SELECT * FROM org_post_tier_events ORDER BY id",
+  );
   return rows;
 }
 
@@ -228,7 +249,9 @@ describe("an Org Admin sends an item to Pending Public", () => {
     expect(res.status).toBe(200);
     expect(res.body.item.audienceTier).toBe("internal");
     const dueAt = Date.parse(res.body.item.pendingPublic.dueAt);
-    expect(dueAt - before).toBeGreaterThanOrEqual(PENDING_PUBLIC_DELAY_MS - 1000);
+    expect(dueAt - before).toBeGreaterThanOrEqual(
+      PENDING_PUBLIC_DELAY_MS - 1000,
+    );
     expect(dueAt - Date.now()).toBeLessThanOrEqual(PENDING_PUBLIC_DELAY_MS);
     expect((await postRow(postId)).audience_tier).toBe("internal");
     expect(await tierEvents()).toHaveLength(0);
@@ -247,18 +270,26 @@ describe("an Org Admin sends an item to Pending Public", () => {
   });
 
   it("asks for the disposal confirmation when the item has an asset number", async () => {
-    const { publicId } = await listItem(GA_CONTACT, { assetNumber: "A-2024-001" });
+    const { publicId } = await listItem(GA_CONTACT, {
+      assetNumber: "A-2024-001",
+    });
 
     const refused = await startPendingAs(ORG_ADMIN, publicId);
     expect(refused.status).toBe(400);
     expect(refused.body.code).toBe("ORG_ASSET_DISPOSAL_UNCONFIRMED");
     expect(refused.body.item).toBeUndefined();
 
-    const res = await startPendingAs(ORG_ADMIN, publicId, { assetDisposalConfirmed: true });
+    const res = await startPendingAs(ORG_ADMIN, publicId, {
+      assetDisposalConfirmed: true,
+    });
     expect(res.status).toBe(200);
     expect(res.body.item.pendingPublic).not.toBeNull();
     expect(await pendingEvents()).toEqual([
-      expect.objectContaining({ action: "started", actor_user_id: ORG_ADMIN, asset_disposal_confirmed: 1 }),
+      expect.objectContaining({
+        action: "started",
+        actor_user_id: ORG_ADMIN,
+        asset_disposal_confirmed: 1,
+      }),
     ]);
   });
 
@@ -274,10 +305,14 @@ describe("an Org Admin sends an item to Pending Public", () => {
 
   it("still lets older items without org details change tier, but not go pending", async () => {
     const { postId, publicId } = await listItem();
-    await dbPool.execute("DELETE FROM org_post_details WHERE post_id = ?", [postId]);
+    await dbPool.execute("DELETE FROM org_post_details WHERE post_id = ?", [
+      postId,
+    ]);
 
     signInAs(ORG_ADMIN);
-    const promote = await api().patch(`/api/orgs/${ORG}/items/${publicId}/tier`).send({ tier: "members" });
+    const promote = await api()
+      .patch(`/api/orgs/${ORG}/items/${publicId}/tier`)
+      .send({ tier: "members" });
     expect(promote.status).toBe(200);
     const pending = await startPendingAs(ORG_ADMIN, publicId);
     expect(pending.status).toBe(404);
@@ -288,7 +323,9 @@ describe("an Org Admin sends an item to Pending Public", () => {
     await startPendingAs(ORG_ADMIN, publicId);
 
     signInAs(ORG_ADMIN);
-    const res = await api().patch(`/api/orgs/${ORG}/items/${publicId}/tier`).send({ tier: "members" });
+    const res = await api()
+      .patch(`/api/orgs/${ORG}/items/${publicId}/tier`)
+      .send({ tier: "members" });
     expect(res.status).toBe(409);
     expect(res.body.code).toBe("ORG_ITEM_PENDING_PUBLIC");
   });
@@ -319,19 +356,25 @@ describe("the public listing an Org Admin fills in before going public", () => {
     });
 
     expect(res.status).toBe(200);
-    expect(await postRow(postId)).toMatchObject({ category_id: 5, tags: "螢幕", location_id: expect.any(Number) });
+    expect(await postRow(postId)).toMatchObject({
+      category_id: 5,
+      tags: "螢幕",
+      location_id: expect.any(Number),
+    });
     expect((await postRow(postId)).expires_at?.toISOString()).toBe(expiresAt);
     //* 分類、標籤、地點會進語意向量，要重建
     expect(enqueuePostEmbedding).toHaveBeenCalledTimes(1);
-    expect(enqueuePostEmbedding).toHaveBeenCalledWith(expect.objectContaining({
-      postId,
-      post: expect.objectContaining({
-        categoryId: 5,
-        tags: "螢幕",
-        city: TAIPEI_101.city,
-        province: TAIPEI_101.province,
+    expect(enqueuePostEmbedding).toHaveBeenCalledWith(
+      expect.objectContaining({
+        postId,
+        post: expect.objectContaining({
+          categoryId: 5,
+          tags: "螢幕",
+          city: TAIPEI_101.city,
+          province: TAIPEI_101.province,
+        }),
       }),
-    }));
+    );
 
     const prefill = await getListingAs(ORG_ADMIN, publicId);
     expect(prefill.body.listing).toEqual({
@@ -349,33 +392,48 @@ describe("the public listing an Org Admin fills in before going public", () => {
 
   it("lets the tags stay empty, like a regular post", async () => {
     const { postId, publicId } = await listItem();
-    const res = await startPendingAs(ORG_ADMIN, publicId, { listing: listing({ tags: "" }) });
+    const res = await startPendingAs(ORG_ADMIN, publicId, {
+      listing: listing({ tags: "" }),
+    });
     expect(res.status).toBe(200);
     expect((await postRow(postId)).tags).toBeNull();
   });
 
   it.each([
     ["no location", { location: undefined }],
-    ["a location without coordinates", { location: { ...TAIPEI_101, lat: undefined } }],
+    [
+      "a location without coordinates",
+      { location: { ...TAIPEI_101, lat: undefined } },
+    ],
     ["no expiry date", { expiresAt: undefined }],
-    ["an expiry date in the past", { expiresAt: minutesFromNow(-5).toISOString() }],
+    [
+      "an expiry date in the past",
+      { expiresAt: minutesFromNow(-5).toISOString() },
+    ],
     ["no category", { categoryId: undefined }],
-  ])("refuses %s as VALIDATION_FAILED and does not start the pending period", async (_label, overrides) => {
-    const { postId, publicId } = await listItem();
+  ])(
+    "refuses %s as VALIDATION_FAILED and does not start the pending period",
+    async (_label, overrides) => {
+      const { postId, publicId } = await listItem();
 
-    const res = await startPendingAs(ORG_ADMIN, publicId, { listing: listing(overrides) });
+      const res = await startPendingAs(ORG_ADMIN, publicId, {
+        listing: listing(overrides),
+      });
 
-    expect(res.status).toBe(400);
-    expect(res.body.code).toBe("VALIDATION_FAILED");
-    expect(res.body.item).toBeUndefined();
-    expect(await pendingEvents()).toHaveLength(0);
-    expect((await postRow(postId)).location_id ?? null).toBeNull();
-  });
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe("VALIDATION_FAILED");
+      expect(res.body.item).toBeUndefined();
+      expect(await pendingEvents()).toHaveLength(0);
+      expect((await postRow(postId)).location_id ?? null).toBeNull();
+    },
+  );
 
   it("refuses a request without any listing", async () => {
     const { publicId } = await listItem();
     signInAs(ORG_ADMIN);
-    const res = await api().post(`/api/orgs/${ORG}/items/${publicId}/pending-public`).send({});
+    const res = await api()
+      .post(`/api/orgs/${ORG}/items/${publicId}/pending-public`)
+      .send({});
     expect(res.status).toBe(400);
     expect(res.body.code).toBe("VALIDATION_FAILED");
   });
@@ -383,7 +441,9 @@ describe("the public listing an Org Admin fills in before going public", () => {
   it("refuses an inactive or unknown category as INVALID_CATEGORY and saves nothing", async () => {
     const { postId, publicId } = await listItem();
 
-    const res = await startPendingAs(ORG_ADMIN, publicId, { listing: listing({ categoryId: 999 }) });
+    const res = await startPendingAs(ORG_ADMIN, publicId, {
+      listing: listing({ categoryId: 999 }),
+    });
 
     expect(res.status).toBe(400);
     expect(res.body.code).toBe("INVALID_CATEGORY");
@@ -407,8 +467,14 @@ describe("cancelling Pending Public", () => {
     const res = await cancelPendingAs(ORG_ADMIN, publicId);
 
     expect(res.status).toBe(200);
-    expect(res.body.item).toMatchObject({ audienceTier: "internal", pendingPublic: null });
-    expect((await pendingEvents()).map((e) => e.action)).toEqual(["started", "cancelled"]);
+    expect(res.body.item).toMatchObject({
+      audienceTier: "internal",
+      pendingPublic: null,
+    });
+    expect((await pendingEvents()).map((e) => e.action)).toEqual([
+      "started",
+      "cancelled",
+    ]);
 
     //* 時間到了也不會公開
     await runPendingPublic(minutesFromNow(11));
@@ -417,7 +483,9 @@ describe("cancelling Pending Public", () => {
   });
 
   it("shows the pending period and its cancellation on the item timeline", async () => {
-    const { publicId } = await listItem(GA_CONTACT, { assetNumber: "A-2024-001" });
+    const { publicId } = await listItem(GA_CONTACT, {
+      assetNumber: "A-2024-001",
+    });
     await startPendingAs(ORG_ADMIN, publicId, { assetDisposalConfirmed: true });
     await cancelPendingAs(ORG_ADMIN, publicId);
 
@@ -462,38 +530,59 @@ describe("the pending period running out", () => {
     expect(await runPendingPublic(minutesFromNow(5))).toEqual({ published: 0 });
     expect((await postRow(postId)).audience_tier).toBe("internal");
 
-    expect(await runPendingPublic(minutesFromNow(11))).toEqual({ published: 1 });
+    expect(await runPendingPublic(minutesFromNow(11))).toEqual({
+      published: 1,
+    });
     expect((await postRow(postId)).audience_tier).toBe("public");
     expect(vectorScopes.get(`post:${postId}`)).toBe("public");
     expect(trending.has(String(postId))).toBe(true);
     //* 層級紀錄記下送出待公開的管理員
     expect(await tierEvents()).toEqual([
-      expect.objectContaining({ from_tier: "internal", to_tier: "public", actor_user_id: ORG_ADMIN }),
+      expect.objectContaining({
+        from_tier: "internal",
+        to_tier: "public",
+        actor_user_id: ORG_ADMIN,
+      }),
     ]);
 
     signInAs(ORG_ADMIN);
     const list = await api().get(`/api/orgs/${ORG}/items`);
-    expect(list.body.items[0]).toMatchObject({ audienceTier: "public", pendingPublic: null });
+    expect(list.body.items[0]).toMatchObject({
+      audienceTier: "public",
+      pendingPublic: null,
+    });
   });
 
   it("does not publish an item whose expiry date passed during the pending period", async () => {
     const { postId, publicId } = await listItem();
     await startPendingAs(ORG_ADMIN, publicId);
-    await dbPool.execute("UPDATE posts SET expires_at = ? WHERE id = ?", [minutesFromNow(5), postId]);
+    await dbPool.execute("UPDATE posts SET expires_at = ? WHERE id = ?", [
+      minutesFromNow(5),
+      postId,
+    ]);
 
-    expect(await runPendingPublic(minutesFromNow(11))).toEqual({ published: 0 });
+    expect(await runPendingPublic(minutesFromNow(11))).toEqual({
+      published: 0,
+    });
     expect((await postRow(postId)).audience_tier).toBe("internal");
     expect(await tierEvents()).toHaveLength(0);
-    expect((await pendingEvents()).map((e) => e.action)).toEqual(["started", "blocked"]);
+    expect((await pendingEvents()).map((e) => e.action)).toEqual([
+      "started",
+      "blocked",
+    ]);
     //* 不再每分鐘重試：待公開狀態清掉，管理員要重新送出
     signInAs(ORG_ADMIN);
     const list = await api().get(`/api/orgs/${ORG}/items`);
     expect(list.body.items[0].pendingPublic).toBeNull();
 
-    const timeline = await api().get(`/api/orgs/${ORG}/items/${publicId}/timeline`);
-    expect((timeline.body.timeline as { kind: string }[]).filter((e) =>
-      e.kind.startsWith("public_pending"),
-    )).toEqual([
+    const timeline = await api().get(
+      `/api/orgs/${ORG}/items/${publicId}/timeline`,
+    );
+    expect(
+      (timeline.body.timeline as { kind: string }[]).filter((e) =>
+        e.kind.startsWith("public_pending"),
+      ),
+    ).toEqual([
       expect.objectContaining({ kind: "public_pending_started" }),
       expect.objectContaining({ kind: "public_pending_blocked" }),
     ]);
@@ -502,37 +591,60 @@ describe("the pending period running out", () => {
   it("drops a pending item that was deleted meanwhile", async () => {
     const { postId, publicId } = await listItem();
     await startPendingAs(ORG_ADMIN, publicId);
-    await dbPool.execute("UPDATE posts SET deleted_at = ? WHERE id = ?", [new Date(), postId]);
+    await dbPool.execute("UPDATE posts SET deleted_at = ? WHERE id = ?", [
+      new Date(),
+      postId,
+    ]);
 
-    expect(await runPendingPublic(minutesFromNow(11))).toEqual({ published: 0 });
+    expect(await runPendingPublic(minutesFromNow(11))).toEqual({
+      published: 0,
+    });
     expect((await postRow(postId)).audience_tier).toBe("internal");
   });
 });
 
 describe("skipping the pending period", () => {
   it("is only offered to demo orgs: their admin publishes at once", async () => {
-    const { postId, publicId } = await listItem(DEMO_CONTACT, {}, { org: DEMO_ORG, unitId: DEMO_UNIT });
+    const { postId, publicId } = await listItem(
+      DEMO_CONTACT,
+      {},
+      { org: DEMO_ORG, unitId: DEMO_UNIT },
+    );
     await startPendingAs(DEMO_ADMIN, publicId, {}, DEMO_ORG);
 
     const res = await skipPendingAs(DEMO_ADMIN, publicId, DEMO_ORG);
 
     expect(res.status).toBe(200);
-    expect(res.body.item).toMatchObject({ audienceTier: "public", pendingPublic: null });
+    expect(res.body.item).toMatchObject({
+      audienceTier: "public",
+      pendingPublic: null,
+    });
     expect((await postRow(postId)).audience_tier).toBe("public");
-    expect((await pendingEvents()).map((e) => e.action)).toEqual(["started", "skipped"]);
+    expect((await pendingEvents()).map((e) => e.action)).toEqual([
+      "started",
+      "skipped",
+    ]);
   });
 
   it("tells the client whether the org may skip", async () => {
     signInAs(DEMO_ADMIN);
-    expect((await api().get(`/api/orgs/${DEMO_ORG}`)).body.org.isDemo).toBe(true);
+    expect((await api().get(`/api/orgs/${DEMO_ORG}`)).body.org.isDemo).toBe(
+      true,
+    );
     signInAs(ORG_ADMIN);
     expect((await api().get(`/api/orgs/${ORG}`)).body.org.isDemo).toBe(false);
   });
 
   it("refuses to skip once the listing is no longer complete", async () => {
-    const { postId, publicId } = await listItem(DEMO_CONTACT, {}, { org: DEMO_ORG, unitId: DEMO_UNIT });
+    const { postId, publicId } = await listItem(
+      DEMO_CONTACT,
+      {},
+      { org: DEMO_ORG, unitId: DEMO_UNIT },
+    );
     await startPendingAs(DEMO_ADMIN, publicId, {}, DEMO_ORG);
-    await dbPool.execute("UPDATE posts SET location_id = NULL WHERE id = ?", [postId]);
+    await dbPool.execute("UPDATE posts SET location_id = NULL WHERE id = ?", [
+      postId,
+    ]);
 
     const res = await skipPendingAs(DEMO_ADMIN, publicId, DEMO_ORG);
 
@@ -553,7 +665,11 @@ describe("skipping the pending period", () => {
   });
 
   it("refuses a demo org's Unit Contact", async () => {
-    const { publicId } = await listItem(DEMO_CONTACT, {}, { org: DEMO_ORG, unitId: DEMO_UNIT });
+    const { publicId } = await listItem(
+      DEMO_CONTACT,
+      {},
+      { org: DEMO_ORG, unitId: DEMO_UNIT },
+    );
     await startPendingAs(DEMO_ADMIN, publicId, {}, DEMO_ORG);
 
     const res = await skipPendingAs(DEMO_CONTACT, publicId, DEMO_ORG);
@@ -570,7 +686,9 @@ describe("demoting a Public item", () => {
     expect(trending.has(String(postId))).toBe(true);
 
     signInAs(ORG_ADMIN);
-    const res = await api().patch(`/api/orgs/${ORG}/items/${publicId}/tier`).send({ tier: "members" });
+    const res = await api()
+      .patch(`/api/orgs/${ORG}/items/${publicId}/tier`)
+      .send({ tier: "members" });
 
     expect(res.status).toBe(200);
     expect((await postRow(postId)).audience_tier).toBe("members");
@@ -584,7 +702,9 @@ describe("demoting a Public item", () => {
     await runPendingPublic(minutesFromNow(11));
 
     signInAs(GA_CONTACT);
-    const res = await api().patch(`/api/orgs/${ORG}/items/${publicId}/tier`).send({ tier: "members" });
+    const res = await api()
+      .patch(`/api/orgs/${ORG}/items/${publicId}/tier`)
+      .send({ tier: "members" });
     expect(res.status).toBe(403);
     expect(res.body.code).toBe("ORG_TIER_NOT_ALLOWED");
   });

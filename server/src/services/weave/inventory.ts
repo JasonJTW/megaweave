@@ -16,7 +16,11 @@ export function availableOf(row: RowDataPacket): number {
   return Math.max(0, Number(row.quantity) - Number(row.reserved_quantity));
 }
 
-function insufficientStock(title: string, requested: number, available: number) {
+function insufficientStock(
+  title: string,
+  requested: number,
+  available: number,
+) {
   return new WeaveError(
     400,
     "INSUFFICIENT_STOCK",

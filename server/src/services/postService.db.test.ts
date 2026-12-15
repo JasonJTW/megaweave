@@ -18,16 +18,24 @@ afterAll(closeDatabase);
 it("returns public post details without the embedding, deletion marker or author's email", async () => {
   const author = await createUser("author");
   const post = await createPost(author);
-  await dbPool.execute("UPDATE posts SET embedding = ?, hot_score = 42.5, content = ? WHERE id = ?", [
-    JSON.stringify([0.1, 0.2, 0.3]), "Ready to share", post.id,
+  await dbPool.execute(
+    "UPDATE posts SET embedding = ?, hot_score = 42.5, content = ? WHERE id = ?",
+    [JSON.stringify([0.1, 0.2, 0.3]), "Ready to share", post.id],
+  );
+  await dbPool.execute("INSERT INTO images (post_id, s3_key) VALUES (?, ?)", [
+    post.id,
+    "posts/chair.webp",
   ]);
-  await dbPool.execute("INSERT INTO images (post_id, s3_key) VALUES (?, ?)", [post.id, "posts/chair.webp"]);
 
   const detail = await postService.getPostByPublicId(post.publicId);
 
   expect(detail).toMatchObject({
-    title: "share post", content: "Ready to share", hot_score: 42.5,
-    user_id: author.id, author_user_id: author.id, username: author.name,
+    title: "share post",
+    content: "Ready to share",
+    hot_score: 42.5,
+    user_id: author.id,
+    author_user_id: author.id,
+    username: author.name,
     items: [expect.objectContaining({ title: "Chair", quantity: 1 })],
     images: [expect.objectContaining({ s3_key: "posts/chair.webp" })],
   });
@@ -40,10 +48,14 @@ it("keeps internal post columns out of lists, viewed history and numeric-id deta
   const author = await createUser("author");
   const viewer = await createUser("viewer");
   const post = await createPost(author);
-  await dbPool.execute("UPDATE posts SET embedding = ?, hot_score = 42.5 WHERE id = ?", [
-    JSON.stringify([0.1, 0.2, 0.3]), post.id,
-  ]);
-  await dbPool.execute("INSERT INTO post_views (user_id, post_id, viewed_at) VALUES (?, ?, NOW())", [viewer.id, post.id]);
+  await dbPool.execute(
+    "UPDATE posts SET embedding = ?, hot_score = 42.5 WHERE id = ?",
+    [JSON.stringify([0.1, 0.2, 0.3]), post.id],
+  );
+  await dbPool.execute(
+    "INSERT INTO post_views (user_id, post_id, viewed_at) VALUES (?, ?, NOW())",
+    [viewer.id, post.id],
+  );
 
   const listed = await postService.listPosts({});
   const viewed = await postService.getViewedPosts(viewer.id);
@@ -52,7 +64,11 @@ it("keeps internal post columns out of lists, viewed history and numeric-id deta
   expect(listed.posts).toHaveLength(1);
   expect(viewed.posts).toHaveLength(1);
   for (const result of [...listed.posts, ...viewed.posts, detail]) {
-    expect(result).toMatchObject({ id: post.id, hot_score: 42.5, user_id: author.id });
+    expect(result).toMatchObject({
+      id: post.id,
+      hot_score: 42.5,
+      user_id: author.id,
+    });
     expect(result).not.toHaveProperty("embedding");
     expect(result).not.toHaveProperty("deleted_at");
     expect(result).not.toHaveProperty("email");
@@ -63,8 +79,13 @@ it("returns created and updated posts without internal columns", async () => {
   const author = await createUser("author");
 
   const created = await postService.createPost(author.id, {
-    title: "Office chair", content: "Ready to share", status: "inactive", type: "share",
-    categoryId: 1, conditionLevel: 3, items: [{ title: "Chair", quantity: 1 }],
+    title: "Office chair",
+    content: "Ready to share",
+    status: "inactive",
+    type: "share",
+    categoryId: 1,
+    conditionLevel: 3,
+    items: [{ title: "Chair", quantity: 1 }],
   });
 
   expect(created).toMatchObject({ title: "Office chair", user_id: author.id });
@@ -72,9 +93,12 @@ it("returns created and updated posts without internal columns", async () => {
   expect(created).not.toHaveProperty("deleted_at");
 
   await dbPool.execute("UPDATE posts SET embedding = ? WHERE id = ?", [
-    JSON.stringify([0.1, 0.2, 0.3]), created.id,
+    JSON.stringify([0.1, 0.2, 0.3]),
+    created.id,
   ]);
-  const updated = await postService.updatePost(created.public_id, author.id, { title: "Updated chair" });
+  const updated = await postService.updatePost(created.public_id, author.id, {
+    title: "Updated chair",
+  });
 
   expect(updated).toMatchObject({ title: "Updated chair", user_id: author.id });
   expect(updated).not.toHaveProperty("embedding");
@@ -89,12 +113,18 @@ describe("deletePost Redis cleanup", () => {
   beforeEach(() => {
     zRem.mockReset().mockResolvedValue(1);
     del.mockReset().mockResolvedValue(1);
-    jest.mocked(getCacheRedisClient).mockReset().mockReturnValue(
-      { zRem } as unknown as ReturnType<typeof getCacheRedisClient>,
-    );
-    jest.mocked(getVectorRedisClient).mockReset().mockReturnValue(
-      { del } as unknown as ReturnType<typeof getVectorRedisClient>,
-    );
+    jest
+      .mocked(getCacheRedisClient)
+      .mockReset()
+      .mockReturnValue({ zRem } as unknown as ReturnType<
+        typeof getCacheRedisClient
+      >);
+    jest
+      .mocked(getVectorRedisClient)
+      .mockReset()
+      .mockReturnValue({ del } as unknown as ReturnType<
+        typeof getVectorRedisClient
+      >);
     warn = jest.spyOn(console, "warn").mockImplementation(() => {});
   });
 
@@ -106,14 +136,20 @@ describe("deletePost Redis cleanup", () => {
     const error = new Error("READONLY");
     del.mockRejectedValueOnce(error);
 
-    await expect(postService.deletePost(post.publicId, author.id)).resolves.toBeUndefined();
+    await expect(
+      postService.deletePost(post.publicId, author.id),
+    ).resolves.toBeUndefined();
 
     const [rows] = await dbPool.execute<RowDataPacket[]>(
-      "SELECT deleted_at FROM posts WHERE id = ?", [post.id],
+      "SELECT deleted_at FROM posts WHERE id = ?",
+      [post.id],
     );
     expect(rows[0].deleted_at).toBeInstanceOf(Date);
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining(`post:${post.id} del`), error);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining(`post:${post.id} del`),
+      error,
+    );
   });
 
   it("warns when the deleted post cannot be removed from trending", async () => {
@@ -122,10 +158,15 @@ describe("deletePost Redis cleanup", () => {
     const error = new Error("Connection closed");
     zRem.mockRejectedValueOnce(error);
 
-    await expect(postService.deletePost(post.publicId, author.id)).resolves.toBeUndefined();
+    await expect(
+      postService.deletePost(post.publicId, author.id),
+    ).resolves.toBeUndefined();
 
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining("feed:trending zRem"), error);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("feed:trending zRem"),
+      error,
+    );
   });
 
   it("warns separately for each failed Redis cleanup operation", async () => {
@@ -136,18 +177,28 @@ describe("deletePost Redis cleanup", () => {
     zRem.mockRejectedValueOnce(cacheError);
     del.mockRejectedValueOnce(vectorError);
 
-    await expect(postService.deletePost(post.publicId, author.id)).resolves.toBeUndefined();
+    await expect(
+      postService.deletePost(post.publicId, author.id),
+    ).resolves.toBeUndefined();
 
     expect(warn).toHaveBeenCalledTimes(2);
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining("feed:trending zRem"), cacheError);
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining(`post:${post.id} del`), vectorError);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("feed:trending zRem"),
+      cacheError,
+    );
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining(`post:${post.id} del`),
+      vectorError,
+    );
   });
 
   it("removes the deleted post from both Redis stores without warnings on success", async () => {
     const author = await createUser("author");
     const post = await createPost(author);
 
-    await expect(postService.deletePost(post.publicId, author.id)).resolves.toBeUndefined();
+    await expect(
+      postService.deletePost(post.publicId, author.id),
+    ).resolves.toBeUndefined();
 
     expect(zRem).toHaveBeenCalledWith("feed:trending", String(post.id));
     expect(del).toHaveBeenCalledWith(`post:${post.id}`);
@@ -158,14 +209,17 @@ describe("deletePost Redis cleanup", () => {
     const author = await createUser("author");
     const post = await createPost(author);
     const error = new Error("Vector client not initialized");
-    jest.mocked(getVectorRedisClient).mockImplementationOnce(() => { throw error; });
+    jest.mocked(getVectorRedisClient).mockImplementationOnce(() => {
+      throw error;
+    });
 
-    await expect(postService.deletePost(post.publicId, author.id)).resolves.toBeUndefined();
+    await expect(
+      postService.deletePost(post.publicId, author.id),
+    ).resolves.toBeUndefined();
 
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("Redis"), error);
   });
-
 });
 
 describe("inTransaction hook", () => {
@@ -199,16 +253,23 @@ describe("inTransaction hook", () => {
 describe("updatePost trending cleanup", () => {
   it("removes a post from feed:trending when it goes inactive, and only then", async () => {
     const zRem = jest.fn().mockResolvedValue(1);
-    jest.mocked(getCacheRedisClient).mockReset().mockReturnValue(
-      { zRem } as unknown as ReturnType<typeof getCacheRedisClient>,
-    );
+    jest
+      .mocked(getCacheRedisClient)
+      .mockReset()
+      .mockReturnValue({ zRem } as unknown as ReturnType<
+        typeof getCacheRedisClient
+      >);
     const author = await createUser("author");
     const post = await createPost(author);
 
-    await postService.updatePost(post.publicId, author.id, { title: "Still active chair" });
+    await postService.updatePost(post.publicId, author.id, {
+      title: "Still active chair",
+    });
     expect(zRem).not.toHaveBeenCalled();
 
-    await postService.updatePost(post.publicId, author.id, { status: "inactive" });
+    await postService.updatePost(post.publicId, author.id, {
+      status: "inactive",
+    });
     expect(zRem).toHaveBeenCalledWith("feed:trending", String(post.id));
   });
 });
@@ -227,7 +288,9 @@ describe("updatePost concurrency", () => {
         "UPDATE posts SET status = 'inactive', content = CONCAT(content, '[closed]') WHERE id = ?",
         [post.id],
       );
-      const edit = postService.updatePost(post.publicId, author.id, { title: "Edited title here" });
+      const edit = postService.updatePost(post.publicId, author.id, {
+        title: "Edited title here",
+      });
       await new Promise((resolve) => setTimeout(resolve, 300));
       await other.commit();
       await edit;
@@ -235,28 +298,46 @@ describe("updatePost concurrency", () => {
       other.release();
     }
 
-    const [[row]] = await dbPool.query<RowDataPacket[]>("SELECT title, status, content FROM posts WHERE id = ?", [
-      post.id,
-    ]);
-    expect(row).toMatchObject({ title: "Edited title here", status: "inactive", content: "[closed]" });
+    const [[row]] = await dbPool.query<RowDataPacket[]>(
+      "SELECT title, status, content FROM posts WHERE id = ?",
+      [post.id],
+    );
+    expect(row).toMatchObject({
+      title: "Edited title here",
+      status: "inactive",
+      content: "[closed]",
+    });
   });
 });
 
 describe("updatePost items", () => {
-  type WeaveStatus = "requested" | "approved" | "completed" | "cancelled" | "declined" | "withdrawn";
+  type WeaveStatus =
+    | "requested"
+    | "approved"
+    | "completed"
+    | "cancelled"
+    | "declined"
+    | "withdrawn";
 
   async function setup() {
     const author = await createUser("author");
     const receiver = await createUser("receiver");
     const post = await createPost(author, {
-      items: [{ title: "Chair", quantity: 1 }, { title: "Desk", quantity: 2 }],
+      items: [
+        { title: "Chair", quantity: 1 },
+        { title: "Desk", quantity: 2 },
+      ],
     });
     const [chairId, deskId] = post.itemIds;
     return { author, receiver, post, chairId, deskId };
   }
 
   async function weaveOn(
-    postId: number, giverId: number, receiverId: number, itemId: number, status: WeaveStatus,
+    postId: number,
+    giverId: number,
+    receiverId: number,
+    itemId: number,
+    status: WeaveStatus,
   ): Promise<number> {
     const [weave] = await dbPool.execute<ResultSetHeader>(
       "INSERT INTO weaves (post_id, giver_id, receiver_id, status) VALUES (?, ?, ?, ?)",
@@ -271,30 +352,49 @@ describe("updatePost items", () => {
 
   async function itemsOf(postId: number) {
     const [rows] = await dbPool.execute<RowDataPacket[]>(
-      "SELECT id, title, quantity FROM items WHERE post_id = ? ORDER BY id", [postId],
+      "SELECT id, title, quantity FROM items WHERE post_id = ? ORDER BY id",
+      [postId],
     );
-    return rows.map((r) => ({ id: Number(r.id), title: r.title, quantity: r.quantity }));
+    return rows.map((r) => ({
+      id: Number(r.id),
+      title: r.title,
+      quantity: r.quantity,
+    }));
   }
 
   async function weaveItemOf(lineId: number) {
     const [[row]] = await dbPool.execute<RowDataPacket[]>(
-      "SELECT item_id FROM weave_items WHERE id = ?", [lineId],
+      "SELECT item_id FROM weave_items WHERE id = ?",
+      [lineId],
     );
     return row.item_id === null ? null : Number(row.item_id);
   }
 
   async function postTitleOf(postId: number) {
-    const [[row]] = await dbPool.execute<RowDataPacket[]>("SELECT title FROM posts WHERE id = ?", [postId]);
+    const [[row]] = await dbPool.execute<RowDataPacket[]>(
+      "SELECT title FROM posts WHERE id = ?",
+      [postId],
+    );
     return row.title;
   }
 
   it("keeps every item id when an edit resends the same items", async () => {
     const { author, receiver, post, chairId, deskId } = await setup();
-    const line = await weaveOn(post.id, author.id, receiver.id, chairId, "approved");
+    const line = await weaveOn(
+      post.id,
+      author.id,
+      receiver.id,
+      chairId,
+      "approved",
+    );
 
     await postService.updatePost(post.publicId, author.id, {
-      title: "Edited title here", content: "Edited content",
-      items: [{ id: chairId, title: "Chair", quantity: 1 }, { id: deskId, title: "Desk", quantity: 2 }],
+      title: "Edited title here",
+      content: "Edited content",
+      items: [
+        { id: chairId, title: "Chair", quantity: 1 },
+        { id: deskId, title: "Desk", quantity: 2 },
+      ],
     });
 
     expect(await itemsOf(post.id)).toEqual([
@@ -306,10 +406,19 @@ describe("updatePost items", () => {
 
   it("renames an item in place, also one in a requested weave", async () => {
     const { author, receiver, post, chairId, deskId } = await setup();
-    const line = await weaveOn(post.id, author.id, receiver.id, chairId, "requested");
+    const line = await weaveOn(
+      post.id,
+      author.id,
+      receiver.id,
+      chairId,
+      "requested",
+    );
 
     await postService.updatePost(post.publicId, author.id, {
-      items: [{ id: chairId, title: "Stool", quantity: 1 }, { id: deskId, title: "Desk", quantity: 2 }],
+      items: [
+        { id: chairId, title: "Stool", quantity: 1 },
+        { id: deskId, title: "Desk", quantity: 2 },
+      ],
     });
 
     expect(await itemsOf(post.id)).toEqual([
@@ -323,7 +432,10 @@ describe("updatePost items", () => {
     const { author, post, chairId, deskId } = await setup();
 
     await postService.updatePost(post.publicId, author.id, {
-      items: [{ id: chairId, title: "Chair", quantity: 4 }, { id: deskId, title: "Desk", quantity: 2 }],
+      items: [
+        { id: chairId, title: "Chair", quantity: 4 },
+        { id: deskId, title: "Desk", quantity: 2 },
+      ],
     });
 
     expect(await itemsOf(post.id)).toEqual([
@@ -359,7 +471,9 @@ describe("updatePost items", () => {
       items: [{ id: deskId, title: "Desk", quantity: 2 }],
     });
 
-    expect(await itemsOf(post.id)).toEqual([{ id: deskId, title: "Desk", quantity: 2 }]);
+    expect(await itemsOf(post.id)).toEqual([
+      { id: deskId, title: "Desk", quantity: 2 },
+    ]);
     expect(chairId).not.toBe(deskId);
   });
 
@@ -367,15 +481,27 @@ describe("updatePost items", () => {
     "rejects removing an item in a %s weave and rolls the whole edit back",
     async (status) => {
       const { author, receiver, post, chairId, deskId } = await setup();
-      const line = await weaveOn(post.id, author.id, receiver.id, chairId, status);
+      const line = await weaveOn(
+        post.id,
+        author.id,
+        receiver.id,
+        chairId,
+        status,
+      );
       const before = await itemsOf(post.id);
 
       await expect(
         postService.updatePost(post.publicId, author.id, {
           title: "Edited title here",
-          items: [{ id: deskId, title: "Desk", quantity: 5 }, { title: "Lamp", quantity: 1 }],
+          items: [
+            { id: deskId, title: "Desk", quantity: 5 },
+            { title: "Lamp", quantity: 1 },
+          ],
         }),
-      ).rejects.toMatchObject({ statusCode: 409, code: "ITEM_IN_ACTIVE_WEAVE" });
+      ).rejects.toMatchObject({
+        statusCode: 409,
+        code: "ITEM_IN_ACTIVE_WEAVE",
+      });
 
       expect(await postTitleOf(post.id)).toBe("share post");
       expect(await itemsOf(post.id)).toEqual(before);
@@ -385,7 +511,12 @@ describe("updatePost items", () => {
 
   it("deletes an item referenced only by closed weaves", async () => {
     const { author, receiver, post, chairId, deskId } = await setup();
-    for (const status of ["completed", "cancelled", "declined", "withdrawn"] as const) {
+    for (const status of [
+      "completed",
+      "cancelled",
+      "declined",
+      "withdrawn",
+    ] as const) {
       await weaveOn(post.id, author.id, receiver.id, chairId, status);
     }
 
@@ -393,12 +524,16 @@ describe("updatePost items", () => {
       items: [{ id: deskId, title: "Desk", quantity: 2 }],
     });
 
-    expect(await itemsOf(post.id)).toEqual([{ id: deskId, title: "Desk", quantity: 2 }]);
+    expect(await itemsOf(post.id)).toEqual([
+      { id: deskId, title: "Desk", quantity: 2 },
+    ]);
   });
 
   it("rejects an item id from another post and changes neither post", async () => {
     const { author, post, chairId, deskId } = await setup();
-    const other = await createPost(author, { items: [{ title: "Sofa", quantity: 1 }] });
+    const other = await createPost(author, {
+      items: [{ title: "Sofa", quantity: 1 }],
+    });
     const before = await itemsOf(post.id);
 
     await expect(
@@ -414,7 +549,9 @@ describe("updatePost items", () => {
 
     expect(await postTitleOf(post.id)).toBe("share post");
     expect(await itemsOf(post.id)).toEqual(before);
-    expect(await itemsOf(other.id)).toEqual([{ id: other.itemIds[0], title: "Sofa", quantity: 1 }]);
+    expect(await itemsOf(other.id)).toEqual([
+      { id: other.itemIds[0], title: "Sofa", quantity: 1 },
+    ]);
   });
 
   it("rejects an item id sent twice and rolls back", async () => {
@@ -424,7 +561,10 @@ describe("updatePost items", () => {
     await expect(
       postService.updatePost(post.publicId, author.id, {
         title: "Edited title here",
-        items: [{ id: chairId, title: "Chair", quantity: 3 }, { id: chairId, title: "Stool", quantity: 1 }],
+        items: [
+          { id: chairId, title: "Chair", quantity: 3 },
+          { id: chairId, title: "Stool", quantity: 1 },
+        ],
       }),
     ).rejects.toMatchObject({ statusCode: 400, code: "INVALID_REQUEST" });
 

@@ -22,15 +22,24 @@ export class FixtureValidationError extends Error {
   constructor(public readonly checks: FixtureCheck[]) {
     const failed = checks
       .filter((check) => !check.ok)
-      .map((check) => `${check.name}: expected ${check.expected}, got ${check.actual}`);
+      .map(
+        (check) =>
+          `${check.name}: expected ${check.expected}, got ${check.actual}`,
+      );
     super(`Fixture validation failed: ${failed.join("; ")}`);
     this.name = "FixtureValidationError";
   }
 }
 
-async function countKeys(stores: IsolatedStores, pattern: string): Promise<number> {
+async function countKeys(
+  stores: IsolatedStores,
+  pattern: string,
+): Promise<number> {
   let count = 0;
-  for await (const keys of stores.vectorRedis.scanIterator({ MATCH: pattern, COUNT: 1000 })) {
+  for await (const keys of stores.vectorRedis.scanIterator({
+    MATCH: pattern,
+    COUNT: 1000,
+  })) {
     count += Array.isArray(keys) ? keys.length : 1;
   }
   return count;
@@ -63,7 +72,10 @@ export async function validateFixture(
          WHERE p.comment_count <> COALESCE(c.c, 0)) AS commentCountMismatches
   `);
 
-  const ftInfo = await stores.vectorRedis.sendCommand(["FT.INFO", POST_VECTOR_INDEX]);
+  const ftInfo = await stores.vectorRedis.sendCommand([
+    "FT.INFO",
+    POST_VECTOR_INDEX,
+  ]);
   const actual: Record<string, number> = {
     ...Object.fromEntries(
       Object.entries(mysqlCounts).map(([key, value]) => [key, Number(value)]),

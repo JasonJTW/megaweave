@@ -25,14 +25,14 @@ export interface Conversation {
   other_avatar_url?: string;
   last_message_content?: string;
   is_read?: number; // 0 or 1
-  unread_count?: number; 
+  unread_count?: number;
 }
 
 export interface Attachment {
   id: number;
   message_id: number;
   file_url: string;
-  file_type: 'image' | 'video' | 'file';
+  file_type: "image" | "video" | "file";
   created_at: Date;
 }
 
@@ -51,9 +51,12 @@ export interface Message {
   attachments?: Attachment[];
 }
 
-export type ConversationDTO = Omit<Conversation, 'user1_id' | 'user2_id' | 'other_user_id'>;
+export type ConversationDTO = Omit<
+  Conversation,
+  "user1_id" | "user2_id" | "other_user_id"
+>;
 
-export type MessageDTO = Omit<Message, 'sender_id'>;
+export type MessageDTO = Omit<Message, "sender_id">;
 
 export const messageService = {
   // 1. Get or Create Conversation
@@ -70,7 +73,7 @@ export const messageService = {
 
     const [rows] = await (tx ?? dbPool).execute<RowDataPacket[]>(
       "SELECT id FROM conversations WHERE user1_id = ? AND user2_id = ? AND org_key = ?",
-      [user1, user2, org?.orgId ?? 0]
+      [user1, user2, org?.orgId ?? 0],
     );
 
     if (rows.length > 0) {
@@ -80,13 +83,13 @@ export const messageService = {
     const insert = async (db: TxConnection) => {
       const [result] = await db.execute<ResultSetHeader>(
         "INSERT INTO conversations (user1_id, user2_id, org_id, org_user_id) VALUES (?, ?, ?, ?)",
-        [user1, user2, org?.orgId ?? null, org?.orgUserId ?? null]
+        [user1, user2, org?.orgId ?? null, org?.orgUserId ?? null],
       );
       const conversationId = result.insertId;
       // Insert into conversation_users
       await db.execute(
         "INSERT INTO conversation_users (conversation_id, user_id) VALUES (?, ?), (?, ?)",
-        [conversationId, userA, conversationId, userB]
+        [conversationId, userA, conversationId, userB],
       );
       return conversationId;
     };
@@ -95,15 +98,15 @@ export const messageService = {
     // Create new
     const connection = await dbPool.getConnection();
     try {
-        await connection.beginTransaction();
-        const conversationId = await insert(connection);
-        await connection.commit();
-        return conversationId;
+      await connection.beginTransaction();
+      const conversationId = await insert(connection);
+      await connection.commit();
+      return conversationId;
     } catch (error) {
-        await connection.rollback();
-        throw error;
+      await connection.rollback();
+      throw error;
     } finally {
-        connection.release();
+      connection.release();
     }
   },
 
@@ -111,74 +114,80 @@ export const messageService = {
     conversationId: number,
     senderId: number,
     content: string,
-    attachments?: Array<{ url: string; type: 'image' | 'video' | 'file' }>,
-    messageType: string = 'text',
+    attachments?: Array<{ url: string; type: "image" | "video" | "file" }>,
+    messageType: string = "text",
     metadata: unknown = null,
     tx?: TxConnection,
   ): Promise<Message> => {
     const write = async (connection: TxConnection): Promise<Message> => {
-        // 1. Insert message
-        const [result] = await connection.execute<ResultSetHeader>(
-            "INSERT INTO messages (conversation_id, sender_id, content, message_type, metadata) VALUES (?, ?, ?, ?, ?)",
-            [conversationId, senderId, content, messageType, metadata ? JSON.stringify(metadata) : null]
-        );
-        const messageId = result.insertId;
+      // 1. Insert message
+      const [result] = await connection.execute<ResultSetHeader>(
+        "INSERT INTO messages (conversation_id, sender_id, content, message_type, metadata) VALUES (?, ?, ?, ?, ?)",
+        [
+          conversationId,
+          senderId,
+          content,
+          messageType,
+          metadata ? JSON.stringify(metadata) : null,
+        ],
+      );
+      const messageId = result.insertId;
 
-        // 2. Insert attachments if any
-        const insertedAttachments: Attachment[] = [];
-        if (attachments && attachments.length > 0) {
-            for (const att of attachments) {
-                const [attResult] = await connection.execute<ResultSetHeader>(
-                    "INSERT INTO message_attachments (message_id, file_url, file_type) VALUES (?, ?, ?)",
-                    [messageId, att.url, att.type]
-                );
-                insertedAttachments.push({
-                    id: attResult.insertId,
-                    message_id: messageId,
-                    file_url: att.url,
-                    file_type: att.type,
-                    created_at: new Date()
-                });
-            }
-        }
-
-        // 3. Update conversation timestamp and last_message_id
-        await connection.execute(
-            "UPDATE conversations SET last_message_at = NOW(), last_message_id = ? WHERE id = ?",
-            [messageId, conversationId]
-        );
-        
-        // 4. Update sender's last_read_message_id in conversation_users
-        await connection.execute(
-            "UPDATE conversation_users SET last_read_message_id = ? WHERE conversation_id = ? AND user_id = ?",
-            [messageId, conversationId, senderId]
-        );
-
-        return {
-            id: messageId,
-            conversation_id: conversationId,
-            sender_id: senderId,
-            content,
-            is_read: false,
-            message_type: messageType,
-            metadata,
+      // 2. Insert attachments if any
+      const insertedAttachments: Attachment[] = [];
+      if (attachments && attachments.length > 0) {
+        for (const att of attachments) {
+          const [attResult] = await connection.execute<ResultSetHeader>(
+            "INSERT INTO message_attachments (message_id, file_url, file_type) VALUES (?, ?, ?)",
+            [messageId, att.url, att.type],
+          );
+          insertedAttachments.push({
+            id: attResult.insertId,
+            message_id: messageId,
+            file_url: att.url,
+            file_type: att.type,
             created_at: new Date(),
-            attachments: insertedAttachments
-        };
+          });
+        }
+      }
+
+      // 3. Update conversation timestamp and last_message_id
+      await connection.execute(
+        "UPDATE conversations SET last_message_at = NOW(), last_message_id = ? WHERE id = ?",
+        [messageId, conversationId],
+      );
+
+      // 4. Update sender's last_read_message_id in conversation_users
+      await connection.execute(
+        "UPDATE conversation_users SET last_read_message_id = ? WHERE conversation_id = ? AND user_id = ?",
+        [messageId, conversationId, senderId],
+      );
+
+      return {
+        id: messageId,
+        conversation_id: conversationId,
+        sender_id: senderId,
+        content,
+        is_read: false,
+        message_type: messageType,
+        metadata,
+        created_at: new Date(),
+        attachments: insertedAttachments,
+      };
     };
     if (tx) return write(tx);
 
     const connection = await dbPool.getConnection();
     try {
-        await connection.beginTransaction();
-        const message = await write(connection);
-        await connection.commit();
-        return message;
+      await connection.beginTransaction();
+      const message = await write(connection);
+      await connection.commit();
+      return message;
     } catch (error) {
-        await connection.rollback();
-        throw error;
+      await connection.rollback();
+      throw error;
     } finally {
-        connection.release();
+      connection.release();
     }
   },
 
@@ -221,9 +230,9 @@ export const messageService = {
   },
 
   getMessages: async (
-    conversationId: number, 
-    limit: number = 20, 
-    beforeId?: number
+    conversationId: number,
+    limit: number = 20,
+    beforeId?: number,
   ): Promise<Message[]> => {
     let query = `
       SELECT 
@@ -251,51 +260,57 @@ export const messageService = {
     const [rows] = await dbPool.query<RowDataPacket[]>(query, params);
     const messages = rows as Message[];
 
-    messages.forEach(m => {
-        m.is_read = !!m.is_read;
+    messages.forEach((m) => {
+      m.is_read = !!m.is_read;
     });
 
     if (messages.length > 0) {
-        const messageIds = messages.map(m => m.id);
-        const [attachmentRows] = await dbPool.query<RowDataPacket[]>(
-            "SELECT * FROM message_attachments WHERE message_id IN (?)",
-            [messageIds]
-        );
-        const attachments = attachmentRows as Attachment[];
-        
-        messages.forEach(m => {
-            m.attachments = attachments.filter(a => a.message_id === m.id);
-        });
+      const messageIds = messages.map((m) => m.id);
+      const [attachmentRows] = await dbPool.query<RowDataPacket[]>(
+        "SELECT * FROM message_attachments WHERE message_id IN (?)",
+        [messageIds],
+      );
+      const attachments = attachmentRows as Attachment[];
+
+      messages.forEach((m) => {
+        m.attachments = attachments.filter((a) => a.message_id === m.id);
+      });
     }
 
     return messages;
   },
 
   // 5. Check if user belongs to conversation
-  isUserInConversation: async (conversationId: number, userId: number): Promise<boolean> => {
+  isUserInConversation: async (
+    conversationId: number,
+    userId: number,
+  ): Promise<boolean> => {
     const [rows] = await dbPool.execute<RowDataPacket[]>(
       "SELECT 1 FROM conversation_users WHERE conversation_id = ? AND user_id = ?",
-      [conversationId, userId]
+      [conversationId, userId],
     );
     return rows.length > 0;
   },
-  
+
   // 6. Mark Conversation Read
   markConversationRead: async (conversationId: number, userId: number) => {
-      // Update last_read_message_id to the most recent message in the conversation
-      await dbPool.execute(
-          `UPDATE conversation_users 
+    // Update last_read_message_id to the most recent message in the conversation
+    await dbPool.execute(
+      `UPDATE conversation_users 
            SET last_read_message_id = COALESCE(
              (SELECT MAX(id) FROM messages WHERE conversation_id = ?),
              (SELECT last_message_id FROM conversations WHERE id = ?)
            ) 
            WHERE conversation_id = ? AND user_id = ?`,
-          [conversationId, conversationId, conversationId, userId]
-      );
+      [conversationId, conversationId, conversationId, userId],
+    );
   },
 
   // 7. Get Conversation Details by ID
-  getConversationById: async (conversationId: number, userId: number): Promise<Conversation | null> => {
+  getConversationById: async (
+    conversationId: number,
+    userId: number,
+  ): Promise<Conversation | null> => {
     const query = `
       SELECT 
         c.*,
@@ -310,8 +325,11 @@ export const messageService = {
       LEFT JOIN user_profiles up ON u.id = up.user_id
       WHERE c.id = ? AND cu1.user_id = ?
     `;
-    
-    const [rows] = await dbPool.execute<RowDataPacket[]>(query, [conversationId, userId]);
+
+    const [rows] = await dbPool.execute<RowDataPacket[]>(query, [
+      conversationId,
+      userId,
+    ]);
 
     return rows.length > 0 ? (rows[0] as Conversation) : null;
   },
@@ -320,7 +338,7 @@ export const messageService = {
   getUserIdByPublicId: async (publicId: string): Promise<number | null> => {
     const [rows] = await dbPool.execute<RowDataPacket[]>(
       "SELECT id FROM users WHERE public_id = ?",
-      [publicId]
+      [publicId],
     );
     return rows.length > 0 ? (rows[0].id as number) : null;
   },
@@ -328,22 +346,28 @@ export const messageService = {
   getPublicIdByUserId: async (userId: number): Promise<string | null> => {
     const [rows] = await dbPool.execute<RowDataPacket[]>(
       "SELECT public_id FROM users WHERE id = ?",
-      [userId]
+      [userId],
     );
     return rows.length > 0 ? (rows[0].public_id as string) : null;
   },
 
   // 10. DTO Mappers
   toConversationDTO: (conv: Conversation): ConversationDTO => {
-    const { user1_id: _u1, user2_id: _u2, other_user_id: _ou, org_user_id: _org, ...dto } = conv;
+    const {
+      user1_id: _u1,
+      user2_id: _u2,
+      other_user_id: _ou,
+      org_user_id: _org,
+      ...dto
+    } = conv;
     return dto as ConversationDTO;
   },
 
   toMessageDTO: (msg: Message, fallbackSenderPublicId?: string): MessageDTO => {
     const { sender_id: _s, ...dto } = msg;
     if (!dto.sender_public_id && fallbackSenderPublicId) {
-        dto.sender_public_id = fallbackSenderPublicId;
+      dto.sender_public_id = fallbackSenderPublicId;
     }
     return dto as MessageDTO;
-  }
+  },
 };

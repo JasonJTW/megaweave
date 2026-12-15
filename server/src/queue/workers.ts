@@ -11,10 +11,7 @@ import {
   processPostEmbedding,
   PostEmbeddingJobData,
 } from "./jobs/postEmbedding";
-import {
-  processUserVector,
-  UserVectorJobData,
-} from "./jobs/userVector";
+import { processUserVector, UserVectorJobData } from "./jobs/userVector";
 import { processUserVectorFlush } from "./jobs/userVectorFlush";
 import { processCalculateHotScore } from "./jobs/hotScore";
 import { processPostReconciliation } from "./jobs/postReconcile";
@@ -37,7 +34,11 @@ import {
 import { WORKER_CONCURRENCY } from "./concurrency";
 import { reportFailure } from "../utils/failureReporter";
 
-function reportExhaustedJob(queue: string, job: Job | undefined, error: Error): void {
+function reportExhaustedJob(
+  queue: string,
+  job: Job | undefined,
+  error: Error,
+): void {
   if (job && job.attemptsMade < (job.opts.attempts ?? 1)) return;
   reportFailure("QUEUE_JOB_FAILED", error, {
     queue,
@@ -96,7 +97,9 @@ export async function stopWorkers(): Promise<void> {
 export async function startWorkers(): Promise<void> {
   // 避免重複啟動多組 worker
   if (activeWorkers.length > 0) {
-    console.warn("⚠️ Workers already running, stopping existing workers first...");
+    console.warn(
+      "⚠️ Workers already running, stopping existing workers first...",
+    );
     await stopWorkers();
   }
 
@@ -109,7 +112,10 @@ export async function startWorkers(): Promise<void> {
         await processPostDeleteImages(job as Job<PostDeleteImageJobData>);
       }
     },
-    { connection: bullmqConnection, concurrency: WORKER_CONCURRENCY["post-image"] },
+    {
+      connection: bullmqConnection,
+      concurrency: WORKER_CONCURRENCY["post-image"],
+    },
   );
 
   postImageWorker.on("completed", (job) => {
@@ -157,7 +163,10 @@ export async function startWorkers(): Promise<void> {
         await processPostEmbedding(job);
       }
     },
-    { connection: bullmqConnection, concurrency: WORKER_CONCURRENCY["post-embedding"] },
+    {
+      connection: bullmqConnection,
+      concurrency: WORKER_CONCURRENCY["post-embedding"],
+    },
   );
 
   embeddingWorker.on("completed", (job) => {
@@ -181,7 +190,10 @@ export async function startWorkers(): Promise<void> {
         await processUserVector(job);
       }
     },
-    { connection: bullmqConnection, concurrency: WORKER_CONCURRENCY["user-vector"] },
+    {
+      connection: bullmqConnection,
+      concurrency: WORKER_CONCURRENCY["user-vector"],
+    },
   );
 
   userVectorWorker.on("completed", (job) => {
@@ -205,12 +217,16 @@ export async function startWorkers(): Promise<void> {
         return await processCalculateHotScore(job);
       }
     },
-    { connection: bullmqConnection, concurrency: WORKER_CONCURRENCY["hot-score"] },
+    {
+      connection: bullmqConnection,
+      concurrency: WORKER_CONCURRENCY["hot-score"],
+    },
   );
 
   hotScoreWorker.on("completed", (job, result) => {
     const timeStr = formatDateTime();
-    const res = result as { postCount?: number; trendingCount?: number } | undefined;
+    const res = result as
+      { postCount?: number; trendingCount?: number } | undefined;
     const stats =
       res && typeof res.postCount === "number"
         ? ` (Posts: ${res.postCount}, Trending: ${res.trendingCount})`
@@ -238,7 +254,10 @@ export async function startWorkers(): Promise<void> {
     },
     // concurrency 1 — 確保同一時間只有一個 flush job 操作 dirty set，
     // 避免多個 worker 同時 SPOP 造成資料競態。
-    { connection: bullmqConnection, concurrency: WORKER_CONCURRENCY["user-vector-flush"] },
+    {
+      connection: bullmqConnection,
+      concurrency: WORKER_CONCURRENCY["user-vector-flush"],
+    },
   );
 
   userVectorFlushWorker.on("completed", (job, result) => {
@@ -272,14 +291,26 @@ export async function startWorkers(): Promise<void> {
         return await processDeliveryReconciliation(job);
       }
     },
-    { connection: bullmqConnection, concurrency: WORKER_CONCURRENCY["delivery-reconcile"] },
+    {
+      connection: bullmqConnection,
+      concurrency: WORKER_CONCURRENCY["delivery-reconcile"],
+    },
   );
 
   deliveryReconcileWorker.on("completed", (job, result) => {
-    const res = result as { checkedCount?: number; reconciledCount?: number; expiredCount?: number } | undefined;
+    const res = result as
+      | {
+          checkedCount?: number;
+          reconciledCount?: number;
+          expiredCount?: number;
+        }
+      | undefined;
     // 只有在真正有訂單對帳更新或過期時才輸出到 terminal
     // 平常 0 件時完全安靜，詳細紀錄保留在 BullMQ job.log
-    if (res && ((res.reconciledCount ?? 0) > 0 || (res.expiredCount ?? 0) > 0)) {
+    if (
+      res &&
+      ((res.reconciledCount ?? 0) > 0 || (res.expiredCount ?? 0) > 0)
+    ) {
       const timeStr = formatDateTime();
       console.log(
         `🎉 [delivery-reconcile] Job ${formatJobId(job.id)} finished at ${timeStr} (Checked: ${res.checkedCount}, Reconciled: ${res.reconciledCount}, Expired: ${res.expiredCount ?? 0})`,
@@ -301,9 +332,13 @@ export async function startWorkers(): Promise<void> {
   const postReconcileWorker = new Worker(
     "post-reconcile",
     async (job: Job) => {
-      if (job.name === "reconcile-posts") return await processPostReconciliation();
+      if (job.name === "reconcile-posts")
+        return await processPostReconciliation();
     },
-    { connection: bullmqConnection, concurrency: WORKER_CONCURRENCY["post-reconcile"] },
+    {
+      connection: bullmqConnection,
+      concurrency: WORKER_CONCURRENCY["post-reconcile"],
+    },
   );
   postReconcileWorker.on("failed", (job, err) => {
     reportExhaustedJob(postReconcileWorker.name, job, err);
@@ -321,7 +356,10 @@ export async function startWorkers(): Promise<void> {
         return await processDeliveryRefund(job);
       }
     },
-    { connection: bullmqConnection, concurrency: WORKER_CONCURRENCY["delivery-refund"] },
+    {
+      connection: bullmqConnection,
+      concurrency: WORKER_CONCURRENCY["delivery-refund"],
+    },
   );
 
   deliveryRefundWorker.on("completed", (job, result) => {
@@ -378,7 +416,10 @@ export async function startWorkers(): Promise<void> {
         return await processOrgAutoRelease(job);
       }
     },
-    { connection: bullmqConnection, concurrency: WORKER_CONCURRENCY["org-auto-release"] },
+    {
+      connection: bullmqConnection,
+      concurrency: WORKER_CONCURRENCY["org-auto-release"],
+    },
   );
 
   orgAutoReleaseWorker.on("completed", (job, result) => {
@@ -407,7 +448,10 @@ export async function startWorkers(): Promise<void> {
         return await processOrgPendingPublic(job);
       }
     },
-    { connection: bullmqConnection, concurrency: WORKER_CONCURRENCY["org-pending-public"] },
+    {
+      connection: bullmqConnection,
+      concurrency: WORKER_CONCURRENCY["org-pending-public"],
+    },
   );
 
   orgPendingPublicWorker.on("completed", (job, result) => {

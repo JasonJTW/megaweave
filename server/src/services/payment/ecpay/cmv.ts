@@ -50,11 +50,14 @@ export function ecpayUrlEncode(str: string): string {
 export function generateCheckMacValue(
   params: Record<string, string | number | boolean | undefined | null>,
   hashKey: string,
-  hashIV: string
+  hashIV: string,
 ): string {
   // 1. 排除 CheckMacValue 欄位並過濾 undefined / null
   const keys = Object.keys(params).filter(
-    (key) => key !== "CheckMacValue" && params[key] !== undefined && params[key] !== null
+    (key) =>
+      key !== "CheckMacValue" &&
+      params[key] !== undefined &&
+      params[key] !== null,
   );
 
   // 2. 依照參數名稱字母順序排序 (不區分大小寫)
@@ -68,7 +71,10 @@ export function generateCheckMacValue(
   const encodedString = ecpayUrlEncode(rawString);
 
   // 5. 進行 SHA256 雜湊並轉為大寫
-  const hash = crypto.createHash("sha256").update(encodedString, "utf8").digest("hex");
+  const hash = crypto
+    .createHash("sha256")
+    .update(encodedString, "utf8")
+    .digest("hex");
   return hash.toUpperCase();
 }
 
@@ -79,7 +85,7 @@ export function verifyCheckMacValue(
   params: Record<string, string | number | boolean | undefined | null>,
   receivedMacValue: string,
   hashKey: string,
-  hashIV: string
+  hashIV: string,
 ): boolean {
   if (!receivedMacValue) {
     return false;

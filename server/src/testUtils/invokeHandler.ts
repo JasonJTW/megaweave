@@ -21,13 +21,20 @@ export function invokeHandler(
         configurable: true,
         writable: true,
         value: (...args: unknown[]) => {
-          const result = (original as (...args: unknown[]) => unknown).apply(res, args);
+          const result = (original as (...args: unknown[]) => unknown).apply(
+            res,
+            args,
+          );
           finish();
           return result;
         },
       });
       restore.push(() => {
-        Object.defineProperty(res, method, { configurable: true, writable: true, value: original });
+        Object.defineProperty(res, method, {
+          configurable: true,
+          writable: true,
+          value: original,
+        });
       });
     }
     const next: NextFunction = (error?: unknown) => {

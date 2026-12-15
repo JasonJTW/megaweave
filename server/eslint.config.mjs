@@ -60,7 +60,8 @@ export default defineConfig([
           paths: [
             {
               name: "supertest",
-              message: "Use request() from src/testUtils/testApi, which binds 127.0.0.1 (#147).",
+              message:
+                "Use request() from src/testUtils/testApi, which binds 127.0.0.1 (#147).",
             },
           ],
         },
@@ -70,7 +71,10 @@ export default defineConfig([
   {
     files: ["src/**/*.ts"],
     languageOptions: {
-      parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
+      parserOptions: {
+        projectService: true,
+        tsconfigRootDir: import.meta.dirname,
+      },
     },
     rules: {
       "@typescript-eslint/no-misused-promises": "warn",

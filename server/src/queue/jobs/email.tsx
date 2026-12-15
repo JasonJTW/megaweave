@@ -12,7 +12,11 @@ import {
   getDeliveryNoticeCopy,
   type DeliveryNoticeEvent,
 } from "../../services/deliveryNoticeCopy";
-import type { WeaveActionType, WeaveRole, WeaveStatus } from "../../services/weave";
+import type {
+  WeaveActionType,
+  WeaveRole,
+  WeaveStatus,
+} from "../../services/weave";
 import type { Locale } from "../../validations";
 
 /**
@@ -76,7 +80,9 @@ export type EmailTransport = z.infer<typeof emailTransportSchema>;
  * recipient and subject instead of calling Resend. `log` is refused in production so
  * a misconfigured deploy fails its jobs loudly instead of silently dropping mail.
  */
-export function getEmailTransport(env: NodeJS.ProcessEnv = process.env): EmailTransport {
+export function getEmailTransport(
+  env: NodeJS.ProcessEnv = process.env,
+): EmailTransport {
   const raw = env.EMAIL_TRANSPORT?.trim();
   if (!raw) return "resend";
   const parsed = emailTransportSchema.safeParse(raw);
@@ -86,7 +92,9 @@ export function getEmailTransport(env: NodeJS.ProcessEnv = process.env): EmailTr
     );
   }
   if (parsed.data === "log" && env.NODE_ENV === "production") {
-    throw new Error("Configuration Error: EMAIL_TRANSPORT=log is not allowed in production.");
+    throw new Error(
+      "Configuration Error: EMAIL_TRANSPORT=log is not allowed in production.",
+    );
   }
   return parsed.data;
 }
@@ -97,7 +105,9 @@ function getResendClient(): Resend {
   if (!resendClient) {
     const apiKey = process.env.RESEND_API_KEY;
     if (!apiKey) {
-      throw new Error("Configuration Error: Missing RESEND_API_KEY environment variable.");
+      throw new Error(
+        "Configuration Error: Missing RESEND_API_KEY environment variable.",
+      );
     }
     resendClient = new Resend(apiKey);
   }
@@ -117,7 +127,11 @@ async function findRecipient(userId: number): Promise<Recipient | null> {
   );
   const row = rows[0];
   if (!row?.email) return null;
-  return { username: row.username, email: row.email, locale: resolveLocale(row.locale) };
+  return {
+    username: row.username,
+    email: row.email,
+    locale: resolveLocale(row.locale),
+  };
 }
 
 function renderEmail(data: SendEmailJobData, to: Recipient): RenderedEmail {
@@ -147,7 +161,9 @@ function renderEmail(data: SendEmailJobData, to: Recipient): RenderedEmail {
   const t = getTranslator(to.locale, "WeaveNotice");
   //* 組織設定匿名時，actorName 是代號，依收件人語言翻譯（#140）
   const actorName =
-    data.actorName === ANONYMOUS_PUBLISHER_NAME ? t("anonymousActor") : data.actorName;
+    data.actorName === ANONYMOUS_PUBLISHER_NAME
+      ? t("anonymousActor")
+      : data.actorName;
   const values = { actorName, postTitle: data.postTitle };
   const subject = t(`${data.action}.title`, values);
   return {
@@ -182,7 +198,9 @@ export async function processSendEmail(
 
   const recipient = await findRecipient(recipientId);
   if (!recipient) {
-    await job.log(`Skipped ${template} email: user ${recipientId} has no email address`);
+    await job.log(
+      `Skipped ${template} email: user ${recipientId} has no email address`,
+    );
     return;
   }
 

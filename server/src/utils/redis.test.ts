@@ -65,7 +65,12 @@ describe("createRecoveryScheduler", () => {
   it("does nothing while shutting down or after cancel", async () => {
     const client = makeClient();
     let shuttingDown = true;
-    const recovery = createRecoveryScheduler("test", client, 1000, () => shuttingDown);
+    const recovery = createRecoveryScheduler(
+      "test",
+      client,
+      1000,
+      () => shuttingDown,
+    );
 
     recovery.schedule();
     await jest.advanceTimersByTimeAsync(1000);
@@ -94,7 +99,9 @@ describe("connectRedis", () => {
     state: { isOpen: boolean; isReady: boolean },
   ) => {
     jest.spyOn(client, "isOpen", "get").mockImplementation(() => state.isOpen);
-    jest.spyOn(client, "isReady", "get").mockImplementation(() => state.isReady);
+    jest
+      .spyOn(client, "isReady", "get")
+      .mockImplementation(() => state.isReady);
     return jest.spyOn(client, "connect").mockImplementation((async () => {
       state.isOpen = true;
       state.isReady = true;
@@ -112,8 +119,14 @@ describe("connectRedis", () => {
 
   it("does not call connect() on a client that is already reconnecting", async () => {
     const redis = loadRedis();
-    const cacheConnect = stubClient(redis.cacheRedisClient, { isOpen: true, isReady: false });
-    const vectorConnect = stubClient(redis.vectorRedisClient, { isOpen: true, isReady: true });
+    const cacheConnect = stubClient(redis.cacheRedisClient, {
+      isOpen: true,
+      isReady: false,
+    });
+    const vectorConnect = stubClient(redis.vectorRedisClient, {
+      isOpen: true,
+      isReady: true,
+    });
 
     await expect(redis.connectRedis()).resolves.toBeUndefined();
     expect(cacheConnect).not.toHaveBeenCalled();
@@ -123,8 +136,14 @@ describe("connectRedis", () => {
 
   it("connects only the closed client when the other is reconnecting", async () => {
     const redis = loadRedis();
-    const cacheConnect = stubClient(redis.cacheRedisClient, { isOpen: true, isReady: false });
-    const vectorConnect = stubClient(redis.vectorRedisClient, { isOpen: false, isReady: false });
+    const cacheConnect = stubClient(redis.cacheRedisClient, {
+      isOpen: true,
+      isReady: false,
+    });
+    const vectorConnect = stubClient(redis.vectorRedisClient, {
+      isOpen: false,
+      isReady: false,
+    });
 
     await redis.connectRedis();
     expect(cacheConnect).not.toHaveBeenCalled();
@@ -133,8 +152,14 @@ describe("connectRedis", () => {
 
   it("connects closed clients", async () => {
     const redis = loadRedis();
-    const cacheConnect = stubClient(redis.cacheRedisClient, { isOpen: false, isReady: false });
-    const vectorConnect = stubClient(redis.vectorRedisClient, { isOpen: false, isReady: false });
+    const cacheConnect = stubClient(redis.cacheRedisClient, {
+      isOpen: false,
+      isReady: false,
+    });
+    const vectorConnect = stubClient(redis.vectorRedisClient, {
+      isOpen: false,
+      isReady: false,
+    });
 
     await redis.connectRedis();
     expect(cacheConnect).toHaveBeenCalledTimes(1);

@@ -47,7 +47,11 @@ export function tierRank(tier: AudienceTier): number {
 }
 
 /** 這個可見範圍能否看到某組織某層級的貼文（與 postVisibleIn 同一規則） */
-function scopeSeesTier(scope: ViewerScope, orgId: number, tier: AudienceTier): boolean {
+function scopeSeesTier(
+  scope: ViewerScope,
+  orgId: number,
+  tier: AudienceTier,
+): boolean {
   if (tier === "public") return true;
   return scope.orgs.some((o) => o.orgId === orgId && o.tiers.includes(tier));
 }
@@ -89,7 +93,11 @@ export async function changePostTier(
   const fromTier = post.audience_tier as AudienceTier;
   authorize?.({ fromTier, orgUnitId: Number(post.org_unit_id) });
   if (fromTier === toTier) {
-    throw new HttpError(400, "INVALID_REQUEST", "The item is already in this tier");
+    throw new HttpError(
+      400,
+      "INVALID_REQUEST",
+      "The item is already in this tier",
+    );
   }
 
   const isDemotion = tierRank(toTier) < tierRank(fromTier);
@@ -107,11 +115,21 @@ export async function changePostTier(
     : [];
   if (live.some((w) => w.status !== "requested")) throw demotionBlocked();
 
-  await connection.execute("UPDATE posts SET audience_tier = ? WHERE id = ?", [toTier, postId]);
+  await connection.execute("UPDATE posts SET audience_tier = ? WHERE id = ?", [
+    toTier,
+    postId,
+  ]);
   await connection.execute(
     `INSERT INTO org_post_tier_events (post_id, org_id, from_tier, to_tier, actor_type, actor_user_id)
      VALUES (?, ?, ?, ?, ?, ?)`,
-    [postId, orgId, fromTier, toTier, actor.type, actor.type === "user" ? actor.userId : null],
+    [
+      postId,
+      orgId,
+      fromTier,
+      toTier,
+      actor.type,
+      actor.type === "user" ? actor.userId : null,
+    ],
   );
 
   //* 看不到新層級的人的 Requested 請求自動婉拒（能認領 = 能看到，ADR 0003）
@@ -176,12 +194,17 @@ export async function afterTierChange(
         receiverId: d.receiverId,
       })),
       { id: options.actorUserId, name: options.actorName },
-    ).catch((error) => console.error("Auto-decline notification failed:", error));
+    ).catch((error) =>
+      console.error("Auto-decline notification failed:", error),
+    );
   }
 }
 
 /** 一篇貼文的層級紀錄，舊的在前（#141 時間軸、#143 報表共用） */
-export async function listTierEvents(db: SqlExecutor, postId: number): Promise<TierEvent[]> {
+export async function listTierEvents(
+  db: SqlExecutor,
+  postId: number,
+): Promise<TierEvent[]> {
   const [rows] = await db.execute<RowDataPacket[]>(
     `SELECT e.from_tier, e.to_tier, e.actor_type, e.created_at,
             ${displayNameSql()} AS actor_name

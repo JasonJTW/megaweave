@@ -41,9 +41,15 @@ describe("processDeliveryRefund", () => {
     target("FAILED", "PAID");
     refund.mockResolvedValue(true);
 
-    await expect(processDeliveryRefund(job(), service)).resolves.toEqual({ refunded: true });
+    await expect(processDeliveryRefund(job(), service)).resolves.toEqual({
+      refunded: true,
+    });
     expect(refund).toHaveBeenCalledWith(101, "AUTO_REFUND: LALAMOVE_REJECTED");
-    expect(notifyDeliveryUser).toHaveBeenCalledWith(7, "REFUNDED", "LALAMOVE_REJECTED");
+    expect(notifyDeliveryUser).toHaveBeenCalledWith(
+      7,
+      "REFUNDED",
+      "LALAMOVE_REJECTED",
+    );
   });
 
   it.each([
@@ -52,25 +58,31 @@ describe("processDeliveryRefund", () => {
     ["COMPLETED", "PAID"], // order no longer terminal-failed
   ])("skips when delivery=%s payment=%s", async (status, paymentStatus) => {
     target(status, paymentStatus);
-    await expect(processDeliveryRefund(job(), service)).resolves.toEqual({ refunded: false });
+    await expect(processDeliveryRefund(job(), service)).resolves.toEqual({
+      refunded: false,
+    });
     expect(refund).not.toHaveBeenCalled();
   });
 
   it("throws so BullMQ retries when the provider rejects the refund", async () => {
     target("EXPIRED", "PAID");
     refund.mockResolvedValue(false);
-    await expect(processDeliveryRefund(job("LALAMOVE_EXPIRED"), service)).rejects.toThrow(
-      /Refund rejected/,
-    );
+    await expect(
+      processDeliveryRefund(job("LALAMOVE_EXPIRED"), service),
+    ).rejects.toThrow(/Refund rejected/);
     expect(notifyDeliveryUser).not.toHaveBeenCalled();
   });
 
   it("alerts and tells the user support will follow up when the last retry fails", async () => {
     target("FAILED", "PAID");
-    refund.mockRejectedValue(new Error("Refund amount exceeds remaining refundable balance"));
+    refund.mockRejectedValue(
+      new Error("Refund amount exceeds remaining refundable balance"),
+    );
     jest.spyOn(console, "error").mockImplementation(() => {});
 
-    await expect(processDeliveryRefund(job("LALAMOVE_DISPATCH_FAILED", 2), service)).rejects.toThrow();
+    await expect(
+      processDeliveryRefund(job("LALAMOVE_DISPATCH_FAILED", 2), service),
+    ).rejects.toThrow();
 
     expect(notifyDeliveryUser).toHaveBeenCalledWith(7, "REFUND_FAILED");
     expect(console.error).toHaveBeenCalledWith(

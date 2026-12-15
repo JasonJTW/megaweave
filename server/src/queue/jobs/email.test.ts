@@ -15,7 +15,12 @@ const { renderToStaticMarkup } = jest.requireActual("react-dom/server") as {
 const send = jest.fn();
 
 function recipient(overrides: Record<string, unknown> = {}) {
-  return { username: "Alice", email: "alice@example.com", locale: "zh-TW", ...overrides };
+  return {
+    username: "Alice",
+    email: "alice@example.com",
+    locale: "zh-TW",
+    ...overrides,
+  };
 }
 
 function mockJob(data: SendEmailJobData) {
@@ -50,7 +55,8 @@ const deliveryRefunded: SendEmailJobData = {
   reason: "LALAMOVE_EXPIRED",
   merchantTradeNo: "MW123",
   amount: 150,
-  ctaUrl: "https://megaweaving.net/delivery/payment-result?MerchantTradeNo=MW123",
+  ctaUrl:
+    "https://megaweaving.net/delivery/payment-result?MerchantTradeNo=MW123",
 };
 
 describe("email worker", () => {
@@ -59,7 +65,9 @@ describe("email worker", () => {
     process.env.RESEND_API_KEY = "test-resend-key";
     delete process.env.EMAIL_TRANSPORT;
     send.mockResolvedValue({ data: { id: "email-1" }, error: null });
-    (Resend as unknown as jest.Mock).mockImplementation(() => ({ emails: { send } }));
+    (Resend as unknown as jest.Mock).mockImplementation(() => ({
+      emails: { send },
+    }));
   });
 
   it("sends a weave email in Chinese to a zh-TW recipient", async () => {
@@ -79,14 +87,18 @@ describe("email worker", () => {
   });
 
   it("sends a weave email in English to an en recipient", async () => {
-    (dbPool.execute as jest.Mock).mockResolvedValueOnce([[recipient({ locale: "en" })]]);
+    (dbPool.execute as jest.Mock).mockResolvedValueOnce([
+      [recipient({ locale: "en" })],
+    ]);
 
     await processSendEmail(mockJob(weaveApproved));
 
     const { subject, html } = await sentEmail();
     expect(subject).toBe("Weave Request Approved");
     expect(html).toContain('lang="en"');
-    expect(html).toContain("Bob approved your weave request for &quot;Rice cooker&quot;");
+    expect(html).toContain(
+      "Bob approved your weave request for &quot;Rice cooker&quot;",
+    );
     expect(html).toContain("Hi Alice,");
     expect(html).toContain("Items received");
     expect(html).toContain("Weaving");
@@ -94,7 +106,9 @@ describe("email worker", () => {
   });
 
   it("falls back to Chinese when the recipient has no locale", async () => {
-    (dbPool.execute as jest.Mock).mockResolvedValueOnce([[recipient({ locale: null })]]);
+    (dbPool.execute as jest.Mock).mockResolvedValueOnce([
+      [recipient({ locale: null })],
+    ]);
 
     await processSendEmail(mockJob(weaveApproved));
 
@@ -105,7 +119,9 @@ describe("email worker", () => {
   it("titles the item list by the recipient's role in the weave", async () => {
     (dbPool.execute as jest.Mock).mockResolvedValueOnce([[recipient()]]);
 
-    await processSendEmail(mockJob({ ...weaveApproved, recipientRole: "giver" }));
+    await processSendEmail(
+      mockJob({ ...weaveApproved, recipientRole: "giver" }),
+    );
 
     const { html } = await sentEmail();
     expect(html).toContain("提供的物品");
@@ -113,7 +129,9 @@ describe("email worker", () => {
   });
 
   it("translates the all-items placeholder", async () => {
-    (dbPool.execute as jest.Mock).mockResolvedValueOnce([[recipient({ locale: "en" })]]);
+    (dbPool.execute as jest.Mock).mockResolvedValueOnce([
+      [recipient({ locale: "en" })],
+    ]);
 
     await processSendEmail(
       mockJob({ ...weaveApproved, items: [{ title: null, quantity: null }] }),
@@ -131,7 +149,9 @@ describe("email worker", () => {
     await processSendEmail(mockJob(deliveryRefunded));
     const zh = await sentEmail();
     expect(zh.subject).toBe("外送款項已全額退款");
-    expect(zh.html).toContain("由於沒有司機在時限內接單，外送訂單（MW123）的 NT$150 已退回原信用卡");
+    expect(zh.html).toContain(
+      "由於沒有司機在時限內接單，外送訂單（MW123）的 NT$150 已退回原信用卡",
+    );
     expect(zh.html).toContain("訂單編號");
 
     send.mockClear();
@@ -145,7 +165,9 @@ describe("email worker", () => {
   });
 
   it("skips the email when the recipient has no email address", async () => {
-    (dbPool.execute as jest.Mock).mockResolvedValueOnce([[recipient({ email: null })]]);
+    (dbPool.execute as jest.Mock).mockResolvedValueOnce([
+      [recipient({ email: null })],
+    ]);
 
     await processSendEmail(mockJob(weaveApproved));
 
@@ -153,7 +175,10 @@ describe("email worker", () => {
   });
 
   it("skips jobs enqueued in the legacy pre-rendered shape", async () => {
-    const legacy = { toEmail: "alice@example.com", title: "Weave Request Approved" };
+    const legacy = {
+      toEmail: "alice@example.com",
+      title: "Weave Request Approved",
+    };
 
     await processSendEmail(mockJob(legacy as unknown as SendEmailJobData));
 
@@ -163,9 +188,14 @@ describe("email worker", () => {
 
   it("fails the job when Resend rejects the email", async () => {
     (dbPool.execute as jest.Mock).mockResolvedValueOnce([[recipient()]]);
-    send.mockResolvedValueOnce({ data: null, error: { message: "rate limited" } });
+    send.mockResolvedValueOnce({
+      data: null,
+      error: { message: "rate limited" },
+    });
 
-    await expect(processSendEmail(mockJob(weaveApproved))).rejects.toThrow("rate limited");
+    await expect(processSendEmail(mockJob(weaveApproved))).rejects.toThrow(
+      "rate limited",
+    );
   });
 
   describe("EMAIL_TRANSPORT=log", () => {
@@ -173,7 +203,9 @@ describe("email worker", () => {
 
     beforeEach(() => {
       process.env.EMAIL_TRANSPORT = "log";
-      consoleLog = jest.spyOn(console, "log").mockImplementation(() => undefined);
+      consoleLog = jest
+        .spyOn(console, "log")
+        .mockImplementation(() => undefined);
     });
 
     afterEach(() => {
@@ -183,13 +215,17 @@ describe("email worker", () => {
 
     it("logs the recipient and subject instead of calling Resend", async () => {
       delete process.env.RESEND_API_KEY;
-      (dbPool.execute as jest.Mock).mockResolvedValueOnce([[recipient({ locale: "en" })]]);
+      (dbPool.execute as jest.Mock).mockResolvedValueOnce([
+        [recipient({ locale: "en" })],
+      ]);
 
       await processSendEmail(mockJob(weaveApproved));
 
       expect(Resend).not.toHaveBeenCalled();
       expect(send).not.toHaveBeenCalled();
-      const logged = consoleLog.mock.calls.map((args) => args.join(" ")).join("\n");
+      const logged = consoleLog.mock.calls
+        .map((args) => args.join(" "))
+        .join("\n");
       expect(logged).toContain("alice@example.com");
       expect(logged).toContain("Weave Request Approved");
     });
@@ -199,11 +235,15 @@ describe("email worker", () => {
 describe("getEmailTransport", () => {
   it("defaults to Resend when EMAIL_TRANSPORT is unset or blank", () => {
     expect(getEmailTransport({ NODE_ENV: "production" })).toBe("resend");
-    expect(getEmailTransport({ NODE_ENV: "production", EMAIL_TRANSPORT: " " })).toBe("resend");
+    expect(
+      getEmailTransport({ NODE_ENV: "production", EMAIL_TRANSPORT: " " }),
+    ).toBe("resend");
   });
 
   it("accepts log outside production", () => {
-    expect(getEmailTransport({ NODE_ENV: "development", EMAIL_TRANSPORT: "log" })).toBe("log");
+    expect(
+      getEmailTransport({ NODE_ENV: "development", EMAIL_TRANSPORT: "log" }),
+    ).toBe("log");
   });
 
   it("refuses log in production", () => {

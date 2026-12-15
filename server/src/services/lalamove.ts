@@ -113,8 +113,7 @@ export interface OrderDetailResult {
 const LALAMOVE_API_KEY = process.env.LALAMOVE_API_KEY || "";
 const LALAMOVE_API_SECRET = process.env.LALAMOVE_API_SECRET || "";
 const LALAMOVE_ENV = (process.env.LALAMOVE_ENV || "sandbox").toLowerCase() as
-  | "sandbox"
-  | "production";
+  "sandbox" | "production";
 const LALAMOVE_MARKET = process.env.LALAMOVE_MARKET || "TW";
 
 let clientInstance: InstanceType<typeof ClientModule> | null = null;
@@ -133,8 +132,7 @@ function getClient(): InstanceType<typeof ClientModule> {
   const apiKey = process.env.LALAMOVE_API_KEY || LALAMOVE_API_KEY;
   const apiSecret = process.env.LALAMOVE_API_SECRET || LALAMOVE_API_SECRET;
   const env = (process.env.LALAMOVE_ENV || LALAMOVE_ENV).toLowerCase() as
-    | "sandbox"
-    | "production";
+    "sandbox" | "production";
 
   if (!apiKey || !apiSecret) {
     throw new Error("Lalamove API Key and Secret are not configured");
@@ -170,11 +168,20 @@ async function placeLalamoveOrder(payload: unknown): Promise<unknown> {
   });
 
   try {
-    return await Promise.race([http.post(LALAMOVE_MARKET, "/v3/orders", payload), timeout]);
+    return await Promise.race([
+      http.post(LALAMOVE_MARKET, "/v3/orders", payload),
+      timeout,
+    ]);
   } catch (err: unknown) {
     if (err instanceof LalamoveDispatchError) throw err;
-    const apiErr = err as { httpStatus?: number; errors?: unknown; message?: string };
-    const detail = apiErr.errors ? JSON.stringify(apiErr.errors) : apiErr.message || "Unknown error";
+    const apiErr = err as {
+      httpStatus?: number;
+      errors?: unknown;
+      message?: string;
+    };
+    const detail = apiErr.errors
+      ? JSON.stringify(apiErr.errors)
+      : apiErr.message || "Unknown error";
     throw new LalamoveDispatchError(
       `Lalamove place order failed (HTTP ${apiErr.httpStatus ?? "network"}): ${detail}`,
       classifyLalamoveHttpStatus(apiErr.httpStatus),
@@ -211,10 +218,7 @@ let marketCacheTimestamp = 0;
  */
 export async function getLalamoveMarketInfo(): Promise<LalamoveMarketInfo> {
   const now = Date.now();
-  if (
-    cachedMarketInfo &&
-    now - marketCacheTimestamp < 30 * 60 * 1000
-  ) {
+  if (cachedMarketInfo && now - marketCacheTimestamp < 30 * 60 * 1000) {
     return cachedMarketInfo;
   }
   const client = getClient();
@@ -794,7 +798,10 @@ export function verifyLalamoveWebhookSignature(
   }
 
   const tsMs = Number(timestamp);
-  if (!Number.isFinite(tsMs) || Math.abs(now - tsMs) > LALAMOVE_WEBHOOK_TOLERANCE_MS) {
+  if (
+    !Number.isFinite(tsMs) ||
+    Math.abs(now - tsMs) > LALAMOVE_WEBHOOK_TOLERANCE_MS
+  ) {
     return false;
   }
 

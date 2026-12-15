@@ -22,7 +22,8 @@ export interface ECPayConfig {
 }
 
 // 綠界 WAF 攔截關鍵字過濾規則
-const WAF_KEYWORDS = /\b(echo|cmd|python|perl|ping|ftp|telnet|nmap|nc|chmod|kill|rm|ls|gcc|passwd|uname|finger|mail|xterm|traceroute|tracert|tftp|wget|curl|bash|cmd\.exe|net\.exe|nmap\.exe|nc\.exe|ftp\.exe|wsh\.exe|tclsh)\b/gi;
+const WAF_KEYWORDS =
+  /\b(echo|cmd|python|perl|ping|ftp|telnet|nmap|nc|chmod|kill|rm|ls|gcc|passwd|uname|finger|mail|xterm|traceroute|tracert|tftp|wget|curl|bash|cmd\.exe|net\.exe|nmap\.exe|nc\.exe|ftp\.exe|wsh\.exe|tclsh)\b/gi;
 
 function sanitizeEcpayText(text: string, maxLength: number = 200): string {
   if (!text) return "";
@@ -59,15 +60,23 @@ export class ECPayAioProvider implements IPaymentProvider {
   }
 
   async createPaymentSession(
-    input: CreatePaymentSessionInput
+    input: CreatePaymentSessionInput,
   ): Promise<PaymentSessionResult> {
     const tradeDate = input.tradeDate || new Date();
     const returnUrl = input.returnUrl || this.config.returnUrl || "";
-    const clientBackUrl = input.clientBackUrl || this.config.clientBackUrl || "";
-    const orderResultUrl = input.orderResultUrl || this.config.orderResultUrl || "";
+    const clientBackUrl =
+      input.clientBackUrl || this.config.clientBackUrl || "";
+    const orderResultUrl =
+      input.orderResultUrl || this.config.orderResultUrl || "";
 
-    const itemName = sanitizeEcpayText(input.itemDescription || "外送訂單服務", 200);
-    const tradeDesc = sanitizeEcpayText(input.itemDescription || "Lalamove Delivery", 100);
+    const itemName = sanitizeEcpayText(
+      input.itemDescription || "外送訂單服務",
+      200,
+    );
+    const tradeDesc = sanitizeEcpayText(
+      input.itemDescription || "Lalamove Delivery",
+      100,
+    );
 
     const formData: Record<string, string> = {
       MerchantID: this.config.merchantId,
@@ -104,7 +113,7 @@ export class ECPayAioProvider implements IPaymentProvider {
     const checkMacValue = generateCheckMacValue(
       formData,
       this.config.hashKey,
-      this.config.hashIV
+      this.config.hashIV,
     );
     formData.CheckMacValue = checkMacValue;
 
@@ -114,8 +123,10 @@ export class ECPayAioProvider implements IPaymentProvider {
     const inputFields = Object.entries(formData)
       .map(
         ([key, val]) =>
-          `<input type="hidden" name="${key}" value="${String(val)
-            .replace(/"/g, "&quot;")}">`
+          `<input type="hidden" name="${key}" value="${String(val).replace(
+            /"/g,
+            "&quot;",
+          )}">`,
       )
       .join("\n      ");
 
@@ -136,14 +147,14 @@ export class ECPayAioProvider implements IPaymentProvider {
   }
 
   async verifyAndParseCallback(
-    payload: Record<string, string>
+    payload: Record<string, string>,
   ): Promise<ParsedCallbackResult> {
     const receivedCmv = payload.CheckMacValue || "";
     const isValid = verifyCheckMacValue(
       payload,
       receivedCmv,
       this.config.hashKey,
-      this.config.hashIV
+      this.config.hashIV,
     );
 
     const rtnCode = parseInt(payload.RtnCode || "0", 10);
@@ -174,7 +185,7 @@ export class ECPayAioProvider implements IPaymentProvider {
     params.CheckMacValue = generateCheckMacValue(
       params,
       this.config.hashKey,
-      this.config.hashIV
+      this.config.hashIV,
     );
 
     // 發出 POST form-urlencoded 請求
@@ -192,7 +203,7 @@ export class ECPayAioProvider implements IPaymentProvider {
       parsedParams,
       parsedParams.CheckMacValue || "",
       this.config.hashKey,
-      this.config.hashIV
+      this.config.hashIV,
     );
 
     const isPaid = isValid && parsedParams.TradeStatus === "1";
@@ -244,7 +255,7 @@ export class ECPayAioProvider implements IPaymentProvider {
 
   private async creditDoAction(
     input: RefundPaymentInput,
-    action: "R" | "E" | "N"
+    action: "R" | "E" | "N",
   ): Promise<RefundPaymentResult> {
     const actionUrl = `${this.config.host.replace(/\/+$/, "")}/CreditDetail/DoAction`;
     const params: Record<string, string> = {
@@ -257,7 +268,7 @@ export class ECPayAioProvider implements IPaymentProvider {
     params.CheckMacValue = generateCheckMacValue(
       params,
       this.config.hashKey,
-      this.config.hashIV
+      this.config.hashIV,
     );
 
     const body = new URLSearchParams(params).toString();

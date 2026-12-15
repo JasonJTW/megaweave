@@ -66,11 +66,10 @@ async function seedItem(
      VALUES (?, 'display', 1, 5, 0, ?)`,
     [post.insertId, assetNumber],
   );
-  await mysql.query("INSERT INTO items (post_id, title, quantity) VALUES (?, ?, ?)", [
-    post.insertId,
-    title,
-    1,
-  ]);
+  await mysql.query(
+    "INSERT INTO items (post_id, title, quantity) VALUES (?, ?, ?)",
+    [post.insertId, title, 1],
+  );
 }
 
 export async function seedOrgPublicFixture(mysql: Pool): Promise<void> {

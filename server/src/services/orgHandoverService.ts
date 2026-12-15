@@ -208,10 +208,19 @@ export const orgHandoverService = {
         [orgId, input.unitId, fromUserId],
       );
       const postIds = posts.map((row) => Number(row.id));
-      const titles = new Map(posts.map((row) => [Number(row.id), String(row.title)]));
+      const titles = new Map(
+        posts.map((row) => [Number(row.id), String(row.title)]),
+      );
       const messages: Array<{ message: Message; viewers: number[] }> = [];
       if (postIds.length === 0) {
-        return { toUserId, fromUserId, postIds, weaves: [], messages, unitName: "" };
+        return {
+          toUserId,
+          fromUserId,
+          postIds,
+          weaves: [],
+          messages,
+          unitName: "",
+        };
       }
 
       const [weaveRows] = await connection.query<RowDataPacket[]>(
@@ -224,7 +233,8 @@ export const orgHandoverService = {
         id: Number(row.id),
         postId: Number(row.post_id),
         receiverId: Number(row.receiver_id),
-        conversationId: row.conversation_id == null ? null : Number(row.conversation_id),
+        conversationId:
+          row.conversation_id == null ? null : Number(row.conversation_id),
       }));
       if (weaves.some((w) => w.receiverId === toUserId)) {
         throw new HttpError(
@@ -271,11 +281,14 @@ export const orgHandoverService = {
           { orgId, orgUserId: toUserId },
           connection,
         );
-        await connection.execute("UPDATE weaves SET conversation_id = ? WHERE id = ?", [
-          conversationId,
-          weave.id,
-        ]);
-        const meta = (handover: HandoverMessageMeta["handover"], other: number) => ({
+        await connection.execute(
+          "UPDATE weaves SET conversation_id = ? WHERE id = ?",
+          [conversationId, weave.id],
+        );
+        const meta = (
+          handover: HandoverMessageMeta["handover"],
+          other: number,
+        ) => ({
           handover,
           weave_id: weave.id,
           post_id: weave.postId,
@@ -283,7 +296,10 @@ export const orgHandoverService = {
           other_conversation_id: other,
         });
         //* 原對話：以原窗口名義留言，請申請人到新對話；沒有原對話（早期資料）就只寫新對話
-        if (weave.conversationId != null && weave.conversationId !== conversationId) {
+        if (
+          weave.conversationId != null &&
+          weave.conversationId !== conversationId
+        ) {
           messages.push({
             viewers: [fromUserId, weave.receiverId],
             message: await messageService.createMessage(
@@ -328,7 +344,10 @@ export const orgHandoverService = {
     if (io) {
       for (const { message, viewers } of moved.messages) {
         await emitNewMessage(io, dbPool, message, viewers).catch((error) =>
-          console.error("[handOver] Pushing the handover message failed:", error),
+          console.error(
+            "[handOver] Pushing the handover message failed:",
+            error,
+          ),
         );
       }
     }
@@ -346,7 +365,9 @@ export const orgHandoverService = {
           weaveCount: String(moved.weaves.length),
         },
         link: "/org/items",
-      }).catch((error) => console.error("[handOver] Notifying the new contact failed:", error));
+      }).catch((error) =>
+        console.error("[handOver] Notifying the new contact failed:", error),
+      );
     }
 
     return { items: moved.postIds.length, weaves: moved.weaves.length };

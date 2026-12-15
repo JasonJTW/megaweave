@@ -29,7 +29,9 @@ describe("userVector worker", () => {
   // The job only learns from posts shown on public surfaces (ADR 0003 prototype rule)
   function mockPostOnPublicSurfaces(isPublic: boolean): void {
     (dbPool.execute as jest.Mock).mockImplementation((sql: string) =>
-      Promise.resolve([sql.includes("audience_tier") && isPublic ? [{ id: 123 }] : []]),
+      Promise.resolve([
+        sql.includes("audience_tier") && isPublic ? [{ id: 123 }] : [],
+      ]),
     );
   }
 
@@ -128,9 +130,7 @@ describe("userVector worker", () => {
     expect(updatedVec[1]).toBeCloseTo(0.0525, 3);
 
     // Length of unit vector must be 1.0
-    const norm = Math.sqrt(
-      updatedVec.reduce((sum, v) => sum + v * v, 0),
-    );
+    const norm = Math.sqrt(updatedVec.reduce((sum, v) => sum + v * v, 0));
     expect(norm).toBeCloseTo(1.0, 5);
   });
 

@@ -1,7 +1,10 @@
 //* 測試用的記憶體 MySQL：物品流轉時間軸（#141）要同時讀層級事件與交接事件，所以疊在
 //* fakeOrgHandoverDb（交接）+ fakeOrgTierDb（層級）之上，只認得 orgTimelineService 送出的語句
 //* 假資料的顯示名稱是 `user-<id>`（與 fakeOrgTierDb、測試的 signInAs 一致）
-import { createFakeOrgHandoverDb, FakeOrgHandoverDb } from "./fakeOrgHandoverDb";
+import {
+  createFakeOrgHandoverDb,
+  FakeOrgHandoverDb,
+} from "./fakeOrgHandoverDb";
 import { createFakeOrgTierDb, FakeOrgTierDb } from "./fakeOrgTierDb";
 
 type Result = [unknown, unknown];
@@ -52,7 +55,8 @@ export function createFakeOrgTimelineDb(
           created_at: p.created_at,
           deleted_at: p.deleted_at,
           unit_name: base.units.find((u) => u.id === p.org_unit_id)!.name,
-          asset_number: base.details.find((d) => d.post_id === p.id)?.asset_number ?? null,
+          asset_number:
+            base.details.find((d) => d.post_id === p.id)?.asset_number ?? null,
         }));
       return [rows, []];
     }
@@ -60,13 +64,17 @@ export function createFakeOrgTimelineDb(
     if (sql === WEAVES_SQL) {
       const rows = base.weaves
         .filter((w) => w.post_id === Number(params[0]))
-        .sort((a, b) => a.created_at.getTime() - b.created_at.getTime() || a.id - b.id)
+        .sort(
+          (a, b) =>
+            a.created_at.getTime() - b.created_at.getTime() || a.id - b.id,
+        )
         .map((w) => ({
           id: w.id,
           receiver_id: w.receiver_id,
           receiver_org_unit_id: w.receiver_org_unit_id,
           receiver_org_unit_name:
-            base.units.find((u) => u.id === w.receiver_org_unit_id)?.name ?? null,
+            base.units.find((u) => u.id === w.receiver_org_unit_id)?.name ??
+            null,
           status: w.status,
           created_at: w.created_at,
           completed_at: w.completed_at,
@@ -80,7 +88,10 @@ export function createFakeOrgTimelineDb(
     if (sql === WEAVE_EVENTS_SQL) {
       const rows = base.weaveEvents
         .filter((e) => e.post_id === Number(params[0]))
-        .sort((a, b) => a.created_at.getTime() - b.created_at.getTime() || a.id - b.id)
+        .sort(
+          (a, b) =>
+            a.created_at.getTime() - b.created_at.getTime() || a.id - b.id,
+        )
         .map(({ weave_id, action, actor_user_id, created_at }) => ({
           weave_id,
           action,
@@ -93,14 +104,25 @@ export function createFakeOrgTimelineDb(
     if (sql === HANDOVERS_SQL) {
       const rows = base.handoverEvents
         .filter((e) => e.post_id === Number(params[0]))
-        .sort((a, b) => a.created_at.getTime() - b.created_at.getTime() || a.id - b.id)
-        .map(({ weave_id, from_user_id, to_user_id, operator_user_id, created_at }) => ({
-          weave_id,
-          from_user_id,
-          to_user_id,
-          operator_user_id,
-          created_at,
-        }));
+        .sort(
+          (a, b) =>
+            a.created_at.getTime() - b.created_at.getTime() || a.id - b.id,
+        )
+        .map(
+          ({
+            weave_id,
+            from_user_id,
+            to_user_id,
+            operator_user_id,
+            created_at,
+          }) => ({
+            weave_id,
+            from_user_id,
+            to_user_id,
+            operator_user_id,
+            created_at,
+          }),
+        );
       return [rows, []];
     }
 
@@ -115,8 +137,10 @@ export function createFakeOrgTimelineDb(
   const baseConnection = base.connection;
   base.connection = {
     ...baseConnection,
-    query: async (sql, params) => run(sql, params) ?? baseConnection.query(sql, params),
-    execute: async (sql, params) => run(sql, params) ?? baseConnection.execute(sql, params),
+    query: async (sql, params) =>
+      run(sql, params) ?? baseConnection.query(sql, params),
+    execute: async (sql, params) =>
+      run(sql, params) ?? baseConnection.execute(sql, params),
   };
   return base;
 }

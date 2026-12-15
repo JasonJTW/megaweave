@@ -4,8 +4,15 @@ import dbPool from "../../utils/db";
 import { getVectorRedisClient, type AppRedisClient } from "../../utils/redis";
 import type { PostItemData, PostType } from "../../types/post";
 import { embeddingQueue, enqueuePostEmbedding } from "../queues";
-import { loadPostVectorScope, scopeFromRow } from "../../services/postVectorScope";
-import { restorePostVector, removeRestoredPostVector, type StoredPostVector } from "../../services/vectorIndexService";
+import {
+  loadPostVectorScope,
+  scopeFromRow,
+} from "../../services/postVectorScope";
+import {
+  restorePostVector,
+  removeRestoredPostVector,
+  type StoredPostVector,
+} from "../../services/vectorIndexService";
 
 const EMBEDDING_LIMIT = 100;
 const EMBEDDING_COOLDOWN_MS = 24 * 60 * 60 * 1000;
@@ -15,7 +22,9 @@ type ReportFailure = (postId: number, error: unknown) => void;
 
 interface PostReconciliationDeps {
   enqueueEmbedding?: typeof enqueuePostEmbedding;
-  getEmbeddingJob?: (jobId: string) => Promise<Pick<Job, "getState" | "finishedOn" | "remove"> | undefined>;
+  getEmbeddingJob?: (
+    jobId: string,
+  ) => Promise<Pick<Job, "getState" | "finishedOn" | "remove"> | undefined>;
   redis?: Pick<AppRedisClient, "exists" | "hSet" | "del" | "sendCommand">;
 }
 
@@ -65,8 +74,12 @@ async function requeueMissingEmbeddings(
           const state = await job.getState();
           if (state !== "completed" && state !== "failed") continue;
           // A failed job without a finish timestamp cannot safely be treated as cooled down.
-          if (state === "failed" &&
-            (job.finishedOn === undefined || Date.now() - job.finishedOn < EMBEDDING_COOLDOWN_MS)) continue;
+          if (
+            state === "failed" &&
+            (job.finishedOn === undefined ||
+              Date.now() - job.finishedOn < EMBEDDING_COOLDOWN_MS)
+          )
+            continue;
           jobsToRemove.set(post.id, job);
         }
         eligible.push(post);
@@ -91,23 +104,26 @@ async function requeueMissingEmbeddings(
         if (requeued === EMBEDDING_LIMIT) break;
         try {
           await jobsToRemove.get(post.id)?.remove();
-          await enqueueEmbedding({
-            postId: post.id,
-            post: {
-              title: post.title,
-              content: post.content,
-              type: post.type,
-              categoryId: post.category_id,
-              conditionLevel: post.condition_level,
-              tags: post.tags,
-              items: itemsByPost.get(post.id) ?? [],
-              city: post.city,
-              province: post.province,
+          await enqueueEmbedding(
+            {
+              postId: post.id,
+              post: {
+                title: post.title,
+                content: post.content,
+                type: post.type,
+                categoryId: post.category_id,
+                conditionLevel: post.condition_level,
+                tags: post.tags,
+                items: itemsByPost.get(post.id) ?? [],
+                city: post.city,
+                province: post.province,
+              },
             },
-          }, {
-            jobId: `reconcile-embedding-${post.id}`,
-            backoff: { type: "exponential", delay: 60_000 },
-          });
+            {
+              jobId: `reconcile-embedding-${post.id}`,
+              backoff: { type: "exponential", delay: 60_000 },
+            },
+          );
           requeued++;
         } catch (error) {
           reportFailure(post.id, error);
@@ -135,7 +151,7 @@ async function restoreAndRevalidateVector(
       [postId],
     );
     const post = rows[0];
-    if (post && await restorePostVector(redis, post)) {
+    if (post && (await restorePostVector(redis, post))) {
       restoredPost = post;
       const scope = await loadPostVectorScope(connection, postId);
       if (scope === null) {
@@ -176,7 +192,10 @@ async function restoreMissingVectors(
     if (posts.length === 0) return restored;
     for (const post of posts) {
       try {
-        if (!(await redis.exists(`post:${post.id}`)) && await restoreAndRevalidateVector(redis, post.id)) {
+        if (
+          !(await redis.exists(`post:${post.id}`)) &&
+          (await restoreAndRevalidateVector(redis, post.id))
+        ) {
           restored++;
         }
       } catch (error) {
@@ -209,11 +228,17 @@ export async function processPostReconciliation(
     console.warn("[post-reconcile] Missing embedding scan failed:", error);
   }
   try {
-    vectorsRestored = await restoreMissingVectors(deps.redis ?? getVectorRedisClient(), reportFailure);
+    vectorsRestored = await restoreMissingVectors(
+      deps.redis ?? getVectorRedisClient(),
+      reportFailure,
+    );
   } catch (error) {
     failures++;
     console.warn("[post-reconcile] Missing vector scan failed:", error);
   }
-  if (failures > 0) throw new Error(`Post reconciliation failed with ${failures} repair error(s)`);
+  if (failures > 0)
+    throw new Error(
+      `Post reconciliation failed with ${failures} repair error(s)`,
+    );
   return { embeddingsRequeued, vectorsRestored };
 }

@@ -1,6 +1,11 @@
 import { accountJobs, JobEvent, SubmittedJob } from "./accounting";
 import type { BurstUnit } from "./burstPlan";
-import { evaluateConsistency, expectDurableEffects, ConsistencyInput, ObservedState } from "./consistency";
+import {
+  evaluateConsistency,
+  expectDurableEffects,
+  ConsistencyInput,
+  ObservedState,
+} from "./consistency";
 import type { BurstPost } from "./injection";
 
 const VECTOR_BYTES = 1536 * 4;
@@ -30,8 +35,20 @@ function observed(overrides: Partial<ObservedState> = {}): ObservedState {
 
 const input: ConsistencyInput = {
   posts: [
-    { postId: 1, origin: "burst", stagingKeys: ["staging/1-a.jpg", "staging/1-b.jpg"], embeddingJob: "completed", imageJob: "completed" },
-    { postId: 2, origin: "traffic", stagingKeys: ["staging/2-a.jpg"], embeddingJob: "completed", imageJob: "completed" },
+    {
+      postId: 1,
+      origin: "burst",
+      stagingKeys: ["staging/1-a.jpg", "staging/1-b.jpg"],
+      embeddingJob: "completed",
+      imageJob: "completed",
+    },
+    {
+      postId: 2,
+      origin: "traffic",
+      stagingKeys: ["staging/2-a.jpg"],
+      embeddingJob: "completed",
+      imageJob: "completed",
+    },
   ],
   userVectors: [{ userId: 7, job: "completed" }],
   userVectorsUpdatedSinceMs: 1_000,
@@ -59,7 +76,12 @@ describe("queue burst post-run consistency", () => {
       }),
     );
 
-    expect(byName(result.checks)["embeddings-persisted"]).toMatchObject({ ok: false, expected: 2, actual: 0, missing: ["post 1", "post 2"] });
+    expect(byName(result.checks)["embeddings-persisted"]).toMatchObject({
+      ok: false,
+      expected: 2,
+      actual: 0,
+      missing: ["post 1", "post 2"],
+    });
   });
 
   it("reports completed image jobs whose uploads are missing or whose staging objects remain", () => {
@@ -67,7 +89,10 @@ describe("queue burst post-run consistency", () => {
       input,
       observed({
         storage: {
-          uploadsByKey: new Map([["posts/1-a.webp", 1], ["posts/2-a.webp", 1]]),
+          uploadsByKey: new Map([
+            ["posts/1-a.webp", 1],
+            ["posts/2-a.webp", 1],
+          ]),
           remainingStagingKeys: new Set(["staging/2-a.jpg"]),
         },
       }),
@@ -75,7 +100,10 @@ describe("queue burst post-run consistency", () => {
 
     const check = byName(result.checks)["images-processed"];
     expect(check).toMatchObject({ ok: false, expected: 2, actual: 0 });
-    expect(check.missing).toEqual(["post 1: posts/1-b.webp not uploaded", "post 2: staging/2-a.jpg not deleted"]);
+    expect(check.missing).toEqual([
+      "post 1: posts/1-b.webp not uploaded",
+      "post 2: staging/2-a.jpg not deleted",
+    ]);
   });
 
   it("detects duplicate image rows as duplicate durable records", () => {
@@ -89,7 +117,10 @@ describe("queue burst post-run consistency", () => {
       }),
     );
 
-    expect(byName(result.checks)["no-duplicate-image-rows"]).toMatchObject({ ok: false, missing: ["post 1: 3 image rows for 2 uploads"] });
+    expect(byName(result.checks)["no-duplicate-image-rows"]).toMatchObject({
+      ok: false,
+      missing: ["post 1: 3 image rows for 2 uploads"],
+    });
   });
 
   it("counts repeated uploads of the same key without failing, because retries re-upload idempotently", () => {
@@ -97,7 +128,11 @@ describe("queue burst post-run consistency", () => {
       input,
       observed({
         storage: {
-          uploadsByKey: new Map([["posts/1-a.webp", 2], ["posts/1-b.webp", 1], ["posts/2-a.webp", 1]]),
+          uploadsByKey: new Map([
+            ["posts/1-a.webp", 2],
+            ["posts/1-b.webp", 1],
+            ["posts/2-a.webp", 1],
+          ]),
           remainingStagingKeys: new Set<string>(),
         },
       }),
@@ -108,9 +143,15 @@ describe("queue burst post-run consistency", () => {
   });
 
   it("requires user vectors to be rewritten after the burst started", () => {
-    const result = evaluateConsistency(input, observed({ userVectorUpdatedAtMs: new Map([[7, 500]]) }));
+    const result = evaluateConsistency(
+      input,
+      observed({ userVectorUpdatedAtMs: new Map([[7, 500]]) }),
+    );
 
-    expect(byName(result.checks)["user-vectors-updated"]).toMatchObject({ ok: false, missing: ["user 7"] });
+    expect(byName(result.checks)["user-vectors-updated"]).toMatchObject({
+      ok: false,
+      missing: ["user 7"],
+    });
   });
 
   it("does not expect effects from jobs that terminally failed, but reports them", () => {
@@ -119,22 +160,41 @@ describe("queue burst post-run consistency", () => {
         ...input,
         posts: [{ ...input.posts[0], embeddingJob: "failed" }, input.posts[1]],
       },
-      observed({ embeddings: new Map([[2, { mysqlDimensions: 1536, redisVectorBytes: VECTOR_BYTES }]]) }),
+      observed({
+        embeddings: new Map([
+          [2, { mysqlDimensions: 1536, redisVectorBytes: VECTOR_BYTES }],
+        ]),
+      }),
     );
 
-    expect(byName(result.checks)["embeddings-persisted"]).toMatchObject({ ok: true, expected: 1, actual: 1 });
-    expect(result.effectsNotExpected).toEqual({ "post-embedding": 1, "post-images": 0, "user-vector": 0 });
+    expect(byName(result.checks)["embeddings-persisted"]).toMatchObject({
+      ok: true,
+      expected: 1,
+      actual: 1,
+    });
+    expect(result.effectsNotExpected).toEqual({
+      "post-embedding": 1,
+      "post-images": 0,
+      "user-vector": 0,
+    });
   });
 });
 
 describe("expected durable effects", () => {
   const burstPost = (index: number, userId: number): BurstPost => ({
-    unit: { index, interaction: { userId, postId: 900, action: "view" } } as BurstUnit,
+    unit: {
+      index,
+      interaction: { userId, postId: 900, action: "view" },
+    } as BurstUnit,
     postId: 100 + index,
     stagingKeys: [`staging/${index}.jpg`],
     s3Keys: [`posts/${index}.webp`],
   });
-  const lifecycle = (queue: string, jobId: string, end: "completed" | "failed" | null): JobEvent[] => [
+  const lifecycle = (
+    queue: string,
+    jobId: string,
+    end: "completed" | "failed" | null,
+  ): JobEvent[] => [
     { queue, jobId, type: "added", atMs: 0 },
     { queue, jobId, type: "active", atMs: 1 },
     ...(end ? [{ queue, jobId, type: end, atMs: 2 } as JobEvent] : []),
@@ -174,8 +234,20 @@ describe("expected durable effects", () => {
 
     expect(expected).toEqual({
       posts: [
-        { postId: 100, origin: "burst", stagingKeys: ["staging/0.jpg"], embeddingJob: "completed", imageJob: "completed" },
-        { postId: 101, origin: "burst", stagingKeys: ["staging/1.jpg"], embeddingJob: "unobserved", imageJob: "failed" },
+        {
+          postId: 100,
+          origin: "burst",
+          stagingKeys: ["staging/0.jpg"],
+          embeddingJob: "completed",
+          imageJob: "completed",
+        },
+        {
+          postId: 101,
+          origin: "burst",
+          stagingKeys: ["staging/1.jpg"],
+          embeddingJob: "unobserved",
+          imageJob: "failed",
+        },
       ],
       userVectors: [
         { userId: 7, job: "completed" },
@@ -196,7 +268,10 @@ describe("expected durable effects", () => {
     const createdPosts = [{ postId: 300, stagingKeys: ["staging/api.jpg"] }];
     const expectFor = (apiJobEnd: "completed" | "failed" | null) =>
       expectDurableEffects({
-        accounting: accountJobs({ submitted, events: [...events, ...lifecycle("post-image", "api-1", apiJobEnd)] }),
+        accounting: accountJobs({
+          submitted,
+          events: [...events, ...lifecycle("post-image", "api-1", apiJobEnd)],
+        }),
         burstPosts: [burstPost(0, 7), burstPost(1, 8)],
         injection,
         createdPosts,

@@ -52,17 +52,22 @@ const SendEmailSchema = z.discriminatedUnion("template", [
   }),
 ]);
 
-router.post("/", asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
-  const parsed = SendEmailSchema.safeParse(req.body.props);
-  if (!parsed.success) {
-    return next(new HttpError(400, "INVALID_REQUEST", "Invalid email job payload"));
-  }
-  const props: SendEmailJobData = parsed.data;
+router.post(
+  "/",
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const parsed = SendEmailSchema.safeParse(req.body.props);
+    if (!parsed.success) {
+      return next(
+        new HttpError(400, "INVALID_REQUEST", "Invalid email job payload"),
+      );
+    }
+    const props: SendEmailJobData = parsed.data;
 
-  await enqueueSendEmail(props);
-  return res.status(202).json({
-    message: "Email job enqueued successfully",
-  });
-}));
+    await enqueueSendEmail(props);
+    return res.status(202).json({
+      message: "Email job enqueued successfully",
+    });
+  }),
+);
 
 export default router;

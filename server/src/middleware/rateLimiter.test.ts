@@ -155,19 +155,27 @@ describe("Tiered Rate Limiting Middleware (Issue #8)", () => {
       });
 
       await startApp((app) => {
-        app.post("/api/auth/burst", testBurst, (_req: Request, res: Response) => {
-          res.status(200).json({ status: "authenticated" });
-        });
+        app.post(
+          "/api/auth/burst",
+          testBurst,
+          (_req: Request, res: Response) => {
+            res.status(200).json({ status: "authenticated" });
+          },
+        );
       });
 
       // 3 allowed
       for (let i = 0; i < 3; i++) {
-        const res = await fetch(`${baseUrl}/api/auth/burst`, { method: "POST" });
+        const res = await fetch(`${baseUrl}/api/auth/burst`, {
+          method: "POST",
+        });
         expect(res.status).toBe(200);
       }
 
       // 4th blocked
-      const resBlocked = await fetch(`${baseUrl}/api/auth/burst`, { method: "POST" });
+      const resBlocked = await fetch(`${baseUrl}/api/auth/burst`, {
+        method: "POST",
+      });
       expect(resBlocked.status).toBe(429);
       const body = (await resBlocked.json()) as { errorMessage: string };
       expect(body.errorMessage).toBe("Burst limit exceeded");
@@ -179,9 +187,13 @@ describe("Tiered Rate Limiting Middleware (Issue #8)", () => {
       expect(authRateLimiter).toHaveLength(2);
 
       await startApp((app) => {
-        app.post("/api/signin", ...authRateLimiter, (_req: Request, res: Response) => {
-          res.status(200).json({ ok: true });
-        });
+        app.post(
+          "/api/signin",
+          ...authRateLimiter,
+          (_req: Request, res: Response) => {
+            res.status(200).json({ ok: true });
+          },
+        );
       });
 
       // authBurstLimiter has default limit of 5, so 5 requests should succeed

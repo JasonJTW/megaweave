@@ -30,14 +30,14 @@ const applyLike = async (
   connection: PoolConnection,
   publicId: string,
   userId: number,
-  desired?: boolean
+  desired?: boolean,
 ): Promise<LikeOutcome | null> => {
   //* 看不到的組織貼文與不存在一樣（ADR 0003），不能按讚也不能觸發通知
   const visibility = await viewerVisibility(connection, userId);
   const [postRows] = await connection.execute<RowDataPacket[]>(
     `SELECT p.id, p.user_id, p.title FROM posts p
      WHERE p.public_id = ? AND p.deleted_at IS NULL AND ${visibility.sql} FOR UPDATE`,
-    [publicId, ...visibility.params]
+    [publicId, ...visibility.params],
   );
 
   if (postRows.length === 0) return null;
@@ -48,7 +48,7 @@ const applyLike = async (
 
   const [rows] = await connection.execute<RowDataPacket[]>(
     "SELECT 1 FROM post_likes WHERE user_id = ? AND post_id = ?",
-    [userId, postId]
+    [userId, postId],
   );
   const currentlyLiked = rows.length > 0;
   const liked = desired ?? !currentlyLiked;
@@ -57,26 +57,26 @@ const applyLike = async (
   if (liked && changed) {
     await connection.execute(
       "INSERT INTO post_likes (user_id, post_id) VALUES (?, ?)",
-      [userId, postId]
+      [userId, postId],
     );
     await connection.execute(
       "UPDATE posts SET likes_count = likes_count + 1 WHERE id = ?",
-      [postId]
+      [postId],
     );
   } else if (!liked && changed) {
     await connection.execute(
       "DELETE FROM post_likes WHERE user_id = ? AND post_id = ?",
-      [userId, postId]
+      [userId, postId],
     );
     await connection.execute(
       "UPDATE posts SET likes_count = GREATEST(likes_count - 1, 0) WHERE id = ?",
-      [postId]
+      [postId],
     );
   }
 
   const [countRows] = await connection.execute<RowDataPacket[]>(
     "SELECT likes_count FROM posts WHERE id = ?",
-    [postId]
+    [postId],
   );
 
   return {
@@ -95,7 +95,7 @@ const afterLike = (
   outcome: LikeOutcome,
   publicId: string,
   userId: number,
-  username: string | undefined
+  username: string | undefined,
 ) => {
   if (!outcome.changed || !outcome.liked) return;
   if (outcome.postOwnerId === userId) return;
@@ -113,7 +113,7 @@ const afterLike = (
         : null,
       link: `/item/${publicId}`,
     }).catch((err) =>
-      console.error("Failed to create like notification:", err)
+      console.error("Failed to create like notification:", err),
     );
   }
 
@@ -122,119 +122,138 @@ const afterLike = (
     postId: outcome.postId,
     action: "like",
   }).catch((err) =>
-    console.error("Failed to enqueue user-vector (like):", err)
+    console.error("Failed to enqueue user-vector (like):", err),
   );
 };
 
 //* check user's like status
-router.get("/", requireAuth, asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
-  const publicId = req.params.publicId || req.params.postId || req.params.id;
-  const userId = req.user?.userId;
+router.get(
+  "/",
+  requireAuth,
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const publicId = req.params.publicId || req.params.postId || req.params.id;
+    const userId = req.user?.userId;
 
-  if (!publicId) {
-    return next(new HttpError(400, "INVALID_REQUEST", "Invalid post ID"));
-  }
+    if (!publicId) {
+      return next(new HttpError(400, "INVALID_REQUEST", "Invalid post ID"));
+    }
 
-  if (!userId)
-    return next(new HttpError(401, "UNAUTHENTICATED", "Please signin first"));
+    if (!userId)
+      return next(new HttpError(401, "UNAUTHENTICATED", "Please signin first"));
 
-  const visibility = await viewerVisibility(dbPool, userId);
-  const [rows] = await dbPool.execute<RowDataPacket[]>(
-    `SELECT EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.user_id = ?) AS liked
+    const visibility = await viewerVisibility(dbPool, userId);
+    const [rows] = await dbPool.execute<RowDataPacket[]>(
+      `SELECT EXISTS(SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.user_id = ?) AS liked
        FROM posts p
        WHERE p.public_id = ? AND p.deleted_at IS NULL AND ${visibility.sql}`,
-    [userId, publicId, ...visibility.params]
-  );
-  if (rows.length === 0) {
-    return next(new HttpError(404, "POST_NOT_FOUND", "Post not found"));
-  }
-  const liked = Boolean(Number(rows[0].liked));
-  return res.status(200).json({ liked: liked });
-}));
+      [userId, publicId, ...visibility.params],
+    );
+    if (rows.length === 0) {
+      return next(new HttpError(404, "POST_NOT_FOUND", "Post not found"));
+    }
+    const liked = Boolean(Number(rows[0].liked));
+    return res.status(200).json({ liked: liked });
+  }),
+);
 
 //* declarative: set like state to body.liked (idempotent, safe to retry)
-router.put("/", requireAuth, asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
-  const publicId = req.params.publicId || req.params.postId || req.params.id;
-  const userId = req.user?.userId;
-  const username = req.user?.username;
+router.put(
+  "/",
+  requireAuth,
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const publicId = req.params.publicId || req.params.postId || req.params.id;
+    const userId = req.user?.userId;
+    const username = req.user?.username;
 
-  if (!publicId) {
-    return next(new HttpError(400, "INVALID_REQUEST", "Invalid post ID"));
-  }
-
-  if (!userId) {
-    return next(new HttpError(401, "UNAUTHENTICATED", "Please signin first"));
-  }
-
-  const parsed = likeBodySchema.safeParse(req.body);
-  if (!parsed.success) {
-    return next(new HttpError(400, "INVALID_REQUEST", "Invalid like payload"));
-  }
-
-  const connection = await dbPool.getConnection();
-
-  try {
-    await connection.beginTransaction();
-    const outcome = await applyLike(connection, publicId, userId, parsed.data.liked);
-
-    if (!outcome) {
-      await connection.rollback();
-      return next(new HttpError(404, "POST_NOT_FOUND", "Post not found"));
+    if (!publicId) {
+      return next(new HttpError(400, "INVALID_REQUEST", "Invalid post ID"));
     }
 
-    await connection.commit();
-    afterLike(res, outcome, publicId, userId, username);
+    if (!userId) {
+      return next(new HttpError(401, "UNAUTHENTICATED", "Please signin first"));
+    }
 
-    return res.json({ liked: outcome.liked, likesCount: outcome.likesCount });
-  } catch (error) {
-    //* rollback 失敗也要把原本的錯誤交給 errorMiddleware
-    await connection
-      .rollback()
-      .catch((e) => console.error("Rollback failed:", e));
-    return next(error);
-  } finally {
-    connection.release();
-  }
-}));
+    const parsed = likeBodySchema.safeParse(req.body);
+    if (!parsed.success) {
+      return next(
+        new HttpError(400, "INVALID_REQUEST", "Invalid like payload"),
+      );
+    }
+
+    const connection = await dbPool.getConnection();
+
+    try {
+      await connection.beginTransaction();
+      const outcome = await applyLike(
+        connection,
+        publicId,
+        userId,
+        parsed.data.liked,
+      );
+
+      if (!outcome) {
+        await connection.rollback();
+        return next(new HttpError(404, "POST_NOT_FOUND", "Post not found"));
+      }
+
+      await connection.commit();
+      afterLike(res, outcome, publicId, userId, username);
+
+      return res.json({ liked: outcome.liked, likesCount: outcome.likesCount });
+    } catch (error) {
+      //* rollback 失敗也要把原本的錯誤交給 errorMiddleware
+      await connection
+        .rollback()
+        .catch((e) => console.error("Rollback failed:", e));
+      return next(error);
+    } finally {
+      connection.release();
+    }
+  }),
+);
 
 //* legacy toggle (kept for old clients; prefer PUT)
-router.post("/", requireAuth, asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
-  const publicId = req.params.publicId || req.params.postId || req.params.id;
-  const userId = req.user?.userId;
-  const username = req.user?.username;
+router.post(
+  "/",
+  requireAuth,
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const publicId = req.params.publicId || req.params.postId || req.params.id;
+    const userId = req.user?.userId;
+    const username = req.user?.username;
 
-  if (!publicId) {
-    return next(new HttpError(400, "INVALID_REQUEST", "Invalid post ID"));
-  }
-
-  if (!userId) {
-    return next(new HttpError(401, "UNAUTHENTICATED", "Please signin first"));
-  }
-
-  const connection = await dbPool.getConnection();
-
-  try {
-    await connection.beginTransaction();
-    const outcome = await applyLike(connection, publicId, userId);
-
-    if (!outcome) {
-      await connection.rollback();
-      return next(new HttpError(404, "POST_NOT_FOUND", "Post not found"));
+    if (!publicId) {
+      return next(new HttpError(400, "INVALID_REQUEST", "Invalid post ID"));
     }
 
-    await connection.commit();
-    afterLike(res, outcome, publicId, userId, username);
+    if (!userId) {
+      return next(new HttpError(401, "UNAUTHENTICATED", "Please signin first"));
+    }
 
-    return res.json({ liked: outcome.liked });
-  } catch (error) {
-    //* rollback 失敗也要把原本的錯誤交給 errorMiddleware
-    await connection
-      .rollback()
-      .catch((e) => console.error("Rollback failed:", e));
-    return next(error);
-  } finally {
-    connection.release();
-  }
-}));
+    const connection = await dbPool.getConnection();
+
+    try {
+      await connection.beginTransaction();
+      const outcome = await applyLike(connection, publicId, userId);
+
+      if (!outcome) {
+        await connection.rollback();
+        return next(new HttpError(404, "POST_NOT_FOUND", "Post not found"));
+      }
+
+      await connection.commit();
+      afterLike(res, outcome, publicId, userId, username);
+
+      return res.json({ liked: outcome.liked });
+    } catch (error) {
+      //* rollback 失敗也要把原本的錯誤交給 errorMiddleware
+      await connection
+        .rollback()
+        .catch((e) => console.error("Rollback failed:", e));
+      return next(error);
+    } finally {
+      connection.release();
+    }
+  }),
+);
 
 export default router;

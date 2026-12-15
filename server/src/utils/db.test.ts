@@ -45,9 +45,9 @@ describe("Database Pool Configuration (Slice 1)", () => {
   // ── APP_ROLE=worker ───────────────────────────────────────────────────────
 
   it("should throw when APP_ROLE=worker and WORKER_DB_CONNECTION_LIMIT is not set", () => {
-    expect(() =>
-      getDbPoolConfig({ ...baseEnv, APP_ROLE: "worker" }),
-    ).toThrow(/Missing required env var "WORKER_DB_CONNECTION_LIMIT"/);
+    expect(() => getDbPoolConfig({ ...baseEnv, APP_ROLE: "worker" })).toThrow(
+      /Missing required env var "WORKER_DB_CONNECTION_LIMIT"/,
+    );
   });
 
   it("should use WORKER_DB_CONNECTION_LIMIT when APP_ROLE is worker", () => {
@@ -73,9 +73,9 @@ describe("Database Pool Configuration (Slice 1)", () => {
   // ── APP_ROLE=api ──────────────────────────────────────────────────────────
 
   it("should throw when APP_ROLE=api and API_DB_CONNECTION_LIMIT is not set", () => {
-    expect(() =>
-      getDbPoolConfig({ ...baseEnv, APP_ROLE: "api" }),
-    ).toThrow(/Missing required env var "API_DB_CONNECTION_LIMIT"/);
+    expect(() => getDbPoolConfig({ ...baseEnv, APP_ROLE: "api" })).toThrow(
+      /Missing required env var "API_DB_CONNECTION_LIMIT"/,
+    );
   });
 
   it("should use API_DB_CONNECTION_LIMIT when APP_ROLE is api", () => {

@@ -40,134 +40,169 @@ interface CommentWithChildren extends CommentRow {
  * POST /comments
  * 創建新留言
  */
-router.post("/", requireAuth, asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
-  const sessionUserId = req.user!.userId;
-  const {
-    post_id: rawPostId,
-    item_id = null,
-    parent_id = null,
-    user_id,
-    content,
-  } = req.body;
+router.post(
+  "/",
+  requireAuth,
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const sessionUserId = req.user!.userId;
+    const {
+      post_id: rawPostId,
+      item_id = null,
+      parent_id = null,
+      user_id,
+      content,
+    } = req.body;
 
-  // 驗證資源所有權：防止冒用他人 ID 發表留言
-  if (user_id !== undefined && user_id !== null && Number(user_id) !== sessionUserId) {
-    return next(new HttpError(403, "FORBIDDEN", "Forbidden: You cannot post comments on behalf of another user"));
-  }
-
-  const effectiveUserId = sessionUserId;
-
-  const parsedPostId = PostIdSchema.safeParse(rawPostId);
-  if (!parsedPostId.success) {
-    return next(new HttpError(400, "INVALID_REQUEST", "Invalid post id"));
-  }
-  const post_id = parsedPostId.data;
-
-  if (!content?.trim()) {
-    return next(new HttpError(400, "COMMENT_EMPTY", "Comment content cannot be empty"));
-  }
-
-  const connection = await dbPool.getConnection();
-
-  try {
-    await connection.beginTransaction();
-
-    // 看不到的組織貼文與不存在一樣（ADR 0003）：不能留言，也不會通知
-    if (!(await isPostVisibleTo(connection, post_id, effectiveUserId))) {
-      await connection.rollback();
-      return next(new HttpError(404, "POST_NOT_FOUND", "Post not found"));
-    }
-
-    // 如果指定了 item_id，驗證該 item 屬於這個 post
-    if (item_id) {
-      const [itemRows] = await connection.execute<RowDataPacket[]>(
-        "SELECT id FROM items WHERE id = ? AND post_id = ?",
-        [item_id, post_id]
+    // 驗證資源所有權：防止冒用他人 ID 發表留言
+    if (
+      user_id !== undefined &&
+      user_id !== null &&
+      Number(user_id) !== sessionUserId
+    ) {
+      return next(
+        new HttpError(
+          403,
+          "FORBIDDEN",
+          "Forbidden: You cannot post comments on behalf of another user",
+        ),
       );
-      if (itemRows.length === 0) {
-        await connection.rollback();
-        return next(new HttpError(400, "INVALID_REQUEST", "Item not found in this post"));
-      }
     }
 
-    let rootId: number | null = null;
-    let depth = 0;
-    let path = "";
-    let effectiveItemId = item_id;
+    const effectiveUserId = sessionUserId;
 
-    if (parent_id) {
-      // 取得父留言資料
-      const [parentRows] = await connection.execute<CommentRow[]>(
-        `SELECT id, root_id, depth, path, item_id, post_id 
+    const parsedPostId = PostIdSchema.safeParse(rawPostId);
+    if (!parsedPostId.success) {
+      return next(new HttpError(400, "INVALID_REQUEST", "Invalid post id"));
+    }
+    const post_id = parsedPostId.data;
+
+    if (!content?.trim()) {
+      return next(
+        new HttpError(400, "COMMENT_EMPTY", "Comment content cannot be empty"),
+      );
+    }
+
+    const connection = await dbPool.getConnection();
+
+    try {
+      await connection.beginTransaction();
+
+      // 看不到的組織貼文與不存在一樣（ADR 0003）：不能留言，也不會通知
+      if (!(await isPostVisibleTo(connection, post_id, effectiveUserId))) {
+        await connection.rollback();
+        return next(new HttpError(404, "POST_NOT_FOUND", "Post not found"));
+      }
+
+      // 如果指定了 item_id，驗證該 item 屬於這個 post
+      if (item_id) {
+        const [itemRows] = await connection.execute<RowDataPacket[]>(
+          "SELECT id FROM items WHERE id = ? AND post_id = ?",
+          [item_id, post_id],
+        );
+        if (itemRows.length === 0) {
+          await connection.rollback();
+          return next(
+            new HttpError(
+              400,
+              "INVALID_REQUEST",
+              "Item not found in this post",
+            ),
+          );
+        }
+      }
+
+      let rootId: number | null = null;
+      let depth = 0;
+      let path = "";
+      let effectiveItemId = item_id;
+
+      if (parent_id) {
+        // 取得父留言資料
+        const [parentRows] = await connection.execute<CommentRow[]>(
+          `SELECT id, root_id, depth, path, item_id, post_id 
          FROM comments 
          WHERE id = ? AND is_deleted = 0`,
-        [parent_id]
-      );
+          [parent_id],
+        );
 
-      if (parentRows.length === 0) {
-        await connection.rollback();
-        return next(new HttpError(404, "COMMENT_NOT_FOUND", "Parent comment not found"));
+        if (parentRows.length === 0) {
+          await connection.rollback();
+          return next(
+            new HttpError(404, "COMMENT_NOT_FOUND", "Parent comment not found"),
+          );
+        }
+
+        const parent = parentRows[0];
+
+        // 驗證父留言屬於同一篇 post
+        if (parent.post_id !== post_id) {
+          await connection.rollback();
+          return next(
+            new HttpError(
+              400,
+              "INVALID_REQUEST",
+              "Parent comment not in this post",
+            ),
+          );
+        }
+
+        // 子留言繼承父留言的 item_id
+        effectiveItemId = parent.item_id;
+
+        // 深度限制
+        if (parent.depth >= 10) {
+          await connection.rollback();
+          return next(
+            new HttpError(
+              400,
+              "REPLY_DEPTH_EXCEEDED",
+              "Maximum reply depth exceeded",
+            ),
+          );
+        }
+
+        rootId = parent.root_id;
+        depth = parent.depth + 1;
+        path = parent.path ? `${parent.path}/${parent.id}` : `/${parent.id}`;
+
+        // 更新父留言的 reply_count
+        await connection.execute(
+          "UPDATE comments SET reply_count = reply_count + 1 WHERE id = ?",
+          [parent_id],
+        );
       }
 
-      const parent = parentRows[0];
-
-      // 驗證父留言屬於同一篇 post
-      if (parent.post_id !== post_id) {
-        await connection.rollback();
-        return next(new HttpError(400, "INVALID_REQUEST", "Parent comment not in this post"));
-      }
-
-      // 子留言繼承父留言的 item_id
-      effectiveItemId = parent.item_id;
-
-      // 深度限制
-      if (parent.depth >= 10) {
-        await connection.rollback();
-        return next(new HttpError(400, "REPLY_DEPTH_EXCEEDED", "Maximum reply depth exceeded"));
-      }
-
-      rootId = parent.root_id;
-      depth = parent.depth + 1;
-      path = parent.path ? `${parent.path}/${parent.id}` : `/${parent.id}`;
-
-      // 更新父留言的 reply_count
-      await connection.execute(
-        "UPDATE comments SET reply_count = reply_count + 1 WHERE id = ?",
-        [parent_id]
-      );
-    }
-
-    // 插入新留言
-    const [result] = await connection.execute<ResultSetHeader>(
-      `INSERT INTO comments 
+      // 插入新留言
+      const [result] = await connection.execute<ResultSetHeader>(
+        `INSERT INTO comments 
        (post_id, item_id, parent_id, user_id, content, root_id, depth, path)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        post_id,
-        effectiveItemId,
-        parent_id,
-        effectiveUserId,
-        content.trim(),
-        rootId,
-        depth,
-        path,
-      ]
-    );
+        [
+          post_id,
+          effectiveItemId,
+          parent_id,
+          effectiveUserId,
+          content.trim(),
+          rootId,
+          depth,
+          path,
+        ],
+      );
 
-    const insertedId = result.insertId;
+      const insertedId = result.insertId;
 
-    // 頂層留言：更新 root_id 為自己
-    if (!parent_id) {
-      await connection.execute("UPDATE comments SET root_id = ? WHERE id = ?", [
-        insertedId,
-        insertedId,
-      ]);
-    }
+      // 頂層留言：更新 root_id 為自己
+      if (!parent_id) {
+        await connection.execute(
+          "UPDATE comments SET root_id = ? WHERE id = ?",
+          [insertedId, insertedId],
+        );
+      }
 
-    await connection.commit();
+      await connection.commit();
 
-    const [newCommentRows] = await connection.execute<CommentRow[]>(
-      `SELECT 
+      const [newCommentRows] = await connection.execute<CommentRow[]>(
+        `SELECT 
         c.*,
         COALESCE(NULLIF(TRIM(up.custom_name), ''), u.username) AS username,
         u.avatar_url,
@@ -176,66 +211,75 @@ router.post("/", requireAuth, asyncHandler(async (req: Request, res: Response, n
       LEFT JOIN users u ON c.user_id = u.id
       LEFT JOIN user_profiles up ON c.user_id = up.user_id
       WHERE c.id = ?`,
-      [insertedId]
-    );
-
-    const newComment = newCommentRows[0];
-
-    // Notification Logic
-    try {
-      // 1. Fetch Post details (Owner & Title)
-      const [postRows] = await connection.execute<RowDataPacket[]>(
-        "SELECT user_id, title, public_id FROM posts WHERE id = ?",
-        [post_id]
+        [insertedId],
       );
 
-      if (postRows.length > 0) {
-        const post = postRows[0];
-        
-        // Notify Post Owner if commenter is not the owner
-        if (post.user_id !== effectiveUserId) {
-          const io = req.app.get("io"); // Get io from app
-          if (io) {
-            // Get commenter name
-            const commenterName = newComment.username || "Someone";
-            
-            await createNotification(io, {
-              recipient_id: post.user_id,
-              sender_id: effectiveUserId,
-              type: "COMMENT",
-              title: "New Comment",
-              content: `${commenterName} commented on your post "${post.title}"`,
-              params: { actorName: commenterName, postTitle: post.title },
-              link: `/item/${post.public_id}#comment-${newComment.id}`,
-            });
+      const newComment = newCommentRows[0];
+
+      // Notification Logic
+      try {
+        // 1. Fetch Post details (Owner & Title)
+        const [postRows] = await connection.execute<RowDataPacket[]>(
+          "SELECT user_id, title, public_id FROM posts WHERE id = ?",
+          [post_id],
+        );
+
+        if (postRows.length > 0) {
+          const post = postRows[0];
+
+          // Notify Post Owner if commenter is not the owner
+          if (post.user_id !== effectiveUserId) {
+            const io = req.app.get("io"); // Get io from app
+            if (io) {
+              // Get commenter name
+              const commenterName = newComment.username || "Someone";
+
+              await createNotification(io, {
+                recipient_id: post.user_id,
+                sender_id: effectiveUserId,
+                type: "COMMENT",
+                title: "New Comment",
+                content: `${commenterName} commented on your post "${post.title}"`,
+                params: { actorName: commenterName, postTitle: post.title },
+                link: `/item/${post.public_id}#comment-${newComment.id}`,
+              });
+            }
+
+            // 🧠 非作者留言 → 觸發使用者興趣向量更新（fire-and-forget）
+            enqueueUserVectorUpdate({
+              userId: effectiveUserId,
+              postId: post_id,
+              action: "comment",
+            }).catch((err) =>
+              console.error("Failed to enqueue user-vector (comment):", err),
+            );
           }
 
-          // 🧠 非作者留言 → 觸發使用者興趣向量更新（fire-and-forget）
-          enqueueUserVectorUpdate({
-            userId: effectiveUserId,
-            postId: post_id,
-            action: "comment",
-          }).catch((err) =>
-            console.error("Failed to enqueue user-vector (comment):", err),
-          );
-        }
-        
-        // Optional: Notify parent comment author if reply
-        if (parent_id) {
-           const [parentComment] = await connection.execute<RowDataPacket[]>(
-             "SELECT user_id FROM comments WHERE id = ?",
-             [parent_id]
-           );
-           
-           if (parentComment.length > 0 && parentComment[0].user_id !== effectiveUserId && parentComment[0].user_id !== post.user_id) {
-             const io = req.app.get("io");
-             if (io) {
+          // Optional: Notify parent comment author if reply
+          if (parent_id) {
+            const [parentComment] = await connection.execute<RowDataPacket[]>(
+              "SELECT user_id FROM comments WHERE id = ?",
+              [parent_id],
+            );
+
+            if (
+              parentComment.length > 0 &&
+              parentComment[0].user_id !== effectiveUserId &&
+              parentComment[0].user_id !== post.user_id
+            ) {
+              const io = req.app.get("io");
+              if (io) {
                 //* 經手窗口回覆組織物品下的留言：不是該組織成員的人收到的是組織名義、沒有個人寄件人（#140）
                 const orgName =
                   post.user_id === effectiveUserId
-                    ? await orgSideNameFor(connection, post_id, parentComment[0].user_id)
+                    ? await orgSideNameFor(
+                        connection,
+                        post_id,
+                        parentComment[0].user_id,
+                      )
                     : null;
-                const commenterName = orgName ?? (newComment.username || "Someone");
+                const commenterName =
+                  orgName ?? (newComment.username || "Someone");
                 await createNotification(io, {
                   recipient_id: parentComment[0].user_id,
                   sender_id: orgName ? null : effectiveUserId,
@@ -245,29 +289,30 @@ router.post("/", requireAuth, asyncHandler(async (req: Request, res: Response, n
                   params: { actorName: commenterName },
                   link: `/item/${post.public_id}#comment-${newComment.id}`,
                 });
-             }
-           }
+              }
+            }
+          }
         }
+      } catch (notifError) {
+        console.error("Failed to send comment notification:", notifError);
+        // Don't fail the request if notification fails
       }
-    } catch (notifError) {
-      console.error("Failed to send comment notification:", notifError);
-      // Don't fail the request if notification fails
-    }
 
-    res.status(201).json({
-      message: "Comment created",
-      comment: newComment,
-    });
-  } catch (err) {
-    //* rollback 失敗也要把原本的錯誤交給 errorMiddleware
-    await connection
-      .rollback()
-      .catch((e) => console.error("Rollback failed:", e));
-    return next(err);
-  } finally {
-    connection.release();
-  }
-}));
+      res.status(201).json({
+        message: "Comment created",
+        comment: newComment,
+      });
+    } catch (err) {
+      //* rollback 失敗也要把原本的錯誤交給 errorMiddleware
+      await connection
+        .rollback()
+        .catch((e) => console.error("Rollback failed:", e));
+      return next(err);
+    } finally {
+      connection.release();
+    }
+  }),
+);
 
 /**
  * GET /comments?post_id=123
@@ -276,20 +321,24 @@ router.post("/", requireAuth, asyncHandler(async (req: Request, res: Response, n
  *
  * 🔥 修改：JOIN users 表獲取 public_id
  */
-router.get("/", asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
-  const postId = Number(req.query.post_id);
-  const itemIdParam = req.query.item_id;
+router.get(
+  "/",
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const postId = Number(req.query.post_id);
+    const itemIdParam = req.query.item_id;
 
-  if (!postId || isNaN(postId)) {
-    return next(new HttpError(400, "INVALID_REQUEST", "Valid post_id is required"));
-  }
+    if (!postId || isNaN(postId)) {
+      return next(
+        new HttpError(400, "INVALID_REQUEST", "Valid post_id is required"),
+      );
+    }
 
-  const session = await getUserFromCookie(req);
-  if (!(await isPostVisibleTo(dbPool, postId, session?.userId))) {
-    return next(new HttpError(404, "POST_NOT_FOUND", "Post not found"));
-  }
+    const session = await getUserFromCookie(req);
+    if (!(await isPostVisibleTo(dbPool, postId, session?.userId))) {
+      return next(new HttpError(404, "POST_NOT_FOUND", "Post not found"));
+    }
 
-  let query = `
+    let query = `
       SELECT 
         c.*,
         COALESCE(NULLIF(TRIM(up.custom_name), ''), u.username) AS username,
@@ -300,17 +349,17 @@ router.get("/", asyncHandler(async (req: Request, res: Response, next: NextFunct
       LEFT JOIN user_profiles up ON c.user_id = up.user_id
       WHERE c.post_id = ? AND c.is_deleted = 0
     `;
-  const params: (number | string)[] = [postId];
+    const params: (number | string)[] = [postId];
 
-  // 篩選特定 item 或 all
-  if (itemIdParam === "all") {
-    query += " AND c.item_id IS NULL";
-  } else if (itemIdParam && !isNaN(Number(itemIdParam))) {
-    query += " AND c.item_id = ?";
-    params.push(Number(itemIdParam));
-  }
+    // 篩選特定 item 或 all
+    if (itemIdParam === "all") {
+      query += " AND c.item_id IS NULL";
+    } else if (itemIdParam && !isNaN(Number(itemIdParam))) {
+      query += " AND c.item_id = ?";
+      params.push(Number(itemIdParam));
+    }
 
-  query += `
+    query += `
       ORDER BY 
         c.item_id IS NULL DESC,
         c.item_id ASC,
@@ -319,177 +368,209 @@ router.get("/", asyncHandler(async (req: Request, res: Response, next: NextFunct
         c.created_at ASC
     `;
 
-  const [rows] = await dbPool.execute<CommentRow[]>(query, params);
-  //* 經手窗口在組織物品下的留言以組織名義顯示（#140、ADR 0004）
-  await maskOrgComments(dbPool, postId, rows, { viewerUserId: session?.userId });
+    const [rows] = await dbPool.execute<CommentRow[]>(query, params);
+    //* 經手窗口在組織物品下的留言以組織名義顯示（#140、ADR 0004）
+    await maskOrgComments(dbPool, postId, rows, {
+      viewerUserId: session?.userId,
+    });
 
-  // 建立樹狀結構
-  const commentMap = new Map<number, CommentWithChildren>();
-  rows.forEach((c) => commentMap.set(c.id, { ...c, children: [] }));
+    // 建立樹狀結構
+    const commentMap = new Map<number, CommentWithChildren>();
+    rows.forEach((c) => commentMap.set(c.id, { ...c, children: [] }));
 
-  const roots: CommentWithChildren[] = [];
-  rows.forEach((comment) => {
-    const node = commentMap.get(comment.id)!;
-    if (!comment.parent_id) {
-      roots.push(node);
-    } else {
-      const parent = commentMap.get(comment.parent_id);
-      if (parent) parent.children.push(node);
-    }
-  });
+    const roots: CommentWithChildren[] = [];
+    rows.forEach((comment) => {
+      const node = commentMap.get(comment.id)!;
+      if (!comment.parent_id) {
+        roots.push(node);
+      } else {
+        const parent = commentMap.get(comment.parent_id);
+        if (parent) parent.children.push(node);
+      }
+    });
 
-  // 依 item 分組
-  const grouped: Record<string, CommentWithChildren[]> = { all: [] };
+    // 依 item 分組
+    const grouped: Record<string, CommentWithChildren[]> = { all: [] };
 
-  roots.forEach((comment) => {
-    const key = comment.item_id === null ? "all" : `item_${comment.item_id}`;
-    if (!grouped[key]) grouped[key] = [];
-    grouped[key].push(comment);
-  });
+    roots.forEach((comment) => {
+      const key = comment.item_id === null ? "all" : `item_${comment.item_id}`;
+      if (!grouped[key]) grouped[key] = [];
+      grouped[key].push(comment);
+    });
 
-  res.json({
-    post_id: postId,
-    total: rows.length,
-    comments: grouped,
-  });
-}));
+    res.json({
+      post_id: postId,
+      total: rows.length,
+      comments: grouped,
+    });
+  }),
+);
 
 /**
  * GET /comments/counts?post_id=123
  * 取得各 item 的留言數量
  */
-router.get("/counts", asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
-  const postId = Number(req.query.post_id);
+router.get(
+  "/counts",
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const postId = Number(req.query.post_id);
 
-  if (!postId || isNaN(postId)) {
-    return next(new HttpError(400, "INVALID_REQUEST", "Valid post_id is required"));
-  }
+    if (!postId || isNaN(postId)) {
+      return next(
+        new HttpError(400, "INVALID_REQUEST", "Valid post_id is required"),
+      );
+    }
 
-  const session = await getUserFromCookie(req);
-  if (!(await isPostVisibleTo(dbPool, postId, session?.userId))) {
-    return next(new HttpError(404, "POST_NOT_FOUND", "Post not found"));
-  }
+    const session = await getUserFromCookie(req);
+    if (!(await isPostVisibleTo(dbPool, postId, session?.userId))) {
+      return next(new HttpError(404, "POST_NOT_FOUND", "Post not found"));
+    }
 
-  const [rows] = await dbPool.execute<RowDataPacket[]>(
-    `SELECT
+    const [rows] = await dbPool.execute<RowDataPacket[]>(
+      `SELECT
         item_id,
         COUNT(*) as count
       FROM comments
       WHERE post_id = ? AND is_deleted = 0
       GROUP BY item_id`,
-    [postId]
-  );
+      [postId],
+    );
 
-  const counts: Record<string, number> = { all: 0 };
+    const counts: Record<string, number> = { all: 0 };
 
-  rows.forEach((row) => {
-    const key = row.item_id === null ? "all" : `item_${row.item_id}`;
-    counts[key] = row.count;
-  });
+    rows.forEach((row) => {
+      const key = row.item_id === null ? "all" : `item_${row.item_id}`;
+      counts[key] = row.count;
+    });
 
-  res.json({ post_id: postId, counts });
-}));
+    res.json({ post_id: postId, counts });
+  }),
+);
 
 // GET /comments/:id - Get single comment (for context)
-router.get("/:id", asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
-  const commentId = req.params.id;
-  // 留言所屬貼文看不到時，留言也當作不存在
-  const session = await getUserFromCookie(req);
-  const visibility = await viewerVisibility(dbPool, session?.userId);
-  const [rows] = await dbPool.execute<CommentRow[]>(
-    `SELECT c.id, c.post_id, c.item_id FROM comments c
+router.get(
+  "/:id",
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const commentId = req.params.id;
+    // 留言所屬貼文看不到時，留言也當作不存在
+    const session = await getUserFromCookie(req);
+    const visibility = await viewerVisibility(dbPool, session?.userId);
+    const [rows] = await dbPool.execute<CommentRow[]>(
+      `SELECT c.id, c.post_id, c.item_id FROM comments c
        JOIN posts p ON p.id = c.post_id
        WHERE c.id = ? AND ${visibility.sql}`,
-    [commentId, ...visibility.params]
-  );
+      [commentId, ...visibility.params],
+    );
 
-  if (rows.length === 0) {
-    return next(new HttpError(404, "COMMENT_NOT_FOUND", "Comment not found"));
-  }
+    if (rows.length === 0) {
+      return next(new HttpError(404, "COMMENT_NOT_FOUND", "Comment not found"));
+    }
 
-  return res.json({ comment: rows[0] });
-}));
+    return res.json({ comment: rows[0] });
+  }),
+);
 
 /**
  * PUT /comments/:id
  * 編輯留言（需驗證資源擁有者或管理員角色）
  */
-router.put("/:id", requireAuth, asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
-  const commentId = Number(req.params.id);
-  const userId = req.user!.userId;
-  const userRole = req.user!.role;
-  const { content } = req.body;
+router.put(
+  "/:id",
+  requireAuth,
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const commentId = Number(req.params.id);
+    const userId = req.user!.userId;
+    const userRole = req.user!.role;
+    const { content } = req.body;
 
-  if (isNaN(commentId)) {
-    return next(new HttpError(400, "INVALID_REQUEST", "Invalid comment ID"));
-  }
+    if (isNaN(commentId)) {
+      return next(new HttpError(400, "INVALID_REQUEST", "Invalid comment ID"));
+    }
 
-  if (!content || !content.trim()) {
-    return next(new HttpError(400, "COMMENT_EMPTY", "Comment content cannot be empty"));
-  }
+    if (!content || !content.trim()) {
+      return next(
+        new HttpError(400, "COMMENT_EMPTY", "Comment content cannot be empty"),
+      );
+    }
 
-  const [rows] = await dbPool.execute<CommentRow[]>(
-    "SELECT id, user_id, is_deleted FROM comments WHERE id = ?",
-    [commentId]
-  );
+    const [rows] = await dbPool.execute<CommentRow[]>(
+      "SELECT id, user_id, is_deleted FROM comments WHERE id = ?",
+      [commentId],
+    );
 
-  if (rows.length === 0 || rows[0].is_deleted === 1) {
-    return next(new HttpError(404, "COMMENT_NOT_FOUND", "Comment not found"));
-  }
+    if (rows.length === 0 || rows[0].is_deleted === 1) {
+      return next(new HttpError(404, "COMMENT_NOT_FOUND", "Comment not found"));
+    }
 
-  const comment = rows[0];
-  if (comment.user_id !== userId && userRole !== "admin") {
-    return next(new HttpError(403, "FORBIDDEN", "Forbidden: You are not the owner of this comment"));
-  }
+    const comment = rows[0];
+    if (comment.user_id !== userId && userRole !== "admin") {
+      return next(
+        new HttpError(
+          403,
+          "FORBIDDEN",
+          "Forbidden: You are not the owner of this comment",
+        ),
+      );
+    }
 
-  await dbPool.execute(
-    "UPDATE comments SET content = ? WHERE id = ?",
-    [content.trim(), commentId]
-  );
+    await dbPool.execute("UPDATE comments SET content = ? WHERE id = ?", [
+      content.trim(),
+      commentId,
+    ]);
 
-  return res.status(200).json({
-    message: "Comment updated successfully",
-    commentId,
-    content: content.trim(),
-  });
-}));
+    return res.status(200).json({
+      message: "Comment updated successfully",
+      commentId,
+      content: content.trim(),
+    });
+  }),
+);
 
 /**
  * DELETE /comments/:id
  * 刪除留言（Soft Delete，需驗證資源擁有者或管理員角色）
  */
-router.delete("/:id", requireAuth, asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
-  const commentId = Number(req.params.id);
-  const userId = req.user!.userId;
-  const userRole = req.user!.role;
+router.delete(
+  "/:id",
+  requireAuth,
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const commentId = Number(req.params.id);
+    const userId = req.user!.userId;
+    const userRole = req.user!.role;
 
-  if (isNaN(commentId)) {
-    return next(new HttpError(400, "INVALID_REQUEST", "Invalid comment ID"));
-  }
+    if (isNaN(commentId)) {
+      return next(new HttpError(400, "INVALID_REQUEST", "Invalid comment ID"));
+    }
 
-  const [rows] = await dbPool.execute<CommentRow[]>(
-    "SELECT id, user_id, is_deleted FROM comments WHERE id = ?",
-    [commentId]
-  );
+    const [rows] = await dbPool.execute<CommentRow[]>(
+      "SELECT id, user_id, is_deleted FROM comments WHERE id = ?",
+      [commentId],
+    );
 
-  if (rows.length === 0 || rows[0].is_deleted === 1) {
-    return next(new HttpError(404, "COMMENT_NOT_FOUND", "Comment not found"));
-  }
+    if (rows.length === 0 || rows[0].is_deleted === 1) {
+      return next(new HttpError(404, "COMMENT_NOT_FOUND", "Comment not found"));
+    }
 
-  const comment = rows[0];
-  if (comment.user_id !== userId && userRole !== "admin") {
-    return next(new HttpError(403, "FORBIDDEN", "Forbidden: You are not the owner of this comment"));
-  }
+    const comment = rows[0];
+    if (comment.user_id !== userId && userRole !== "admin") {
+      return next(
+        new HttpError(
+          403,
+          "FORBIDDEN",
+          "Forbidden: You are not the owner of this comment",
+        ),
+      );
+    }
 
-  await dbPool.execute(
-    "UPDATE comments SET is_deleted = 1 WHERE id = ?",
-    [commentId]
-  );
+    await dbPool.execute("UPDATE comments SET is_deleted = 1 WHERE id = ?", [
+      commentId,
+    ]);
 
-  return res.status(200).json({
-    message: "Comment deleted successfully",
-    commentId,
-  });
-}));
+    return res.status(200).json({
+      message: "Comment deleted successfully",
+      commentId,
+    });
+  }),
+);
 
 export default router;

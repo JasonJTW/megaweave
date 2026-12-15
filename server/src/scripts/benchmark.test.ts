@@ -75,7 +75,10 @@ describe("benchmark CLI", () => {
     [["--profile", "does-not-exist"], "Unsupported benchmark profile"],
     [[], "Missing required argument: --profile"],
     [["--profile"], "Missing value for --profile"],
-    [["--profile", "environment-check", "--dry-run", "yes"], "Unknown argument: --dry-run"],
+    [
+      ["--profile", "environment-check", "--dry-run", "yes"],
+      "Unknown argument: --dry-run",
+    ],
   ])("rejects invalid arguments %j", async (args, message) => {
     await expect(
       runCli([...args, "--output", outputDirectory], {

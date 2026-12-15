@@ -49,7 +49,10 @@ const CANDIDATE_SQL = `SELECT p.id, p.public_id, p.org_id, o.name AS org_name,
   WHERE p.audience_tier = 'internal' AND p.status = 'active' AND p.deleted_at IS NULL
     AND (d.auto_release_override = 'auto' OR (d.auto_release_override IS NULL AND o.auto_release_enabled = 1))`;
 
-async function loadCandidates(db: SqlExecutor, postId?: number): Promise<Candidate[]> {
+async function loadCandidates(
+  db: SqlExecutor,
+  postId?: number,
+): Promise<Candidate[]> {
   const [rows] = await db.execute<RowDataPacket[]>(
     `${CANDIDATE_SQL}${postId === undefined ? "" : " AND p.id = ?"} ORDER BY p.id LIMIT ${BATCH_LIMIT}`,
     postId === undefined ? [] : [postId],
@@ -69,11 +72,17 @@ async function loadCandidates(db: SqlExecutor, postId?: number): Promise<Candida
 
 function claimEnd(row: RowDataPacket): number | null {
   if (row.status === "requested" || row.status === "approved") return null;
-  const end = row.status === "completed" && row.completed_at ? row.completed_at : row.updated_at;
+  const end =
+    row.status === "completed" && row.completed_at
+      ? row.completed_at
+      : row.updated_at;
   return new Date(end ?? row.created_at).getTime();
 }
 
-async function loadClaims(db: SqlExecutor, postIds: number[]): Promise<Map<number, ClaimSpan[]>> {
+async function loadClaims(
+  db: SqlExecutor,
+  postIds: number[],
+): Promise<Map<number, ClaimSpan[]>> {
   const byPost = new Map<number, ClaimSpan[]>();
   if (postIds.length === 0) return byPost;
   //* IN (?) 需要 query() 展開陣列
@@ -84,7 +93,10 @@ async function loadClaims(db: SqlExecutor, postIds: number[]): Promise<Map<numbe
   for (const row of rows) {
     const postId = Number(row.post_id);
     const spans = byPost.get(postId) ?? [];
-    spans.push({ start: new Date(row.created_at).getTime(), end: claimEnd(row) });
+    spans.push({
+      start: new Date(row.created_at).getTime(),
+      end: claimEnd(row),
+    });
     byPost.set(postId, spans);
   }
   return byPost;
@@ -111,19 +123,28 @@ function idleTime(from: number, now: number, claims: ClaimSpan[]): number {
   return Math.max(0, now - from - claimed);
 }
 
-function isDue(candidate: Candidate, claims: ClaimSpan[], now: number): boolean {
+function isDue(
+  candidate: Candidate,
+  claims: ClaimSpan[],
+  now: number,
+): boolean {
   //* 有進行中的申請（Requested／Approved）就不升級
   if (claims.some((c) => c.end === null)) return false;
-  return idleTime(candidate.tierEnteredAt, now, claims) >= candidate.days * DAY_MS;
+  return (
+    idleTime(candidate.tierEnteredAt, now, claims) >= candidate.days * DAY_MS
+  );
 }
 
 /** 鎖住貼文後重讀設定與申請再判斷一次，避免排程讀完到升級之間有人申請或改設定 */
 async function releaseOne(candidate: Candidate, now: number): Promise<boolean> {
   const result = await withTransaction(async (connection) => {
-    await connection.execute("SELECT id FROM posts WHERE id = ? FOR UPDATE", [candidate.postId]);
+    await connection.execute("SELECT id FROM posts WHERE id = ? FOR UPDATE", [
+      candidate.postId,
+    ]);
     const [fresh] = await loadCandidates(connection, candidate.postId);
     if (!fresh) return null;
-    const claims = (await loadClaims(connection, [fresh.postId])).get(fresh.postId) ?? [];
+    const claims =
+      (await loadClaims(connection, [fresh.postId])).get(fresh.postId) ?? [];
     if (!isDue(fresh, claims, now)) return null;
     return changePostTier(connection, {
       orgId: fresh.orgId,
@@ -134,7 +155,11 @@ async function releaseOne(candidate: Candidate, now: number): Promise<boolean> {
   });
   if (!result) return false;
   //* 升級不會婉拒任何申請；排程沒有 Socket.IO，通知（若有）只走站內通知與 Email
-  await afterTierChange(result, { io: null, actorName: candidate.orgName, actorUserId: null });
+  await afterTierChange(result, {
+    io: null,
+    actorName: candidate.orgName,
+    actorUserId: null,
+  });
   return true;
 }
 
@@ -142,7 +167,9 @@ async function releaseOne(candidate: Candidate, now: number): Promise<boolean> {
  * 排程：把到期的 Internal 物品升到 Members。每件物品各自一個交易，一件失敗不影響其他件。
  * @param now 判斷用的時間；排程傳入現在時間
  */
-export async function runAutoRelease(now: Date = new Date()): Promise<{ checked: number; released: number }> {
+export async function runAutoRelease(
+  now: Date = new Date(),
+): Promise<{ checked: number; released: number }> {
   const at = now.getTime();
   const candidates = await loadCandidates(dbPool);
   const claims = await loadClaims(
@@ -155,7 +182,10 @@ export async function runAutoRelease(now: Date = new Date()): Promise<{ checked:
     try {
       if (await releaseOne(candidate, at)) released++;
     } catch (error) {
-      console.error(`Auto Release failed for post #${candidate.postId}:`, error);
+      console.error(
+        `Auto Release failed for post #${candidate.postId}:`,
+        error,
+      );
     }
   }
   return { checked: candidates.length, released };

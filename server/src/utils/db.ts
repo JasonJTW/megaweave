@@ -139,10 +139,15 @@ export async function closeDatabase(): Promise<void> {
 
 // Expose a promise-based proxy so callers can do: `import dbPool from "./db"`
 // and use `dbPool.query(...)` as before — the pool is created on first use.
-const dbPool = new Proxy({} as ReturnType<ReturnType<typeof mysql.createPool>["promise"]>, {
-  get(_target, prop) {
-    return (getPool().promise() as unknown as Record<string | symbol, unknown>)[prop];
+const dbPool = new Proxy(
+  {} as ReturnType<ReturnType<typeof mysql.createPool>["promise"]>,
+  {
+    get(_target, prop) {
+      return (
+        getPool().promise() as unknown as Record<string | symbol, unknown>
+      )[prop];
+    },
   },
-});
+);
 
 export default dbPool;

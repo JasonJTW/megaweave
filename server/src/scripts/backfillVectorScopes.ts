@@ -1,7 +1,11 @@
 // 一次性回填：替 Redis 向量索引裡既有的 post:* hash 依 MySQL 補上 `scope` TAG（ADR 0003）。
 // 冪等，可重跑。索引缺 scope 欄位時 ensureVectorIndexExists 會先以 FT.ALTER 補上（開機時也會自動回填一次）。
 // 用法：npm run backfill:vector-scopes（讀 .env.development；正式環境以 dotenv -e 指定對應的 env 檔）
-import { connectRedis, disconnectRedis, getVectorRedisClient } from "../utils/redis";
+import {
+  connectRedis,
+  disconnectRedis,
+  getVectorRedisClient,
+} from "../utils/redis";
 import dbPool, { closeDatabase } from "../utils/db";
 import { ensureVectorIndexExists } from "../services/vectorIndexService";
 import { backfillPostVectorScopes } from "../services/postVectorScope";

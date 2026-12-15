@@ -58,7 +58,8 @@ const EmailTemplate = ({
 }: EmailTemplateProps) => {
   const t = getTranslator(locale, "Email");
   const itemTitle = (item: WeaveItem) =>
-    item.title ?? (item.quantity === null ? t("weave.allItems") : t("weave.item"));
+    item.title ??
+    (item.quantity === null ? t("weave.allItems") : t("weave.item"));
 
   return (
     <Html lang={locale}>

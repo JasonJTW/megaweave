@@ -310,9 +310,12 @@ describe("GET /api/org-admin/orgs/:orgId/report", () => {
     ["a Unit Contact", () => GA_CONTACT],
     ["an Org Member", () => ORG_MEMBER],
     ["another org's admin", () => OUTSIDER],
-  ])("hides the report from %s (404 ORG_NOT_FOUND)", async (_label, getUserId) => {
-    const res = await report(getUserId());
-    expect(res.status).toBe(404);
-    expect(res.body.code).toBe("ORG_NOT_FOUND");
-  });
+  ])(
+    "hides the report from %s (404 ORG_NOT_FOUND)",
+    async (_label, getUserId) => {
+      const res = await report(getUserId());
+      expect(res.status).toBe(404);
+      expect(res.body.code).toBe("ORG_NOT_FOUND");
+    },
+  );
 });

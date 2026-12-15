@@ -22,7 +22,12 @@ import { runPendingPublic } from "./services/orgPendingPublicService";
 import type { RowDataPacket } from "mysql2/promise";
 import dbPool from "./utils/db";
 import { closeDatabase, resetDb } from "./testUtils/db/reset";
-import { addMember, createOrg, createUnit, createUser } from "./testUtils/db/fixtures";
+import {
+  addMember,
+  createOrg,
+  createUnit,
+  createUser,
+} from "./testUtils/db/fixtures";
 
 jest.mock("./utils/redis", () => ({
   getVectorRedisClient: () => ({ exists: async () => 1, hSet: async () => 1 }),
@@ -105,7 +110,8 @@ async function listItem() {
   });
   expect(res.status).toBe(201);
   const [rows] = await dbPool.execute<RowDataPacket[]>(
-    "SELECT id FROM posts WHERE public_id = ?", [res.body.item.id],
+    "SELECT id FROM posts WHERE public_id = ?",
+    [res.body.item.id],
   );
   return { postId: Number(rows[0].id), publicId: String(res.body.item.id) };
 }
@@ -116,23 +122,46 @@ async function listPublicItem() {
   const listing = {
     categoryId: 3,
     expiresAt: new Date(Date.now() + 30 * 24 * 3600_000).toISOString(),
-    location: { place_id: "place-e2e", full_address: "台北市信義區", lat: 25.03, lng: 121.56 },
+    location: {
+      place_id: "place-e2e",
+      full_address: "台北市信義區",
+      lat: 25.03,
+      lng: 121.56,
+    },
   };
-  expect((await api().post(`/api/orgs/${ORG}/items/${item.publicId}/pending-public`).send({ listing })).status).toBe(200);
+  expect(
+    (
+      await api()
+        .post(`/api/orgs/${ORG}/items/${item.publicId}/pending-public`)
+        .send({ listing })
+    ).status,
+  ).toBe(200);
   await runPendingPublic(new Date(Date.now() + 11 * 60_000));
   const [rows] = await dbPool.execute<RowDataPacket[]>(
-    "SELECT audience_tier FROM posts WHERE id = ?", [item.postId],
+    "SELECT audience_tier FROM posts WHERE id = ?",
+    [item.postId],
   );
   expect(rows[0].audience_tier).toBe("public");
   return item;
 }
 
-async function requestAs(userId: number, postId: number, extra: Record<string, unknown> = {}) {
+async function requestAs(
+  userId: number,
+  postId: number,
+  extra: Record<string, unknown> = {},
+) {
   signInAs(userId);
-  const [items] = await dbPool.execute<RowDataPacket[]>("SELECT id FROM items WHERE post_id = ?", [postId]);
+  const [items] = await dbPool.execute<RowDataPacket[]>(
+    "SELECT id FROM items WHERE post_id = ?",
+    [postId],
+  );
   const res = await api()
     .post("/api/weaves")
-    .send({ postId, items: [{ itemId: Number(items[0].id), quantity: 1 }], ...extra });
+    .send({
+      postId,
+      items: [{ itemId: Number(items[0].id), quantity: 1 }],
+      ...extra,
+    });
   expect(res.status).toBe(201);
   return Number(res.body.weaveId);
 }
@@ -151,7 +180,9 @@ beforeEach(async () => {
   ORG = org.publicId;
   orgId = org.id;
   const admin = await createUser("user-1");
-  const ga = await createUser("user-2", { avatarUrl: "https://cdn/avatar-2.png" });
+  const ga = await createUser("user-2", {
+    avatarUrl: "https://cdn/avatar-2.png",
+  });
   const it = await createUser("user-3");
   const outsider = await createUser("user-5");
   ORG_ADMIN = admin.id;
@@ -190,16 +221,24 @@ describe("a member of the public claims a Public org item", () => {
   });
 
   it("follows the org's display setting", async () => {
-    await dbPool.execute("UPDATE organizations SET publisher_display = ? WHERE id = ?", ["org_unit", orgId]);
+    await dbPool.execute(
+      "UPDATE organizations SET publisher_display = ? WHERE id = ?",
+      ["org_unit", orgId],
+    );
     const { postId } = await listPublicItem();
     const weaveId = await requestAs(PUBLIC_USER, postId);
 
-    expect((await weaveAs(PUBLIC_USER, weaveId)).giver_name).toBe("甲公司 · 總務部");
+    expect((await weaveAs(PUBLIC_USER, weaveId)).giver_name).toBe(
+      "甲公司 · 總務部",
+    );
   });
 
   it("opens an org conversation that the handling contact receives", async () => {
     const { postId } = await listPublicItem();
-    const personalConversation = await messageService.getConversationId(PUBLIC_USER, GA_CONTACT);
+    const personalConversation = await messageService.getConversationId(
+      PUBLIC_USER,
+      GA_CONTACT,
+    );
     const weaveId = await requestAs(PUBLIC_USER, postId);
 
     const [rows] = await dbPool.execute<RowDataPacket[]>(
@@ -209,12 +248,18 @@ describe("a member of the public claims a Public org item", () => {
     );
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ org_id: orgId, org_user_id: GA_CONTACT });
-    expect([rows[0].user1_id, rows[0].user2_id]).toEqual(expect.arrayContaining([PUBLIC_USER, GA_CONTACT]));
+    expect([rows[0].user1_id, rows[0].user2_id]).toEqual(
+      expect.arrayContaining([PUBLIC_USER, GA_CONTACT]),
+    );
     expect(rows[0].id).not.toBe(personalConversation);
     const [participants] = await dbPool.execute<RowDataPacket[]>(
-      "SELECT user_id FROM conversation_users WHERE conversation_id = ? ORDER BY user_id", [rows[0].id],
+      "SELECT user_id FROM conversation_users WHERE conversation_id = ? ORDER BY user_id",
+      [rows[0].id],
     );
-    expect(participants.map((row) => row.user_id)).toEqual([GA_CONTACT, PUBLIC_USER]);
+    expect(participants.map((row) => row.user_id)).toEqual([
+      GA_CONTACT,
+      PUBLIC_USER,
+    ]);
   });
 
   it("gets the approval notification and email in the org's name, with no personal sender", async () => {
@@ -223,7 +268,9 @@ describe("a member of the public claims a Public org item", () => {
     jest.clearAllMocks();
 
     signInAs(GA_CONTACT);
-    const res = await api().patch(`/api/weaves/${weaveId}/status`).send({ status: "approved" });
+    const res = await api()
+      .patch(`/api/weaves/${weaveId}/status`)
+      .send({ status: "approved" });
     expect(res.status).toBe(200);
 
     expect(createNotification).toHaveBeenCalledWith(
@@ -235,9 +282,14 @@ describe("a member of the public claims a Public org item", () => {
       }),
     );
     expect(enqueueSendEmail).toHaveBeenCalledWith(
-      expect.objectContaining({ recipientId: PUBLIC_USER, actorName: "甲公司" }),
+      expect.objectContaining({
+        recipientId: PUBLIC_USER,
+        actorName: "甲公司",
+      }),
     );
-    expect(JSON.stringify((createNotification as jest.Mock).mock.calls)).not.toMatch(CONTACT_TRACES);
+    expect(
+      JSON.stringify((createNotification as jest.Mock).mock.calls),
+    ).not.toMatch(CONTACT_TRACES);
   });
 
   it("still shows the contact the requester as a person", async () => {
@@ -245,14 +297,20 @@ describe("a member of the public claims a Public org item", () => {
     const weaveId = await requestAs(PUBLIC_USER, postId);
 
     const weave = await weaveAs(GA_CONTACT, weaveId);
-    expect(weave).toMatchObject({ giver_name: "user-2", giver_avatar: "https://cdn/avatar-2.png", receiver_name: "user-5" });
+    expect(weave).toMatchObject({
+      giver_name: "user-2",
+      giver_avatar: "https://cdn/avatar-2.png",
+      receiver_name: "user-5",
+    });
   });
 });
 
 describe("colleagues inside the org", () => {
   it("still see each other on an Internal claim", async () => {
     const { postId } = await listItem();
-    const weaveId = await requestAs(IT_CONTACT, postId, { actingUnitId: IT_DEPT });
+    const weaveId = await requestAs(IT_CONTACT, postId, {
+      actingUnitId: IT_DEPT,
+    });
 
     const weave = await weaveAs(IT_CONTACT, weaveId);
     expect(weave).toMatchObject({ giver_name: "user-2", giver_id: GA_CONTACT });

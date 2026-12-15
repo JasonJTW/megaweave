@@ -29,13 +29,33 @@ export async function createSampleImage(options: {
       const offset = (y * width + x) * 3;
       // 平滑漸層模擬照片主體，雜訊讓 JPEG 壓縮量接近真實照片而非純色圖
       const noise = (random.next() - 0.5) * 48;
-      pixels[offset] = Math.max(0, Math.min(255, (x / width) * 200 + 30 + noise));
-      pixels[offset + 1] = Math.max(0, Math.min(255, (y / height) * 180 + 40 + noise));
-      pixels[offset + 2] = Math.max(0, Math.min(255, ((x + y) / (width + height)) * 160 + 60 + noise));
+      pixels[offset] = Math.max(
+        0,
+        Math.min(255, (x / width) * 200 + 30 + noise),
+      );
+      pixels[offset + 1] = Math.max(
+        0,
+        Math.min(255, (y / height) * 180 + 40 + noise),
+      );
+      pixels[offset + 2] = Math.max(
+        0,
+        Math.min(255, ((x + y) / (width + height)) * 160 + 60 + noise),
+      );
     }
   }
   const encoder = sharp(pixels, { raw: { width, height, channels: 3 } });
   // quality 85 與 client 壓縮 (imageProcessor.ts) 相同
-  const buffer = await (options.format === "webp" ? encoder.webp({ quality: 85 }) : encoder.jpeg({ quality: 85 })).toBuffer();
-  return { buffer, format: options.format ?? "jpeg", width, height, bytes: buffer.length, sha256: createHash("sha256").update(buffer).digest("hex") };
+  const buffer = await (
+    options.format === "webp"
+      ? encoder.webp({ quality: 85 })
+      : encoder.jpeg({ quality: 85 })
+  ).toBuffer();
+  return {
+    buffer,
+    format: options.format ?? "jpeg",
+    width,
+    height,
+    bytes: buffer.length,
+    sha256: createHash("sha256").update(buffer).digest("hex"),
+  };
 }

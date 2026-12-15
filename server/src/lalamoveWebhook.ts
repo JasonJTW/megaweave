@@ -124,7 +124,10 @@ const LalamoveWebhookSchema = z
     }),
   })
   .superRefine((payload, ctx) => {
-    if (EVENTS_REQUIRING_ORDER_ID.has(payload.eventType) && !payload.data.order) {
+    if (
+      EVENTS_REQUIRING_ORDER_ID.has(payload.eventType) &&
+      !payload.data.order
+    ) {
       ctx.addIssue({
         code: "custom",
         path: ["data", "order", "orderId"],
@@ -135,7 +138,8 @@ const LalamoveWebhookSchema = z
 
 /** 驗簽前只能讀 payload 的頂層字串欄位；不對 unknown 直接取值 */
 function topLevelField(payload: unknown, key: string): unknown {
-  if (typeof payload !== "object" || payload === null || Array.isArray(payload)) return undefined;
+  if (typeof payload !== "object" || payload === null || Array.isArray(payload))
+    return undefined;
   return (payload as Record<string, unknown>)[key];
 }
 
@@ -149,7 +153,10 @@ function stringOrUndefined(value: unknown): string | undefined {
  *
  * 驗簽通過但形狀不符 LalamoveWebhookSchema：回 200（不讓 Lalamove 重送同一包壞資料）、告警，完全不處理
  */
-export async function handleLalamoveWebhook(req: Request, res: Response): Promise<void> {
+export async function handleLalamoveWebhook(
+  req: Request,
+  res: Response,
+): Promise<void> {
   try {
     // server.ts 對此路由使用 express.raw()，req.body 為原始 Buffer，供驗簽使用
     if (!Buffer.isBuffer(req.body)) {
@@ -212,13 +219,18 @@ export async function handleLalamoveWebhook(req: Request, res: Response): Promis
     if (!parsed.success) {
       //* context 只放事件識別與 issue 路徑／訊息，不放整包 payload（含司機電話）
       const rawEventType = topLevelField(payload, "eventType");
-      const eventType = typeof rawEventType === "string" ? rawEventType : undefined;
+      const eventType =
+        typeof rawEventType === "string" ? rawEventType : undefined;
       const eventId = stringOrUndefined(topLevelField(payload, "eventId"));
       const issues = parsed.error.issues.map((issue) => ({
         path: issue.path.map(String).join("."),
         message: issue.message,
       }));
-      console.warn("[Lalamove Webhook] Unexpected payload", { eventType, eventId, issues });
+      console.warn("[Lalamove Webhook] Unexpected payload", {
+        eventType,
+        eventId,
+        issues,
+      });
       reportFailure(
         "LALAMOVE_WEBHOOK_INVALID_PAYLOAD",
         new Error("Lalamove webhook payload does not match the expected shape"),
@@ -237,7 +249,9 @@ export async function handleLalamoveWebhook(req: Request, res: Response): Promis
       // 專門處理高頻司機 GPS 位置推播：不寫 DB，直接透過 Socket.IO pass-through 給前端
       if (eventType === "DRIVER_LOCATION_UPDATED") {
         const location = event.data.location || event.data.driver?.coordinates;
-        const io = (res.locals.io as Server | undefined) || (req.app.get("io") as Server | undefined);
+        const io =
+          (res.locals.io as Server | undefined) ||
+          (req.app.get("io") as Server | undefined);
         if (io && location) {
           io.to(`delivery_${orderId}`).emit("delivery_update", {
             orderId,
@@ -281,13 +295,18 @@ export async function handleLalamoveWebhook(req: Request, res: Response): Promis
         // → 以 quotationId 認領（ORDER_CREATED 直接帶；其他事件向 Lalamove 查詢）
         if (!orderRows || orderRows.length === 0) {
           const quotationId: string | undefined =
-            order?.quotationId || (await getLalamoveOrderDetail(orderId))?.quotationId;
+            order?.quotationId ||
+            (await getLalamoveOrderDetail(orderId))?.quotationId;
           if (quotationId) {
-            const adoption = await adoptLalamoveOrder(dbPool, cancelLalamoveOrder, {
-              lalamoveOrderId: orderId,
-              quotationId,
-              shareLink: order?.shareLink,
-            });
+            const adoption = await adoptLalamoveOrder(
+              dbPool,
+              cancelLalamoveOrder,
+              {
+                lalamoveOrderId: orderId,
+                quotationId,
+                shareLink: order?.shareLink,
+              },
+            );
             console.log(
               `[Lalamove Webhook] Unknown order ${orderId} (quotation ${quotationId}): ${adoption.result}`,
             );
@@ -296,7 +315,9 @@ export async function handleLalamoveWebhook(req: Request, res: Response): Promis
         }
 
         const deliveryOrderId =
-          orderRows && orderRows.length > 0 ? (orderRows[0].id as number) : null;
+          orderRows && orderRows.length > 0
+            ? (orderRows[0].id as number)
+            : null;
 
         // 1. 如果有司機資訊（例如 DRIVER_ASSIGNED 事件），更新司機欄位並記錄事件
         if (driver) {
@@ -363,7 +384,9 @@ export async function handleLalamoveWebhook(req: Request, res: Response): Promis
       }
 
       // 3. 透過 Socket.IO 即時廣播給前端（狀態更新、司機指派、座標變更）
-      const io = (res.locals.io as Server | undefined) || (req.app.get("io") as Server | undefined);
+      const io =
+        (res.locals.io as Server | undefined) ||
+        (req.app.get("io") as Server | undefined);
       if (io) {
         const socketPayload: Record<string, unknown> = {
           orderId,

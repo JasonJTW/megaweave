@@ -4,6 +4,7 @@
 import Router, { Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { requireAuth } from "./middleware/auth";
+import { asyncHandler } from "./utils/asyncHandler";
 import { HttpError } from "./utils/httpError";
 import { announceAutoDeclined } from "./services/weave";
 import { orgHandoverService } from "./services/orgHandoverService";
@@ -86,32 +87,27 @@ function caller(req: Request): OrgAdminCaller {
  * GET /api/org-admin/orgs
  * 呼叫者能管理的組織（Platform Admin 看到全部）
  */
-router.get("/orgs", async (req: Request, res: Response, next: NextFunction) => {
-  try {
+router.get(
+  "/orgs",
+  asyncHandler(async (req: Request, res: Response) => {
     const orgs = await orgMemberService.listAdminOrgs(caller(req));
     return res.status(200).json({ orgs });
-  } catch (error) {
-    return next(error);
-  }
-});
+  }),
+);
 
 router.use(
   "/orgs/:orgId",
-  async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const orgId = OrgIdSchema.safeParse(req.params.orgId);
-      if (!orgId.success) {
-        return next(new HttpError(400, "INVALID_REQUEST", "Invalid org id"));
-      }
-      res.locals.adminOrg = await orgMemberService.requireAdminOrg(
-        orgId.data,
-        caller(req),
-      );
-      return next();
-    } catch (error) {
-      return next(error);
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const orgId = OrgIdSchema.safeParse(req.params.orgId);
+    if (!orgId.success) {
+      return next(new HttpError(400, "INVALID_REQUEST", "Invalid org id"));
     }
-  },
+    res.locals.adminOrg = await orgMemberService.requireAdminOrg(
+      orgId.data,
+      caller(req),
+    );
+    return next();
+  }),
 );
 
 /**
@@ -120,22 +116,18 @@ router.use(
  */
 router.get(
   "/orgs/:orgId",
-  async (_req: Request, res: Response, next: NextFunction) => {
-    try {
-      const org = adminOrg(res);
-      const [units, members] = await Promise.all([
-        orgMemberService.listUnits(org.id),
-        orgMemberService.listMembers(org.id),
-      ]);
-      return res.status(200).json({
-        org: { id: org.publicId, name: org.name },
-        units,
-        members,
-      });
-    } catch (error) {
-      return next(error);
-    }
-  },
+  asyncHandler(async (_req: Request, res: Response) => {
+    const org = adminOrg(res);
+    const [units, members] = await Promise.all([
+      orgMemberService.listUnits(org.id),
+      orgMemberService.listMembers(org.id),
+    ]);
+    return res.status(200).json({
+      org: { id: org.publicId, name: org.name },
+      units,
+      members,
+    });
+  }),
 );
 
 /**
@@ -144,15 +136,11 @@ router.get(
  */
 router.get(
   "/orgs/:orgId/settings",
-  async (_req: Request, res: Response, next: NextFunction) => {
-    try {
-      const org = await orgService.getOrganization(adminOrg(res).publicId);
-      if (!org) return next(orgNotFound());
-      return res.status(200).json({ settings: settingsView(org) });
-    } catch (error) {
-      return next(error);
-    }
-  },
+  asyncHandler(async (_req: Request, res: Response, next: NextFunction) => {
+    const org = await orgService.getOrganization(adminOrg(res).publicId);
+    if (!org) return next(orgNotFound());
+    return res.status(200).json({ settings: settingsView(org) });
+  }),
 );
 
 /**
@@ -161,26 +149,22 @@ router.get(
  */
 router.patch(
   "/orgs/:orgId/settings",
-  async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const display = PublisherDisplaySettingSchema.safeParse(req.body ?? {});
-      if (!display.success) {
-        return next(
-          new HttpError(400, "INVALID_REQUEST", "Invalid publisher display"),
-        );
-      }
-      const parsed = OrgSettingsSchema.safeParse(req.body ?? {});
-      if (!parsed.success) return next(parsed.error);
-      const org = await orgService.updateOrganization(adminOrg(res).publicId, {
-        ...parsed.data,
-        ...display.data,
-      });
-      if (!org) return next(orgNotFound());
-      return res.status(200).json({ settings: settingsView(org) });
-    } catch (error) {
-      return next(error);
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const display = PublisherDisplaySettingSchema.safeParse(req.body ?? {});
+    if (!display.success) {
+      return next(
+        new HttpError(400, "INVALID_REQUEST", "Invalid publisher display"),
+      );
     }
-  },
+    const parsed = OrgSettingsSchema.safeParse(req.body ?? {});
+    if (!parsed.success) return next(parsed.error);
+    const org = await orgService.updateOrganization(adminOrg(res).publicId, {
+      ...parsed.data,
+      ...display.data,
+    });
+    if (!org) return next(orgNotFound());
+    return res.status(200).json({ settings: settingsView(org) });
+  }),
 );
 
 /**
@@ -189,19 +173,15 @@ router.patch(
  */
 router.post(
   "/orgs/:orgId/units",
-  async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const parsed = CreateUnitSchema.safeParse(req.body ?? {});
-      if (!parsed.success) return next(parsed.error);
-      const unit = await orgMemberService.createUnit(
-        adminOrg(res).id,
-        parsed.data.name,
-      );
-      return res.status(201).json({ unit });
-    } catch (error) {
-      return next(error);
-    }
-  },
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const parsed = CreateUnitSchema.safeParse(req.body ?? {});
+    if (!parsed.success) return next(parsed.error);
+    const unit = await orgMemberService.createUnit(
+      adminOrg(res).id,
+      parsed.data.name,
+    );
+    return res.status(201).json({ unit });
+  }),
 );
 
 /**
@@ -210,25 +190,21 @@ router.post(
  */
 router.post(
   "/orgs/:orgId/members",
-  async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const body = req.body ?? {};
-      const form = AddMemberFormSchema.safeParse(body);
-      if (!form.success) return next(form.error);
-      const unitIds = UnitIdsSchema.safeParse(body.unitIds);
-      if (!unitIds.success) {
-        return next(new HttpError(400, "INVALID_REQUEST", "Invalid unit ids"));
-      }
-
-      const member = await orgMemberService.addMember(adminOrg(res).id, {
-        ...form.data,
-        unitIds: unitIds.data,
-      });
-      return res.status(201).json({ member });
-    } catch (error) {
-      return next(error);
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const body = req.body ?? {};
+    const form = AddMemberFormSchema.safeParse(body);
+    if (!form.success) return next(form.error);
+    const unitIds = UnitIdsSchema.safeParse(body.unitIds);
+    if (!unitIds.success) {
+      return next(new HttpError(400, "INVALID_REQUEST", "Invalid unit ids"));
     }
-  },
+
+    const member = await orgMemberService.addMember(adminOrg(res).id, {
+      ...form.data,
+      unitIds: unitIds.data,
+    });
+    return res.status(201).json({ member });
+  }),
 );
 
 /**
@@ -238,30 +214,26 @@ router.post(
  */
 router.patch(
   "/orgs/:orgId/members/:memberId",
-  async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const memberId = MemberIdSchema.safeParse(req.params.memberId);
-      const identity = UpdateMemberSchema.safeParse(req.body ?? {});
-      if (!memberId.success || !identity.success) {
-        return next(
-          new HttpError(400, "INVALID_REQUEST", "Invalid member update"),
-        );
-      }
-      const org = adminOrg(res);
-      const { member, declined } = await orgMemberService.updateMember(
-        org.id,
-        memberId.data,
-        identity.data,
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const memberId = MemberIdSchema.safeParse(req.params.memberId);
+    const identity = UpdateMemberSchema.safeParse(req.body ?? {});
+    if (!memberId.success || !identity.success) {
+      return next(
+        new HttpError(400, "INVALID_REQUEST", "Invalid member update"),
       );
-      await announceAutoDeclined(res.locals.io ?? null, declined, {
-        id: req.user!.userId,
-        name: org.name,
-      });
-      return res.status(200).json({ member });
-    } catch (error) {
-      return next(error);
     }
-  },
+    const org = adminOrg(res);
+    const { member, declined } = await orgMemberService.updateMember(
+      org.id,
+      memberId.data,
+      identity.data,
+    );
+    await announceAutoDeclined(res.locals.io ?? null, declined, {
+      id: req.user!.userId,
+      name: org.name,
+    });
+    return res.status(200).json({ member });
+  }),
 );
 
 /**
@@ -271,26 +243,19 @@ router.patch(
  */
 router.delete(
   "/orgs/:orgId/members/:memberId",
-  async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const memberId = MemberIdSchema.safeParse(req.params.memberId);
-      if (!memberId.success) {
-        return next(new HttpError(400, "INVALID_REQUEST", "Invalid member id"));
-      }
-      const org = adminOrg(res);
-      const declined = await orgMemberService.removeMember(
-        org.id,
-        memberId.data,
-      );
-      await announceAutoDeclined(res.locals.io ?? null, declined, {
-        id: req.user!.userId,
-        name: org.name,
-      });
-      return res.status(204).end();
-    } catch (error) {
-      return next(error);
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const memberId = MemberIdSchema.safeParse(req.params.memberId);
+    if (!memberId.success) {
+      return next(new HttpError(400, "INVALID_REQUEST", "Invalid member id"));
     }
-  },
+    const org = adminOrg(res);
+    const declined = await orgMemberService.removeMember(org.id, memberId.data);
+    await announceAutoDeclined(res.locals.io ?? null, declined, {
+      id: req.user!.userId,
+      name: org.name,
+    });
+    return res.status(204).end();
+  }),
 );
 
 /**
@@ -299,14 +264,10 @@ router.delete(
  */
 router.get(
   "/orgs/:orgId/report",
-  async (_req: Request, res: Response, next: NextFunction) => {
-    try {
-      const report = await getOrgReport(adminOrg(res).id);
-      return res.status(200).json({ report });
-    } catch (error) {
-      return next(error);
-    }
-  },
+  asyncHandler(async (_req: Request, res: Response) => {
+    const report = await getOrgReport(adminOrg(res).id);
+    return res.status(200).json({ report });
+  }),
 );
 
 /**
@@ -315,14 +276,10 @@ router.get(
  */
 router.get(
   "/orgs/:orgId/handovers",
-  async (_req: Request, res: Response, next: NextFunction) => {
-    try {
-      const handovers = await orgHandoverService.listPending(adminOrg(res).id);
-      return res.status(200).json({ handovers });
-    } catch (error) {
-      return next(error);
-    }
-  },
+  asyncHandler(async (_req: Request, res: Response) => {
+    const handovers = await orgHandoverService.listPending(adminOrg(res).id);
+    return res.status(200).json({ handovers });
+  }),
 );
 
 /**
@@ -331,23 +288,19 @@ router.get(
  */
 router.post(
   "/orgs/:orgId/handovers",
-  async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const input = HandoverSchema.safeParse(req.body ?? {});
-      if (!input.success) {
-        return next(new HttpError(400, "INVALID_REQUEST", "Invalid handover"));
-      }
-      const result = await orgHandoverService.handOver(
-        adminOrg(res).id,
-        input.data,
-        req.user!.userId,
-        res.locals.io ?? null,
-      );
-      return res.status(200).json(result);
-    } catch (error) {
-      return next(error);
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const input = HandoverSchema.safeParse(req.body ?? {});
+    if (!input.success) {
+      return next(new HttpError(400, "INVALID_REQUEST", "Invalid handover"));
     }
-  },
+    const result = await orgHandoverService.handOver(
+      adminOrg(res).id,
+      input.data,
+      req.user!.userId,
+      res.locals.io ?? null,
+    );
+    return res.status(200).json(result);
+  }),
 );
 
 export default router;

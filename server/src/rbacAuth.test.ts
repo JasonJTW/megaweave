@@ -9,7 +9,6 @@ import adminRouter from "./admin";
 import dbPool from "./utils/db";
 import { postService } from "./services/postService";
 import * as sessionModule from "./session";
-import { nextThroughErrorMiddleware } from "./testUtils/nextThroughErrorMiddleware";
 
 // Mock external dependencies
 jest.mock("./utils/db", () => ({
@@ -209,7 +208,7 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
         json: jest.fn(),
       } as unknown as Response;
 
-      await handler(req, res, nextThroughErrorMiddleware(res));
+      await invokeHandler(handler, req, res);
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -232,7 +231,7 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
         json: jest.fn(),
       } as unknown as Response;
 
-      await handler(req, res, nextThroughErrorMiddleware(res));
+      await invokeHandler(handler, req, res);
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({

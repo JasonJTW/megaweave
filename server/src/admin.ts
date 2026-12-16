@@ -3,6 +3,7 @@ import { requireAuth, requireRole } from "./middleware/auth";
 import dbPool from "./utils/db";
 import { getRedisClient } from "./utils/redis";
 import { z } from "zod";
+import { asyncHandler } from "./utils/asyncHandler";
 import { HttpError } from "./utils/httpError";
 import {
   orgNotFound,
@@ -22,42 +23,38 @@ router.use(requireAuth, requireRole("admin"));
  */
 router.get(
   "/metrics",
-  async (_req: Request, res: Response, next: NextFunction) => {
+  asyncHandler(async (_req: Request, res: Response) => {
+    const memUsage = process.memoryUsage();
+
+    let dbStatus = "connected";
     try {
-      const memUsage = process.memoryUsage();
+      await dbPool.query("SELECT 1");
+    } catch {
+      dbStatus = "disconnected";
+    }
 
-      let dbStatus = "connected";
-      try {
-        await dbPool.query("SELECT 1");
-      } catch {
-        dbStatus = "disconnected";
-      }
-
-      let redisStatus = "connected";
-      try {
-        const redis = getRedisClient();
-        if (!redis.isOpen) {
-          redisStatus = "disconnected";
-        }
-      } catch {
+    let redisStatus = "connected";
+    try {
+      const redis = getRedisClient();
+      if (!redis.isOpen) {
         redisStatus = "disconnected";
       }
-
-      return res.status(200).json({
-        uptime: process.uptime(),
-        memory: {
-          rss: memUsage.rss,
-          heapTotal: memUsage.heapTotal,
-          heapUsed: memUsage.heapUsed,
-        },
-        dbStatus,
-        redisStatus,
-        timestamp: new Date().toISOString(),
-      });
-    } catch (error) {
-      return next(error);
+    } catch {
+      redisStatus = "disconnected";
     }
-  },
+
+    return res.status(200).json({
+      uptime: process.uptime(),
+      memory: {
+        rss: memUsage.rss,
+        heapTotal: memUsage.heapTotal,
+        heapUsed: memUsage.heapUsed,
+      },
+      dbStatus,
+      redisStatus,
+      timestamp: new Date().toISOString(),
+    });
+  }),
 );
 
 /**
@@ -66,17 +63,13 @@ router.get(
  */
 router.post(
   "/cleanup",
-  async (_req: Request, res: Response, next: NextFunction) => {
-    try {
-      // 範例清理作業：清理軟刪除殘留或快取日誌
-      return res.status(200).json({
-        message: "Admin cleanup executed successfully",
-        timestamp: new Date().toISOString(),
-      });
-    } catch (error) {
-      return next(error);
-    }
-  },
+  asyncHandler(async (_req: Request, res: Response) => {
+    // 範例清理作業：清理軟刪除殘留或快取日誌
+    return res.status(200).json({
+      message: "Admin cleanup executed successfully",
+      timestamp: new Date().toISOString(),
+    });
+  }),
 );
 
 //* ── 組織開通（PRD 0001 §5.1、ADR 0003）：只有 Platform Admin（全站 role = admin）能建立與編輯 ──
@@ -112,14 +105,10 @@ function parseOrgId(id: string) {
  */
 router.get(
   "/orgs",
-  async (_req: Request, res: Response, next: NextFunction) => {
-    try {
-      const orgs = await orgService.listOrganizations();
-      return res.status(200).json({ orgs });
-    } catch (error) {
-      return next(error);
-    }
-  },
+  asyncHandler(async (_req: Request, res: Response) => {
+    const orgs = await orgService.listOrganizations();
+    return res.status(200).json({ orgs });
+  }),
 );
 
 /**
@@ -128,16 +117,12 @@ router.get(
  */
 router.post(
   "/orgs",
-  async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const parsed = CreateOrgSchema.safeParse(req.body ?? {});
-      if (!parsed.success) return next(parsed.error);
-      const org = await orgService.createOrganization(parsed.data);
-      return res.status(201).json({ org });
-    } catch (error) {
-      return next(error);
-    }
-  },
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const parsed = CreateOrgSchema.safeParse(req.body ?? {});
+    if (!parsed.success) return next(parsed.error);
+    const org = await orgService.createOrganization(parsed.data);
+    return res.status(201).json({ org });
+  }),
 );
 
 /**
@@ -145,21 +130,17 @@ router.post(
  */
 router.get(
   "/orgs/:id",
-  async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const orgId = parseOrgId(req.params.id);
-      if (!orgId) {
-        return next(new HttpError(400, "INVALID_REQUEST", "Invalid org id"));
-      }
-      const org = await orgService.getOrganization(orgId);
-      if (!org) {
-        return next(orgNotFound());
-      }
-      return res.status(200).json({ org });
-    } catch (error) {
-      return next(error);
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const orgId = parseOrgId(req.params.id);
+    if (!orgId) {
+      return next(new HttpError(400, "INVALID_REQUEST", "Invalid org id"));
     }
-  },
+    const org = await orgService.getOrganization(orgId);
+    if (!org) {
+      return next(orgNotFound());
+    }
+    return res.status(200).json({ org });
+  }),
 );
 
 /**
@@ -168,23 +149,19 @@ router.get(
  */
 router.patch(
   "/orgs/:id",
-  async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const orgId = parseOrgId(req.params.id);
-      if (!orgId) {
-        return next(new HttpError(400, "INVALID_REQUEST", "Invalid org id"));
-      }
-      const parsed = UpdateOrgSchema.safeParse(req.body ?? {});
-      if (!parsed.success) return next(parsed.error);
-      const org = await orgService.updateOrganization(orgId, parsed.data);
-      if (!org) {
-        return next(orgNotFound());
-      }
-      return res.status(200).json({ org });
-    } catch (error) {
-      return next(error);
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const orgId = parseOrgId(req.params.id);
+    if (!orgId) {
+      return next(new HttpError(400, "INVALID_REQUEST", "Invalid org id"));
     }
-  },
+    const parsed = UpdateOrgSchema.safeParse(req.body ?? {});
+    if (!parsed.success) return next(parsed.error);
+    const org = await orgService.updateOrganization(orgId, parsed.data);
+    if (!org) {
+      return next(orgNotFound());
+    }
+    return res.status(200).json({ org });
+  }),
 );
 
 export default router;

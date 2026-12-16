@@ -47,11 +47,13 @@ export async function createPost(
   {
     type = "share",
     items = [{ title: "Chair", quantity: 1 }],
+    imageKeys = [],
     org,
     audienceTier = "public",
   }: {
     type?: "share" | "wish" | "commons";
     items?: Array<{ title: string; quantity: number }>;
+    imageKeys?: string[];
     org?: { orgId: number; unitId: number };
     audienceTier?: "internal" | "members" | "public";
   } = {},
@@ -78,6 +80,12 @@ export async function createPost(
         [id, item.title, item.quantity],
       ),
     );
+  }
+  for (const key of imageKeys) {
+    await insert("INSERT INTO images (post_id, s3_key) VALUES (?, ?)", [
+      id,
+      key,
+    ]);
   }
   return { id, publicId, itemIds };
 }

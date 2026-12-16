@@ -74,7 +74,7 @@ function failedImageUpload(
 
 it("retries a recent failed image upload for an existing post", async () => {
   const author = await createUser("author");
-  const post = await createPost(author);
+  const post = await createPost(author, { imageKeys: ["posts/image.webp"] });
   const job = failedImageUpload(post.id);
   job.retry.mockImplementation(async () => {
     expect(job.updateData).toHaveBeenCalledWith({
@@ -95,6 +95,62 @@ it("retries a recent failed image upload for an existing post", async () => {
     vectorsRestored: 0,
     imageJobsRetried: 1,
   });
+});
+
+it.each([false, true])(
+  "does not retry removed images (key belongs to another post: %s)",
+  async (moved) => {
+    const author = await createUser("author");
+    const post = await createPost(author, { imageKeys: ["posts/image.webp"] });
+    const job = failedImageUpload(post.id);
+    await dbPool.execute("DELETE FROM images WHERE post_id = ?", [post.id]);
+    if (moved) await createPost(author, { imageKeys: ["posts/image.webp"] });
+
+    const counts = await processPostReconciliation({
+      enqueueEmbedding,
+      getEmbeddingJob,
+      redis,
+      postImageQueue: { getFailed: jest.fn().mockResolvedValue([job]) },
+    });
+
+    expect(job.updateData).not.toHaveBeenCalled();
+    expect(job.retry).not.toHaveBeenCalled();
+    expect(counts.imageJobsRetried).toBe(0);
+  },
+);
+
+it("retries only current images in a partially removed upload job", async () => {
+  const author = await createUser("author");
+  const post = await createPost(author, {
+    imageKeys: ["posts/removed.webp", "posts/kept.webp"],
+  });
+  const kept = { s3Key: "posts/kept.webp", stagingKey: "staging/kept" };
+  const job = failedImageUpload(post.id, {
+    files: [
+      { s3Key: "posts/removed.webp", stagingKey: "staging/removed" },
+      kept,
+    ],
+    reconcileAttempts: 1,
+  });
+  await dbPool.execute("DELETE FROM images WHERE post_id = ? AND s3_key = ?", [
+    post.id,
+    "posts/removed.webp",
+  ]);
+
+  const counts = await processPostReconciliation({
+    enqueueEmbedding,
+    getEmbeddingJob,
+    redis,
+    postImageQueue: { getFailed: jest.fn().mockResolvedValue([job]) },
+  });
+
+  expect(job.updateData).toHaveBeenCalledWith({
+    ...job.data,
+    files: [kept],
+    reconcileAttempts: 2,
+  });
+  expect(job.retry).toHaveBeenCalledTimes(1);
+  expect(counts.imageJobsRetried).toBe(1);
 });
 
 it("leaves expired, exhausted, non-upload and deleted-post image jobs alone", async () => {
@@ -142,7 +198,7 @@ it.each([
   "increments image retry count %i to %i and preserves the rest of the payload",
   async (attempts, expected) => {
     const author = await createUser("author");
-    const post = await createPost(author);
+    const post = await createPost(author, { imageKeys: ["posts/image.webp"] });
     await dbPool.execute("UPDATE posts SET status = 'inactive' WHERE id = ?", [
       post.id,
     ]);
@@ -173,7 +229,7 @@ it.each(["updateData", "retry"] as const)(
   "continues with later image jobs after a %s failure and reports the error",
   async (operation) => {
     const author = await createUser("author");
-    const post = await createPost(author);
+    const post = await createPost(author, { imageKeys: ["posts/image.webp"] });
     const broken = failedImageUpload(post.id);
     const healthy = failedImageUpload(post.id);
     broken[operation].mockRejectedValueOnce(new Error("queue unavailable"));

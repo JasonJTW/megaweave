@@ -239,13 +239,21 @@ async function retryFailedImageUploads(
     )
       continue;
     try {
-      const [posts] = await dbPool.execute<RowDataPacket[]>(
-        "SELECT id FROM posts WHERE id = ? AND deleted_at IS NULL",
+      const [images] = await dbPool.execute<
+        (RowDataPacket & { s3_key: string })[]
+      >(
+        `SELECT i.s3_key FROM images i JOIN posts p ON p.id = i.post_id
+         WHERE i.post_id = ? AND p.deleted_at IS NULL`,
         [job.data.postId],
       );
-      if (posts.length === 0) continue;
+      const currentKeys = new Set(images.map((image) => image.s3_key));
+      const files = job.data.files.filter((file) =>
+        currentKeys.has(file.s3Key),
+      );
+      if (files.length === 0) continue;
       await job.updateData({
         ...job.data,
+        files,
         reconcileAttempts: (job.data.reconcileAttempts ?? 0) + 1,
       });
       await job.retry();

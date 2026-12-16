@@ -40,11 +40,13 @@ Run every command from `services/fb-mirror/`. Each prints a JSON summary; keep t
 
 `closed` only when the whole Source Post is given away or withdrawn, by the same signs as above. Text that says some items are gone, or says nothing new, is `open`.
 
+A line with `goneOn` (and empty `text`) is a Source Post Facebook showed as unavailable on two re-checks on different days: its author deleted it or hid it from the group. That is withdrawn: `closed`. The script hands these over only when another re-check in the same batch was readable, so a signed-out or removed account cannot close posts; if every re-check in a batch is unavailable, report that as something for the user to check.
+
 ## Report
 
 The run's final message, in Traditional Chinese, short enough to read on a phone:
 
-- counts: mirrored, skipped (by reason), refetched, failed, re-checked, closed;
+- counts: mirrored, skipped (by reason), refetched, failed, re-checked, closed (of which withdrawn: `goneOn` lines);
 - how long the run took (start time to now) and its tokens from `usage` (`total`: input, cache creation, cache read, output);
 - every post that failed or had an invalid line, with its id and the error;
 - every `warnings` line from `sync` (places not found);

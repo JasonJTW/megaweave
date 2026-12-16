@@ -4,9 +4,13 @@ import dbPool from "./db";
 
 export async function withTransaction<T>(
   fn: (connection: PoolConnection) => Promise<T>,
+  options: { isolationLevel?: "READ COMMITTED" } = {},
 ): Promise<T> {
   const connection = await dbPool.getConnection();
   try {
+    if (options.isolationLevel === "READ COMMITTED") {
+      await connection.query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
+    }
     await connection.beginTransaction();
     const result = await fn(connection);
     await connection.commit();

@@ -1,3 +1,4 @@
+import { invokeHandler } from "./testUtils/invokeHandler";
 import crypto from "crypto";
 import { Request, Response, RequestHandler } from "express";
 import lalamoveRouter, { getWebhookEventTime } from "./lalamove";
@@ -179,7 +180,8 @@ describe("POST /webhook handler", () => {
       data: { order: { orderId: "O1", status: "COMPLETED" } },
     });
     const res = mockRes();
-    await handler(
+    await invokeHandler(
+      handler,
       makeReq(raw, {
         "x-llm-signature": "bad",
         "x-llm-timestamp": String(Date.now()),
@@ -194,7 +196,7 @@ describe("POST /webhook handler", () => {
 
   it("returns 401 when signature header is missing", async () => {
     const res = mockRes();
-    await handler(makeReq("{}"), res, jest.fn());
+    await invokeHandler(handler, makeReq("{}"), res, jest.fn());
     expect(res.status).toHaveBeenCalledWith(401);
   });
 
@@ -202,7 +204,7 @@ describe("POST /webhook handler", () => {
     delete process.env.LALAMOVE_API_SECRET;
     process.env.NODE_ENV = "production";
     const res = mockRes();
-    await handler(makeReq("{}"), res, jest.fn());
+    await invokeHandler(handler, makeReq("{}"), res, jest.fn());
     expect(res.status).toHaveBeenCalledWith(401);
   });
 
@@ -213,13 +215,13 @@ describe("POST /webhook handler", () => {
       headers: {},
       app: { get: jest.fn() },
     } as unknown as Request;
-    await handler(req, res, jest.fn());
+    await invokeHandler(handler, req, res, jest.fn());
     expect(res.status).toHaveBeenCalledWith(400);
   });
 
   it("returns 400 for invalid JSON", async () => {
     const res = mockRes();
-    await handler(makeReq("not-json"), res, jest.fn());
+    await invokeHandler(handler, makeReq("not-json"), res, jest.fn());
     expect(res.status).toHaveBeenCalledWith(400);
   });
 
@@ -227,7 +229,8 @@ describe("POST /webhook handler", () => {
     const raw = JSON.stringify({ eventType: "UNKNOWN_EVENT", data: {} });
     const ts = String(Date.now());
     const res = mockRes();
-    await handler(
+    await invokeHandler(
+      handler,
       makeReq(raw, { "x-llm-signature": sign(raw, ts), "x-llm-timestamp": ts }),
       res,
       jest.fn(),
@@ -257,7 +260,7 @@ describe("POST /webhook handler", () => {
     async function expectIgnoredWithAlert(body: unknown) {
       const { req, emit } = signedReq(body);
       const res = mockRes();
-      await handler(req, res, jest.fn());
+      await invokeHandler(handler, req, res, jest.fn());
 
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res.json).toHaveBeenCalledWith({ received: true });
@@ -336,7 +339,8 @@ describe("POST /webhook handler", () => {
         data: "x",
       });
       const res = mockRes();
-      await handler(
+      await invokeHandler(
+        handler,
         makeReq(raw, {
           "x-llm-signature": "bad",
           "x-llm-timestamp": String(Date.now()),
@@ -366,7 +370,7 @@ describe("POST /webhook handler", () => {
     });
     (req.app.get as jest.Mock).mockReturnValue({ to });
     const res = mockRes();
-    await handler(req, res, jest.fn());
+    await invokeHandler(handler, req, res, jest.fn());
 
     expect(to).toHaveBeenCalledWith("delivery_O1");
     expect(emit).toHaveBeenCalledWith(
@@ -402,7 +406,8 @@ describe("POST /webhook handler", () => {
       },
     });
     const ts = String(Date.now());
-    await handler(
+    await invokeHandler(
+      handler,
       makeReq(raw, { "x-llm-signature": sign(raw, ts), "x-llm-timestamp": ts }),
       mockRes(),
       jest.fn(),
@@ -442,7 +447,8 @@ describe("POST /webhook handler", () => {
     });
     const ts = String(Date.now());
     const res = mockRes();
-    await handler(
+    await invokeHandler(
+      handler,
       makeReq(raw, { "x-llm-signature": sign(raw, ts), "x-llm-timestamp": ts }),
       res,
       jest.fn(),
@@ -481,7 +487,7 @@ describe("POST /webhook handler", () => {
     (req.app.get as jest.Mock).mockReturnValue({
       to: jest.fn().mockReturnValue({ emit }),
     });
-    await handler(req, mockRes(), jest.fn());
+    await invokeHandler(handler, req, mockRes(), jest.fn());
 
     expect(transition).toHaveBeenCalledWith(
       dbPool,
@@ -528,7 +534,7 @@ describe("POST /webhook handler", () => {
     });
     const { req, emit } = signedStatusReq("PICKED_UP");
     const res = mockRes();
-    await handler(req, res, jest.fn());
+    await invokeHandler(handler, req, res, jest.fn());
 
     expect(transition).toHaveBeenCalledWith(
       dbPool,
@@ -557,7 +563,7 @@ describe("POST /webhook handler", () => {
       lalamoveOrderId: "O1",
     });
     const { req } = signedStatusReq("REJECTED");
-    await handler(req, mockRes(), jest.fn());
+    await invokeHandler(handler, req, mockRes(), jest.fn());
 
     expect(transition).toHaveBeenCalledWith(
       dbPool,
@@ -587,7 +593,8 @@ describe("POST /webhook handler", () => {
     });
     const ts = String(Date.now());
     const res = mockRes();
-    await handler(
+    await invokeHandler(
+      handler,
       makeReq(raw, { "x-llm-signature": sign(raw, ts), "x-llm-timestamp": ts }),
       res,
       jest.fn(),
@@ -611,7 +618,7 @@ describe("POST /webhook handler", () => {
       .mockResolvedValueOnce([{ affectedRows: 1 }])
       .mockResolvedValueOnce([{}]);
     const { req } = signedStatusReq("PICKED_UP");
-    await handler(req, mockRes(), jest.fn());
+    await invokeHandler(handler, req, mockRes(), jest.fn());
     expect(adoptLalamoveOrder).not.toHaveBeenCalled();
   });
 
@@ -624,7 +631,7 @@ describe("POST /webhook handler", () => {
     });
     const { req, emit } = signedStatusReq("ON_GOING");
     const res = mockRes();
-    await handler(req, res, jest.fn());
+    await invokeHandler(handler, req, res, jest.fn());
 
     expect(emit.mock.calls[0][1]).not.toHaveProperty("status");
     expect(res.status).toHaveBeenCalledWith(200);

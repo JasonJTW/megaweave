@@ -2,6 +2,7 @@ import { processUserVectorFlush } from "./userVectorFlush";
 import { getVectorRedisClient } from "../../utils/redis";
 import dbPool from "../../utils/db";
 import { Job } from "bullmq";
+import { fakeVectorRedisQueue } from "../../testUtils/vectorRedisQueue";
 
 jest.mock("../../utils/redis");
 jest.mock("../../utils/db");
@@ -85,6 +86,36 @@ describe("userVectorFlush worker", () => {
     const [key, ids] = mockRedis.sRem.mock.calls[0];
     expect(key).toBe("user:vector:processing");
     expect([...ids].sort()).toEqual(["1", "2"]);
+  });
+
+  it("flushes all 500 dirty users without overflowing the Redis command queue", async () => {
+    const ids = Array.from({ length: 500 }, (_, i) => String(i + 1));
+    const processing = new Set<string>();
+    const vector = createFloat32Buffer([1, 0]);
+    const command = fakeVectorRedisQueue();
+    mockRedis.sendCommand.mockImplementation(async (args: string[]) => {
+      if (args[0] === "EVAL") {
+        ids.forEach((id) => processing.add(id));
+        return ids;
+      }
+      return command(() => vector);
+    });
+    mockRedis.sRem.mockImplementation(
+      async (_key: string, released: string[]) => {
+        released.forEach((id) => processing.delete(id));
+        return released.length;
+      },
+    );
+    (dbPool.execute as jest.Mock).mockResolvedValue([{}]);
+
+    await expect(processUserVectorFlush(mockJob)).resolves.toEqual({
+      flushedCount: 500,
+    });
+    expect(processing.size).toBe(0);
+    const values = (dbPool.execute as jest.Mock).mock.calls[0][1] as unknown[];
+    expect(values.filter((_value, index) => index % 3 === 0)).toEqual(
+      Array.from({ length: 500 }, (_, i) => i + 1),
+    );
   });
 
   it("keeps the batch in processing and rethrows when the MySQL write fails", async () => {

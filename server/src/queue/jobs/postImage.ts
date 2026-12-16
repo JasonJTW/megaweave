@@ -1,5 +1,7 @@
 import sharp from "sharp";
 import { Job } from "bullmq";
+import type { RowDataPacket } from "mysql2/promise";
+import dbPool from "../../utils/db";
 import { defaultImageStorage } from "../../storage/ImageStorage";
 import { POST_IMAGES_IN_PARALLEL_PER_JOB } from "../concurrency";
 
@@ -105,6 +107,20 @@ async function processStagedImage(
       console.warn(warnMsg, compressError);
       await job.log(warnMsg);
       uploadBuffer = rawBuffer;
+    }
+
+    // Reconciliation may have queued this retry before a later edit removed the image.
+    // Recheck immediately before uploading, after staging reads and compression.
+    if ((job.data.reconcileAttempts ?? 0) > 0) {
+      const [images] = await dbPool.execute<RowDataPacket[]>(
+        `SELECT 1 FROM images i JOIN posts p ON p.id = i.post_id
+         WHERE i.post_id = ? AND i.s3_key = ? AND p.deleted_at IS NULL LIMIT 1`,
+        [postId, file.s3Key],
+      );
+      if (images.length === 0) {
+        await job.log(`Skipped removed image: ${file.s3Key}`);
+        return;
+      }
     }
 
     // 3. 上傳正式 S3 物件

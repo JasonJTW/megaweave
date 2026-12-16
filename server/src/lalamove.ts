@@ -1,3 +1,4 @@
+import { asyncHandler } from "./utils/asyncHandler";
 import express, { Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { Server } from "socket.io";
@@ -78,31 +79,33 @@ const QuotationServiceTypesSchema = z.object({
  */
 router.get(
   "/service-types",
-  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    try {
-      //* 不開放 ?refresh：匿名呼叫者不能繞過 30 分鐘快取打到 Lalamove
-      const market = await getLalamoveMarketInfo();
-      const requestedCity = req.query.city as string | undefined;
+  asyncHandler(
+    async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+      try {
+        //* 不開放 ?refresh：匿名呼叫者不能繞過 30 分鐘快取打到 Lalamove
+        const market = await getLalamoveMarketInfo();
+        const requestedCity = req.query.city as string | undefined;
 
-      let cities = market?.cities || [];
-      if (requestedCity) {
-        cities = cities.filter(
-          (c: { id: string; name: string }) =>
-            c.id.toLowerCase().includes(requestedCity.toLowerCase()) ||
-            c.name.includes(requestedCity),
-        );
+        let cities = market?.cities || [];
+        if (requestedCity) {
+          cities = cities.filter(
+            (c: { id: string; name: string }) =>
+              c.id.toLowerCase().includes(requestedCity.toLowerCase()) ||
+              c.name.includes(requestedCity),
+          );
+        }
+
+        res.json({
+          success: true,
+          market: "TW",
+          cities,
+          allSupportedTypes: ALL_SUPPORTED_SERVICE_TYPES,
+        });
+      } catch (err: unknown) {
+        return next(deliveryProviderError("retrieve market info", err));
       }
-
-      res.json({
-        success: true,
-        market: "TW",
-        cities,
-        allSupportedTypes: ALL_SUPPORTED_SERVICE_TYPES,
-      });
-    } catch (err: unknown) {
-      return next(deliveryProviderError("retrieve market info", err));
-    }
-  },
+    },
+  ),
 );
 
 /**
@@ -113,69 +116,71 @@ router.get(
 router.post(
   "/quotation",
   requireAuth,
-  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    try {
-      const { stops, language, scheduleAt } = req.body;
+  asyncHandler(
+    async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+      try {
+        const { stops, language, scheduleAt } = req.body;
 
-      const parsedTypes = QuotationServiceTypesSchema.safeParse(req.body);
-      if (!parsedTypes.success) {
-        return next(
-          new HttpError(400, "INVALID_REQUEST", "Invalid service types"),
+        const parsedTypes = QuotationServiceTypesSchema.safeParse(req.body);
+        if (!parsedTypes.success) {
+          return next(
+            new HttpError(400, "INVALID_REQUEST", "Invalid service types"),
+          );
+        }
+        const { serviceType, serviceTypes } = parsedTypes.data;
+
+        if (!stops || !Array.isArray(stops) || stops.length < 2) {
+          return next(
+            new HttpError(
+              400,
+              "INVALID_REQUEST",
+              "Stops are required and must have at least 2 locations (pickup and drop-off)",
+            ),
+          );
+        }
+
+        const [origin, destination] = stops;
+        if (!origin?.address || !destination?.address) {
+          return next(
+            new HttpError(
+              400,
+              "INVALID_REQUEST",
+              "Both pickup and drop-off must provide an address",
+            ),
+          );
+        }
+
+        // Determine target service types
+        const typesToFetch: string[] = serviceTypes ?? [
+          serviceType ?? "MOTORCYCLE",
+        ];
+
+        const quotations = await Promise.all(
+          typesToFetch.map(async (st: string) => {
+            const params: GetQuotationParams = {
+              serviceType: st,
+              stops,
+              language: language || "zh_TW",
+              scheduleAt,
+            };
+            const result = await requestLalamoveQuotation(params);
+            return {
+              ...result,
+              serviceName: st,
+            };
+          }),
         );
+
+        res.json({
+          success: true,
+          quotations,
+          primary: quotations[0],
+        });
+      } catch (error: unknown) {
+        return next(deliveryProviderError("get quotation", error));
       }
-      const { serviceType, serviceTypes } = parsedTypes.data;
-
-      if (!stops || !Array.isArray(stops) || stops.length < 2) {
-        return next(
-          new HttpError(
-            400,
-            "INVALID_REQUEST",
-            "Stops are required and must have at least 2 locations (pickup and drop-off)",
-          ),
-        );
-      }
-
-      const [origin, destination] = stops;
-      if (!origin?.address || !destination?.address) {
-        return next(
-          new HttpError(
-            400,
-            "INVALID_REQUEST",
-            "Both pickup and drop-off must provide an address",
-          ),
-        );
-      }
-
-      // Determine target service types
-      const typesToFetch: string[] = serviceTypes ?? [
-        serviceType ?? "MOTORCYCLE",
-      ];
-
-      const quotations = await Promise.all(
-        typesToFetch.map(async (st: string) => {
-          const params: GetQuotationParams = {
-            serviceType: st,
-            stops,
-            language: language || "zh_TW",
-            scheduleAt,
-          };
-          const result = await requestLalamoveQuotation(params);
-          return {
-            ...result,
-            serviceName: st,
-          };
-        }),
-      );
-
-      res.json({
-        success: true,
-        quotations,
-        primary: quotations[0],
-      });
-    } catch (error: unknown) {
-      return next(deliveryProviderError("get quotation", error));
-    }
-  },
+    },
+  ),
 );
 
 /**
@@ -185,8 +190,8 @@ router.post(
 router.get(
   "/orders/:orderId",
   requireAuth,
-  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    try {
+  asyncHandler(
+    async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       const authReq = req as AuthenticatedRequest;
       const userId = authReq.user?.userId;
       const userRole = authReq.user?.role;
@@ -295,21 +300,15 @@ router.get(
       };
 
       res.json({ success: true, order: orderFromDb });
-    } catch (error: unknown) {
-      return next(error);
-    }
-  },
+    },
+  ),
 );
 
 /**
  * 共用取消訂單業務邏輯 (僅訂單建立者 d.user_id 或管理員可執行)
  */
-async function handleCancelOrder(
-  req: Request,
-  res: Response,
-  next: NextFunction,
-): Promise<void> {
-  try {
+const handleCancelOrder = asyncHandler(
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const authReq = req as AuthenticatedRequest;
     const userId = authReq.user?.userId;
     const userRole = authReq.user?.role;
@@ -415,10 +414,8 @@ async function handleCancelOrder(
       success: true,
       result: cancelResult,
     });
-  } catch (error: unknown) {
-    return next(error);
-  }
-}
+  },
+);
 
 /** 向 Lalamove 重拿一張單的狀態並套用（取消被拒時，本機狀態可能落後） */
 async function syncFromLalamove(
@@ -455,8 +452,8 @@ router.post("/orders/:orderId/cancel", requireAuth, handleCancelOrder);
 router.get(
   "/orders/:orderId/driver",
   requireAuth,
-  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    try {
+  asyncHandler(
+    async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       const authReq = req as AuthenticatedRequest;
       const userId = authReq.user?.userId;
       const userRole = authReq.user?.role;
@@ -525,10 +522,8 @@ router.get(
         success: true,
         driver,
       });
-    } catch (error: unknown) {
-      return next(error);
-    }
-  },
+    },
+  ),
 );
 
 /**
@@ -536,7 +531,7 @@ router.get(
  * Lalamove Webhook 接收端點（驗簽、payload 形狀驗證與處理在 lalamoveWebhook.ts）
  */
 //* handler 自己接住所有錯誤並回 Lalamove 協定回應，不經 errorMiddleware
-router.post("/webhook", handleLalamoveWebhook);
+router.post("/webhook", asyncHandler(handleLalamoveWebhook));
 
 /**
  * Sandbox 测試面板（僅從 NODE_ENV=development 時開放）
@@ -551,7 +546,7 @@ const isSandboxMode =
  */
 router.put(
   "/sandbox/driver-location",
-  async (req: Request, res: Response): Promise<void> => {
+  asyncHandler(async (req: Request, res: Response): Promise<void> => {
     if (!isSandboxMode) {
       res.status(403).json({
         error: "Sandbox endpoints are only available in development mode",
@@ -587,7 +582,7 @@ router.put(
         .status(500)
         .json({ error: "Sandbox driver location update failed", message });
     }
-  },
+  }),
 );
 
 /**
@@ -596,7 +591,7 @@ router.put(
  */
 router.put(
   "/sandbox/match-driver",
-  async (req: Request, res: Response): Promise<void> => {
+  asyncHandler(async (req: Request, res: Response): Promise<void> => {
     if (!isSandboxMode) {
       res.status(403).json({
         error: "Sandbox endpoints are only available in development mode",
@@ -628,7 +623,7 @@ router.put(
       console.error("[Sandbox] match-driver error:", error);
       res.status(500).json({ error: "Sandbox match driver failed", message });
     }
-  },
+  }),
 );
 
 /**
@@ -637,7 +632,7 @@ router.put(
  */
 router.put(
   "/sandbox/pickup",
-  async (req: Request, res: Response): Promise<void> => {
+  asyncHandler(async (req: Request, res: Response): Promise<void> => {
     if (!isSandboxMode) {
       res.status(403).json({
         error: "Sandbox endpoints are only available in development mode",
@@ -670,7 +665,7 @@ router.put(
       console.error("[Sandbox] pickup error:", error);
       res.status(500).json({ error: "Sandbox pickup failed", message });
     }
-  },
+  }),
 );
 
 /**
@@ -679,7 +674,7 @@ router.put(
  */
 router.put(
   "/sandbox/deliver",
-  async (req: Request, res: Response): Promise<void> => {
+  asyncHandler(async (req: Request, res: Response): Promise<void> => {
     if (!isSandboxMode) {
       res.status(403).json({
         error: "Sandbox endpoints are only available in development mode",
@@ -712,7 +707,7 @@ router.put(
       console.error("[Sandbox] deliver error:", error);
       res.status(500).json({ error: "Sandbox deliver failed", message });
     }
-  },
+  }),
 );
 
 export default router;

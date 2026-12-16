@@ -111,7 +111,7 @@ describe("ImageStorage Module Tests", () => {
         }),
       ],
     ])("returns false when HeadObject reports %s", async (_, error) => {
-      jest.spyOn(S3Client.prototype, "send").mockImplementation(async () => {
+      jest.spyOn(S3Client.prototype, "send").mockImplementation(() => {
         throw error;
       });
 
@@ -132,7 +132,7 @@ describe("ImageStorage Module Tests", () => {
       ],
       ["connection failed", new Error("Connection failed")],
     ])("rethrows HeadObject failures: %s", async (_, error) => {
-      jest.spyOn(S3Client.prototype, "send").mockImplementation(async () => {
+      jest.spyOn(S3Client.prototype, "send").mockImplementation(() => {
         throw error;
       });
 

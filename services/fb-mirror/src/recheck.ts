@@ -98,11 +98,12 @@ export async function recheck(
             if (read.gone && earlier) rows.push({ sourceId: source.sourceId, text: "", goneOn: [earlier, today] });
             else report.unavailable.push(source.sourceId);
           }
-          //* Judging a cut-off text could close a Source Post for good: leave it due for the next run
-          else if (read.seeMore) report.failed.push({ sourceId: source.sourceId, error: "text still truncated after expanding" });
           else {
-            rows.push({ sourceId: source.sourceId, text: read.text });
+            //* Shown, even cut off: the Source Post exists, so a gone streak starts over
             events.push({ sourceId: source.sourceId, event: "rechecked" });
+            //* Judging a cut-off text could close a Source Post for good: leave it due for the next run
+            if (read.seeMore) report.failed.push({ sourceId: source.sourceId, error: "text still truncated after expanding" });
+            else rows.push({ sourceId: source.sourceId, text: read.text });
           }
         } catch (error) {
           if (error instanceof LoginRequiredError) throw error;

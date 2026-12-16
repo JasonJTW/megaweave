@@ -75,7 +75,7 @@ export function readJson<T>(file: string): T {
  *   incomplete its text could not be fully expanded, or its permalink could not be read
  *   mirrored   sync created it, or found it already mirrored
  *   skipped    sync accepted the agent's skip, with its reason
- *   rechecked  a re-check read its text
+ *   rechecked  a re-check found it shown (its text read, or still cut off)
  *   gone       a re-check found it unavailable on Facebook (deleted, or hidden from the account)
  */
 export type LedgerEvent =

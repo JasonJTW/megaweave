@@ -260,3 +260,23 @@ test("goneOn is handed over only when another re-check in the batch was readable
   }
 });
 
+test("a re-check that shows the post cut off still starts a gone streak over", async () => {
+  const dataDir = tempDir();
+  const gone = { available: false, gone: true };
+  const days: [string, unknown][] = [
+    ["2026-12-14", gone],
+    ["2026-12-15", { available: true, text: "贈送 書櫃…", seeMore: true, images: [] }],
+    ["2026-12-16", gone],
+  ];
+  for (const [today, page] of days) {
+    const dir = runDir(dataDir, today);
+    //* "2" is readable, so a goneOn line for "1" would be handed over
+    const pages = { "1": page, "2": { available: true, text: "還有", seeMore: false, images: [] } };
+    const result = await recheck(dir, { api: api(["1", "2"]), openTab: async () => fakeTab(pages).tab, pauseMs: [0, 0], today });
+    assert.deepEqual(readJsonl<{ goneOn?: string[] }>(path.join(dir, runFiles.recheck)).filter((r) => r.goneOn), []);
+    if (today === "2026-12-16") assert.deepEqual(result.unavailable, ["1"]);
+    writeFileSync(path.join(dir, runFiles.recheckJudgements), '{"sourceId":"2","sourceStatus":"open"}\n');
+    await applyRecheck(dir, { api: api([]) });
+  }
+});
+

@@ -177,8 +177,18 @@ async (options) => {
 
   if (options.mode === "post") {
     // Facebook says the post is gone (deleted, or hidden from this account): `gone`, unlike a
-    // page that only failed to show the post
-    if (UNAVAILABLE.test(document.body.innerText.slice(0, 5000))) return { available: false, gone: true, url: location.href };
+    // page that only failed to show the post. Only Facebook's own notice counts: the phrase
+    // quoted in a post's text, a comment or an article (a shared post) proves nothing, and a
+    // page that still shows any post text is not the notice page
+    if (!document.querySelector(MESSAGE)) {
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const el = node.parentElement;
+        if (el && UNAVAILABLE.test(node.textContent || "") && !el.closest('[role="article"]')) {
+          return { available: false, gone: true, url: location.href };
+        }
+      }
+    }
     // The posts an element's own links point to (its permalink, a shared post), outside its text
     // and comments, where links can point anywhere and prove nothing
     const linkedPosts = (el) =>

@@ -12,6 +12,7 @@ import adminRouter from "./admin";
 import * as sessionModule from "./session";
 import { errorMiddleware } from "./utils/errorHandler";
 import { createFakeOrgDb, FakeOrgDb } from "./testUtils/fakeOrgDb";
+import { orgService } from "./services/orgService";
 
 let fakeDb: FakeOrgDb;
 
@@ -211,6 +212,24 @@ describe("POST /api/admin/orgs", () => {
 
 describe("GET /api/admin/orgs", () => {
   beforeEach(() => signInAs("admin"));
+
+  it("returns a sanitized 500 when the org service rejects unexpectedly", async () => {
+    const listOrganizations = jest
+      .spyOn(orgService, "listOrganizations")
+      .mockRejectedValueOnce(new Error("db down"));
+
+    try {
+      const res = await request(makeApp()).get("/api/admin/orgs");
+
+      expect(res.status).toBe(500);
+      expect(res.body).toEqual({
+        code: "INTERNAL_ERROR",
+        errorMessage: "Internal server error",
+      });
+    } finally {
+      listOrganizations.mockRestore();
+    }
+  });
 
   it("lists orgs with their Org Admins", async () => {
     await createOrg({ name: "甲校", orgAdminEmail: "admin@school.edu.tw" });

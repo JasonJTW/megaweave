@@ -176,19 +176,6 @@ async (options) => {
   if (loginRequired()) return { loginRequired: true };
 
   if (options.mode === "post") {
-    // Facebook says the post is gone (deleted, or hidden from this account): `gone`, unlike a
-    // page that only failed to show the post. Only Facebook's own notice counts: the phrase
-    // quoted in a post's text, a comment or an article (a shared post) proves nothing, and a
-    // page that still shows any post text is not the notice page
-    if (!document.querySelector(MESSAGE)) {
-      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-        const el = node.parentElement;
-        if (el && UNAVAILABLE.test(node.textContent || "") && !el.closest('[role="article"]')) {
-          return { available: false, gone: true, url: location.href };
-        }
-      }
-    }
     // The posts an element's own links point to (its permalink, a shared post), outside its text
     // and comments, where links can point anywhere and prove nothing
     const linkedPosts = (el) =>
@@ -236,7 +223,15 @@ async (options) => {
       });
       card = articles.length === 1 ? articles[0] : null;
     }
-    if (!card) return { available: false, url: location.href };
+    if (!card) {
+      // Facebook says the post is gone (deleted, or hidden from this account): `gone`, unlike a
+      // page that only failed to show the post. Only Facebook's own notice page counts: its main
+      // column shows no post at all, so the notice cannot be a post's text or a comment quoting it
+      const main = document.querySelector('[role="main"]');
+      const noticePage =
+        Boolean(main) && !hasPostParts(main) && !hasPostArticle(main) && !main.querySelector(MESSAGE) && UNAVAILABLE.test(main.innerText);
+      return noticePage ? { available: false, gone: true, url: location.href } : { available: false, url: location.href };
+    }
     await expand(card);
     const { text, seeMore } = readText(card);
     return { available: true, author: readAuthor(card), text, seeMore, images: readImages(card), url: location.href };

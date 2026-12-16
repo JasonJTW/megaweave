@@ -146,6 +146,11 @@ test("a permalink page is read, or reported unavailable or signed out", async (t
     post("778"),
   )) as { available: boolean; gone?: true };
   assert.equal(inComment.gone, undefined);
+  //* A post whose text has no message marker, quoting the notice, on a page where it is not resolved
+  const unmarked = (await run(`<div role="main">${currentCard("779", null).replace("路過看到 自行判斷", "目前無法查看此內容")}</div>`, post("780"))) as {
+    gone?: true;
+  };
+  assert.equal(unmarked.gone, undefined);
   assert.deepEqual(await run(`<form><input name="email"><input name="pass"></form>`, post("777")), { loginRequired: true });
 });
 

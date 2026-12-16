@@ -1,3 +1,4 @@
+import { asyncHandler } from "./utils/asyncHandler";
 import {
   Router,
   Request,
@@ -98,8 +99,12 @@ export function createPaymentRouter(options?: PaymentRouterOptions): Router {
   router.post(
     "/checkout",
     auth,
-    async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-      try {
+    asyncHandler(
+      async (
+        req: Request,
+        res: Response,
+        next: NextFunction,
+      ): Promise<void> => {
         const parsed = CheckoutSchema.safeParse(req.body);
         if (!parsed.success) {
           return next(parsed.error);
@@ -139,10 +144,8 @@ export function createPaymentRouter(options?: PaymentRouterOptions): Router {
           success: true,
           session,
         });
-      } catch (err: unknown) {
-        return next(err);
-      }
-    },
+      },
+    ),
   );
 
   /**
@@ -152,8 +155,12 @@ export function createPaymentRouter(options?: PaymentRouterOptions): Router {
   router.get(
     "/status/:merchantTradeNo",
     auth,
-    async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-      try {
+    asyncHandler(
+      async (
+        req: Request,
+        res: Response,
+        next: NextFunction,
+      ): Promise<void> => {
         const authReq = req as unknown as AuthenticatedRequest;
         const userId = authReq.user?.userId;
         if (!userId) {
@@ -209,10 +216,8 @@ export function createPaymentRouter(options?: PaymentRouterOptions): Router {
           lalamoveOrderId: record.lalamove_order_id || null,
           rtnMsg: record.rtn_msg,
         });
-      } catch (err: unknown) {
-        return next(err);
-      }
-    },
+      },
+    ),
   );
 
   /**
@@ -245,7 +250,7 @@ export function createPaymentRouter(options?: PaymentRouterOptions): Router {
    */
   router.post(
     "/ecpay/callback",
-    async (req: Request, res: Response): Promise<void> => {
+    asyncHandler(async (req: Request, res: Response): Promise<void> => {
       const payload = req.body as Record<string, string>;
       try {
         const result = await paymentService.handlePaymentCallback(payload);
@@ -264,7 +269,7 @@ export function createPaymentRouter(options?: PaymentRouterOptions): Router {
         );
         res.status(500).send("0|Internal Error");
       }
-    },
+    }),
   );
 
   return router;

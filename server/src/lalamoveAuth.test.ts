@@ -1,9 +1,9 @@
+import { invokeHandler } from "./testUtils/invokeHandler";
 import { Request, Response, RequestHandler } from "express";
 import lalamoveRouter from "./lalamove";
 import dbPool from "./utils/db";
 import * as lalamoveService from "./services/lalamove";
 import { transitionDeliveryOrder } from "./services/delivery";
-import { nextThroughErrorMiddleware } from "./testUtils/nextThroughErrorMiddleware";
 
 // Mock dependencies
 jest.mock("./utils/db", () => ({
@@ -89,9 +89,9 @@ describe("Lalamove Routes Authentication & Ownership Protection", () => {
         json: jest.fn(),
       } as unknown as Response;
 
-      const next = nextThroughErrorMiddleware(res);
+      const next = jest.fn();
 
-      await authMiddleware(req, res, next);
+      await invokeHandler(authMiddleware, req, res, next);
       expect(res.status).toHaveBeenCalledWith(401);
       expect(next).not.toHaveBeenCalledWith();
     });
@@ -109,7 +109,7 @@ describe("Lalamove Routes Authentication & Ownership Protection", () => {
         json: jest.fn(),
       } as unknown as Response;
 
-      await orderHandler(req, res, nextThroughErrorMiddleware(res));
+      await invokeHandler(orderHandler, req, res, jest.fn());
 
       expect(res.status).toHaveBeenCalledWith(404);
       expect(res.json).toHaveBeenCalledWith({
@@ -134,7 +134,7 @@ describe("Lalamove Routes Authentication & Ownership Protection", () => {
         json: jest.fn(),
       } as unknown as Response;
 
-      await orderHandler(req, res, nextThroughErrorMiddleware(res));
+      await invokeHandler(orderHandler, req, res, jest.fn());
 
       expect(res.status).toHaveBeenCalledWith(403);
       expect(res.json).toHaveBeenCalledWith({
@@ -181,7 +181,7 @@ describe("Lalamove Routes Authentication & Ownership Protection", () => {
         json: jest.fn(),
       } as unknown as Response;
 
-      await orderHandler(req, res, nextThroughErrorMiddleware(res));
+      await invokeHandler(orderHandler, req, res, jest.fn());
 
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -212,7 +212,7 @@ describe("Lalamove Routes Authentication & Ownership Protection", () => {
         json: jest.fn(),
       } as unknown as Response;
 
-      await authMiddleware(req, res, nextThroughErrorMiddleware(res));
+      await invokeHandler(authMiddleware, req, res, jest.fn());
       expect(res.status).toHaveBeenCalledWith(401);
     });
 
@@ -232,7 +232,7 @@ describe("Lalamove Routes Authentication & Ownership Protection", () => {
         json: jest.fn(),
       } as unknown as Response;
 
-      await cancelHandler(req, res, nextThroughErrorMiddleware(res));
+      await invokeHandler(cancelHandler, req, res, jest.fn());
 
       expect(res.status).toHaveBeenCalledWith(403);
       expect(res.json).toHaveBeenCalledWith({
@@ -257,7 +257,7 @@ describe("Lalamove Routes Authentication & Ownership Protection", () => {
         json: jest.fn(),
       } as unknown as Response;
 
-      await cancelHandler(req, res, nextThroughErrorMiddleware(res));
+      await invokeHandler(cancelHandler, req, res, jest.fn());
 
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res.json).toHaveBeenCalledWith({
@@ -298,7 +298,7 @@ describe("Lalamove Routes Authentication & Ownership Protection", () => {
       });
       const { req, res } = cancelRequest();
 
-      await cancelHandler(req, res, nextThroughErrorMiddleware(res));
+      await invokeHandler(cancelHandler, req, res, jest.fn());
 
       expect(lalamoveService.cancelLalamoveOrder).toHaveBeenCalledWith(
         "LALA_123",
@@ -341,7 +341,7 @@ describe("Lalamove Routes Authentication & Ownership Protection", () => {
       });
       const { req, res } = cancelRequest();
 
-      await cancelHandler(req, res, nextThroughErrorMiddleware(res));
+      await invokeHandler(cancelHandler, req, res, jest.fn());
 
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res.json).toHaveBeenCalledWith(
@@ -369,7 +369,7 @@ describe("Lalamove Routes Authentication & Ownership Protection", () => {
       ]);
       const { req, res } = cancelRequest();
 
-      await cancelHandler(req, res, nextThroughErrorMiddleware(res));
+      await invokeHandler(cancelHandler, req, res, jest.fn());
 
       expect(lalamoveService.cancelLalamoveOrder).not.toHaveBeenCalled();
       expect(transitionDeliveryOrder).toHaveBeenCalledWith(
@@ -402,7 +402,7 @@ describe("Lalamove Routes Authentication & Ownership Protection", () => {
         json: jest.fn(),
       } as unknown as Response;
 
-      await driverHandler(req, res, nextThroughErrorMiddleware(res));
+      await invokeHandler(driverHandler, req, res, jest.fn());
 
       expect(res.status).toHaveBeenCalledWith(404);
       expect(lalamoveService.getLalamoveDriverDetail).not.toHaveBeenCalled();
@@ -424,7 +424,7 @@ describe("Lalamove Routes Authentication & Ownership Protection", () => {
         json: jest.fn(),
       } as unknown as Response;
 
-      await driverHandler(req, res, nextThroughErrorMiddleware(res));
+      await invokeHandler(driverHandler, req, res, jest.fn());
 
       expect(res.status).toHaveBeenCalledWith(403);
       expect(lalamoveService.getLalamoveDriverDetail).not.toHaveBeenCalled();
@@ -459,7 +459,7 @@ describe("Lalamove Routes Authentication & Ownership Protection", () => {
         json: jest.fn(),
       } as unknown as Response;
 
-      await driverHandler(req, res, nextThroughErrorMiddleware(res));
+      await invokeHandler(driverHandler, req, res, jest.fn());
 
       expect(lalamoveService.getLalamoveDriverDetail).toHaveBeenCalledWith(
         "LALA_123",

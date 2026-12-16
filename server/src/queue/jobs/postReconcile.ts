@@ -233,9 +233,14 @@ async function retryFailedImageUploads(
   for (const job of jobs) {
     if (job.name !== "upload-images" || !("postId" in job.data)) continue;
     const attempts = job.data.reconcileAttempts ?? 0;
+    // Requeue failures reuse the reservation until the upload worker starts it.
+    const usedAttempts = Math.max(
+      0,
+      attempts - (job.data.reconcileAttemptPending ? 1 : 0),
+    );
     const canUpload =
       Date.now() - job.timestamp < IMAGE_RETRY_WINDOW_MS &&
-      attempts < IMAGE_RECONCILE_ATTEMPTS;
+      usedAttempts < IMAGE_RECONCILE_ATTEMPTS;
     // Cleanup must survive both the staging lifetime and the upload retry cap.
     if (!canUpload && attempts === 0 && !job.data.cleanupFiles?.length)
       continue;
@@ -260,12 +265,15 @@ async function retryFailedImageUploads(
         ? job.data.files.filter((file) => currentKeys.has(file.s3Key))
         : [];
       if (files.length === 0 && cleanup.size === 0) continue;
-      await job.updateData({
+      const nextData: PostUploadImageJobData = {
         ...job.data,
         files,
         ...(cleanup.size > 0 ? { cleanupFiles: [...cleanup.values()] } : {}),
-        reconcileAttempts: files.length > 0 ? attempts + 1 : attempts,
-      });
+        reconcileAttempts: files.length > 0 ? usedAttempts + 1 : usedAttempts,
+      };
+      if (files.length > 0) nextData.reconcileAttemptPending = true;
+      else delete nextData.reconcileAttemptPending;
+      await job.updateData(nextData);
       await job.retry();
       retried++;
     } catch (error) {

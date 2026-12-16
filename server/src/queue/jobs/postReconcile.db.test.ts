@@ -80,6 +80,7 @@ it("retries a recent failed image upload for an existing post", async () => {
     expect(job.updateData).toHaveBeenCalledWith({
       ...job.data,
       reconcileAttempts: 1,
+      reconcileAttemptPending: true,
     });
   });
   const postImageQueue = { getFailed: jest.fn().mockResolvedValue([job]) };
@@ -95,6 +96,36 @@ it("retries a recent failed image upload for an existing post", async () => {
     vectorsRestored: 0,
     imageJobsRetried: 1,
   });
+});
+
+it("recovers after repeated failed requeues without exhausting upload attempts", async () => {
+  const author = await createUser("author");
+  const post = await createPost(author, { imageKeys: ["posts/image.webp"] });
+  const job = failedImageUpload(post.id);
+  job.updateData.mockImplementation(async (data: PostUploadImageJobData) => {
+    job.data = structuredClone(data);
+  });
+  for (let failure = 0; failure < 3; failure++) {
+    job.retry.mockRejectedValueOnce(new Error("queue unavailable"));
+  }
+  jest.spyOn(console, "warn").mockImplementation(() => {});
+  const deps = {
+    enqueueEmbedding,
+    getEmbeddingJob,
+    redis,
+    postImageQueue: { getFailed: jest.fn().mockResolvedValue([job]) },
+  };
+
+  for (let failure = 0; failure < 3; failure++) {
+    await expect(processPostReconciliation(deps)).rejects.toThrow(
+      "1 repair error",
+    );
+  }
+  const counts = await processPostReconciliation(deps);
+
+  expect(job.retry).toHaveBeenCalledTimes(4);
+  expect(counts.imageJobsRetried).toBe(1);
+  expect(job.data.reconcileAttempts).toBe(1);
 });
 
 it.each([false, true])(
@@ -151,6 +182,7 @@ it("retries current images and preserves cleanup for a partially removed upload 
       { s3Key: "posts/removed.webp", stagingKey: "staging/removed" },
     ],
     reconcileAttempts: 2,
+    reconcileAttemptPending: true,
   });
   expect(job.retry).toHaveBeenCalledTimes(1);
   expect(counts.imageJobsRetried).toBe(1);
@@ -222,6 +254,7 @@ it.each([
       postId: post.id,
       files: [{ s3Key: "posts/image.webp", stagingKey: "staging/image" }],
       reconcileAttempts: expected,
+      reconcileAttemptPending: true,
     });
     expect(job.retry).toHaveBeenCalledTimes(1);
     expect(counts.imageJobsRetried).toBe(1);
@@ -254,6 +287,7 @@ it.each(["updateData", "retry"] as const)(
     expect(healthy.updateData).toHaveBeenCalledWith({
       ...healthy.data,
       reconcileAttempts: 1,
+      reconcileAttemptPending: true,
     });
     expect(healthy.retry).toHaveBeenCalledTimes(1);
   },
@@ -1008,4 +1042,28 @@ it("retires terminal jobs only for posts admitted within the remaining enqueue b
   expect(removals.get(ids[100])).toHaveBeenCalledTimes(1);
   for (const id of ids.slice(101))
     expect(removals.get(id)).not.toHaveBeenCalled();
+});
+
+it("releases an unstarted reservation when only removed-image cleanup remains", async () => {
+  const author = await createUser("author");
+  const post = await createPost(author);
+  const job = failedImageUpload(post.id, {
+    reconcileAttempts: 3,
+    reconcileAttemptPending: true,
+  });
+
+  const counts = await processPostReconciliation({
+    enqueueEmbedding,
+    getEmbeddingJob,
+    redis,
+    postImageQueue: { getFailed: jest.fn().mockResolvedValue([job]) },
+  });
+
+  expect(counts.imageJobsRetried).toBe(1);
+  expect(job.updateData).toHaveBeenCalledWith({
+    postId: post.id,
+    files: [],
+    cleanupFiles: [{ s3Key: "posts/image.webp", stagingKey: "staging/image" }],
+    reconcileAttempts: 2,
+  });
 });

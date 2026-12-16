@@ -7,7 +7,9 @@ import { POST_IMAGES_IN_PARALLEL_PER_JOB } from "../concurrency";
 
 export interface PostUploadImageJobData {
   postId: number;
+  // Includes one reserved attempt while reconcileAttemptPending is true.
   reconcileAttempts?: number;
+  reconcileAttemptPending?: boolean;
   cleanupFiles?: PostUploadImageJobData["files"];
   files: Array<{
     s3Key: string;
@@ -22,6 +24,12 @@ export interface PostDeleteImageJobData {
 export async function processPostUploadImages(
   job: Job<PostUploadImageJobData>,
 ): Promise<void> {
+  if (job.data.reconcileAttemptPending) {
+    const startedData = { ...job.data };
+    delete startedData.reconcileAttemptPending;
+    // Acknowledge execution before any storage work. Failed requeues keep this reservation.
+    await job.updateData(startedData);
+  }
   const { postId, files } = job.data;
   const startMsg = `🖼️ [Worker] Processing ${files.length} image WebP compress & S3 uploads for post #${postId}`;
   console.log(startMsg);

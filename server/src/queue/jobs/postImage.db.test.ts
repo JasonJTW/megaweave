@@ -253,3 +253,67 @@ it("uploads retained images before failing a mixed job whose orphan cleanup fail
   );
   expect(storage.delete).toHaveBeenCalledWith(["staging/image"]);
 });
+
+it("still caps started upload executions at three after repeated requeue failures", async () => {
+  const author = await createUser("author");
+  const post = await createPost(author, { imageKeys: [imageKey] });
+  const job = retryJob(post.id);
+  delete job.data.reconcileAttempts;
+  job.name = "upload-images";
+  job.timestamp = Date.now() - 60 * 60 * 1000;
+  job.updateData = jest.fn(async (data: PostUploadImageJobData) => {
+    job.data = structuredClone(data);
+  });
+  job.retry = jest.fn().mockResolvedValue(undefined);
+  for (let failure = 0; failure < 3; failure++) {
+    jest
+      .mocked(job.retry)
+      .mockRejectedValueOnce(new Error("queue unavailable"));
+  }
+  storage.getObjectBuffer.mockRejectedValue(new Error("S3 unavailable"));
+  const deps = {
+    enqueueEmbedding: jest.fn(),
+    getEmbeddingJob: jest.fn().mockResolvedValue(undefined),
+    redis: {
+      exists: jest.fn().mockResolvedValue(1),
+      hSet: jest.fn(),
+      del: jest.fn(),
+      sendCommand: jest.fn(),
+    },
+    postImageQueue: { getFailed: jest.fn().mockResolvedValue([job]) },
+  };
+  for (let failure = 0; failure < 3; failure++) {
+    await expect(processPostReconciliation(deps)).rejects.toThrow(
+      "1 repair error",
+    );
+  }
+  for (let started = 1; started <= 3; started++) {
+    expect((await processPostReconciliation(deps)).imageJobsRetried).toBe(1);
+    expect(job.data.reconcileAttempts).toBe(started);
+    expect(job.data.reconcileAttemptPending).toBe(true);
+    await expect(processPostUploadImages(job)).rejects.toThrow(
+      "S3 unavailable",
+    );
+    expect(job.data.reconcileAttemptPending).toBeUndefined();
+    expect(job.data.reconcileAttempts).toBe(started);
+  }
+
+  expect((await processPostReconciliation(deps)).imageJobsRetried).toBe(0);
+  expect(job.retry).toHaveBeenCalledTimes(6);
+  expect(storage.getObjectBuffer).toHaveBeenCalledTimes(3);
+});
+
+it("does no storage work until a reserved attempt is acknowledged", async () => {
+  const job = retryJob(1);
+  job.data.reconcileAttemptPending = true;
+  job.updateData = jest.fn().mockRejectedValue(new Error("Redis unavailable"));
+
+  await expect(processPostUploadImages(job)).rejects.toThrow(
+    "Redis unavailable",
+  );
+
+  expect(job.data.reconcileAttemptPending).toBe(true);
+  expect(storage.getObjectBuffer).not.toHaveBeenCalled();
+  expect(storage.upload).not.toHaveBeenCalled();
+  expect(storage.delete).not.toHaveBeenCalled();
+});

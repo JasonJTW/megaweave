@@ -119,7 +119,7 @@ it.each([false, true])(
   },
 );
 
-it("retries only current images in a partially removed upload job", async () => {
+it("retries current images and preserves cleanup for a partially removed upload job", async () => {
   const author = await createUser("author");
   const post = await createPost(author, {
     imageKeys: ["posts/removed.webp", "posts/kept.webp"],
@@ -147,6 +147,9 @@ it("retries only current images in a partially removed upload job", async () => 
   expect(job.updateData).toHaveBeenCalledWith({
     ...job.data,
     files: [kept],
+    cleanupFiles: [
+      { s3Key: "posts/removed.webp", stagingKey: "staging/removed" },
+    ],
     reconcileAttempts: 2,
   });
   expect(job.retry).toHaveBeenCalledTimes(1);
@@ -155,7 +158,7 @@ it("retries only current images in a partially removed upload job", async () => 
 
 it("leaves expired, exhausted, non-upload and deleted-post image jobs alone", async () => {
   const author = await createUser("author");
-  const post = await createPost(author);
+  const post = await createPost(author, { imageKeys: ["posts/image.webp"] });
   const deleted = await createPost(author);
   await dbPool.execute("UPDATE posts SET deleted_at = NOW() WHERE id = ?", [
     deleted.id,

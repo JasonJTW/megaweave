@@ -4,6 +4,9 @@ import { closeDatabase, resetDb } from "../../testUtils/db/reset";
 import { createPost, createUser } from "../../testUtils/db/fixtures";
 import { defaultImageStorage } from "../../storage/ImageStorage";
 import { processPostUploadImages, PostUploadImageJobData } from "./postImage";
+import { processPostReconciliation } from "./postReconcile";
+
+jest.mock("../queues", () => ({}));
 
 jest.mock("../../storage/ImageStorage", () => ({
   defaultImageStorage: {
@@ -135,4 +138,95 @@ it("retries failed orphan cleanup without uploading the removed image again", as
 
   expect(storage.upload).toHaveBeenCalledTimes(1);
   expect(storage.delete.mock.calls).toEqual([[[imageKey]], [[imageKey]]]);
+});
+
+it.each([
+  ["recent", 1, 1, false],
+  ["expired staging window", 21, 1, false],
+  ["upload retry cap", 1, 3, false],
+  ["deleted post", 1, 3, true],
+] as const)(
+  "recovers repeated orphan cleanup through reconciliation: %s",
+  async (_scenario, hours, attempts, deleted) => {
+    const author = await createUser("author");
+    const post = await createPost(author, { imageKeys: [imageKey] });
+    const job = retryJob(post.id);
+    job.data.reconcileAttempts = attempts;
+    job.name = "upload-images";
+    job.timestamp = Date.now() - 60 * 60 * 1000;
+    job.updateData = jest.fn(async (data: PostUploadImageJobData) => {
+      job.data = data;
+    });
+    job.retry = jest.fn().mockResolvedValue(undefined);
+    storage.upload.mockImplementation(async () => {
+      await dbPool.execute("DELETE FROM images WHERE post_id = ?", [post.id]);
+      return { key: imageKey, url: "https://images.test/image.webp" };
+    });
+    storage.exists
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(true)
+      .mockResolvedValue(false);
+    await expect(processPostUploadImages(job)).rejects.toThrow(
+      "Removed image still exists",
+    );
+
+    job.timestamp = Date.now() - hours * 60 * 60 * 1000;
+    if (deleted)
+      await dbPool.execute("UPDATE posts SET deleted_at = NOW() WHERE id = ?", [
+        post.id,
+      ]);
+    storage.getObjectBuffer.mockRejectedValue(new Error("staging expired"));
+    const deps = {
+      enqueueEmbedding: jest.fn(),
+      getEmbeddingJob: jest.fn().mockResolvedValue(undefined),
+      redis: {
+        exists: jest.fn().mockResolvedValue(1),
+        hSet: jest.fn(),
+        del: jest.fn(),
+        sendCommand: jest.fn(),
+      },
+      postImageQueue: { getFailed: jest.fn().mockResolvedValue([job]) },
+    };
+
+    for (let round = 0; round < 2; round++) {
+      const counts = await processPostReconciliation(deps);
+      expect(job.retry).toHaveBeenCalledTimes(round + 1);
+      expect(counts.imageJobsRetried).toBe(1);
+      expect(job.data).toEqual({
+        postId: post.id,
+        reconcileAttempts: attempts,
+        files: [],
+        cleanupFiles: [{ s3Key: imageKey, stagingKey: "staging/image" }],
+      });
+      if (round === 0) {
+        await expect(processPostUploadImages(job)).rejects.toThrow(
+          "Removed image still exists",
+        );
+      } else {
+        await expect(processPostUploadImages(job)).resolves.toBeUndefined();
+      }
+    }
+    expect(storage.getObjectBuffer).toHaveBeenCalledTimes(1);
+    expect(storage.upload).toHaveBeenCalledTimes(1);
+    expect(storage.delete.mock.calls).toEqual([
+      [[imageKey]],
+      [[imageKey]],
+      [[imageKey]],
+    ]);
+  },
+);
+
+it("preserves another live post's image during persisted cleanup-only work", async () => {
+  const author = await createUser("author");
+  const post = await createPost(author);
+  await createPost(author, { imageKeys: [imageKey] });
+  const job = retryJob(post.id);
+  job.data.cleanupFiles = job.data.files;
+  job.data.files = [];
+
+  await processPostUploadImages(job);
+
+  expect(storage.upload).not.toHaveBeenCalled();
+  expect(storage.getObjectBuffer).not.toHaveBeenCalled();
+  expect(storage.delete).not.toHaveBeenCalled();
 });

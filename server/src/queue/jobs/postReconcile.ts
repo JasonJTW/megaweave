@@ -231,12 +231,13 @@ async function retryFailedImageUploads(
   let retried = 0;
   const jobs = await queue.getFailed();
   for (const job of jobs) {
-    if (
-      job.name !== "upload-images" ||
-      !("postId" in job.data) ||
-      Date.now() - job.timestamp >= IMAGE_RETRY_WINDOW_MS ||
-      (job.data.reconcileAttempts ?? 0) >= IMAGE_RECONCILE_ATTEMPTS
-    )
+    if (job.name !== "upload-images" || !("postId" in job.data)) continue;
+    const attempts = job.data.reconcileAttempts ?? 0;
+    const canUpload =
+      Date.now() - job.timestamp < IMAGE_RETRY_WINDOW_MS &&
+      attempts < IMAGE_RECONCILE_ATTEMPTS;
+    // Cleanup must survive both the staging lifetime and the upload retry cap.
+    if (!canUpload && attempts === 0 && !job.data.cleanupFiles?.length)
       continue;
     try {
       const [images] = await dbPool.execute<
@@ -247,14 +248,23 @@ async function retryFailedImageUploads(
         [job.data.postId],
       );
       const currentKeys = new Set(images.map((image) => image.s3_key));
-      const files = job.data.files.filter((file) =>
-        currentKeys.has(file.s3Key),
+      const cleanup = new Map(
+        (job.data.cleanupFiles ?? []).map((file) => [file.s3Key, file]),
       );
-      if (files.length === 0) continue;
+      if (attempts > 0) {
+        for (const file of job.data.files) {
+          if (!currentKeys.has(file.s3Key)) cleanup.set(file.s3Key, file);
+        }
+      }
+      const files = canUpload
+        ? job.data.files.filter((file) => currentKeys.has(file.s3Key))
+        : [];
+      if (files.length === 0 && cleanup.size === 0) continue;
       await job.updateData({
         ...job.data,
         files,
-        reconcileAttempts: (job.data.reconcileAttempts ?? 0) + 1,
+        ...(cleanup.size > 0 ? { cleanupFiles: [...cleanup.values()] } : {}),
+        reconcileAttempts: files.length > 0 ? attempts + 1 : attempts,
       });
       await job.retry();
       retried++;

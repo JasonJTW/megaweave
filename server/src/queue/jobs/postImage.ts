@@ -8,6 +8,7 @@ import { POST_IMAGES_IN_PARALLEL_PER_JOB } from "../concurrency";
 export interface PostUploadImageJobData {
   postId: number;
   reconcileAttempts?: number;
+  cleanupFiles?: PostUploadImageJobData["files"];
   files: Array<{
     s3Key: string;
     stagingKey: string;
@@ -25,6 +26,13 @@ export async function processPostUploadImages(
   const startMsg = `🖼️ [Worker] Processing ${files.length} image WebP compress & S3 uploads for post #${postId}`;
   console.log(startMsg);
   await job.log(startMsg);
+
+  // Persisted cleanup does not need staging objects or another upload attempt.
+  for (const file of job.data.cleanupFiles ?? []) {
+    if ((await activeImagePostIds(file.s3Key)).length === 0) {
+      await removeOrphanedRetryImage(file.s3Key);
+    }
+  }
 
   // 每張圖的 S3 下載 / 上傳 / 刪除彼此獨立；同時處理數張，讓一張等待 S3 時另一張使用 CPU
   const results: PromiseSettledResult<void>[] = [];
@@ -57,6 +65,15 @@ async function processStagedImage(
   const fileName = segments.slice(1).join("/");
 
   try {
+    if (
+      (job.data.reconcileAttempts ?? 0) > 0 &&
+      (await skipRemovedRetryImage(postId, file.s3Key))
+    ) {
+      // Skipped staging objects expire through the bucket's one-day lifecycle.
+      await job.log(`Skipped removed image: ${file.s3Key}`);
+      return;
+    }
+
     // 1. 從 S3 Staging 下載原始檔案
     await job.log(
       `📥 [Worker] Fetching staging image from S3: ${file.stagingKey}`,
@@ -111,17 +128,12 @@ async function processStagedImage(
 
     // Reconciliation may have queued this retry before a later edit removed the image.
     // Recheck immediately before uploading, after staging reads and compression.
-    if ((job.data.reconcileAttempts ?? 0) > 0) {
-      const postIds = await activeImagePostIds(file.s3Key);
-      if (!postIds.includes(postId)) {
-        // A previous attempt may have failed while removing its orphaned upload.
-        // Keep objects that another undeleted post still references.
-        if (postIds.length === 0) {
-          await removeOrphanedRetryImage(file.s3Key);
-        }
-        await job.log(`Skipped removed image: ${file.s3Key}`);
-        return;
-      }
+    if (
+      (job.data.reconcileAttempts ?? 0) > 0 &&
+      (await skipRemovedRetryImage(postId, file.s3Key))
+    ) {
+      await job.log(`Skipped removed image: ${file.s3Key}`);
+      return;
     }
 
     // 3. 上傳正式 S3 物件
@@ -158,6 +170,17 @@ async function processStagedImage(
     await job.log(errMsg);
     throw uploadError; // 重新拋出錯誤讓 BullMQ 進行 Retry
   }
+}
+
+async function skipRemovedRetryImage(
+  postId: number,
+  s3Key: string,
+): Promise<boolean> {
+  const postIds = await activeImagePostIds(s3Key);
+  if (postIds.includes(postId)) return false;
+  // Preserve an object still referenced by another undeleted post.
+  if (postIds.length === 0) await removeOrphanedRetryImage(s3Key);
+  return true;
 }
 
 async function removeOrphanedRetryImage(s3Key: string): Promise<void> {

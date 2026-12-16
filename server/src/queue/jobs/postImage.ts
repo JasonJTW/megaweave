@@ -5,6 +5,7 @@ import { POST_IMAGES_IN_PARALLEL_PER_JOB } from "../concurrency";
 
 export interface PostUploadImageJobData {
   postId: number;
+  reconcileAttempts?: number;
   files: Array<{
     s3Key: string;
     stagingKey: string;

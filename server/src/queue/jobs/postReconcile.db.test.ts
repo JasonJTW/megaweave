@@ -7,6 +7,8 @@ import {
   createUser,
 } from "../../testUtils/db/fixtures";
 import { processPostReconciliation } from "./postReconcile";
+import { postImageQueue as defaultPostImageQueue } from "../queues";
+import type { PostUploadImageJobData } from "./postImage";
 import { loadPostVectorScope } from "../../services/postVectorScope";
 
 jest.mock("../../services/postVectorScope", () => {
@@ -17,7 +19,10 @@ jest.mock("../../services/postVectorScope", () => {
   };
 });
 
-jest.mock("../queues", () => ({ enqueuePostEmbedding: jest.fn() }));
+jest.mock("../queues", () => ({
+  enqueuePostEmbedding: jest.fn(),
+  postImageQueue: { getFailed: jest.fn().mockResolvedValue([]) },
+}));
 
 const getEmbeddingJob = jest.fn().mockResolvedValue(undefined);
 const enqueueEmbedding = jest.fn().mockResolvedValue(undefined);
@@ -38,6 +43,10 @@ beforeEach(async () => {
   redis.del.mockReset().mockResolvedValue(1);
   getEmbeddingJob.mockReset().mockResolvedValue(undefined);
   jest
+    .mocked(defaultPostImageQueue.getFailed)
+    .mockReset()
+    .mockResolvedValue([]);
+  jest
     .mocked(loadPostVectorScope)
     .mockImplementation(
       jest.requireActual("../../services/postVectorScope").loadPostVectorScope,
@@ -45,6 +54,174 @@ beforeEach(async () => {
 });
 afterEach(() => jest.restoreAllMocks());
 afterAll(closeDatabase);
+
+function failedImageUpload(
+  postId: number,
+  overrides: Partial<PostUploadImageJobData> = {},
+) {
+  return {
+    name: "upload-images",
+    timestamp: Date.now() - 60 * 60 * 1000,
+    data: {
+      postId,
+      files: [{ s3Key: "posts/image.webp", stagingKey: "staging/image" }],
+      ...overrides,
+    },
+    updateData: jest.fn().mockResolvedValue(undefined),
+    retry: jest.fn().mockResolvedValue(undefined),
+  };
+}
+
+it("retries a recent failed image upload for an existing post", async () => {
+  const author = await createUser("author");
+  const post = await createPost(author);
+  const job = failedImageUpload(post.id);
+  job.retry.mockImplementation(async () => {
+    expect(job.updateData).toHaveBeenCalledWith({
+      ...job.data,
+      reconcileAttempts: 1,
+    });
+  });
+  const postImageQueue = { getFailed: jest.fn().mockResolvedValue([job]) };
+  const deps = { enqueueEmbedding, getEmbeddingJob, redis, postImageQueue };
+
+  const counts = await processPostReconciliation(deps);
+
+  expect(job.updateData).toHaveBeenCalledTimes(1);
+  expect(job.retry).toHaveBeenCalledTimes(1);
+  expect(defaultPostImageQueue.getFailed).not.toHaveBeenCalled();
+  expect(counts).toEqual({
+    embeddingsRequeued: 0,
+    vectorsRestored: 0,
+    imageJobsRetried: 1,
+  });
+});
+
+it("leaves expired, exhausted, non-upload and deleted-post image jobs alone", async () => {
+  const author = await createUser("author");
+  const post = await createPost(author);
+  const deleted = await createPost(author);
+  await dbPool.execute("UPDATE posts SET deleted_at = NOW() WHERE id = ?", [
+    deleted.id,
+  ]);
+  const now = 1_800_000_000_000;
+  jest.spyOn(Date, "now").mockReturnValue(now);
+  const jobs = [
+    { ...failedImageUpload(post.id), timestamp: now - 21 * 60 * 60 * 1000 },
+    { ...failedImageUpload(post.id), timestamp: now - 20 * 60 * 60 * 1000 },
+    failedImageUpload(post.id, { reconcileAttempts: 3 }),
+    failedImageUpload(post.id, { reconcileAttempts: 4 }),
+    {
+      ...failedImageUpload(post.id),
+      name: "delete-images",
+      data: { s3Keys: ["posts/image.webp"] },
+    },
+    failedImageUpload(deleted.id),
+    failedImageUpload(999_999),
+  ];
+  const postImageQueue = { getFailed: jest.fn().mockResolvedValue(jobs) };
+
+  const counts = await processPostReconciliation({
+    enqueueEmbedding,
+    getEmbeddingJob,
+    redis,
+    postImageQueue,
+  });
+
+  for (const job of jobs) {
+    expect(job.updateData).not.toHaveBeenCalled();
+    expect(job.retry).not.toHaveBeenCalled();
+  }
+  expect(counts.imageJobsRetried).toBe(0);
+});
+
+it.each([
+  [1, 2],
+  [2, 3],
+])(
+  "increments image retry count %i to %i and preserves the rest of the payload",
+  async (attempts, expected) => {
+    const author = await createUser("author");
+    const post = await createPost(author);
+    await dbPool.execute("UPDATE posts SET status = 'inactive' WHERE id = ?", [
+      post.id,
+    ]);
+    const now = 1_800_000_000_000;
+    jest.spyOn(Date, "now").mockReturnValue(now);
+    const job = failedImageUpload(post.id, { reconcileAttempts: attempts });
+    job.timestamp = now - 20 * 60 * 60 * 1000 + 1;
+    const postImageQueue = { getFailed: jest.fn().mockResolvedValue([job]) };
+
+    const counts = await processPostReconciliation({
+      enqueueEmbedding,
+      getEmbeddingJob,
+      redis,
+      postImageQueue,
+    });
+
+    expect(job.updateData).toHaveBeenCalledWith({
+      postId: post.id,
+      files: [{ s3Key: "posts/image.webp", stagingKey: "staging/image" }],
+      reconcileAttempts: expected,
+    });
+    expect(job.retry).toHaveBeenCalledTimes(1);
+    expect(counts.imageJobsRetried).toBe(1);
+  },
+);
+
+it.each(["updateData", "retry"] as const)(
+  "continues with later image jobs after a %s failure and reports the error",
+  async (operation) => {
+    const author = await createUser("author");
+    const post = await createPost(author);
+    const broken = failedImageUpload(post.id);
+    const healthy = failedImageUpload(post.id);
+    broken[operation].mockRejectedValueOnce(new Error("queue unavailable"));
+    const postImageQueue = {
+      getFailed: jest.fn().mockResolvedValue([broken, healthy]),
+    };
+    jest.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    await expect(
+      processPostReconciliation({
+        enqueueEmbedding,
+        getEmbeddingJob,
+        redis,
+        postImageQueue,
+      }),
+    ).rejects.toThrow("1 repair error");
+
+    expect(broken.retry).toHaveBeenCalledTimes(operation === "retry" ? 1 : 0);
+    expect(healthy.updateData).toHaveBeenCalledWith({
+      ...healthy.data,
+      reconcileAttempts: 1,
+    });
+    expect(healthy.retry).toHaveBeenCalledTimes(1);
+  },
+);
+
+it("reports a failed image queue scan after completing the other repair passes", async () => {
+  const author = await createUser("author");
+  await createPost(author);
+  await dbPool.execute(
+    "UPDATE posts SET created_at = NOW() - INTERVAL 10 MINUTE",
+  );
+  const postImageQueue = {
+    getFailed: jest.fn().mockRejectedValue(new Error("queue unavailable")),
+  };
+  jest.spyOn(console, "warn").mockImplementation(() => undefined);
+
+  await expect(
+    processPostReconciliation({
+      enqueueEmbedding,
+      getEmbeddingJob,
+      redis,
+      postImageQueue,
+    }),
+  ).rejects.toThrow("1 repair error");
+
+  expect(enqueueEmbedding).toHaveBeenCalledTimes(1);
+});
 
 it("requeues only active, undeleted posts missing embeddings for over five minutes", async () => {
   const author = await createUser("author");
@@ -80,6 +257,7 @@ it("requeues only active, undeleted posts missing embeddings for over five minut
   });
 
   expect(enqueueEmbedding).toHaveBeenCalledTimes(1);
+  expect(defaultPostImageQueue.getFailed).toHaveBeenCalledTimes(1);
   expect(enqueueEmbedding).toHaveBeenCalledWith(
     {
       postId: eligible.id,
@@ -100,7 +278,11 @@ it("requeues only active, undeleted posts missing embeddings for over five minut
       backoff: { type: "exponential", delay: 60_000 },
     },
   );
-  expect(counts).toEqual({ embeddingsRequeued: 1, vectorsRestored: 0 });
+  expect(counts).toEqual({
+    embeddingsRequeued: 1,
+    vectorsRestored: 0,
+    imageJobsRetried: 0,
+  });
 });
 
 it("limits missing embeddings to the oldest 100 posts, including internal organisation posts", async () => {
@@ -143,7 +325,11 @@ it("limits missing embeddings to the oldest 100 posts, including internal organi
       backoff: { type: "exponential", delay: 60_000 },
     },
   );
-  expect(counts).toEqual({ embeddingsRequeued: 100, vectorsRestored: 0 });
+  expect(counts).toEqual({
+    embeddingsRequeued: 100,
+    vectorsRestored: 0,
+    imageJobsRetried: 0,
+  });
 });
 
 it("restores only missing, undeleted vector hashes with the stored vector and scope", async () => {
@@ -209,7 +395,11 @@ it("restores only missing, undeleted vector hashes with the stored vector and sc
     ]).toEqual([0.25, -0.5, 1]);
   }
   expect(redis.exists).not.toHaveBeenCalledWith(`post:${deleted.id}`);
-  expect(counts).toEqual({ embeddingsRequeued: 0, vectorsRestored: 2 });
+  expect(counts).toEqual({
+    embeddingsRequeued: 0,
+    vectorsRestored: 2,
+    imageJobsRetried: 0,
+  });
 });
 
 it("continues restoring vectors beyond the first 500 posts", async () => {
@@ -245,7 +435,11 @@ it("continues restoring vectors beyond the first 500 posts", async () => {
     "scope",
     "public",
   ]);
-  expect(counts).toEqual({ embeddingsRequeued: 0, vectorsRestored: 1 });
+  expect(counts).toEqual({
+    embeddingsRequeued: 0,
+    vectorsRestored: 1,
+    imageJobsRetried: 0,
+  });
 });
 
 it("skips 100 cooling-down failures and requeues newer eligible posts without using their budget", async () => {
@@ -382,6 +576,7 @@ it.each(["delete", "change tier"])(
     expect(counts).toEqual({
       embeddingsRequeued: 0,
       vectorsRestored: change === "delete" ? 0 : 1,
+      imageJobsRetried: 0,
     });
   },
 );
@@ -409,7 +604,7 @@ it("retries a retained failure on a later pass only after its 24-hour cooldown",
       getEmbeddingJob,
       redis,
     }),
-  ).toEqual({ embeddingsRequeued: 0, vectorsRestored: 0 });
+  ).toEqual({ embeddingsRequeued: 0, vectorsRestored: 0, imageJobsRetried: 0 });
   expect(remove).not.toHaveBeenCalled();
   expect(enqueueEmbedding).not.toHaveBeenCalled();
 
@@ -420,7 +615,7 @@ it("retries a retained failure on a later pass only after its 24-hour cooldown",
       getEmbeddingJob,
       redis,
     }),
-  ).toEqual({ embeddingsRequeued: 1, vectorsRestored: 0 });
+  ).toEqual({ embeddingsRequeued: 1, vectorsRestored: 0, imageJobsRetried: 0 });
   expect(remove).toHaveBeenCalledTimes(1);
   expect(enqueueEmbedding).toHaveBeenCalledTimes(1);
 });
@@ -700,7 +895,7 @@ it("cleans up a failed restoration before a concurrent delete commits and stays 
       getEmbeddingJob,
       redis,
     }),
-  ).toEqual({ embeddingsRequeued: 0, vectorsRestored: 0 });
+  ).toEqual({ embeddingsRequeued: 0, vectorsRestored: 0, imageJobsRetried: 0 });
   expect(present).toBe(false);
 });
 

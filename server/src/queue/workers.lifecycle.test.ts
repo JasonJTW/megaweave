@@ -74,12 +74,15 @@ describe("Worker Lifecycle & Graceful Shutdown (Slice 2)", () => {
     )!;
     expect(options).toEqual(expect.objectContaining({ concurrency: 1 }));
     const process = processor as (job: { name: string }) => Promise<unknown>;
-    jest
-      .mocked(processPostReconciliation)
-      .mockResolvedValue({ embeddingsRequeued: 2, vectorsRestored: 3 });
+    jest.mocked(processPostReconciliation).mockResolvedValue({
+      embeddingsRequeued: 2,
+      vectorsRestored: 3,
+      imageJobsRetried: 4,
+    });
     await expect(process({ name: "reconcile-posts" })).resolves.toEqual({
       embeddingsRequeued: 2,
       vectorsRestored: 3,
+      imageJobsRetried: 4,
     });
     expect(processPostReconciliation).toHaveBeenCalledWith();
   });

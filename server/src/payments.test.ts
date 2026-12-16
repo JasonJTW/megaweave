@@ -1,3 +1,4 @@
+import { invokeHandler } from "./testUtils/invokeHandler";
 import { createPaymentRouter, derivePaymentOutcome } from "./payments";
 import { PaymentService } from "./services/payment/paymentService";
 import express, {
@@ -87,7 +88,7 @@ describe("Payment Routes (Seam 4: HTTP Endpoints & Webhook)", () => {
       expect(handler).toBeDefined();
 
       if (handler) {
-        await handler(req, res, next);
+        await invokeHandler(handler, req, res, next);
       }
 
       expect(mockPaymentService.createCheckoutOrder).toHaveBeenCalledWith(
@@ -131,7 +132,7 @@ describe("Payment Routes (Seam 4: HTTP Endpoints & Webhook)", () => {
       const layer = layers.find((l) => l.route?.path === "/ecpay/callback");
       const handler = layer?.route?.stack[0]?.handle;
       expect(handler).toBeDefined();
-      if (handler) await handler(req, res, jest.fn());
+      if (handler) await invokeHandler(handler, req, res, jest.fn());
       return res;
     }
 

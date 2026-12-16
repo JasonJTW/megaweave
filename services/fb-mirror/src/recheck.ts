@@ -6,7 +6,7 @@ import type { MirrorApi } from "./api.ts";
 import { pause, type Tab } from "./cdp.ts";
 import { LoginRequiredError, PERMALINK_PAUSE_MS, readPost } from "./facebook.ts";
 import { validateRecheckJudgements } from "./judgement.ts";
-import { readJson, readJsonl, runFiles, taipeiDate, writeJson, writeJsonl } from "./runs.ts";
+import { appendLedger, type LedgerEvent, previouslyGone, readJson, readJsonl, runFiles, taipeiDate, writeJson, writeJsonl } from "./runs.ts";
 
 /** Facebook risk limits (ADR 0015): at most 60 Source Posts a day, 8 to 20 seconds apart */
 export const RECHECK_DAILY_LIMIT = 60;
@@ -15,6 +15,12 @@ export const RECHECK_DAILY_LIMIT = 60;
 export interface RecheckRow {
   sourceId: string;
   text: string;
+  /**
+   * The days Facebook said the Source Post is unavailable (deleted, or hidden from the account),
+   * on two re-checks in a row on different days; `text` is then empty. The agent judges whether
+   * that is a withdrawn Source Post (ADR 0015: the agent makes every close judgement).
+   */
+  goneOn?: string[];
 }
 
 interface RecheckReport {
@@ -24,7 +30,7 @@ interface RecheckReport {
   openedToday: number;
   /** Whether recheck-apply has recorded this batch; a new batch waits until it has */
   applied: boolean;
-  /** Deleted, or hidden from the signed-in account */
+  /** Not shown: unavailable on Facebook for the first time in a row, or not provably that post */
   unavailable: string[];
   /** Did not load, or still truncated after expanding */
   failed: { sourceId: string; error: string }[];
@@ -70,6 +76,9 @@ export async function recheck(
   const due = await api.listDueForRecheck(allowance);
   const rows: RecheckRow[] = [];
   const report: RecheckReport = { due: due.length, read: 0, openedToday: openedBefore, applied: false, unavailable: [], failed: [] };
+  //* dir is <data dir>/runs/<today>
+  const goneBefore = previouslyGone(path.resolve(dir, "..", ".."), today);
+  const events: LedgerEvent[] = [];
   //* A new batch: the previous one's judgements and results belong to it alone
   rmSync(path.join(dir, runFiles.recheckJudgements), { force: true });
   rmSync(path.join(dir, runFiles.recheckApplyReport), { force: true });
@@ -82,10 +91,20 @@ export async function recheck(
         report.openedToday++;
         try {
           const read = await readPost(tab, source.sourceId);
-          if (!read.available) report.unavailable.push(source.sourceId);
-          //* Judging a cut-off text could close a Source Post for good: leave it due for the next run
-          else if (read.seeMore) report.failed.push({ sourceId: source.sourceId, error: "text still truncated after expanding" });
-          else rows.push({ sourceId: source.sourceId, text: read.text });
+          const earlier = goneBefore.get(source.sourceId);
+          if (!read.available) {
+            if (read.gone) events.push({ sourceId: source.sourceId, event: "gone" });
+            //* Gone once could be Facebook misbehaving; gone again on a later day goes to the agent
+            if (read.gone && earlier) rows.push({ sourceId: source.sourceId, text: "", goneOn: [earlier, today] });
+            else report.unavailable.push(source.sourceId);
+          }
+          else {
+            //* Shown, even cut off: the Source Post exists, so a gone streak starts over
+            events.push({ sourceId: source.sourceId, event: "rechecked" });
+            //* Judging a cut-off text could close a Source Post for good: leave it due for the next run
+            if (read.seeMore) report.failed.push({ sourceId: source.sourceId, error: "text still truncated after expanding" });
+            else rows.push({ sourceId: source.sourceId, text: read.text });
+          }
         } catch (error) {
           if (error instanceof LoginRequiredError) throw error;
           report.failed.push({ sourceId: source.sourceId, error: (error as Error).message });
@@ -93,6 +112,12 @@ export async function recheck(
       }
     } finally {
       await tab.close();
+      //* Every page gone at once is the account, not the authors (removed from the group, a
+      //* checkpoint): hand over goneOn only when another re-check in the batch was readable
+      if (!rows.some((row) => !row.goneOn)) {
+        for (const row of rows.splice(0)) report.unavailable.push(row.sourceId);
+      }
+      appendLedger(dir, events);
       //* Written even when the run stops early, so the pages already opened still count
       finishBatch(dir, report, rows);
     }

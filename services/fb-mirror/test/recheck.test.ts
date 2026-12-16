@@ -194,3 +194,89 @@ test("recheck refuses another date's run folder, which would grant another day's
   await assert.rejects(recheck(dir, { api: api(["11111"]), openTab: async () => tab, pauseMs: [0, 0], today: "2026-12-11" }), /only in today's run folder/);
   assert.deepEqual(visited, []);
 });
+
+test("a Source Post gone on re-checks on two different days goes to the agent; once, the same day, or read in between does not", async () => {
+  const dataDir = tempDir();
+  const gone = { available: false, gone: true };
+  const text = { available: true, text: "贈送 書櫃", seeMore: false, images: [] };
+  //* 1 gone twice, 2 gone only on day two, 3 read on day two in between, 4 gone twice on day one
+  const days: [string, Record<string, unknown>][] = [
+    ["2026-12-14", { "1": gone, "3": gone, "4": gone }],
+    ["2026-12-15", { "1": gone, "2": gone, "3": text }],
+    ["2026-12-16", { "3": gone }],
+  ];
+  const seen = [];
+  for (const [today, pages] of days) {
+    const dir = runDir(dataDir, today);
+    const ids = Object.keys(pages);
+    const result = await recheck(dir, { api: api(ids), openTab: async () => fakeTab(pages).tab, pauseMs: [0, 0], today });
+    const rows = readJsonl<{ sourceId: string; text: string; goneOn?: string[] }>(path.join(dir, runFiles.recheck));
+    seen.push({ unavailable: result.unavailable, rows });
+    //* The agent judges a gone row closed (withdrawn) and a readable one open
+    writeFileSync(
+      path.join(dir, runFiles.recheckJudgements),
+      rows.map((r) => JSON.stringify({ sourceId: r.sourceId, sourceStatus: r.goneOn ? "closed" : "open" })).join("\n"),
+    );
+    const patches: Call[] = [];
+    const applied = await applyRecheck(dir, { api: api([], patches) });
+    if (today === "2026-12-15") assert.deepEqual([applied.closed, applied.open, applied.unjudged], [["1"], ["3"], ["2"]]);
+    if (today === "2026-12-14") {
+      //* A second batch the same day: gone again, but still the same day
+      const again = await recheck(dir, { api: api(["4"]), openTab: async () => fakeTab({ "4": gone }).tab, pauseMs: [0, 0], today });
+      assert.deepEqual([again.unavailable, readJsonl(path.join(dir, runFiles.recheck))], [["4"], []]);
+    }
+  }
+  assert.deepEqual(seen[0], { unavailable: ["1", "3", "4"], rows: [] });
+  assert.deepEqual(seen[1], {
+    unavailable: ["2"],
+    rows: [
+      { sourceId: "1", text: "", goneOn: ["2026-12-14", "2026-12-15"] },
+      { sourceId: "3", text: "贈送 書櫃" },
+    ],
+  });
+  //* 3 was read on day two, so day three's gone is its first in a row
+  assert.deepEqual(seen[2], { unavailable: ["3"], rows: [] });
+});
+
+test("a page that failed to show the post never counts as gone", async () => {
+  const dataDir = tempDir();
+  for (const today of ["2026-12-14", "2026-12-15"]) {
+    const dir = runDir(dataDir, today);
+    const result = await recheck(dir, { api: api(["1"]), openTab: async () => fakeTab({ "1": { available: false } }).tab, pauseMs: [0, 0], today });
+    assert.deepEqual([result.unavailable, readJsonl(path.join(dir, runFiles.recheck))], [["1"], []]);
+    await applyRecheck(dir, { api: api([]) });
+  }
+});
+
+test("goneOn is handed over only when another re-check in the batch was readable", async () => {
+  const dataDir = tempDir();
+  const gone = { available: false, gone: true };
+  //* As when the account is removed from the group: every page says the content is unavailable
+  for (const today of ["2026-12-14", "2026-12-15"]) {
+    const dir = runDir(dataDir, today);
+    const result = await recheck(dir, { api: api(["1", "2"]), openTab: async () => fakeTab({ "1": gone, "2": gone }).tab, pauseMs: [0, 0], today });
+    assert.deepEqual([result.unavailable, readJsonl(path.join(dir, runFiles.recheck))], [["1", "2"], []]);
+    await applyRecheck(dir, { api: api([]) });
+  }
+});
+
+test("a re-check that shows the post cut off still starts a gone streak over", async () => {
+  const dataDir = tempDir();
+  const gone = { available: false, gone: true };
+  const days: [string, unknown][] = [
+    ["2026-12-14", gone],
+    ["2026-12-15", { available: true, text: "贈送 書櫃…", seeMore: true, images: [] }],
+    ["2026-12-16", gone],
+  ];
+  for (const [today, page] of days) {
+    const dir = runDir(dataDir, today);
+    //* "2" is readable, so a goneOn line for "1" would be handed over
+    const pages = { "1": page, "2": { available: true, text: "還有", seeMore: false, images: [] } };
+    const result = await recheck(dir, { api: api(["1", "2"]), openTab: async () => fakeTab(pages).tab, pauseMs: [0, 0], today });
+    assert.deepEqual(readJsonl<{ goneOn?: string[] }>(path.join(dir, runFiles.recheck)).filter((r) => r.goneOn), []);
+    if (today === "2026-12-16") assert.deepEqual(result.unavailable, ["1"]);
+    writeFileSync(path.join(dir, runFiles.recheckJudgements), '{"sourceId":"2","sourceStatus":"open"}\n');
+    await applyRecheck(dir, { api: api([]) });
+  }
+});
+

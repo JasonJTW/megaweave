@@ -4,6 +4,7 @@
 import Router, { NextFunction, Request, Response } from "express";
 import { z } from "zod";
 import { requireAuth } from "./middleware/auth";
+import { asyncHandler } from "./utils/asyncHandler";
 import { HttpError } from "./utils/httpError";
 import { OrgIdSchema } from "./utils/idSchemas";
 import { AUDIENCE_TIERS } from "./services/postVisibility";
@@ -104,32 +105,27 @@ router.use(requireAuth);
  * GET /api/orgs
  * 呼叫者所屬的組織（組織頁切換器），附能管理的單位
  */
-router.get("/", async (req: Request, res: Response, next: NextFunction) => {
-  try {
+router.get(
+  "/",
+  asyncHandler(async (req: Request, res: Response) => {
     const accesses = await orgItemService.listAccesses(req.user!.userId);
     return res.status(200).json({ orgs: accesses.map(accessView) });
-  } catch (error) {
-    return next(error);
-  }
-});
+  }),
+);
 
 router.use(
   "/:orgId",
-  async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const orgId = OrgIdSchema.safeParse(req.params.orgId);
-      if (!orgId.success) {
-        return next(new HttpError(400, "INVALID_REQUEST", "Invalid org id"));
-      }
-      res.locals.orgAccess = await orgItemService.requireAccess(
-        orgId.data,
-        req.user!.userId,
-      );
-      return next();
-    } catch (error) {
-      return next(error);
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const orgId = OrgIdSchema.safeParse(req.params.orgId);
+    if (!orgId.success) {
+      return next(new HttpError(400, "INVALID_REQUEST", "Invalid org id"));
     }
-  },
+    res.locals.orgAccess = await orgItemService.requireAccess(
+      orgId.data,
+      req.user!.userId,
+    );
+    return next();
+  }),
 );
 
 /**
@@ -146,14 +142,10 @@ router.get("/:orgId", (_req: Request, res: Response) => {
  */
 router.get(
   "/:orgId/posts",
-  async (_req: Request, res: Response, next: NextFunction) => {
-    try {
-      const posts = await orgItemService.listOrgPagePosts(orgAccess(res));
-      return res.status(200).json({ posts });
-    } catch (error) {
-      return next(error);
-    }
-  },
+  asyncHandler(async (_req: Request, res: Response) => {
+    const posts = await orgItemService.listOrgPagePosts(orgAccess(res));
+    return res.status(200).json({ posts });
+  }),
 );
 
 /**
@@ -162,21 +154,17 @@ router.get(
  */
 router.get(
   "/:orgId/items",
-  async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const filters = ItemFiltersSchema.safeParse(req.query);
-      if (!filters.success) {
-        return next(new HttpError(400, "INVALID_REQUEST", "Invalid filters"));
-      }
-      const items = await orgItemService.listManagedItems(
-        orgAccess(res),
-        filters.data,
-      );
-      return res.status(200).json({ items });
-    } catch (error) {
-      return next(error);
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const filters = ItemFiltersSchema.safeParse(req.query);
+    if (!filters.success) {
+      return next(new HttpError(400, "INVALID_REQUEST", "Invalid filters"));
     }
-  },
+    const items = await orgItemService.listManagedItems(
+      orgAccess(res),
+      filters.data,
+    );
+    return res.status(200).json({ items });
+  }),
 );
 
 /**
@@ -185,21 +173,17 @@ router.get(
  */
 router.get(
   "/:orgId/items/:itemId/requests",
-  async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const itemId = ItemIdSchema.safeParse(req.params.itemId);
-      if (!itemId.success) {
-        return next(new HttpError(400, "INVALID_REQUEST", "Invalid item id"));
-      }
-      const requests = await orgItemService.listItemRequests(
-        orgAccess(res),
-        itemId.data,
-      );
-      return res.status(200).json({ requests });
-    } catch (error) {
-      return next(error);
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const itemId = ItemIdSchema.safeParse(req.params.itemId);
+    if (!itemId.success) {
+      return next(new HttpError(400, "INVALID_REQUEST", "Invalid item id"));
     }
-  },
+    const requests = await orgItemService.listItemRequests(
+      orgAccess(res),
+      itemId.data,
+    );
+    return res.status(200).json({ requests });
+  }),
 );
 
 const TierChangeSchema = z.object({ tier: z.enum(AUDIENCE_TIERS) });
@@ -211,27 +195,21 @@ const TierChangeSchema = z.object({ tier: z.enum(AUDIENCE_TIERS) });
  */
 router.patch(
   "/:orgId/items/:itemId/tier",
-  async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const itemId = ItemIdSchema.safeParse(req.params.itemId);
-      const body = TierChangeSchema.safeParse(req.body ?? {});
-      if (!itemId.success || !body.success) {
-        return next(
-          new HttpError(400, "INVALID_REQUEST", "Invalid tier change"),
-        );
-      }
-      const item = await orgItemService.changeItemTier(
-        orgAccess(res),
-        req.user!.userId,
-        itemId.data,
-        body.data.tier,
-        res.locals.io ?? null,
-      );
-      return res.status(200).json({ item });
-    } catch (error) {
-      return next(error);
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const itemId = ItemIdSchema.safeParse(req.params.itemId);
+    const body = TierChangeSchema.safeParse(req.body ?? {});
+    if (!itemId.success || !body.success) {
+      return next(new HttpError(400, "INVALID_REQUEST", "Invalid tier change"));
     }
-  },
+    const item = await orgItemService.changeItemTier(
+      orgAccess(res),
+      req.user!.userId,
+      itemId.data,
+      body.data.tier,
+      res.locals.io ?? null,
+    );
+    return res.status(200).json({ item });
+  }),
 );
 
 //* 確認框的勾選是 client 帶入的布林值，格式錯 → INVALID_REQUEST；
@@ -247,21 +225,17 @@ const PendingPublicSchema = z.object({
  */
 router.get(
   "/:orgId/items/:itemId/public-listing",
-  async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const itemId = ItemIdSchema.safeParse(req.params.itemId);
-      if (!itemId.success) {
-        return next(new HttpError(400, "INVALID_REQUEST", "Invalid item id"));
-      }
-      const listing = await orgItemService.getPublicListing(
-        orgAccess(res),
-        itemId.data,
-      );
-      return res.status(200).json({ listing });
-    } catch (error) {
-      return next(error);
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const itemId = ItemIdSchema.safeParse(req.params.itemId);
+    if (!itemId.success) {
+      return next(new HttpError(400, "INVALID_REQUEST", "Invalid item id"));
     }
-  },
+    const listing = await orgItemService.getPublicListing(
+      orgAccess(res),
+      itemId.data,
+    );
+    return res.status(200).json({ listing });
+  }),
 );
 
 /**
@@ -272,35 +246,27 @@ router.get(
  */
 router.post(
   "/:orgId/items/:itemId/pending-public",
-  async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const itemId = ItemIdSchema.safeParse(req.params.itemId);
-      const body = PendingPublicSchema.safeParse(req.body ?? {});
-      if (!itemId.success || !body.success) {
-        return next(
-          new HttpError(
-            400,
-            "INVALID_REQUEST",
-            "Invalid pending public request",
-          ),
-        );
-      }
-      const listing = PublicListingSchema.safeParse(body.data.listing);
-      if (!listing.success) return next(listing.error);
-      const item = await orgItemService.startPendingPublic(
-        orgAccess(res),
-        req.user!.userId,
-        itemId.data,
-        {
-          assetDisposalConfirmed: body.data.assetDisposalConfirmed,
-          listing: listing.data,
-        },
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const itemId = ItemIdSchema.safeParse(req.params.itemId);
+    const body = PendingPublicSchema.safeParse(req.body ?? {});
+    if (!itemId.success || !body.success) {
+      return next(
+        new HttpError(400, "INVALID_REQUEST", "Invalid pending public request"),
       );
-      return res.status(200).json({ item });
-    } catch (error) {
-      return next(error);
     }
-  },
+    const listing = PublicListingSchema.safeParse(body.data.listing);
+    if (!listing.success) return next(listing.error);
+    const item = await orgItemService.startPendingPublic(
+      orgAccess(res),
+      req.user!.userId,
+      itemId.data,
+      {
+        assetDisposalConfirmed: body.data.assetDisposalConfirmed,
+        listing: listing.data,
+      },
+    );
+    return res.status(200).json({ item });
+  }),
 );
 
 /**
@@ -309,22 +275,18 @@ router.post(
  */
 router.delete(
   "/:orgId/items/:itemId/pending-public",
-  async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const itemId = ItemIdSchema.safeParse(req.params.itemId);
-      if (!itemId.success) {
-        return next(new HttpError(400, "INVALID_REQUEST", "Invalid item id"));
-      }
-      const item = await orgItemService.cancelPendingPublic(
-        orgAccess(res),
-        req.user!.userId,
-        itemId.data,
-      );
-      return res.status(200).json({ item });
-    } catch (error) {
-      return next(error);
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const itemId = ItemIdSchema.safeParse(req.params.itemId);
+    if (!itemId.success) {
+      return next(new HttpError(400, "INVALID_REQUEST", "Invalid item id"));
     }
-  },
+    const item = await orgItemService.cancelPendingPublic(
+      orgAccess(res),
+      req.user!.userId,
+      itemId.data,
+    );
+    return res.status(200).json({ item });
+  }),
 );
 
 /**
@@ -333,23 +295,19 @@ router.delete(
  */
 router.post(
   "/:orgId/items/:itemId/pending-public/skip",
-  async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const itemId = ItemIdSchema.safeParse(req.params.itemId);
-      if (!itemId.success) {
-        return next(new HttpError(400, "INVALID_REQUEST", "Invalid item id"));
-      }
-      const item = await orgItemService.skipPendingPublic(
-        orgAccess(res),
-        req.user!.userId,
-        itemId.data,
-        res.locals.io ?? null,
-      );
-      return res.status(200).json({ item });
-    } catch (error) {
-      return next(error);
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const itemId = ItemIdSchema.safeParse(req.params.itemId);
+    if (!itemId.success) {
+      return next(new HttpError(400, "INVALID_REQUEST", "Invalid item id"));
     }
-  },
+    const item = await orgItemService.skipPendingPublic(
+      orgAccess(res),
+      req.user!.userId,
+      itemId.data,
+      res.locals.io ?? null,
+    );
+    return res.status(200).json({ item });
+  }),
 );
 
 //* 模式是選單（client bug → INVALID_REQUEST），天數是使用者打字（VALIDATION_FAILED）
@@ -375,34 +333,30 @@ const AutoReleaseDaysSchema = z.object({
  */
 router.patch(
   "/:orgId/items/:itemId/auto-release",
-  async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const body = req.body ?? {};
-      const itemId = ItemIdSchema.safeParse(req.params.itemId);
-      const mode = AutoReleaseModeSchema.safeParse(body);
-      if (!itemId.success || !mode.success) {
-        return next(
-          new HttpError(400, "INVALID_REQUEST", "Invalid auto release setting"),
-        );
-      }
-      let input: ItemAutoReleaseInput;
-      if (mode.data.mode === "auto") {
-        const days = AutoReleaseDaysSchema.safeParse(body);
-        if (!days.success) return next(days.error);
-        input = { mode: "auto", days: days.data.days };
-      } else {
-        input = { mode: mode.data.mode };
-      }
-      const item = await orgItemService.setItemAutoRelease(
-        orgAccess(res),
-        itemId.data,
-        input,
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const body = req.body ?? {};
+    const itemId = ItemIdSchema.safeParse(req.params.itemId);
+    const mode = AutoReleaseModeSchema.safeParse(body);
+    if (!itemId.success || !mode.success) {
+      return next(
+        new HttpError(400, "INVALID_REQUEST", "Invalid auto release setting"),
       );
-      return res.status(200).json({ item });
-    } catch (error) {
-      return next(error);
     }
-  },
+    let input: ItemAutoReleaseInput;
+    if (mode.data.mode === "auto") {
+      const days = AutoReleaseDaysSchema.safeParse(body);
+      if (!days.success) return next(days.error);
+      input = { mode: "auto", days: days.data.days };
+    } else {
+      input = { mode: mode.data.mode };
+    }
+    const item = await orgItemService.setItemAutoRelease(
+      orgAccess(res),
+      itemId.data,
+      input,
+    );
+    return res.status(200).json({ item });
+  }),
 );
 
 /**
@@ -411,21 +365,17 @@ router.patch(
  */
 router.get(
   "/:orgId/items/:itemId/tier-events",
-  async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const itemId = ItemIdSchema.safeParse(req.params.itemId);
-      if (!itemId.success) {
-        return next(new HttpError(400, "INVALID_REQUEST", "Invalid item id"));
-      }
-      const events = await orgItemService.listItemTierEvents(
-        orgAccess(res),
-        itemId.data,
-      );
-      return res.status(200).json({ events });
-    } catch (error) {
-      return next(error);
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const itemId = ItemIdSchema.safeParse(req.params.itemId);
+    if (!itemId.success) {
+      return next(new HttpError(400, "INVALID_REQUEST", "Invalid item id"));
     }
-  },
+    const events = await orgItemService.listItemTierEvents(
+      orgAccess(res),
+      itemId.data,
+    );
+    return res.status(200).json({ events });
+  }),
 );
 
 /**
@@ -435,21 +385,17 @@ router.get(
  */
 router.get(
   "/:orgId/items/:itemId/timeline",
-  async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const itemId = ItemIdSchema.safeParse(req.params.itemId);
-      if (!itemId.success) {
-        return next(new HttpError(400, "INVALID_REQUEST", "Invalid item id"));
-      }
-      const timeline = await orgItemService.listItemTimeline(
-        orgAccess(res),
-        itemId.data,
-      );
-      return res.status(200).json({ timeline });
-    } catch (error) {
-      return next(error);
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const itemId = ItemIdSchema.safeParse(req.params.itemId);
+    if (!itemId.success) {
+      return next(new HttpError(400, "INVALID_REQUEST", "Invalid item id"));
     }
-  },
+    const timeline = await orgItemService.listItemTimeline(
+      orgAccess(res),
+      itemId.data,
+    );
+    return res.status(200).json({ timeline });
+  }),
 );
 
 /**
@@ -458,28 +404,24 @@ router.get(
  */
 router.post(
   "/:orgId/items",
-  async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const body = req.body ?? {};
-      const selection = ItemSelectionSchema.safeParse(body);
-      if (!selection.success) {
-        return next(
-          new HttpError(400, "INVALID_REQUEST", "Invalid item selection"),
-        );
-      }
-      const form = ItemFormSchema.safeParse(body);
-      if (!form.success) return next(form.error);
-
-      const item = await orgItemService.createItem(
-        orgAccess(res),
-        req.user!.userId,
-        { ...selection.data, ...form.data },
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const body = req.body ?? {};
+    const selection = ItemSelectionSchema.safeParse(body);
+    if (!selection.success) {
+      return next(
+        new HttpError(400, "INVALID_REQUEST", "Invalid item selection"),
       );
-      return res.status(201).json({ item });
-    } catch (error) {
-      return next(error);
     }
-  },
+    const form = ItemFormSchema.safeParse(body);
+    if (!form.success) return next(form.error);
+
+    const item = await orgItemService.createItem(
+      orgAccess(res),
+      req.user!.userId,
+      { ...selection.data, ...form.data },
+    );
+    return res.status(201).json({ item });
+  }),
 );
 
 export default router;

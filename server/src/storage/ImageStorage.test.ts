@@ -111,9 +111,7 @@ describe("ImageStorage Module Tests", () => {
         }),
       ],
     ])("returns false when HeadObject reports %s", async (_, error) => {
-      jest.spyOn(S3Client.prototype, "send").mockImplementation(() => {
-        throw error;
-      });
+      jest.spyOn(S3Client.prototype, "send").mockRejectedValue(error as never);
 
       await expect(
         new S3ImageStorage().exists("posts/missing.webp"),
@@ -132,9 +130,7 @@ describe("ImageStorage Module Tests", () => {
       ],
       ["connection failed", new Error("Connection failed")],
     ])("rethrows HeadObject failures: %s", async (_, error) => {
-      jest.spyOn(S3Client.prototype, "send").mockImplementation(() => {
-        throw error;
-      });
+      jest.spyOn(S3Client.prototype, "send").mockRejectedValue(error as never);
 
       await expect(
         new S3ImageStorage().exists("posts/image.webp"),

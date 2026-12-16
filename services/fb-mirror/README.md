@@ -37,7 +37,8 @@ deleted at the start of `scrape`.
    Source Post that is unavailable, fails to load or is still truncated is
    not handed to the agent, with one exception: a Source Post Facebook says is unavailable
    ("目前無法查看此內容": deleted, or hidden from the account) on two re-checks in a row on
-   different days is handed over with `goneOn` (the `gone` and `rechecked` events in
+   different days is handed over with `goneOn`, as long as another re-check in the batch was
+   readable, so an account that lost access closes nothing (the `gone` and `rechecked` events in
    `ledger.jsonl` keep that history; re-checks come every 2 to 3 days, well inside the 30 days
    a run folder is kept).
 6. The agent writes `recheck-judgements.jsonl` (not needed when `recheck.jsonl` is empty).

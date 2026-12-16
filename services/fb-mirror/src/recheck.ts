@@ -111,6 +111,11 @@ export async function recheck(
       }
     } finally {
       await tab.close();
+      //* Every page gone at once is the account, not the authors (removed from the group, a
+      //* checkpoint): hand over goneOn only when another re-check in the batch was readable
+      if (!rows.some((row) => !row.goneOn)) {
+        for (const row of rows.splice(0)) report.unavailable.push(row.sourceId);
+      }
       appendLedger(dir, events);
       //* Written even when the run stops early, so the pages already opened still count
       finishBatch(dir, report, rows);

@@ -247,3 +247,16 @@ test("a page that failed to show the post never counts as gone", async () => {
     await applyRecheck(dir, { api: api([]) });
   }
 });
+
+test("goneOn is handed over only when another re-check in the batch was readable", async () => {
+  const dataDir = tempDir();
+  const gone = { available: false, gone: true };
+  //* As when the account is removed from the group: every page says the content is unavailable
+  for (const today of ["2026-12-14", "2026-12-15"]) {
+    const dir = runDir(dataDir, today);
+    const result = await recheck(dir, { api: api(["1", "2"]), openTab: async () => fakeTab({ "1": gone, "2": gone }).tab, pauseMs: [0, 0], today });
+    assert.deepEqual([result.unavailable, readJsonl(path.join(dir, runFiles.recheck))], [["1", "2"], []]);
+    await applyRecheck(dir, { api: api([]) });
+  }
+});
+

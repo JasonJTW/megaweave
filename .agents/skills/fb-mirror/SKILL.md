@@ -40,11 +40,13 @@ Run every command from `services/fb-mirror/`. Each prints a JSON summary; keep t
 
 `closed` only when the whole Source Post is given away or withdrawn, by the same signs as above. Text that says some items are gone, or says nothing new, is `open`.
 
+A line with `goneOn` (and empty `text`) is a Source Post Facebook showed as unavailable on two re-checks on different days: its author deleted it or hid it from the group. That is withdrawn: `closed`.
+
 ## Report
 
 The run's final message, in Traditional Chinese, short enough to read on a phone:
 
-- counts: mirrored, skipped (by reason), refetched, failed, re-checked, closed, and closed as `withdrawn` by `recheck-apply` (the Source Post was gone on two re-checks on different days);
+- counts: mirrored, skipped (by reason), refetched, failed, re-checked, closed (of which withdrawn: `goneOn` lines);
 - how long the run took (start time to now) and its tokens from `usage` (`total`: input, cache creation, cache read, output);
 - every post that failed or had an invalid line, with its id and the error;
 - every `warnings` line from `sync` (places not found);

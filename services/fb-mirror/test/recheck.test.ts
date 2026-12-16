@@ -195,7 +195,7 @@ test("recheck refuses another date's run folder, which would grant another day's
   assert.deepEqual(visited, []);
 });
 
-test("a Source Post gone on re-checks on two different days is closed; once, the same day, or read in between is not", async () => {
+test("a Source Post gone on re-checks on two different days goes to the agent; once, the same day, or read in between does not", async () => {
   const dataDir = tempDir();
   const gone = { available: false, gone: true };
   const text = { available: true, text: "贈送 書櫃", seeMore: false, images: [] };
@@ -205,35 +205,37 @@ test("a Source Post gone on re-checks on two different days is closed; once, the
     ["2026-12-15", { "1": gone, "2": gone, "3": text }],
     ["2026-12-16", { "3": gone }],
   ];
-  const results = [];
+  const seen = [];
   for (const [today, pages] of days) {
     const dir = runDir(dataDir, today);
-    const { tab } = fakeTab(pages);
     const ids = Object.keys(pages);
-    const result = await recheck(dir, { api: api(ids), openTab: async () => tab, pauseMs: [0, 0], today });
-    if (today === "2026-12-14") {
-      //* A second batch the same day, after the first is applied: gone again, still the same day
-      writeFileSync(path.join(dir, runFiles.recheckJudgements), "");
-      await applyRecheck(dir, { api: api([]) });
-      const again = await recheck(dir, { api: api(["4"]), openTab: async () => fakeTab({ "4": gone }).tab, pauseMs: [0, 0], today });
-      assert.deepEqual([again.unavailable, again.withdrawn], [["4"], []]);
-    }
-    writeFileSync(path.join(dir, runFiles.recheckJudgements), ids.filter((id) => pages[id] === text).map((sourceId) => JSON.stringify({ sourceId, sourceStatus: "open" })).join("\n"));
+    const result = await recheck(dir, { api: api(ids), openTab: async () => fakeTab(pages).tab, pauseMs: [0, 0], today });
+    const rows = readJsonl<{ sourceId: string; text: string; goneOn?: string[] }>(path.join(dir, runFiles.recheck));
+    seen.push({ unavailable: result.unavailable, rows });
+    //* The agent judges a gone row closed (withdrawn) and a readable one open
+    writeFileSync(
+      path.join(dir, runFiles.recheckJudgements),
+      rows.map((r) => JSON.stringify({ sourceId: r.sourceId, sourceStatus: r.goneOn ? "closed" : "open" })).join("\n"),
+    );
     const patches: Call[] = [];
     const applied = await applyRecheck(dir, { api: api([], patches) });
-    results.push({ withdrawn: result.withdrawn, unavailable: result.unavailable, closed: applied.withdrawn, patches: patches.map((c) => [c.url.split("/").pop(), c.body]) });
+    if (today === "2026-12-15") assert.deepEqual([applied.closed, applied.open, applied.unjudged], [["1"], ["3"], ["2"]]);
+    if (today === "2026-12-14") {
+      //* A second batch the same day: gone again, but still the same day
+      const again = await recheck(dir, { api: api(["4"]), openTab: async () => fakeTab({ "4": gone }).tab, pauseMs: [0, 0], today });
+      assert.deepEqual([again.unavailable, readJsonl(path.join(dir, runFiles.recheck))], [["4"], []]);
+    }
   }
-  assert.deepEqual(results[0].withdrawn, []);
-  assert.deepEqual(results[1].withdrawn, ["1"]);
-  assert.deepEqual(results[1].unavailable, ["2"]);
-  assert.deepEqual(results[1].closed, ["1"]);
-  assert.deepEqual(results[1].patches, [
-    ["3", { sourceStatus: "open" }],
-    ["1", { sourceStatus: "closed" }],
-    ["2", { sourceStatus: "open" }],
-  ]);
+  assert.deepEqual(seen[0], { unavailable: ["1", "3", "4"], rows: [] });
+  assert.deepEqual(seen[1], {
+    unavailable: ["2"],
+    rows: [
+      { sourceId: "1", text: "", goneOn: ["2026-12-14", "2026-12-15"] },
+      { sourceId: "3", text: "贈送 書櫃" },
+    ],
+  });
   //* 3 was read on day two, so day three's gone is its first in a row
-  assert.deepEqual([results[2].withdrawn, results[2].unavailable], [[], ["3"]]);
+  assert.deepEqual(seen[2], { unavailable: ["3"], rows: [] });
 });
 
 test("a page that failed to show the post never counts as gone", async () => {
@@ -241,7 +243,7 @@ test("a page that failed to show the post never counts as gone", async () => {
   for (const today of ["2026-12-14", "2026-12-15"]) {
     const dir = runDir(dataDir, today);
     const result = await recheck(dir, { api: api(["1"]), openTab: async () => fakeTab({ "1": { available: false } }).tab, pauseMs: [0, 0], today });
-    assert.deepEqual([result.unavailable, result.withdrawn], [["1"], []]);
+    assert.deepEqual([result.unavailable, readJsonl(path.join(dir, runFiles.recheck))], [["1"], []]);
     await applyRecheck(dir, { api: api([]) });
   }
 });

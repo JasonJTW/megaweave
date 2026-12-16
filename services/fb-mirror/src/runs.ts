@@ -149,13 +149,13 @@ export function unresolvedSourceIds(dataDir: string, now: Date = new Date()): st
 }
 
 /**
- * Source Posts whose latest re-check, on a day before `today`, found them gone: a second gone
- * re-check on a later day closes them. A re-check that read the text in between starts over.
+ * Source Posts whose latest re-check, on a day before `today`, found them gone, with that day.
+ * A re-check that read the text since starts over.
  */
-export function previouslyGone(dataDir: string, today: string): Set<string> {
+export function previouslyGone(dataDir: string, today: string): Map<string, string> {
   const latest = new Map<string, { date: string; gone: boolean }>();
   for (const { date, event } of datedLedgerEvents(dataDir)) {
     if (event.event === "gone" || event.event === "rechecked") latest.set(event.sourceId, { date, gone: event.event === "gone" });
   }
-  return new Set([...latest].filter(([, { date, gone }]) => gone && date < today).map(([id]) => id));
+  return new Map([...latest].filter(([, { date, gone }]) => gone && date < today).map(([id, { date }]) => [id, date]));
 }

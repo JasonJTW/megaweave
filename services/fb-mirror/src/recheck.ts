@@ -15,6 +15,12 @@ export const RECHECK_DAILY_LIMIT = 60;
 export interface RecheckRow {
   sourceId: string;
   text: string;
+  /**
+   * The days Facebook said the Source Post is unavailable (deleted, or hidden from the account),
+   * on two re-checks in a row on different days; `text` is then empty. The agent judges whether
+   * that is a withdrawn Source Post (ADR 0015: the agent makes every close judgement).
+   */
+  goneOn?: string[];
 }
 
 interface RecheckReport {
@@ -24,10 +30,8 @@ interface RecheckReport {
   openedToday: number;
   /** Whether recheck-apply has recorded this batch; a new batch waits until it has */
   applied: boolean;
-  /** Not shown: gone for the first time, or the page did not show the post */
+  /** Not shown: unavailable on Facebook for the first time in a row, or not provably that post */
   unavailable: string[];
-  /** Gone (deleted, or hidden from the account) on two re-checks on different days: closed by recheck-apply */
-  withdrawn: string[];
   /** Did not load, or still truncated after expanding */
   failed: { sourceId: string; error: string }[];
 }
@@ -35,7 +39,7 @@ interface RecheckReport {
 function finishBatch(dir: string, report: RecheckReport, rows: RecheckRow[]): void {
   report.read = rows.length;
   //* Nothing for the agent to judge or to record: the batch needs no apply
-  report.applied = rows.length === 0 && report.unavailable.length === 0 && report.withdrawn.length === 0 && report.failed.length === 0;
+  report.applied = rows.length === 0 && report.unavailable.length === 0 && report.failed.length === 0;
   writeJsonl(path.join(dir, runFiles.recheck), rows);
   writeJson(path.join(dir, runFiles.recheckReport), report);
 }
@@ -66,12 +70,12 @@ export async function recheck(
   const allowance = Math.max(0, RECHECK_DAILY_LIMIT - openedBefore);
   //* Today's limit is used up: leave the applied batch's files as they are
   if (allowance === 0) {
-    return { dir, limitReached: true, due: 0, read: 0, openedToday: openedBefore, applied: true, unavailable: [], withdrawn: [], failed: [] };
+    return { dir, limitReached: true, due: 0, read: 0, openedToday: openedBefore, applied: true, unavailable: [], failed: [] };
   }
 
   const due = await api.listDueForRecheck(allowance);
   const rows: RecheckRow[] = [];
-  const report: RecheckReport = { due: due.length, read: 0, openedToday: openedBefore, applied: false, unavailable: [], withdrawn: [], failed: [] };
+  const report: RecheckReport = { due: due.length, read: 0, openedToday: openedBefore, applied: false, unavailable: [], failed: [] };
   //* dir is <data dir>/runs/<today>
   const goneBefore = previouslyGone(path.resolve(dir, "..", ".."), today);
   const events: LedgerEvent[] = [];
@@ -87,11 +91,12 @@ export async function recheck(
         report.openedToday++;
         try {
           const read = await readPost(tab, source.sourceId);
+          const earlier = goneBefore.get(source.sourceId);
           if (!read.available) {
-            //* Gone once could be Facebook misbehaving; gone again on a later day is the author's doing
-            if (read.gone && goneBefore.has(source.sourceId)) report.withdrawn.push(source.sourceId);
-            else report.unavailable.push(source.sourceId);
             if (read.gone) events.push({ sourceId: source.sourceId, event: "gone" });
+            //* Gone once could be Facebook misbehaving; gone again on a later day goes to the agent
+            if (read.gone && earlier) rows.push({ sourceId: source.sourceId, text: "", goneOn: [earlier, today] });
+            else report.unavailable.push(source.sourceId);
           }
           //* Judging a cut-off text could close a Source Post for good: leave it due for the next run
           else if (read.seeMore) report.failed.push({ sourceId: source.sourceId, error: "text still truncated after expanding" });
@@ -117,10 +122,9 @@ export async function recheck(
 }
 
 /**
- * Records the agent's judgements, and closes the withdrawn Source Posts (gone on two re-checks on
- * different days). Source Posts that could not be judged (unavailable, failed to load, still
- * truncated) are recorded as checked and still open: that never closes anything, and moves them
- * behind the other due Source Posts instead of first in line every day.
+ * Records the agent's judgements. Source Posts that could not be judged (unavailable, failed to
+ * load, still truncated) are recorded as checked and still open: that never closes anything,
+ * and moves them behind the other due Source Posts instead of first in line every day.
  */
 export async function applyRecheck(dir: string, { api }: { api: MirrorApi }) {
   const rows = readJsonl<RecheckRow>(path.join(dir, runFiles.recheck));
@@ -133,26 +137,18 @@ export async function applyRecheck(dir: string, { api }: { api: MirrorApi }) {
   );
 
   const unjudged = [...batch.unavailable, ...batch.failed.map((f) => f.sourceId)];
-  //* A batch read before withdrawn existed has none
-  const withdrawn = batch.withdrawn ?? [];
   const result = {
     closed: [] as string[],
     open: [] as string[],
-    withdrawn: [] as string[],
     unjudged,
     failed: [] as { sourceId: string; error: string }[],
     invalid: errors,
   };
-  const checks = [
-    ...valid,
-    ...withdrawn.map((sourceId) => ({ sourceId, sourceStatus: "closed" as const })),
-    ...unjudged.map((sourceId) => ({ sourceId, sourceStatus: "open" as const })),
-  ];
+  const checks = [...valid, ...unjudged.map((sourceId) => ({ sourceId, sourceStatus: "open" as const }))];
   for (const { sourceId, sourceStatus } of checks) {
     try {
       await api.recordCheck(sourceId, sourceStatus);
-      if (withdrawn.includes(sourceId)) result.withdrawn.push(sourceId);
-      else if (!unjudged.includes(sourceId)) result[sourceStatus].push(sourceId);
+      if (!unjudged.includes(sourceId)) result[sourceStatus].push(sourceId);
     } catch (error) {
       result.failed.push({ sourceId, error: (error as Error).message });
     }

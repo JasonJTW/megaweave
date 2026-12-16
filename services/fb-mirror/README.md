@@ -35,14 +35,14 @@ deleted at the start of `scrape`.
    most 60 a day: a second run that day only opens what is left, and only after the previous
    batch is applied. It always works in today's run folder, where the limit is counted. A
    Source Post that is unavailable, fails to load or is still truncated is
-   not handed to the agent. One that Facebook says is unavailable ("目前無法查看此內容": deleted,
-   or hidden from the account) is `gone`; gone again on a later day, with no re-check reading
-   its text in between, it is listed under `withdrawn` (the `gone` and `rechecked` events in
-   `ledger.jsonl` keep that history).
+   not handed to the agent, with one exception: a Source Post Facebook says is unavailable
+   ("目前無法查看此內容": deleted, or hidden from the account) on two re-checks in a row on
+   different days is handed over with `goneOn` (the `gone` and `rechecked` events in
+   `ledger.jsonl` keep that history; re-checks come every 2 to 3 days, well inside the 30 days
+   a run folder is kept).
 6. The agent writes `recheck-judgements.jsonl` (not needed when `recheck.jsonl` is empty).
-7. `node src/cli.ts recheck-apply` records the judgements, closes the `withdrawn` Source Posts,
-   and records the ones the agent could not judge as checked and still open, so they move behind
-   the other due ones.
+7. `node src/cli.ts recheck-apply` records the judgements, and records the Source Posts the agent
+   could not judge as checked and still open, so they move behind the other due ones.
 
 Every permalink page load is paced 8 to 20 seconds apart (ADR 0015), so 60 re-checks take
 about 20 minutes.
@@ -89,6 +89,13 @@ never rewritten, so a same-day re-run forgets nothing.
 
 ```json
 {"sourceId":"1234567890","text":"【已結案】贈送 兒童繪本一箱\n..."}
+```
+
+A line with `goneOn` has empty `text`: Facebook said the Source Post is unavailable on those two
+days, with no re-check reading it in between.
+
+```json
+{"sourceId":"1234567891","text":"","goneOn":["2026-12-14","2026-12-16"]}
 ```
 
 ## Files the agent writes

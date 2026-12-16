@@ -1,10 +1,16 @@
 import sharp from "sharp";
 import { Job } from "bullmq";
+import type { RowDataPacket } from "mysql2/promise";
+import dbPool from "../../utils/db";
 import { defaultImageStorage } from "../../storage/ImageStorage";
 import { POST_IMAGES_IN_PARALLEL_PER_JOB } from "../concurrency";
 
 export interface PostUploadImageJobData {
   postId: number;
+  // Includes one reserved attempt while reconcileAttemptPending is true.
+  reconcileAttempts?: number;
+  reconcileAttemptPending?: boolean;
+  cleanupFiles?: PostUploadImageJobData["files"];
   files: Array<{
     s3Key: string;
     stagingKey: string;
@@ -18,13 +24,31 @@ export interface PostDeleteImageJobData {
 export async function processPostUploadImages(
   job: Job<PostUploadImageJobData>,
 ): Promise<void> {
+  if (job.data.reconcileAttemptPending) {
+    const startedData = { ...job.data };
+    delete startedData.reconcileAttemptPending;
+    // Acknowledge execution before any storage work. Failed requeues keep this reservation.
+    await job.updateData(startedData);
+  }
   const { postId, files } = job.data;
   const startMsg = `🖼️ [Worker] Processing ${files.length} image WebP compress & S3 uploads for post #${postId}`;
   console.log(startMsg);
   await job.log(startMsg);
 
-  // 每張圖的 S3 下載 / 上傳 / 刪除彼此獨立；同時處理數張，讓一張等待 S3 時另一張使用 CPU
   const results: PromiseSettledResult<void>[] = [];
+  // Persisted cleanup does not need staging objects or another upload attempt.
+  // A cleanup failure must not consume the retained images' chance to upload.
+  for (const file of job.data.cleanupFiles ?? []) {
+    try {
+      if ((await activeImagePostIds(file.s3Key)).length === 0) {
+        await removeOrphanedRetryImage(file.s3Key);
+      }
+    } catch (error) {
+      results.push({ status: "rejected", reason: error });
+    }
+  }
+
+  // 每張圖的 S3 下載 / 上傳 / 刪除彼此獨立；同時處理數張，讓一張等待 S3 時另一張使用 CPU
   for (let i = 0; i < files.length; i += POST_IMAGES_IN_PARALLEL_PER_JOB) {
     const batch = files.slice(i, i + POST_IMAGES_IN_PARALLEL_PER_JOB);
     results.push(
@@ -54,6 +78,15 @@ async function processStagedImage(
   const fileName = segments.slice(1).join("/");
 
   try {
+    if (
+      (job.data.reconcileAttempts ?? 0) > 0 &&
+      (await skipRemovedRetryImage(postId, file.s3Key))
+    ) {
+      // Skipped staging objects expire through the bucket's one-day lifecycle.
+      await job.log(`Skipped removed image: ${file.s3Key}`);
+      return;
+    }
+
     // 1. 從 S3 Staging 下載原始檔案
     await job.log(
       `📥 [Worker] Fetching staging image from S3: ${file.stagingKey}`,
@@ -106,6 +139,16 @@ async function processStagedImage(
       uploadBuffer = rawBuffer;
     }
 
+    // Reconciliation may have queued this retry before a later edit removed the image.
+    // Recheck immediately before uploading, after staging reads and compression.
+    if (
+      (job.data.reconcileAttempts ?? 0) > 0 &&
+      (await skipRemovedRetryImage(postId, file.s3Key))
+    ) {
+      await job.log(`Skipped removed image: ${file.s3Key}`);
+      return;
+    }
+
     // 3. 上傳正式 S3 物件
     await defaultImageStorage.upload(
       uploadBuffer,
@@ -114,6 +157,15 @@ async function processStagedImage(
       "image/webp",
     );
     await job.log(`✅ [S3] Uploaded ${file.s3Key}`);
+
+    // An edit may finish its own deletion while our upload is still in flight.
+    if (
+      (job.data.reconcileAttempts ?? 0) > 0 &&
+      (await activeImagePostIds(file.s3Key)).length === 0
+    ) {
+      await removeOrphanedRetryImage(file.s3Key);
+      await job.log(`Deleted orphaned retry upload: ${file.s3Key}`);
+    }
 
     // 4. 清理 S3 暫存原始檔
     await defaultImageStorage.delete([file.stagingKey]).catch((delErr) => {
@@ -131,6 +183,36 @@ async function processStagedImage(
     await job.log(errMsg);
     throw uploadError; // 重新拋出錯誤讓 BullMQ 進行 Retry
   }
+}
+
+async function skipRemovedRetryImage(
+  postId: number,
+  s3Key: string,
+): Promise<boolean> {
+  const postIds = await activeImagePostIds(s3Key);
+  if (postIds.includes(postId)) return false;
+  // Preserve an object still referenced by another undeleted post.
+  if (postIds.length === 0) await removeOrphanedRetryImage(s3Key);
+  return true;
+}
+
+async function removeOrphanedRetryImage(s3Key: string): Promise<void> {
+  await defaultImageStorage.delete([s3Key]);
+  // The storage adapter logs some deletion failures instead of rejecting.
+  if (await defaultImageStorage.exists(s3Key)) {
+    throw new Error(`Removed image still exists after cleanup: ${s3Key}`);
+  }
+}
+
+async function activeImagePostIds(s3Key: string): Promise<number[]> {
+  const [images] = await dbPool.execute<
+    (RowDataPacket & { post_id: number })[]
+  >(
+    `SELECT i.post_id FROM images i JOIN posts p ON p.id = i.post_id
+     WHERE i.s3_key = ? AND p.deleted_at IS NULL`,
+    [s3Key],
+  );
+  return images.map((image) => image.post_id);
 }
 
 export async function processPostDeleteImages(

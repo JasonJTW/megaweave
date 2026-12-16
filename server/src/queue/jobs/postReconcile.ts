@@ -3,7 +3,15 @@ import type { RowDataPacket } from "mysql2";
 import dbPool from "../../utils/db";
 import { getVectorRedisClient, type AppRedisClient } from "../../utils/redis";
 import type { PostItemData, PostType } from "../../types/post";
-import { embeddingQueue, enqueuePostEmbedding } from "../queues";
+import type {
+  PostUploadImageJobData,
+  PostDeleteImageJobData,
+} from "./postImage";
+import {
+  embeddingQueue,
+  enqueuePostEmbedding,
+  postImageQueue,
+} from "../queues";
 import {
   loadPostVectorScope,
   scopeFromRow,
@@ -17,6 +25,8 @@ import {
 const EMBEDDING_LIMIT = 100;
 const EMBEDDING_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 const VECTOR_BATCH_SIZE = 500;
+const IMAGE_RETRY_WINDOW_MS = 20 * 60 * 60 * 1000;
+const IMAGE_RECONCILE_ATTEMPTS = 3;
 
 type ReportFailure = (postId: number, error: unknown) => void;
 
@@ -26,6 +36,14 @@ interface PostReconciliationDeps {
     jobId: string,
   ) => Promise<Pick<Job, "getState" | "finishedOn" | "remove"> | undefined>;
   redis?: Pick<AppRedisClient, "exists" | "hSet" | "del" | "sendCommand">;
+  postImageQueue?: {
+    getFailed: () => Promise<
+      Pick<
+        Job<PostUploadImageJobData | PostDeleteImageJobData>,
+        "name" | "timestamp" | "data" | "updateData" | "retry"
+      >[]
+    >;
+  };
 }
 
 interface MissingEmbeddingRow extends RowDataPacket {
@@ -206,10 +224,73 @@ async function restoreMissingVectors(
   }
 }
 
+async function retryFailedImageUploads(
+  queue: NonNullable<PostReconciliationDeps["postImageQueue"]>,
+  reportFailure: ReportFailure,
+): Promise<number> {
+  let retried = 0;
+  const jobs = await queue.getFailed();
+  for (const job of jobs) {
+    if (job.name !== "upload-images" || !("postId" in job.data)) continue;
+    const attempts = job.data.reconcileAttempts ?? 0;
+    // Requeue failures reuse the reservation until the upload worker starts it.
+    const usedAttempts = Math.max(
+      0,
+      attempts - (job.data.reconcileAttemptPending ? 1 : 0),
+    );
+    const canUpload =
+      Date.now() - job.timestamp < IMAGE_RETRY_WINDOW_MS &&
+      usedAttempts < IMAGE_RECONCILE_ATTEMPTS;
+    // Cleanup must survive both the staging lifetime and the upload retry cap.
+    if (!canUpload && attempts === 0 && !job.data.cleanupFiles?.length)
+      continue;
+    try {
+      const [images] = await dbPool.execute<
+        (RowDataPacket & { s3_key: string })[]
+      >(
+        `SELECT i.s3_key FROM images i JOIN posts p ON p.id = i.post_id
+         WHERE i.post_id = ? AND p.deleted_at IS NULL`,
+        [job.data.postId],
+      );
+      const currentKeys = new Set(images.map((image) => image.s3_key));
+      const cleanup = new Map(
+        (job.data.cleanupFiles ?? []).map((file) => [file.s3Key, file]),
+      );
+      if (attempts > 0) {
+        for (const file of job.data.files) {
+          if (!currentKeys.has(file.s3Key)) cleanup.set(file.s3Key, file);
+        }
+      }
+      const files = canUpload
+        ? job.data.files.filter((file) => currentKeys.has(file.s3Key))
+        : [];
+      if (files.length === 0 && cleanup.size === 0) continue;
+      const nextData: PostUploadImageJobData = {
+        ...job.data,
+        files,
+        ...(cleanup.size > 0 ? { cleanupFiles: [...cleanup.values()] } : {}),
+        reconcileAttempts: files.length > 0 ? usedAttempts + 1 : usedAttempts,
+      };
+      if (files.length > 0) nextData.reconcileAttemptPending = true;
+      else delete nextData.reconcileAttemptPending;
+      await job.updateData(nextData);
+      await job.retry();
+      retried++;
+    } catch (error) {
+      reportFailure(job.data.postId, error);
+    }
+  }
+  return retried;
+}
+
 /** Periodic repair passes; new repairs can be added without changing callers. */
 export async function processPostReconciliation(
   deps: PostReconciliationDeps = {},
-): Promise<{ embeddingsRequeued: number; vectorsRestored: number }> {
+): Promise<{
+  embeddingsRequeued: number;
+  vectorsRestored: number;
+  imageJobsRetried: number;
+}> {
   let failures = 0;
   const reportFailure: ReportFailure = (postId, error) => {
     failures++;
@@ -217,6 +298,7 @@ export async function processPostReconciliation(
   };
   let embeddingsRequeued = 0;
   let vectorsRestored = 0;
+  let imageJobsRetried = 0;
   try {
     embeddingsRequeued = await requeueMissingEmbeddings(
       deps.enqueueEmbedding ?? enqueuePostEmbedding,
@@ -236,9 +318,18 @@ export async function processPostReconciliation(
     failures++;
     console.warn("[post-reconcile] Missing vector scan failed:", error);
   }
+  try {
+    imageJobsRetried = await retryFailedImageUploads(
+      deps.postImageQueue ?? postImageQueue,
+      reportFailure,
+    );
+  } catch (error) {
+    failures++;
+    console.warn("[post-reconcile] Failed image upload scan failed:", error);
+  }
   if (failures > 0)
     throw new Error(
       `Post reconciliation failed with ${failures} repair error(s)`,
     );
-  return { embeddingsRequeued, vectorsRestored };
+  return { embeddingsRequeued, vectorsRestored, imageJobsRetried };
 }

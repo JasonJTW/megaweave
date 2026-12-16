@@ -2,6 +2,7 @@
 import express, { Request, Response, NextFunction } from "express";
 import { RowDataPacket, ResultSetHeader } from "mysql2";
 import dbPool from "./utils/db";
+import { withTransaction } from "./utils/transaction";
 import { createNotification } from "./utils/notificationService";
 import { enqueueUserVectorUpdate } from "./queue/queues";
 import { requireAuth } from "./middleware/auth";
@@ -82,15 +83,10 @@ router.post(
       );
     }
 
-    const connection = await dbPool.getConnection();
-
-    try {
-      await connection.beginTransaction();
-
+    const insertedId = await withTransaction(async (connection) => {
       // 看不到的組織貼文與不存在一樣（ADR 0003）：不能留言，也不會通知
       if (!(await isPostVisibleTo(connection, post_id, effectiveUserId))) {
-        await connection.rollback();
-        return next(new HttpError(404, "POST_NOT_FOUND", "Post not found"));
+        throw new HttpError(404, "POST_NOT_FOUND", "Post not found");
       }
 
       // 如果指定了 item_id，驗證該 item 屬於這個 post
@@ -100,13 +96,10 @@ router.post(
           [item_id, post_id],
         );
         if (itemRows.length === 0) {
-          await connection.rollback();
-          return next(
-            new HttpError(
-              400,
-              "INVALID_REQUEST",
-              "Item not found in this post",
-            ),
+          throw new HttpError(
+            400,
+            "INVALID_REQUEST",
+            "Item not found in this post",
           );
         }
       }
@@ -126,9 +119,10 @@ router.post(
         );
 
         if (parentRows.length === 0) {
-          await connection.rollback();
-          return next(
-            new HttpError(404, "COMMENT_NOT_FOUND", "Parent comment not found"),
+          throw new HttpError(
+            404,
+            "COMMENT_NOT_FOUND",
+            "Parent comment not found",
           );
         }
 
@@ -136,13 +130,10 @@ router.post(
 
         // 驗證父留言屬於同一篇 post
         if (parent.post_id !== post_id) {
-          await connection.rollback();
-          return next(
-            new HttpError(
-              400,
-              "INVALID_REQUEST",
-              "Parent comment not in this post",
-            ),
+          throw new HttpError(
+            400,
+            "INVALID_REQUEST",
+            "Parent comment not in this post",
           );
         }
 
@@ -151,13 +142,10 @@ router.post(
 
         // 深度限制
         if (parent.depth >= 10) {
-          await connection.rollback();
-          return next(
-            new HttpError(
-              400,
-              "REPLY_DEPTH_EXCEEDED",
-              "Maximum reply depth exceeded",
-            ),
+          throw new HttpError(
+            400,
+            "REPLY_DEPTH_EXCEEDED",
+            "Maximum reply depth exceeded",
           );
         }
 
@@ -199,118 +187,110 @@ router.post(
         );
       }
 
-      await connection.commit();
+      return insertedId;
+    });
 
-      const [newCommentRows] = await connection.execute<CommentRow[]>(
-        `SELECT 
-        c.*,
-        COALESCE(NULLIF(TRIM(up.custom_name), ''), u.username) AS username,
-        u.avatar_url,
-        u.public_id
-      FROM comments c
-      LEFT JOIN users u ON c.user_id = u.id
-      LEFT JOIN user_profiles up ON c.user_id = up.user_id
-      WHERE c.id = ?`,
-        [insertedId],
+    const [newCommentRows] = await dbPool.execute<CommentRow[]>(
+      `SELECT
+      c.*,
+      COALESCE(NULLIF(TRIM(up.custom_name), ''), u.username) AS username,
+      u.avatar_url,
+      u.public_id
+    FROM comments c
+    LEFT JOIN users u ON c.user_id = u.id
+    LEFT JOIN user_profiles up ON c.user_id = up.user_id
+    WHERE c.id = ?`,
+      [insertedId],
+    );
+
+    const newComment = newCommentRows[0];
+
+    // Notification Logic
+    try {
+      // 1. Fetch Post details (Owner & Title)
+      const [postRows] = await dbPool.execute<RowDataPacket[]>(
+        "SELECT user_id, title, public_id FROM posts WHERE id = ?",
+        [post_id],
       );
 
-      const newComment = newCommentRows[0];
+      if (postRows.length > 0) {
+        const post = postRows[0];
 
-      // Notification Logic
-      try {
-        // 1. Fetch Post details (Owner & Title)
-        const [postRows] = await connection.execute<RowDataPacket[]>(
-          "SELECT user_id, title, public_id FROM posts WHERE id = ?",
-          [post_id],
-        );
+        // Notify Post Owner if commenter is not the owner
+        if (post.user_id !== effectiveUserId) {
+          const io = req.app.get("io"); // Get io from app
+          if (io) {
+            // Get commenter name
+            const commenterName = newComment.username || "Someone";
 
-        if (postRows.length > 0) {
-          const post = postRows[0];
+            await createNotification(io, {
+              recipient_id: post.user_id,
+              sender_id: effectiveUserId,
+              type: "COMMENT",
+              title: "New Comment",
+              content: `${commenterName} commented on your post "${post.title}"`,
+              params: { actorName: commenterName, postTitle: post.title },
+              link: `/item/${post.public_id}#comment-${newComment.id}`,
+            });
+          }
 
-          // Notify Post Owner if commenter is not the owner
-          if (post.user_id !== effectiveUserId) {
-            const io = req.app.get("io"); // Get io from app
+          // 🧠 非作者留言 → 觸發使用者興趣向量更新（fire-and-forget）
+          enqueueUserVectorUpdate({
+            userId: effectiveUserId,
+            postId: post_id,
+            action: "comment",
+          }).catch((err) =>
+            console.error("Failed to enqueue user-vector (comment):", err),
+          );
+        }
+
+        // Optional: Notify parent comment author if reply
+        if (parent_id) {
+          const [parentComment] = await dbPool.execute<RowDataPacket[]>(
+            "SELECT user_id FROM comments WHERE id = ?",
+            [parent_id],
+          );
+
+          if (
+            parentComment.length > 0 &&
+            parentComment[0].user_id !== effectiveUserId &&
+            parentComment[0].user_id !== post.user_id
+          ) {
+            const io = req.app.get("io");
             if (io) {
-              // Get commenter name
-              const commenterName = newComment.username || "Someone";
-
+              //* 經手窗口回覆組織物品下的留言：不是該組織成員的人收到的是組織名義、沒有個人寄件人（#140）
+              const orgName =
+                post.user_id === effectiveUserId
+                  ? await orgSideNameFor(
+                      dbPool,
+                      post_id,
+                      parentComment[0].user_id,
+                    )
+                  : null;
+              const commenterName =
+                orgName ?? (newComment.username || "Someone");
               await createNotification(io, {
-                recipient_id: post.user_id,
-                sender_id: effectiveUserId,
-                type: "COMMENT",
-                title: "New Comment",
-                content: `${commenterName} commented on your post "${post.title}"`,
-                params: { actorName: commenterName, postTitle: post.title },
+                recipient_id: parentComment[0].user_id,
+                sender_id: orgName ? null : effectiveUserId,
+                type: "COMMENT_REPLY",
+                title: "New Reply",
+                content: `${commenterName} replied to your comment`,
+                params: { actorName: commenterName },
                 link: `/item/${post.public_id}#comment-${newComment.id}`,
               });
             }
-
-            // 🧠 非作者留言 → 觸發使用者興趣向量更新（fire-and-forget）
-            enqueueUserVectorUpdate({
-              userId: effectiveUserId,
-              postId: post_id,
-              action: "comment",
-            }).catch((err) =>
-              console.error("Failed to enqueue user-vector (comment):", err),
-            );
-          }
-
-          // Optional: Notify parent comment author if reply
-          if (parent_id) {
-            const [parentComment] = await connection.execute<RowDataPacket[]>(
-              "SELECT user_id FROM comments WHERE id = ?",
-              [parent_id],
-            );
-
-            if (
-              parentComment.length > 0 &&
-              parentComment[0].user_id !== effectiveUserId &&
-              parentComment[0].user_id !== post.user_id
-            ) {
-              const io = req.app.get("io");
-              if (io) {
-                //* 經手窗口回覆組織物品下的留言：不是該組織成員的人收到的是組織名義、沒有個人寄件人（#140）
-                const orgName =
-                  post.user_id === effectiveUserId
-                    ? await orgSideNameFor(
-                        connection,
-                        post_id,
-                        parentComment[0].user_id,
-                      )
-                    : null;
-                const commenterName =
-                  orgName ?? (newComment.username || "Someone");
-                await createNotification(io, {
-                  recipient_id: parentComment[0].user_id,
-                  sender_id: orgName ? null : effectiveUserId,
-                  type: "COMMENT_REPLY",
-                  title: "New Reply",
-                  content: `${commenterName} replied to your comment`,
-                  params: { actorName: commenterName },
-                  link: `/item/${post.public_id}#comment-${newComment.id}`,
-                });
-              }
-            }
           }
         }
-      } catch (notifError) {
-        console.error("Failed to send comment notification:", notifError);
-        // Don't fail the request if notification fails
       }
-
-      res.status(201).json({
-        message: "Comment created",
-        comment: newComment,
-      });
-    } catch (err) {
-      //* rollback 失敗也要把原本的錯誤交給 errorMiddleware
-      await connection
-        .rollback()
-        .catch((e) => console.error("Rollback failed:", e));
-      return next(err);
-    } finally {
-      connection.release();
+    } catch (notifError) {
+      console.error("Failed to send comment notification:", notifError);
+      // Don't fail the request if notification fails
     }
+
+    res.status(201).json({
+      message: "Comment created",
+      comment: newComment,
+    });
   }),
 );
 

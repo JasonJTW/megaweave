@@ -3,6 +3,7 @@ import { ResultSetHeader, RowDataPacket } from "mysql2";
 import { PoolConnection } from "mysql2/promise";
 import { randomUUID } from "crypto";
 import dbPool from "../utils/db";
+import { withTransaction } from "../utils/transaction";
 import { buildPostKeywordSearchCondition } from "./postKeywordSearch";
 import { HttpError } from "../utils/httpError";
 import { reportFailure } from "../utils/failureReporter";
@@ -161,10 +162,7 @@ export class PostService {
       throw new Error("INVALID_CATEGORY");
     }
 
-    const connection = await dbPool.getConnection();
-    try {
-      await connection.beginTransaction();
-
+    const { postId, fileJobs } = await withTransaction(async (connection) => {
       let locationId = null;
       if (
         input.place_id &&
@@ -255,83 +253,78 @@ export class PostService {
       }
 
       await options.inTransaction?.(connection, postId);
-      await connection.commit();
+      return { postId, fileJobs };
+    });
 
-      // 將圖片傳輸非同步排入 BullMQ queue
-      if (fileJobs.length > 0) {
-        await enqueuePostUploadImages({
-          postId,
-          files: fileJobs,
-        }).catch((error: unknown) => {
-          reportFailure("QUEUE_ENQUEUE_FAILED", error, {
-            queue: "post-image",
-            postId,
-          });
-        });
-      }
-
-      // 非同步產生語義向量（不阻塞 HTTP response，由 Worker 自動補齊分類與狀況名稱）
-      await enqueuePostEmbedding({
+    // 將圖片傳輸非同步排入 BullMQ queue
+    if (fileJobs.length > 0) {
+      await enqueuePostUploadImages({
         postId,
-        post: {
-          title: input.title,
-          content: input.content,
-          type: input.type,
-          categoryId: input.categoryId,
-          conditionLevel: input.conditionLevel,
-          tags: input.tags,
-          items: input.items,
-          city: input.city,
-          province: input.province,
-        },
+        files: fileJobs,
       }).catch((error: unknown) => {
         reportFailure("QUEUE_ENQUEUE_FAILED", error, {
-          queue: "post-embedding",
+          queue: "post-image",
           postId,
         });
       });
-
-      // 🌟 即時將新貼文寫入 Redis feed:trending (熱門推薦榜) 與更新 hot_score
-      const postStatus = input.status || "active";
-      if (postStatus === "active") {
-        try {
-          const initialScore = calculatePostHotScore({
-            status: "active",
-            view_count: 0,
-            likes_count: 0,
-            comment_count: 0,
-            weave_count: 0,
-            created_at: new Date(),
-          });
-
-          if (initialScore > 0) {
-            const redis = getCacheRedisClient();
-            // 只在 feed:trending 已存在時增量加入：若 key 遺失（cache Redis 重啟），
-            // 直接 zAdd 會建出只有這 1 篇的 ZSET，讓熱門頁誤判為有資料而不再 fallback MySQL。
-            // key 遺失時交給 hot score 重算補回（含這篇）。
-            if (await redis.exists("feed:trending")) {
-              await redis.zAdd("feed:trending", {
-                score: initialScore,
-                value: String(postId),
-              });
-            }
-            await dbPool.execute(
-              "UPDATE posts SET hot_score = ? WHERE id = ?",
-              [initialScore, postId],
-            );
-          }
-        } catch (redisErr) {
-          console.warn("⚠️ Failed to add new post to feed:trending:", redisErr);
-        }
-      }
-
-      return await this.getPostDetailsQuery(postId);
-    } catch (error) {
-      await connection.rollback();
-      throw error;
-    } finally {
-      connection.release();
     }
+
+    // 非同步產生語義向量（不阻塞 HTTP response，由 Worker 自動補齊分類與狀況名稱）
+    await enqueuePostEmbedding({
+      postId,
+      post: {
+        title: input.title,
+        content: input.content,
+        type: input.type,
+        categoryId: input.categoryId,
+        conditionLevel: input.conditionLevel,
+        tags: input.tags,
+        items: input.items,
+        city: input.city,
+        province: input.province,
+      },
+    }).catch((error: unknown) => {
+      reportFailure("QUEUE_ENQUEUE_FAILED", error, {
+        queue: "post-embedding",
+        postId,
+      });
+    });
+
+    // 🌟 即時將新貼文寫入 Redis feed:trending (熱門推薦榜) 與更新 hot_score
+    const postStatus = input.status || "active";
+    if (postStatus === "active") {
+      try {
+        const initialScore = calculatePostHotScore({
+          status: "active",
+          view_count: 0,
+          likes_count: 0,
+          comment_count: 0,
+          weave_count: 0,
+          created_at: new Date(),
+        });
+
+        if (initialScore > 0) {
+          const redis = getCacheRedisClient();
+          // 只在 feed:trending 已存在時增量加入：若 key 遺失（cache Redis 重啟），
+          // 直接 zAdd 會建出只有這 1 篇的 ZSET，讓熱門頁誤判為有資料而不再 fallback MySQL。
+          // key 遺失時交給 hot score 重算補回（含這篇）。
+          if (await redis.exists("feed:trending")) {
+            await redis.zAdd("feed:trending", {
+              score: initialScore,
+              value: String(postId),
+            });
+          }
+          await dbPool.execute("UPDATE posts SET hot_score = ? WHERE id = ?", [
+            initialScore,
+            postId,
+          ]);
+        }
+      } catch (redisErr) {
+        console.warn("⚠️ Failed to add new post to feed:trending:", redisErr);
+      }
+    }
+
+    return await this.getPostDetailsQuery(postId);
   }
 
   /** 取得單一貼文詳情與處理觀看計數 */
@@ -716,190 +709,184 @@ export class PostService {
       }
     }
 
-    const connection = await dbPool.getConnection();
-    try {
-      //* 編輯只鎖貼文與 items，不鎖 weave：各 Weave 流程鎖 weave 與貼文的順序不一（actOnWeave 先 weave，
-      //* 層級變更與移交先貼文），編輯若也鎖 weave，不論先後都會與其中一邊互鎖。
-      //* READ COMMITTED 讓 applyItemEdits 不加鎖也讀得到最新已提交的 weave（見該處）
-      await connection.query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
-      await connection.beginTransaction();
+    //* 編輯只鎖貼文與 items，不鎖 weave：各 Weave 流程鎖 weave 與貼文的順序不一（actOnWeave 先 weave，
+    //* 層級變更與移交先貼文），編輯若也鎖 weave，不論先後都會與其中一邊互鎖。
+    //* READ COMMITTED 讓 applyItemEdits 不加鎖也讀得到最新已提交的 weave（見該處）
+    const { merged, keysToDelete, fileJobs } = await withTransaction(
+      async (connection) => {
+        // 在交易內鎖住這一列再合併：不在這次編輯裡的欄位以鎖定後的現值為準，
+        // 不會把交易外讀到的舊值寫回去，蓋掉同時提交的編輯或下架（例如 Source Closed）
+        const [locked] = await connection.execute<RowDataPacket[]>(
+          "SELECT * FROM posts WHERE id = ? AND deleted_at IS NULL FOR UPDATE",
+          [postId],
+        );
+        if (locked.length === 0) {
+          throw new Error("POST_NOT_FOUND");
+        }
+        existing = locked[0];
 
-      // 在交易內鎖住這一列再合併：不在這次編輯裡的欄位以鎖定後的現值為準，
-      // 不會把交易外讀到的舊值寫回去，蓋掉同時提交的編輯或下架（例如 Source Closed）
-      const [locked] = await connection.execute<RowDataPacket[]>(
-        "SELECT * FROM posts WHERE id = ? AND deleted_at IS NULL FOR UPDATE",
-        [postId],
-      );
-      if (locked.length === 0) {
-        throw new Error("POST_NOT_FOUND");
-      }
-      existing = locked[0];
+        let locationId = existing.location_id;
+        if (
+          incoming.place_id &&
+          incoming.full_address &&
+          incoming.lat !== undefined &&
+          incoming.lng !== undefined
+        ) {
+          locationId = await this.findOrCreateLocation(connection, {
+            place_id: incoming.place_id,
+            name: incoming.location_name,
+            url: incoming.location_url,
+            full_address: incoming.full_address,
+            province: incoming.province,
+            city: incoming.city,
+            route: incoming.route,
+            zip_code: incoming.zip_code || incoming.zip,
+            lat: incoming.lat,
+            lng: incoming.lng,
+          });
+        }
 
-      let locationId = existing.location_id;
-      if (
-        incoming.place_id &&
-        incoming.full_address &&
-        incoming.lat !== undefined &&
-        incoming.lng !== undefined
-      ) {
-        locationId = await this.findOrCreateLocation(connection, {
-          place_id: incoming.place_id,
-          name: incoming.location_name,
-          url: incoming.location_url,
-          full_address: incoming.full_address,
-          province: incoming.province,
-          city: incoming.city,
-          route: incoming.route,
-          zip_code: incoming.zip_code || incoming.zip,
-          lat: incoming.lat,
-          lng: incoming.lng,
-        });
-      }
+        const newExpiresAt =
+          "expiresAt" in incoming
+            ? incoming.expiresAt
+              ? new Date(incoming.expiresAt)
+              : null
+            : existing.expires_at;
 
-      const newExpiresAt =
-        "expiresAt" in incoming
-          ? incoming.expiresAt
-            ? new Date(incoming.expiresAt)
-            : null
-          : existing.expires_at;
+        const merged = {
+          title: incoming.title ?? existing.title,
+          content: incoming.content ?? existing.content,
+          status: incoming.status ?? existing.status,
+          type: incoming.type ?? existing.type,
+          tags: incoming.tags ?? existing.tags ?? null,
+          categoryId: incoming.categoryId ?? existing.category_id,
+          conditionLevel: incoming.conditionLevel ?? existing.condition_level,
+          expiresAt: newExpiresAt,
+        };
 
-      const merged = {
-        title: incoming.title ?? existing.title,
-        content: incoming.content ?? existing.content,
-        status: incoming.status ?? existing.status,
-        type: incoming.type ?? existing.type,
-        tags: incoming.tags ?? existing.tags ?? null,
-        categoryId: incoming.categoryId ?? existing.category_id,
-        conditionLevel: incoming.conditionLevel ?? existing.condition_level,
-        expiresAt: newExpiresAt,
-      };
-
-      await connection.execute(
-        `UPDATE posts
+        await connection.execute(
+          `UPDATE posts
          SET title = ?, content = ?, status = ?, type = ?, tags = ?,
              category_id = ?, condition_level = ?, expires_at = ?,
              location_id = ?, updated_at = NOW()
          WHERE id = ?`,
-        [
-          merged.title,
-          merged.content,
-          merged.status,
-          merged.type,
-          merged.tags,
-          merged.categoryId,
-          merged.conditionLevel,
-          merged.expiresAt,
-          locationId,
-          postId,
-        ],
-      );
-
-      if (incoming.items?.length) {
-        await this.applyItemEdits(connection, postId, incoming.items);
-      }
-
-      // 先刪 DB 關聯，commit 成功後才能排入 S3 清理工作。
-      let keysToDelete: string[] = [];
-      if (incoming.deleteImageIds?.length) {
-        const ph = incoming.deleteImageIds.map(() => "?").join(", ");
-        const args = [...incoming.deleteImageIds, postId];
-        const [imgRows] = await connection.execute<RowDataPacket[]>(
-          `SELECT s3_key FROM images WHERE id IN (${ph}) AND post_id = ?`,
-          args,
+          [
+            merged.title,
+            merged.content,
+            merged.status,
+            merged.type,
+            merged.tags,
+            merged.categoryId,
+            merged.conditionLevel,
+            merged.expiresAt,
+            locationId,
+            postId,
+          ],
         );
 
-        await connection.execute(
-          `DELETE FROM images WHERE id IN (${ph}) AND post_id = ?`,
-          args,
-        );
-
-        keysToDelete = imgRows
-          .map((img: RowDataPacket) => img.s3_key as string)
-          .filter(Boolean);
-      }
-
-      // 上傳新圖片：先在 DB 事務中預先插入 s3_key
-      const fileJobs: Array<{ s3Key: string; stagingKey: string }> = [];
-      const stagingKeys = incoming.stagingKeys || [];
-      if (stagingKeys.length > 0) {
-        const dbImageValues: (number | string)[] = [];
-        const placeholders = stagingKeys
-          .map(() => "(?, ?, ?, NOW())")
-          .join(", ");
-
-        for (const stagingKey of stagingKeys) {
-          const fileId = randomUUID();
-          const timestamp = Date.now();
-          const fileName = `${timestamp}-${fileId}.webp`;
-          const s3Key = `posts/${fileName}`;
-
-          dbImageValues.push(postId, s3Key, `Image for post ${postId}`);
-          fileJobs.push({
-            s3Key,
-            stagingKey,
-          });
+        if (incoming.items?.length) {
+          await this.applyItemEdits(connection, postId, incoming.items);
         }
 
-        await connection.execute(
-          `INSERT INTO images (post_id, s3_key, alt_text, created_at) VALUES ${placeholders}`,
-          dbImageValues,
-        );
-      }
+        // 先刪 DB 關聯，commit 成功後才能排入 S3 清理工作。
+        let keysToDelete: string[] = [];
+        if (incoming.deleteImageIds?.length) {
+          const ph = incoming.deleteImageIds.map(() => "?").join(", ");
+          const args = [...incoming.deleteImageIds, postId];
+          const [imgRows] = await connection.execute<RowDataPacket[]>(
+            `SELECT s3_key FROM images WHERE id IN (${ph}) AND post_id = ?`,
+            args,
+          );
 
-      await connection.commit();
+          await connection.execute(
+            `DELETE FROM images WHERE id IN (${ph}) AND post_id = ?`,
+            args,
+          );
 
-      // 下架的貼文立即移出公開熱門排行（不等 hot score 重算）
-      if (existing.status === "active" && merged.status === "inactive") {
-        try {
-          await getCacheRedisClient().zRem("feed:trending", String(postId));
-        } catch (redisErr) {
-          console.warn(
-            "⚠️ Failed to remove inactive post from feed:trending:",
-            redisErr,
+          keysToDelete = imgRows
+            .map((img: RowDataPacket) => img.s3_key as string)
+            .filter(Boolean);
+        }
+
+        // 上傳新圖片：先在 DB 事務中預先插入 s3_key
+        const fileJobs: Array<{ s3Key: string; stagingKey: string }> = [];
+        const stagingKeys = incoming.stagingKeys || [];
+        if (stagingKeys.length > 0) {
+          const dbImageValues: (number | string)[] = [];
+          const placeholders = stagingKeys
+            .map(() => "(?, ?, ?, NOW())")
+            .join(", ");
+
+          for (const stagingKey of stagingKeys) {
+            const fileId = randomUUID();
+            const timestamp = Date.now();
+            const fileName = `${timestamp}-${fileId}.webp`;
+            const s3Key = `posts/${fileName}`;
+
+            dbImageValues.push(postId, s3Key, `Image for post ${postId}`);
+            fileJobs.push({
+              s3Key,
+              stagingKey,
+            });
+          }
+
+          await connection.execute(
+            `INSERT INTO images (post_id, s3_key, alt_text, created_at) VALUES ${placeholders}`,
+            dbImageValues,
           );
         }
-      }
 
-      if (keysToDelete.length > 0) {
-        await enqueuePostDeleteImages({ s3Keys: keysToDelete }).catch(
-          (error: unknown) => {
-            reportFailure("QUEUE_ENQUEUE_FAILED", error, {
-              queue: "post-image",
-              postId,
-            });
-          },
+        return { merged, keysToDelete, fileJobs };
+      },
+      { isolationLevel: "READ COMMITTED" },
+    );
+
+    // 下架的貼文立即移出公開熱門排行（不等 hot score 重算）
+    if (existing.status === "active" && merged.status === "inactive") {
+      try {
+        await getCacheRedisClient().zRem("feed:trending", String(postId));
+      } catch (redisErr) {
+        console.warn(
+          "⚠️ Failed to remove inactive post from feed:trending:",
+          redisErr,
         );
       }
+    }
 
-      // 排入 BullMQ queue 處理 S3 上傳
-      if (fileJobs.length > 0) {
-        await enqueuePostUploadImages({
-          postId,
-          files: fileJobs,
-        }).catch((error: unknown) => {
+    if (keysToDelete.length > 0) {
+      await enqueuePostDeleteImages({ s3Keys: keysToDelete }).catch(
+        (error: unknown) => {
           reportFailure("QUEUE_ENQUEUE_FAILED", error, {
             queue: "post-image",
             postId,
           });
-        });
-      }
+        },
+      );
+    }
 
-      // 標題、內文、分類、狀況、物品與地點都會影響語意搜尋；編輯後必須重建向量。
-      // 從已提交的資料讀回完整貼文，避免 partial edit 漏掉既有 items 或 location。
-      await this.enqueueEmbeddingForPost(postId).catch((error: unknown) => {
+    // 排入 BullMQ queue 處理 S3 上傳
+    if (fileJobs.length > 0) {
+      await enqueuePostUploadImages({
+        postId,
+        files: fileJobs,
+      }).catch((error: unknown) => {
         reportFailure("QUEUE_ENQUEUE_FAILED", error, {
-          queue: "post-embedding",
+          queue: "post-image",
           postId,
         });
       });
-
-      return await this.getPostDetailsQuery(postId);
-    } catch (error) {
-      await connection.rollback();
-      throw error;
-    } finally {
-      connection.release();
     }
+
+    // 標題、內文、分類、狀況、物品與地點都會影響語意搜尋；編輯後必須重建向量。
+    // 從已提交的資料讀回完整貼文，避免 partial edit 漏掉既有 items 或 location。
+    await this.enqueueEmbeddingForPost(postId).catch((error: unknown) => {
+      reportFailure("QUEUE_ENQUEUE_FAILED", error, {
+        queue: "post-embedding",
+        postId,
+      });
+    });
+
+    return await this.getPostDetailsQuery(postId);
   }
 
   /**

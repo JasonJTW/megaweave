@@ -13,7 +13,7 @@ import { errorMiddleware } from "./utils/errorHandler";
 
 jest.mock("./utils/db", () => ({
   __esModule: true,
-  default: { getConnection: jest.fn() },
+  default: { getConnection: jest.fn(), execute: jest.fn() },
 }));
 
 jest.mock("./middleware/auth", () => ({
@@ -55,10 +55,11 @@ describe("POST /comments notification link", () => {
       .mockResolvedValueOnce([
         [{ user_id: 5, title: "Sofa", public_id: POST_PUBLIC_ID }],
       ]); // SELECT post
+    (dbPool.execute as jest.Mock).mockImplementation(execute);
     (dbPool.getConnection as jest.Mock).mockResolvedValue({
       beginTransaction: jest.fn(),
       commit: jest.fn(),
-      rollback: jest.fn(),
+      rollback: jest.fn().mockResolvedValue(undefined),
       release: jest.fn(),
       execute,
     });
@@ -103,10 +104,11 @@ describe("POST /comments notification link", () => {
         ];
       return [{}];
     });
+    (dbPool.execute as jest.Mock).mockImplementation(execute);
     (dbPool.getConnection as jest.Mock).mockResolvedValue({
       beginTransaction: jest.fn(),
       commit: jest.fn(),
-      rollback: jest.fn(),
+      rollback: jest.fn().mockResolvedValue(undefined),
       release: jest.fn(),
       execute,
     });
@@ -133,7 +135,8 @@ describe("POST /comments notification link", () => {
       if (sql.includes("FROM posts")) return [[]]; // Internal org post: filtered out
       throw new Error(`unexpected SQL: ${sql}`);
     });
-    const rollback = jest.fn();
+    const rollback = jest.fn().mockResolvedValue(undefined);
+    (dbPool.execute as jest.Mock).mockImplementation(execute);
     (dbPool.getConnection as jest.Mock).mockResolvedValue({
       beginTransaction: jest.fn(),
       commit: jest.fn(),
@@ -200,10 +203,11 @@ describe("POST /comments post_id validation", () => {
         return [[{ id: 9, username: "commenter" }]];
       return [{}];
     });
+    (dbPool.execute as jest.Mock).mockImplementation(execute);
     (dbPool.getConnection as jest.Mock).mockResolvedValue({
       beginTransaction: jest.fn(),
       commit: jest.fn(),
-      rollback: jest.fn(),
+      rollback: jest.fn().mockResolvedValue(undefined),
       release: jest.fn(),
       execute,
     });

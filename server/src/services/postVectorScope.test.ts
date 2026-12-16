@@ -5,6 +5,7 @@
  * Redis 換成記憶體裡的 hash 表、MySQL 換成記憶體裡的 posts 列，斷言停在 Redis hash 的內容。
  */
 
+import { fakeVectorRedisQueue } from "../testUtils/vectorRedisQueue";
 import type { SqlExecutor } from "./postVisibility";
 import {
   backfillPostVectorScopes,
@@ -172,6 +173,42 @@ describe("backfillPostVectorScopes", () => {
     ).toEqual(["public", "public", "org:7:members", "org:7:internal"]);
     expect(redis.hashes.get("post:1")?.v).toBe(VECTOR);
     expect(redis.hashes.has("post:5")).toBe(false);
+  });
+
+  it("backfills 600 posts without overflowing the Redis command queue", async () => {
+    const posts: PostRow[] = Array.from({ length: 600 }, (_, i) => ({
+      id: i + 1,
+      org_id: 7,
+      audience_tier: "members",
+      embedding: "[0.1]",
+    }));
+    // One post has an embedding in MySQL but no Redis hash yet.
+    const hashes = new Map(
+      posts
+        .slice(0, 599)
+        .map((post) => [`post:${post.id}`, { v: VECTOR, scope: "public" }]),
+    );
+    const command = fakeVectorRedisQueue();
+    const redis = {
+      exists: (key: string) => command(() => (hashes.has(key) ? 1 : 0)),
+      hSet: (key: string, fields: Record<string, string>) =>
+        command(() => {
+          const hash = hashes.get(key);
+          if (hash) Object.assign(hash, fields);
+          return Object.keys(fields).length;
+        }),
+    };
+
+    await expect(
+      backfillPostVectorScopes(fakeDb(posts), redis),
+    ).resolves.toEqual({
+      scanned: 600,
+      updated: 599,
+    });
+    expect(
+      [...hashes.values()].every((hash) => hash.scope === "org:7:members"),
+    ).toBe(true);
+    expect(hashes.has("post:600")).toBe(false);
   });
 
   it("is safe to run again", async () => {

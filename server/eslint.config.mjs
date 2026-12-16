@@ -77,8 +77,8 @@ export default defineConfig([
       },
     },
     rules: {
-      "@typescript-eslint/no-misused-promises": "warn",
-      "@typescript-eslint/no-floating-promises": "warn",
+      "@typescript-eslint/no-misused-promises": "error",
+      "@typescript-eslint/no-floating-promises": "error",
     },
   },
   {

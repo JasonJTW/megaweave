@@ -12,6 +12,7 @@ import {
   getVectorRedisClient,
 } from "../utils/redis";
 import dbPool from "../utils/db";
+import { fakeVectorRedisQueue } from "../testUtils/vectorRedisQueue";
 import { fetchQueryEmbedding } from "./embeddingService";
 import { requestHotScoreRebuild } from "../queue/queues";
 
@@ -397,6 +398,58 @@ describe("FeedService", () => {
       expect(result.posts[0].id).toBe(1);
       expect(result.isPersonalized).toBe(true);
     });
+
+    it.each([1, 2])(
+      "reads 150 candidates for each of %i concurrent feeds without overflowing Redis",
+      async (requestCount) => {
+        const service = new FeedService();
+        const candidateSets = Array.from(
+          { length: requestCount },
+          (_, request) =>
+            Array.from({ length: 150 }, (_, i) => ({
+              id: request * 150 + i + 1,
+              status: "active",
+              hot_score: 1,
+              expires_at: null,
+              lat: null,
+              lng: null,
+            })),
+        );
+        for (const candidates of candidateSets) {
+          (dbPool.execute as jest.Mock).mockResolvedValueOnce([candidates]);
+        }
+        for (const candidates of candidateSets) {
+          (dbPool.execute as jest.Mock).mockResolvedValueOnce([candidates]);
+        }
+        const values = new Array(1536).fill(0);
+        values[0] = 1;
+        const vector = createFloat32Buffer(values);
+        const command = fakeVectorRedisQueue();
+        mockRedis.sendCommand.mockImplementation(() => command(() => vector));
+        const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+
+        const results = await Promise.all(
+          candidateSets.map(() =>
+            service.getFilteredFeed(
+              { category_id: 3, page: 2, limit: 50, mode: "tinder" },
+              vector,
+            ),
+          ),
+        );
+
+        expect(results.every((result) => result.isPersonalized)).toBe(true);
+        expect(results.every((result) => result.posts.length === 50)).toBe(
+          true,
+        );
+        expect(getCandidateVectorReadStats()).toEqual({
+          reads: 150 * requestCount,
+          failed: 0,
+          missing: 0,
+          cacheHits: 0,
+        });
+        warn.mockRestore();
+      },
+    );
 
     it("counts failed and missing candidate vector reads instead of hiding them", async () => {
       const service = new FeedService();

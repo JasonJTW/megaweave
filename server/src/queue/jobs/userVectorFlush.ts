@@ -2,6 +2,7 @@ import { Job } from "bullmq";
 import { RESP_TYPES } from "@redis/client";
 import { getVectorRedisClient } from "../../utils/redis";
 import dbPool from "../../utils/db";
+import { mapRedisInBatches } from "../../utils/redisBatch";
 
 // ─── Constants ─────────────────────────────────────────────────────────────
 
@@ -130,28 +131,26 @@ export async function processUserVectorFlush(
   // 2. 並行讀取 Redis 向量（各自獨立，失敗不影響他人）
   const rows: Array<{ userId: number; vec: number[] }> = [];
   const missingIds: number[] = [];
-  await Promise.all(
-    userIds.map(async (userId) => {
-      let vec: number[] | null;
-      try {
-        vec = await fetchUserVectorFromRedis(userId);
-      } catch (err) {
-        console.warn(
-          `${logPrefix} – user #${userId}: failed to fetch vector from Redis, retry next run`,
-          err,
-        );
-        return;
-      }
-      if (!vec) {
-        console.warn(
-          `${logPrefix} – user #${userId}: vector not found in Redis, skipping`,
-        );
-        missingIds.push(userId);
-        return;
-      }
-      rows.push({ userId, vec });
-    }),
-  );
+  await mapRedisInBatches(userIds, async (userId) => {
+    let vec: number[] | null;
+    try {
+      vec = await fetchUserVectorFromRedis(userId);
+    } catch (err) {
+      console.warn(
+        `${logPrefix} – user #${userId}: failed to fetch vector from Redis, retry next run`,
+        err,
+      );
+      return;
+    }
+    if (!vec) {
+      console.warn(
+        `${logPrefix} – user #${userId}: vector not found in Redis, skipping`,
+      );
+      missingIds.push(userId);
+      return;
+    }
+    rows.push({ userId, vec });
+  });
 
   if (rows.length === 0) {
     await releaseProcessing(missingIds);

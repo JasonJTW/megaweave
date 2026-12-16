@@ -4,6 +4,7 @@
 import { RowDataPacket } from "mysql2";
 import { RESP_TYPES } from "@redis/client";
 import dbPool from "../utils/db";
+import { mapRedisInBatches } from "../utils/redisBatch";
 import { getCacheRedisClient, getVectorRedisClient } from "../utils/redis";
 import { locationService } from "./locationService";
 import { buildPostKeywordSearchCondition } from "./postKeywordSearch";
@@ -569,7 +570,7 @@ export class FeedService {
       ? bufferToFloat32Array(userVectorBuffer)
       : null;
 
-    // 🌟 延遲加載 Embedding (Late Materialization)：記憶體快取 + Redis Pipeline 讀取 Float32 向量
+    // 🌟 延遲加載 Embedding (Late Materialization)：記憶體快取 + Redis 分批讀取 Float32 向量
     const candPostIds = candidates.map((p) => Number(p.id));
     const embeddingMap = new Map<number, Float32Array>();
     if (userVec && fullHydration) {
@@ -596,21 +597,19 @@ export class FeedService {
           const redis = getVectorRedisClient();
           let failedReads = 0;
           let firstError: unknown = null;
-          const rawBuffers = await Promise.all(
-            missingIds.map((id) =>
-              Promise.resolve(
-                redis.sendCommand<Buffer | null>(["HGET", `post:${id}`, "v"], {
-                  typeMapping: {
-                    [RESP_TYPES.BLOB_STRING]: Buffer,
-                  },
-                }),
-              ).catch((err: unknown) => {
-                // 單篇讀取失敗時以中立相似度排序，但必須計數，否則個人化降級不可見
-                failedReads++;
-                firstError ??= err;
-                return null;
+          const rawBuffers = await mapRedisInBatches(missingIds, (id) =>
+            Promise.resolve(
+              redis.sendCommand<Buffer | null>(["HGET", `post:${id}`, "v"], {
+                typeMapping: {
+                  [RESP_TYPES.BLOB_STRING]: Buffer,
+                },
               }),
-            ),
+            ).catch((err: unknown) => {
+              // 單篇讀取失敗時以中立相似度排序，但必須計數，否則個人化降級不可見
+              failedReads++;
+              firstError ??= err;
+              return null;
+            }),
           );
           let validVectors = 0;
           for (let i = 0; i < missingIds.length; i++) {

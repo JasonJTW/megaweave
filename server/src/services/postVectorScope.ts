@@ -8,6 +8,7 @@
 // 少了 scope 欄位的 hash 不會被 `@scope:{public}` 選中：漏寫時是「推薦不到」，不是「洩漏」。
 
 import type { RowDataPacket } from "mysql2/promise";
+import { mapRedisInBatches } from "../utils/redisBatch";
 import type { AudienceTier, SqlExecutor } from "./postVisibility";
 
 export const PUBLIC_VECTOR_SCOPE = "public";
@@ -106,10 +107,8 @@ export async function backfillPostVectorScopes(
       [lastId],
     );
     if (rows.length === 0) break;
-    const written = await Promise.all(
-      rows.map((row) =>
-        setScopeIfIndexed(redis, Number(row.id), scopeFromRow(row)),
-      ),
+    const written = await mapRedisInBatches(rows, (row) =>
+      setScopeIfIndexed(redis, Number(row.id), scopeFromRow(row)),
     );
     scanned += rows.length;
     updated += written.filter(Boolean).length;

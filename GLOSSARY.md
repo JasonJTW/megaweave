@@ -54,7 +54,7 @@ Mirrored Post 不接受 Weave：它的 Weave 按鈕把使用者帶到 Source Pos
 _Avoid_: Imported Post, Seeded Post, 同步貼文
 
 **Source Closed (來源已結案)**:
-Source Post 的作者在標題或內文標示整則貼文的物品都已送出（例如「已結案」「已送出」）。只送出部分 Item 不算。Source Closed 後，對應的 Mirrored Post 下架並註明原文已結案。
+Source Post 的作者在標題或內文標示整則貼文的物品都已送出（例如「已結案」「已送出」）。只送出部分 Item 不算；作者撤下整則貼文則算，例如相隔一天以上的兩次回查，Facebook 都顯示無法查看（刪除或改為不公開），由 agent 判定。Source Closed 後，對應的 Mirrored Post 下架並註明原文已結案。
 _Avoid_: Closed, Completed, 已完結
 
 ### 交換

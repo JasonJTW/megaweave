@@ -134,7 +134,23 @@ test("a permalink page is read, or reported unavailable or signed out", async (t
     images: ["https://scontent.xx.fbcdn.net/c.jpg"],
     url: "about:blank",
   });
-  assert.deepEqual(await run(`<div role="main"><span>這個內容目前無法顯示</span></div>`, post("777")), { available: false, url: "about:blank" });
+  assert.deepEqual(await run(`<div role="main"><span>這個內容目前無法顯示</span></div>`, post("777")), { available: false, gone: true, url: "about:blank" });
+  //* The phrase in a comment, or in the post's own text, is not Facebook's notice
+  const quoted = (await run(
+    `<div role="main">${card("777", "<div>贈送 書櫃 這個內容目前無法顯示嗎</div>").replace("留言：我要", "目前無法查看此內容")}</div>`,
+    post("777"),
+  )) as { available: boolean; gone?: true };
+  assert.deepEqual([quoted.available, quoted.gone], [true, undefined]);
+  const inComment = (await run(
+    `<div role="main">${currentCard("778", null).replace("您好 想要工具包", "目前無法查看此內容")}</div>`,
+    post("778"),
+  )) as { available: boolean; gone?: true };
+  assert.equal(inComment.gone, undefined);
+  //* A post whose text has no message marker, quoting the notice, on a page where it is not resolved
+  const unmarked = (await run(`<div role="main">${currentCard("779", null).replace("路過看到 自行判斷", "目前無法查看此內容")}</div>`, post("780"))) as {
+    gone?: true;
+  };
+  assert.equal(unmarked.gone, undefined);
   assert.deepEqual(await run(`<form><input name="email"><input name="pass"></form>`, post("777")), { loginRequired: true });
 });
 

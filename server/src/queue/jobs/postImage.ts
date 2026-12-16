@@ -27,15 +27,20 @@ export async function processPostUploadImages(
   console.log(startMsg);
   await job.log(startMsg);
 
+  const results: PromiseSettledResult<void>[] = [];
   // Persisted cleanup does not need staging objects or another upload attempt.
+  // A cleanup failure must not consume the retained images' chance to upload.
   for (const file of job.data.cleanupFiles ?? []) {
-    if ((await activeImagePostIds(file.s3Key)).length === 0) {
-      await removeOrphanedRetryImage(file.s3Key);
+    try {
+      if ((await activeImagePostIds(file.s3Key)).length === 0) {
+        await removeOrphanedRetryImage(file.s3Key);
+      }
+    } catch (error) {
+      results.push({ status: "rejected", reason: error });
     }
   }
 
   // 每張圖的 S3 下載 / 上傳 / 刪除彼此獨立；同時處理數張，讓一張等待 S3 時另一張使用 CPU
-  const results: PromiseSettledResult<void>[] = [];
   for (let i = 0; i < files.length; i += POST_IMAGES_IN_PARALLEL_PER_JOB) {
     const batch = files.slice(i, i + POST_IMAGES_IN_PARALLEL_PER_JOB);
     results.push(

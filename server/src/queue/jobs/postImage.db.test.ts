@@ -230,3 +230,26 @@ it("preserves another live post's image during persisted cleanup-only work", asy
   expect(storage.getObjectBuffer).not.toHaveBeenCalled();
   expect(storage.delete).not.toHaveBeenCalled();
 });
+
+it("uploads retained images before failing a mixed job whose orphan cleanup fails", async () => {
+  const author = await createUser("author");
+  const post = await createPost(author, { imageKeys: [imageKey] });
+  const job = retryJob(post.id);
+  job.data.reconcileAttempts = 2;
+  job.data.cleanupFiles = [
+    { s3Key: "posts/removed.webp", stagingKey: "staging/removed" },
+  ];
+  storage.exists.mockResolvedValue(true);
+
+  await expect(processPostUploadImages(job)).rejects.toThrow(
+    "Removed image still exists",
+  );
+
+  expect(storage.upload).toHaveBeenCalledWith(
+    Buffer.from("not-an-image"),
+    "posts",
+    "image.webp",
+    "image/webp",
+  );
+  expect(storage.delete).toHaveBeenCalledWith(["staging/image"]);
+});

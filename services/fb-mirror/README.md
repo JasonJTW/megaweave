@@ -35,10 +35,14 @@ deleted at the start of `scrape`.
    most 60 a day: a second run that day only opens what is left, and only after the previous
    batch is applied. It always works in today's run folder, where the limit is counted. A
    Source Post that is unavailable, fails to load or is still truncated is
-   not handed to the agent.
+   not handed to the agent. One that Facebook says is unavailable ("目前無法查看此內容": deleted,
+   or hidden from the account) is `gone`; gone again on a later day, with no re-check reading
+   its text in between, it is listed under `withdrawn` (the `gone` and `rechecked` events in
+   `ledger.jsonl` keep that history).
 6. The agent writes `recheck-judgements.jsonl` (not needed when `recheck.jsonl` is empty).
-7. `node src/cli.ts recheck-apply` records the judgements, and records the Source Posts the agent
-   could not judge as checked and still open, so they move behind the other due ones.
+7. `node src/cli.ts recheck-apply` records the judgements, closes the `withdrawn` Source Posts,
+   and records the ones the agent could not judge as checked and still open, so they move behind
+   the other due ones.
 
 Every permalink page load is paced 8 to 20 seconds apart (ADR 0015), so 60 re-checks take
 about 20 minutes.

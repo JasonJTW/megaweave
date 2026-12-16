@@ -134,7 +134,7 @@ test("a permalink page is read, or reported unavailable or signed out", async (t
     images: ["https://scontent.xx.fbcdn.net/c.jpg"],
     url: "about:blank",
   });
-  assert.deepEqual(await run(`<div role="main"><span>這個內容目前無法顯示</span></div>`, post("777")), { available: false, url: "about:blank" });
+  assert.deepEqual(await run(`<div role="main"><span>這個內容目前無法顯示</span></div>`, post("777")), { available: false, gone: true, url: "about:blank" });
   assert.deepEqual(await run(`<form><input name="email"><input name="pass"></form>`, post("777")), { loginRequired: true });
 });
 

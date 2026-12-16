@@ -44,7 +44,7 @@ Run every command from `services/fb-mirror/`. Each prints a JSON summary; keep t
 
 The run's final message, in Traditional Chinese, short enough to read on a phone:
 
-- counts: mirrored, skipped (by reason), refetched, failed, re-checked, closed;
+- counts: mirrored, skipped (by reason), refetched, failed, re-checked, closed, and closed as `withdrawn` by `recheck-apply` (the Source Post was gone on two re-checks on different days);
 - how long the run took (start time to now) and its tokens from `usage` (`total`: input, cache creation, cache read, output);
 - every post that failed or had an invalid line, with its id and the error;
 - every `warnings` line from `sync` (places not found);

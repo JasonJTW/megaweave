@@ -75,9 +75,11 @@ export function readJson<T>(file: string): T {
  *   incomplete its text could not be fully expanded, or its permalink could not be read
  *   mirrored   sync created it, or found it already mirrored
  *   skipped    sync accepted the agent's skip, with its reason
+ *   rechecked  a re-check read its text
+ *   gone       a re-check found it unavailable on Facebook (deleted, or hidden from the account)
  */
 export type LedgerEvent =
-  | { sourceId: string; event: "read" | "deferred" | "incomplete" | "mirrored" }
+  | { sourceId: string; event: "read" | "deferred" | "incomplete" | "mirrored" | "rechecked" | "gone" }
   | { sourceId: string; event: "skipped"; skipReason: string };
 
 export function appendLedger(dir: string, events: LedgerEvent[]): void {
@@ -87,15 +89,19 @@ export function appendLedger(dir: string, events: LedgerEvent[]): void {
 
 /** Ledger events of the kept run folders dated `from` or later, oldest run first */
 function ledgerEvents(dataDir: string, from = ""): LedgerEvent[] {
+  return datedLedgerEvents(dataDir, from).map(({ event }) => event);
+}
+
+function datedLedgerEvents(dataDir: string, from = ""): { date: string; event: LedgerEvent }[] {
   const runsDir = path.join(dataDir, "runs");
   if (!existsSync(runsDir)) return [];
-  const events: LedgerEvent[] = [];
+  const events: { date: string; event: LedgerEvent }[] = [];
   for (const date of readdirSync(runsDir).filter((n) => /^\d{4}-\d{2}-\d{2}$/.test(n) && n >= from).sort()) {
     const file = path.join(runsDir, date, runFiles.ledger);
     if (!existsSync(file)) continue;
     for (const line of readFileSync(file, "utf8").split("\n")) {
       try {
-        if (line.trim()) events.push(JSON.parse(line) as LedgerEvent);
+        if (line.trim()) events.push({ date, event: JSON.parse(line) as LedgerEvent });
       } catch {
         //* A line cut off by a crash: its Source Post is read again from the feed or a retry
       }
@@ -140,4 +146,16 @@ export function unresolvedSourceIds(dataDir: string, now: Date = new Date()): st
     }
   });
   return [...latest.keys()].filter((id) => !resolved.has(id));
+}
+
+/**
+ * Source Posts whose latest re-check, on a day before `today`, found them gone: a second gone
+ * re-check on a later day closes them. A re-check that read the text in between starts over.
+ */
+export function previouslyGone(dataDir: string, today: string): Set<string> {
+  const latest = new Map<string, { date: string; gone: boolean }>();
+  for (const { date, event } of datedLedgerEvents(dataDir)) {
+    if (event.event === "gone" || event.event === "rechecked") latest.set(event.sourceId, { date, gone: event.event === "gone" });
+  }
+  return new Set([...latest].filter(([, { date, gone }]) => gone && date < today).map(([id]) => id));
 }

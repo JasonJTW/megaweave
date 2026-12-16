@@ -52,7 +52,8 @@ export interface FeedPost {
 
 export type PostRead =
   | { available: true; author: string | null; text: string; seeMore: boolean; images: string[] }
-  | { available: false };
+  /** `gone`: Facebook said the content is unavailable (deleted, or hidden from this account) */
+  | { available: false; gone?: true };
 
 const LOGIN = `location.pathname.startsWith("/login")`;
 

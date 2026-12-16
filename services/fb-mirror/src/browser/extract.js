@@ -176,7 +176,9 @@ async (options) => {
   if (loginRequired()) return { loginRequired: true };
 
   if (options.mode === "post") {
-    if (UNAVAILABLE.test(document.body.innerText.slice(0, 5000))) return { available: false, url: location.href };
+    // Facebook says the post is gone (deleted, or hidden from this account): `gone`, unlike a
+    // page that only failed to show the post
+    if (UNAVAILABLE.test(document.body.innerText.slice(0, 5000))) return { available: false, gone: true, url: location.href };
     // The posts an element's own links point to (its permalink, a shared post), outside its text
     // and comments, where links can point anywhere and prove nothing
     const linkedPosts = (el) =>

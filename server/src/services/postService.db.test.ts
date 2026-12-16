@@ -15,6 +15,73 @@ jest.mock("../utils/redis");
 beforeEach(resetDb);
 afterAll(closeDatabase);
 
+describe("writes with a one-connection pool", () => {
+  const poolLimits = [
+    "DB_CONNECTION_LIMIT",
+    "API_DB_CONNECTION_LIMIT",
+    "WORKER_DB_CONNECTION_LIMIT",
+  ] as const;
+  const originalLimits = poolLimits.map((name) => process.env[name]);
+  let pendingWrite: Promise<RowDataPacket> | undefined;
+
+  beforeAll(async () => {
+    await closeDatabase();
+    for (const name of poolLimits) process.env[name] = "1";
+  });
+
+  afterEach(async () => {
+    // A timeout must not leave its connection held and starve the next test.
+    await closeDatabase();
+    await pendingWrite?.catch(() => {});
+    pendingWrite = undefined;
+  });
+
+  afterAll(async () => {
+    await closeDatabase();
+    poolLimits.forEach((name, index) => {
+      if (originalLimits[index] === undefined) delete process.env[name];
+      else process.env[name] = originalLimits[index];
+    });
+  });
+
+  it("creates an active post and updates its hot score within 5 seconds", async () => {
+    jest.mocked(getCacheRedisClient).mockReturnValue({
+      exists: jest.fn().mockResolvedValue(1),
+      zAdd: jest.fn().mockResolvedValue(1),
+    } as unknown as ReturnType<typeof getCacheRedisClient>);
+    const author = await createUser("author");
+
+    pendingWrite = postService.createPost(author.id, {
+      title: "Office chair",
+      content: "Ready to share",
+      status: "active",
+      type: "share",
+      categoryId: 1,
+      conditionLevel: 3,
+      items: [{ title: "Chair", quantity: 1 }],
+    });
+
+    const post = await pendingWrite;
+    expect(post).toMatchObject({ title: "Office chair", user_id: author.id });
+    expect(post.hot_score).toBeGreaterThan(0);
+  }, 5000);
+
+  it("updates a post within 5 seconds", async () => {
+    const author = await createUser("author");
+    const post = await createPost(author);
+
+    pendingWrite = postService.updatePost(post.publicId, author.id, {
+      title: "Updated chair",
+    });
+
+    const updated = await pendingWrite;
+    expect(updated).toMatchObject({
+      title: "Updated chair",
+      user_id: author.id,
+    });
+  }, 5000);
+});
+
 it("returns public post details without the embedding, deletion marker or author's email", async () => {
   const author = await createUser("author");
   const post = await createPost(author);

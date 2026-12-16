@@ -112,12 +112,13 @@ async function processStagedImage(
     // Reconciliation may have queued this retry before a later edit removed the image.
     // Recheck immediately before uploading, after staging reads and compression.
     if ((job.data.reconcileAttempts ?? 0) > 0) {
-      const [images] = await dbPool.execute<RowDataPacket[]>(
-        `SELECT 1 FROM images i JOIN posts p ON p.id = i.post_id
-         WHERE i.post_id = ? AND i.s3_key = ? AND p.deleted_at IS NULL LIMIT 1`,
-        [postId, file.s3Key],
-      );
-      if (images.length === 0) {
+      const postIds = await activeImagePostIds(file.s3Key);
+      if (!postIds.includes(postId)) {
+        // A previous attempt may have failed while removing its orphaned upload.
+        // Keep objects that another undeleted post still references.
+        if (postIds.length === 0) {
+          await removeOrphanedRetryImage(file.s3Key);
+        }
         await job.log(`Skipped removed image: ${file.s3Key}`);
         return;
       }
@@ -131,6 +132,15 @@ async function processStagedImage(
       "image/webp",
     );
     await job.log(`✅ [S3] Uploaded ${file.s3Key}`);
+
+    // An edit may finish its own deletion while our upload is still in flight.
+    if (
+      (job.data.reconcileAttempts ?? 0) > 0 &&
+      (await activeImagePostIds(file.s3Key)).length === 0
+    ) {
+      await removeOrphanedRetryImage(file.s3Key);
+      await job.log(`Deleted orphaned retry upload: ${file.s3Key}`);
+    }
 
     // 4. 清理 S3 暫存原始檔
     await defaultImageStorage.delete([file.stagingKey]).catch((delErr) => {
@@ -148,6 +158,25 @@ async function processStagedImage(
     await job.log(errMsg);
     throw uploadError; // 重新拋出錯誤讓 BullMQ 進行 Retry
   }
+}
+
+async function removeOrphanedRetryImage(s3Key: string): Promise<void> {
+  await defaultImageStorage.delete([s3Key]);
+  // The storage adapter logs some deletion failures instead of rejecting.
+  if (await defaultImageStorage.exists(s3Key)) {
+    throw new Error(`Removed image still exists after cleanup: ${s3Key}`);
+  }
+}
+
+async function activeImagePostIds(s3Key: string): Promise<number[]> {
+  const [images] = await dbPool.execute<
+    (RowDataPacket & { post_id: number })[]
+  >(
+    `SELECT i.post_id FROM images i JOIN posts p ON p.id = i.post_id
+     WHERE i.s3_key = ? AND p.deleted_at IS NULL`,
+    [s3Key],
+  );
+  return images.map((image) => image.post_id);
 }
 
 export async function processPostDeleteImages(

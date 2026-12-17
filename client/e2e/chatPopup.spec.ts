@@ -103,11 +103,18 @@ test.describe("chat popup", () => {
       });
       const recipientPage = await recipient.newPage();
       let initialImageFailed = false;
+      let lightboxOpened = false;
       // Exercise the recipient's retry even when this worker finishes before navigation.
       await recipientPage.route(
-        /\/messages\/[^/?]+\.webp(?:\?.*)?$/,
+        (url) =>
+          /\/messages\/[^/?]+\.webp$/.test(url.pathname) ||
+          (url.pathname === "/_next/image" &&
+            (url.searchParams.get("url") ?? "").includes("/messages/")),
         async (route) => {
-          if (!new URL(route.request().url()).searchParams.has("retry")) {
+          if (
+            !lightboxOpened ||
+            !new URL(route.request().url()).searchParams.has("retry")
+          ) {
             initialImageFailed = true;
             await route.fulfill({
               status: 404,
@@ -123,6 +130,22 @@ test.describe("chat popup", () => {
       );
       const image = recipientPage.getByAltText(zhTW.Chat.attachmentAlt);
       await expect(image).toBeVisible({ timeout: 15_000 });
+      await image.locator("..").click();
+      const fullImage = recipientPage.getByAltText(zhTW.Chat.fullSizeImageAlt);
+      await expect(fullImage).toBeVisible();
+      lightboxOpened = true;
+      await expect(fullImage).toHaveAttribute("src", /[?&]retry=/, {
+        timeout: 15_000,
+      });
+      await expect
+        .poll(
+          async () =>
+            fullImage.evaluate(
+              (img: HTMLImageElement) => img.complete && img.naturalWidth > 0,
+            ),
+          { timeout: 45_000 },
+        )
+        .toBe(true);
       await expect(image).toHaveAttribute("src", /[?&]retry=/, {
         timeout: 15_000,
       });

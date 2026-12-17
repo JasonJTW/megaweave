@@ -67,11 +67,15 @@ function ChatImage({
   url,
   alt,
   sizes,
+  ...imageProps
 }: {
   url: string;
   alt: string;
   sizes: string;
-}) {
+} & Pick<
+  React.ComponentProps<typeof Image>,
+  "className" | "priority" | "draggable"
+>) {
   const image = useImageWithRetry(url, undefined);
   return (
     <Image
@@ -83,6 +87,7 @@ function ChatImage({
       unoptimized
       onError={image.onError}
       onLoad={image.onLoad}
+      {...imageProps}
     />
   );
 }
@@ -1205,15 +1210,11 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
               {/* Prev image slot */}
               <div className="relative h-full" style={{ width: "33.33%" }}>
                 {lightboxIndex > 0 && (
-                  <Image
-                    src={lightboxUrls[lightboxIndex - 1]}
+                  <ChatImage
+                    url={lightboxUrls[lightboxIndex - 1]}
                     alt={t("previousImageAlt")}
-                    fill
                     className="pointer-events-none select-none object-contain"
                     sizes="90vw"
-                    unoptimized={lightboxUrls[lightboxIndex - 1].startsWith(
-                      "blob:",
-                    )}
                     draggable={false}
                   />
                 )}
@@ -1228,13 +1229,11 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                   touchAction: "none",
                 }}
               >
-                <Image
-                  src={lightboxUrls[lightboxIndex]}
+                <ChatImage
+                  url={lightboxUrls[lightboxIndex]}
                   alt={t("fullSizeImageAlt")}
-                  fill
                   className="pointer-events-none select-none object-contain"
                   sizes="90vw"
-                  unoptimized={lightboxUrls[lightboxIndex].startsWith("blob:")}
                   priority
                   draggable={false}
                 />
@@ -1242,15 +1241,11 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
               {/* Next image slot */}
               <div className="relative h-full" style={{ width: "33.33%" }}>
                 {lightboxIndex < lightboxUrls.length - 1 && (
-                  <Image
-                    src={lightboxUrls[lightboxIndex + 1]}
+                  <ChatImage
+                    url={lightboxUrls[lightboxIndex + 1]}
                     alt={t("nextImageAlt")}
-                    fill
                     className="pointer-events-none select-none object-contain"
                     sizes="90vw"
-                    unoptimized={lightboxUrls[lightboxIndex + 1].startsWith(
-                      "blob:",
-                    )}
                     draggable={false}
                   />
                 )}

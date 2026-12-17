@@ -15,6 +15,7 @@ jest.mock("bullmq", () => ({
   Queue: jest.fn().mockImplementation((_name, opts) => ({
     opts,
     add: jest.fn().mockResolvedValue({}),
+    getJob: jest.fn().mockResolvedValue(undefined),
     upsertJobScheduler: jest.fn().mockResolvedValue(undefined),
     close: jest.fn().mockResolvedValue(undefined),
   })),
@@ -129,3 +130,33 @@ it("deduplicates direct and recovery enqueues for the same message", async () =>
     { jobId: "message-images-42" },
   );
 });
+
+it("retries an exhausted message image job instead of deduplicating it", async () => {
+  const job = {
+    getState: jest.fn().mockResolvedValue("failed"),
+    retry: jest.fn().mockResolvedValue(undefined),
+  };
+  jest.mocked(postImageQueue.getJob).mockResolvedValueOnce(job as never);
+  jest.mocked(postImageQueue.add).mockClear();
+  await enqueueMessageUploadImages({ messageId: 42, files: [] });
+  expect(job.retry).toHaveBeenCalledWith("failed", {
+    resetAttemptsMade: true,
+    resetAttemptsStarted: true,
+  });
+  expect(postImageQueue.add).not.toHaveBeenCalled();
+});
+
+it.each(["waiting", "active", "delayed", "completed"])(
+  "does not retry an existing %s image job",
+  async (state) => {
+    const job = {
+      getState: jest.fn().mockResolvedValue(state),
+      retry: jest.fn(),
+    };
+    jest.mocked(postImageQueue.getJob).mockResolvedValueOnce(job as never);
+    jest.mocked(postImageQueue.add).mockClear();
+    await enqueueMessageUploadImages({ messageId: 42, files: [] });
+    expect(job.retry).not.toHaveBeenCalled();
+    expect(postImageQueue.add).not.toHaveBeenCalled();
+  },
+);

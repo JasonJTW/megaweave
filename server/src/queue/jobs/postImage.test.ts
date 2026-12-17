@@ -200,6 +200,10 @@ describe("message image jobs", () => {
       .toBuffer();
     storage.getObjectBuffer.mockResolvedValue(jpeg);
     await processMessageUploadImages(messageJob());
+    expect(storage.getObjectBuffer).toHaveBeenCalledWith(
+      "staging/messages/photo.jpg",
+      10485760,
+    );
     const [buffer, folder, filename, contentType] =
       storage.upload.mock.calls[0];
     expect((await sharp(buffer).metadata()).format).toBe("webp");

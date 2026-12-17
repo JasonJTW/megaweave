@@ -42,9 +42,18 @@ export async function enqueuePostUploadImages(
 export async function enqueueMessageUploadImages(
   data: MessageUploadImageJobData,
 ): Promise<void> {
-  await postImageQueue.add("upload-message-images", data, {
-    jobId: `message-images-${data.messageId}`,
-  });
+  const jobId = `message-images-${data.messageId}`;
+  const existing = await postImageQueue.getJob(jobId);
+  if (existing) {
+    if ((await existing.getState()) === "failed") {
+      await existing.retry("failed", {
+        resetAttemptsMade: true,
+        resetAttemptsStarted: true,
+      });
+    }
+    return;
+  }
+  await postImageQueue.add("upload-message-images", data, { jobId });
 }
 
 export async function enqueuePostDeleteImages(

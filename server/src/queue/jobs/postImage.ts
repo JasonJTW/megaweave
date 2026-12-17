@@ -3,7 +3,10 @@ import { Job } from "bullmq";
 import type { RowDataPacket } from "mysql2/promise";
 import dbPool from "../../utils/db";
 import { defaultImageStorage } from "../../storage/ImageStorage";
-import { POST_IMAGES_IN_PARALLEL_PER_JOB } from "../concurrency";
+import {
+  POST_IMAGES_IN_PARALLEL_PER_JOB,
+  MAX_IMAGE_UPLOAD_BYTES,
+} from "../concurrency";
 
 export interface PostUploadImageJobData {
   postId: number;
@@ -127,7 +130,12 @@ async function processStagedImage(
     );
     let rawBuffer: Buffer;
     try {
-      rawBuffer = await defaultImageStorage.getObjectBuffer(file.stagingKey);
+      rawBuffer = postData
+        ? await defaultImageStorage.getObjectBuffer(file.stagingKey)
+        : await defaultImageStorage.getObjectBuffer(
+            file.stagingKey,
+            MAX_IMAGE_UPLOAD_BYTES,
+          );
     } catch (stagingError) {
       // A previous attempt may have uploaded this image and deleted its staging object.
       if (await defaultImageStorage.exists(file.s3Key)) {

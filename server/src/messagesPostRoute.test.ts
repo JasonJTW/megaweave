@@ -267,7 +267,7 @@ it("issues message-scoped presigned upload URLs", async () => {
   const res = await request(makeApp())
     .post("/api/messages/presigned-urls")
     .send({
-      files: [{ filename: "photo.jpg", contentType: "image/jpeg" }],
+      files: [{ filename: "photo.jpg", contentType: "image/jpeg", size: 1024 }],
     });
   expect(res.status).toBe(200);
   expect(res.body.urls).toEqual([
@@ -280,6 +280,7 @@ it("issues message-scoped presigned upload URLs", async () => {
     res.body.urls[0].stagingKey,
     "image/jpeg",
     300,
+    1024,
   );
 });
 
@@ -334,5 +335,58 @@ it("keeps a committed message successful when image enqueue fails", async () => 
         },
       ],
     },
+  );
+});
+
+it("rejects message upload authorization above 10 MB", async () => {
+  const res = await request(makeApp())
+    .post("/api/messages/presigned-urls")
+    .send({
+      files: [
+        {
+          filename: "large.jpg",
+          contentType: "image/jpeg",
+          size: 10 * 1024 * 1024 + 1,
+        },
+      ],
+    });
+  expect(res.status).toBe(400);
+  expect(res.body.code).toBe("INVALID_REQUEST");
+  expect(defaultImageStorage.getPresignedUploadUrl).not.toHaveBeenCalled();
+});
+it("requires an upload byte length before authorizing message uploads", async () => {
+  const res = await request(makeApp())
+    .post("/api/messages/presigned-urls")
+    .send({ files: [{ filename: "photo.jpg", contentType: "image/jpeg" }] });
+  expect(res.status).toBe(400);
+  expect(defaultImageStorage.getPresignedUploadUrl).not.toHaveBeenCalled();
+});
+
+it.each([0, -1, 1.5, 10485761])(
+  "rejects invalid upload byte length %s",
+  async (size) => {
+    const res = await request(makeApp())
+      .post("/api/messages/presigned-urls")
+      .send({
+        files: [{ filename: "photo.jpg", contentType: "image/jpeg", size }],
+      });
+    expect(res.status).toBe(400);
+    expect(defaultImageStorage.getPresignedUploadUrl).not.toHaveBeenCalled();
+  },
+);
+it("authorizes an image at the exact 10 MiB boundary", async () => {
+  const res = await request(makeApp())
+    .post("/api/messages/presigned-urls")
+    .send({
+      files: [
+        { filename: "photo.jpg", contentType: "image/jpeg", size: 10485760 },
+      ],
+    });
+  expect(res.status).toBe(200);
+  expect(defaultImageStorage.getPresignedUploadUrl).toHaveBeenCalledWith(
+    res.body.urls[0].stagingKey,
+    "image/jpeg",
+    300,
+    10485760,
   );
 });

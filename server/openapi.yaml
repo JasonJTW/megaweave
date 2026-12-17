@@ -1718,7 +1718,7 @@ paths:
       tags: [messages]
       operationId: presignMessageImages
       summary: Get staging upload URLs for message images
-      description: PUT image bytes directly to each URL within five minutes, then send its stagingKey to POST /api/messages. Image conversion and final upload run asynchronously after the message commits.
+      description: PUT exactly the declared number of image bytes (up to 10 MiB per file) directly to each URL within five minutes, then send its stagingKey to POST /api/messages. Image conversion and final upload run asynchronously after the message commits.
       security: [{ sessionCookie: [] }]
       requestBody:
         required: true
@@ -1735,11 +1735,12 @@ paths:
                   maxItems: 10
                   items:
                     type: object
-                    required: [filename, contentType]
+                    required: [filename, contentType, size]
                     additionalProperties: false
                     properties:
                       filename: { type: string, minLength: 1, maxLength: 255 }
                       contentType: { type: string, pattern: '^image/[\w.+-]+$' }
+                      size: { type: integer, minimum: 1, maximum: 10485760 }
       responses:
         "200":
           description: Message image staging keys and signed PUT URLs

@@ -1,3 +1,4 @@
+import type { Readable } from "node:stream";
 import {
   S3Client,
   PutObjectCommand,
@@ -26,8 +27,9 @@ export interface ImageStorage {
     key: string,
     contentType: string,
     expiresInSeconds?: number,
+    contentLength?: number,
   ): Promise<string>;
-  getObjectBuffer(key: string): Promise<Buffer>;
+  getObjectBuffer(key: string, maxBytes?: number): Promise<Buffer>;
   exists(key: string): Promise<boolean>;
 }
 
@@ -79,6 +81,7 @@ export class S3ImageStorage implements ImageStorage {
     key: string,
     contentType: string,
     expiresInSeconds: number = 300,
+    contentLength?: number,
   ): Promise<string> {
     const targetBucket = key.startsWith("staging/")
       ? this.stagingBucketName
@@ -87,13 +90,17 @@ export class S3ImageStorage implements ImageStorage {
       Bucket: targetBucket,
       Key: key,
       ContentType: contentType,
+      ContentLength: contentLength,
     });
     return getSignedUrl(this.s3Client, command, {
       expiresIn: expiresInSeconds,
+      ...(contentLength !== undefined && {
+        signableHeaders: new Set(["content-length", "content-type"]),
+      }),
     });
   }
 
-  async getObjectBuffer(key: string): Promise<Buffer> {
+  async getObjectBuffer(key: string, maxBytes?: number): Promise<Buffer> {
     const targetBucket = key.startsWith("staging/")
       ? this.stagingBucketName
       : this.bucketName;
@@ -105,8 +112,31 @@ export class S3ImageStorage implements ImageStorage {
     if (!response.Body) {
       throw new Error(`S3 object ${key} has no body`);
     }
-    const byteArray = await response.Body.transformToByteArray();
-    return Buffer.from(byteArray);
+    if (maxBytes === undefined) {
+      const byteArray = await response.Body.transformToByteArray();
+      return Buffer.from(byteArray);
+    }
+    const body = response.Body as Readable;
+    if (
+      response.ContentLength !== undefined &&
+      response.ContentLength > maxBytes
+    ) {
+      body.destroy();
+      throw new Error(`S3 object exceeds ${maxBytes} bytes`);
+    }
+    const chunks: Buffer[] = [];
+    let total = 0;
+    // Checking ContentLength alone is insufficient: cap the bytes actually received.
+    for await (const chunk of body) {
+      const buffer = Buffer.isBuffer(chunk)
+        ? chunk
+        : Buffer.from(chunk as Uint8Array);
+      total += buffer.length;
+      if (total > maxBytes)
+        throw new Error(`S3 object exceeds ${maxBytes} bytes`);
+      chunks.push(buffer);
+    }
+    return Buffer.concat(chunks, total);
   }
 
   async exists(key: string): Promise<boolean> {
@@ -208,10 +238,13 @@ export class InMemoryImageStorage implements ImageStorage {
     return `${this.baseUrl}/mock-upload/${key}`;
   }
 
-  async getObjectBuffer(key: string): Promise<Buffer> {
+  async getObjectBuffer(key: string, maxBytes?: number): Promise<Buffer> {
     const buffer = this.storage.get(key);
     if (!buffer) {
       throw new Error(`Object not found in memory storage: ${key}`);
+    }
+    if (maxBytes !== undefined && buffer.length > maxBytes) {
+      throw new Error(`Image exceeds ${maxBytes} bytes`);
     }
     return buffer;
   }

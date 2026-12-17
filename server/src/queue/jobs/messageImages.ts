@@ -17,7 +17,8 @@ export async function processMessageImageReconciliation(
     const [rows] = await dbPool.execute<RowDataPacket[]>(
       `SELECT id, JSON_EXTRACT(metadata, '$.pendingImageUploads') AS files
        FROM messages
-       WHERE id > ? AND JSON_LENGTH(JSON_EXTRACT(metadata, '$.pendingImageUploads')) > 0
+       WHERE id > ? AND created_at > NOW() - INTERVAL 20 HOUR
+         AND JSON_LENGTH(JSON_EXTRACT(metadata, '$.pendingImageUploads')) > 0
        ORDER BY id LIMIT 100`,
       [cursor],
     );

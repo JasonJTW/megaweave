@@ -1,3 +1,4 @@
+import { MAX_IMAGE_UPLOAD_BYTES } from "./queue/concurrency";
 import Router, { Request, Response, NextFunction } from "express";
 import { requireAuth } from "./middleware/auth";
 import { messageService } from "./utils/messageService";
@@ -78,6 +79,7 @@ router.post(
               .object({
                 filename: z.string().min(1).max(255),
                 contentType: z.string().regex(/^image\/[\w.+-]+$/),
+                size: z.number().int().positive().max(MAX_IMAGE_UPLOAD_BYTES),
               })
               .strict(),
           )
@@ -98,6 +100,7 @@ router.post(
           stagingKey,
           file.contentType,
           300,
+          file.size,
         );
         return { stagingKey, presignedUrl };
       }),

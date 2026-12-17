@@ -159,3 +159,13 @@ it("scans beyond a full page and continues after an older handoff fails", async 
     101,
   );
 });
+
+it("does not retry image handoffs after the staging repair window", async () => {
+  const message = await saveImageMessage();
+  await dbPool.execute(
+    "UPDATE messages SET created_at = NOW() - INTERVAL 21 HOUR WHERE id = ?",
+    [message.id],
+  );
+  await expect(processMessageImageReconciliation(enqueue)).resolves.toBe(0);
+  expect(enqueue).not.toHaveBeenCalled();
+});

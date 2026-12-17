@@ -1,3 +1,4 @@
+import { MAX_IMAGE_UPLOAD_BYTES } from "./queue/concurrency";
 //* upload.ts
 import multer from "multer";
 import dotenv from "dotenv";
@@ -44,7 +45,7 @@ export const diskUpload = multer({
     },
   }),
   limits: {
-    fileSize: 10 * 1024 * 1024, // 10MB limit
+    fileSize: MAX_IMAGE_UPLOAD_BYTES, // 10MB limit
   },
   fileFilter: (_req, file, cb) => {
     if (file.mimetype.startsWith("image/")) {
@@ -59,7 +60,7 @@ export const diskUpload = multer({
 export const memoryUpload = multer({
   storage: multer.memoryStorage(),
   limits: {
-    fileSize: 10 * 1024 * 1024, // 10MB limit
+    fileSize: MAX_IMAGE_UPLOAD_BYTES, // 10MB limit
   },
   fileFilter: (_req, file, cb) => {
     if (file.mimetype.startsWith("image/")) {

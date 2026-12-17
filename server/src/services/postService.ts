@@ -269,21 +269,8 @@ export class PostService {
       });
     }
 
-    // 非同步產生語義向量（不阻塞 HTTP response，由 Worker 自動補齊分類與狀況名稱）
-    await enqueuePostEmbedding({
-      postId,
-      post: {
-        title: input.title,
-        content: input.content,
-        type: input.type,
-        categoryId: input.categoryId,
-        conditionLevel: input.conditionLevel,
-        tags: input.tags,
-        items: input.items,
-        city: input.city,
-        province: input.province,
-      },
-    }).catch((error: unknown) => {
+    // 非同步產生語義向量（不阻塞 HTTP response，由 Worker 讀取最新貼文內容）
+    await enqueuePostEmbedding({ postId }).catch((error: unknown) => {
       reportFailure("QUEUE_ENQUEUE_FAILED", error, {
         queue: "post-embedding",
         postId,
@@ -878,7 +865,7 @@ export class PostService {
     }
 
     // 標題、內文、分類、狀況、物品與地點都會影響語意搜尋；編輯後必須重建向量。
-    // 從已提交的資料讀回完整貼文，避免 partial edit 漏掉既有 items 或 location。
+    // Worker 執行時讀取已提交的完整貼文，避免排隊期間的編輯留下舊快照。
     await this.enqueueEmbeddingForPost(postId).catch((error: unknown) => {
       reportFailure("QUEUE_ENQUEUE_FAILED", error, {
         queue: "post-embedding",
@@ -1030,27 +1017,14 @@ export class PostService {
     }
   }
 
-  /** 為指定貼文排入向量生成任務（Worker 自動從快取解析分類與狀況名稱） */
+  /** 為指定貼文排入向量生成任務（Worker 執行時讀取最新內容） */
   async enqueueEmbeddingForPost(postId: number): Promise<PostDetail> {
     const post: PostDetail | null = await this.getPostById(postId);
     if (!post) {
       throw new Error("POST_NOT_FOUND");
     }
 
-    await enqueuePostEmbedding({
-      postId,
-      post: {
-        title: post.title,
-        content: post.content,
-        type: post.type,
-        categoryId: post.category_id,
-        conditionLevel: post.condition_level,
-        tags: post.tags,
-        items: post.items || [],
-        city: post.city,
-        province: post.province,
-      },
-    });
+    await enqueuePostEmbedding({ postId });
 
     return post;
   }

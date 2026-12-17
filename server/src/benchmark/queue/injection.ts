@@ -74,17 +74,6 @@ export async function injectBurst(
     });
     const embeddingJob = await enqueue.postEmbedding({
       postId: post.postId,
-      post: {
-        title: unit.post.title,
-        content: unit.post.content,
-        type: unit.post.type,
-        categoryId: unit.post.categoryId,
-        conditionLevel: unit.post.conditionLevel,
-        tags: unit.post.tags,
-        items: unit.post.items,
-        city: unit.post.location?.city,
-        province: unit.post.location?.province,
-      },
     });
     const userVectorJob = await enqueue.userVector(unit.interaction);
     if (!userVectorJob) deduplicated++;

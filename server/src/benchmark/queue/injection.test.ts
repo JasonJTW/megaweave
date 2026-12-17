@@ -83,17 +83,6 @@ describe("burst injection", () => {
         queue: "post-embedding",
         data: {
           postId: 100,
-          post: {
-            title: "title 0",
-            content: "content 0",
-            type: "share",
-            categoryId: 2,
-            conditionLevel: 3,
-            tags: "tag",
-            items: [{ title: "item", quantity: 1 }],
-            city: "Da'an",
-            province: "Taipei",
-          },
         },
       },
       {

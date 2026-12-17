@@ -364,17 +364,7 @@ describe("the public listing an Org Admin fills in before going public", () => {
     expect((await postRow(postId)).expires_at?.toISOString()).toBe(expiresAt);
     //* 分類、標籤、地點會進語意向量，要重建
     expect(enqueuePostEmbedding).toHaveBeenCalledTimes(1);
-    expect(enqueuePostEmbedding).toHaveBeenCalledWith(
-      expect.objectContaining({
-        postId,
-        post: expect.objectContaining({
-          categoryId: 5,
-          tags: "螢幕",
-          city: TAIPEI_101.city,
-          province: TAIPEI_101.province,
-        }),
-      }),
-    );
+    expect(enqueuePostEmbedding).toHaveBeenCalledWith({ postId });
 
     const prefill = await getListingAs(ORG_ADMIN, publicId);
     expect(prefill.body.listing).toEqual({

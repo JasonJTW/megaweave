@@ -268,7 +268,11 @@ async function pickHydratedPosts(
 
 // Post Vector 本地 LRU 快取（Map 尾端為最近讀取或寫入的向量，避免反覆向 Redis 請求）
 const POST_VECTOR_CACHE_MAX = 2000;
-const postVectorMemoryCache = new Map<number, Float32Array>();
+const POST_VECTOR_CACHE_TTL_MS = 5 * 60 * 1000;
+const postVectorMemoryCache = new Map<
+  number,
+  { vector: Float32Array; expiresAt: number }
+>();
 
 // 候選貼文向量讀取統計：累計自 process 啟動，供 benchmark 判斷個人化排序是否因 Redis 讀取失敗而降級
 const candidateVectorReadStats = {
@@ -582,12 +586,13 @@ export class FeedService {
       const missingIds: number[] = [];
       for (const id of candPostIds) {
         const cached = postVectorMemoryCache.get(id);
-        if (cached) {
+        if (cached && cached.expiresAt > Date.now()) {
           postVectorMemoryCache.delete(id);
           postVectorMemoryCache.set(id, cached);
-          embeddingMap.set(id, cached);
+          embeddingMap.set(id, cached.vector);
           candidateVectorReadStats.cacheHits++;
         } else {
+          postVectorMemoryCache.delete(id);
           missingIds.push(id);
         }
       }
@@ -622,7 +627,10 @@ export class FeedService {
                 const oldest = postVectorMemoryCache.keys().next().value;
                 if (oldest !== undefined) postVectorMemoryCache.delete(oldest);
               }
-              postVectorMemoryCache.set(missingIds[i], vec);
+              postVectorMemoryCache.set(missingIds[i], {
+                vector: vec,
+                expiresAt: Date.now() + POST_VECTOR_CACHE_TTL_MS,
+              });
               validVectors++;
             }
           }

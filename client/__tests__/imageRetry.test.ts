@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   MAX_RETRIES,
+  CHAT_IMAGE_RETRY_POLICY,
   imageRetryReducer,
   initialImageRetry,
   isWaitingToRetry,
@@ -89,4 +90,35 @@ describe("imageRetry", () => {
       ),
     );
   });
+});
+
+it("keeps pending chat images retrying beyond a recovery pass with one-minute capped backoff", () => {
+  let state = initialImageRetry(original, undefined, CHAT_IMAGE_RETRY_POLICY);
+  let elapsed = 0;
+  while (elapsed < 16 * 60_000) {
+    state = imageRetryReducer(state, { type: "error" });
+    assert.equal(state.status, "retrying");
+    const delay = retryDelayMs(state);
+    assert.ok(delay <= 60_000);
+    elapsed += delay;
+    state = imageRetryReducer(state, { type: "retry" });
+  }
+  assert.ok(state.retries > MAX_RETRIES);
+  assert.equal(retryDelayMs(state), 60_000);
+  state = imageRetryReducer(state, { type: "load" });
+  assert.equal(isWaitingToRetry(state), false);
+  assert.equal(state.status, "idle");
+});
+it("bounds the chat retry budget beyond the full repair window", () => {
+  let state = initialImageRetry(original, undefined, CHAT_IMAGE_RETRY_POLICY);
+  let elapsed = 0;
+  for (let i = 0; i < CHAT_IMAGE_RETRY_POLICY.maxRetries; i++) {
+    state = imageRetryReducer(state, { type: "error" });
+    elapsed += retryDelayMs(state);
+    state = imageRetryReducer(state, { type: "retry" });
+  }
+  assert.ok(elapsed >= 20 * 60 * 60_000);
+  state = imageRetryReducer(state, { type: "error" });
+  assert.equal(state.status, "failed");
+  assert.equal(isWaitingToRetry(state), false);
 });

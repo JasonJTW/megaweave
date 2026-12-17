@@ -102,8 +102,9 @@ test.describe("chat popup", () => {
         window.localStorage.setItem("megaweave_tour_seen", "true");
       });
       const recipientPage = await recipient.newPage();
+      await recipientPage.clock.install();
       let initialImageFailed = false;
-      let lightboxOpened = false;
+      let imagesReady = false;
       // Exercise the recipient's retry even when this worker finishes before navigation.
       await recipientPage.route(
         (url) =>
@@ -112,7 +113,7 @@ test.describe("chat popup", () => {
             (url.searchParams.get("url") ?? "").includes("/messages/")),
         async (route) => {
           if (
-            !lightboxOpened ||
+            !imagesReady ||
             !new URL(route.request().url()).searchParams.has("retry")
           ) {
             initialImageFailed = true;
@@ -133,10 +134,43 @@ test.describe("chat popup", () => {
       await image.locator("..").click();
       const fullImage = recipientPage.getByAltText(zhTW.Chat.fullSizeImageAlt);
       await expect(fullImage).toBeVisible();
-      lightboxOpened = true;
-      await expect(fullImage).toHaveAttribute("src", /[?&]retry=/, {
-        timeout: 15_000,
-      });
+      // Keep storage unavailable past the original 30-second retry budget.
+      for (let attempt = 1; attempt <= 5; attempt++) {
+        await expect
+          .poll(() =>
+            fullImage.evaluate(
+              (img: HTMLImageElement) => img.complete && img.naturalWidth === 0,
+            ),
+          )
+          .toBe(true);
+        await recipientPage.clock.fastForward(2000 * 2 ** (attempt - 1) + 200);
+        await expect(fullImage).toHaveAttribute(
+          "src",
+          new RegExp(`[?&]retry=${attempt}$`),
+        );
+      }
+      await expect
+        .poll(() =>
+          fullImage.evaluate(
+            (img: HTMLImageElement) => img.complete && img.naturalWidth === 0,
+          ),
+        )
+        .toBe(true);
+      const storedImageUrl = new URL((await fullImage.getAttribute("src"))!);
+      storedImageUrl.search = "";
+      await expect
+        .poll(
+          async () =>
+            (
+              await recipientPage.request.get(storedImageUrl.toString())
+            ).status(),
+          { timeout: 45_000 },
+        )
+        .toBe(200);
+      imagesReady = true;
+      // A repaired queue upload may become ready at the next 15-minute pass.
+      await recipientPage.clock.fastForward(15 * 60_000);
+      await expect(fullImage).toHaveAttribute("src", /[?&]retry=6$/);
       await expect
         .poll(
           async () =>

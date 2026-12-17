@@ -1,11 +1,27 @@
 /**
- * Loading state of a post image whose thumbnail may not exist yet (the resizer
+ * Loading state of an image whose upload or thumbnail may not exist yet (the resizer
  * Lambda creates it after upload): retry the thumbnail with exponential backoff,
  * then fall back to the original upload.
  */
 
 export const MAX_RETRIES = 4;
 const BASE_DELAY_MS = 2000;
+
+export interface ImageRetryPolicy {
+  readonly maxRetries: number;
+  readonly maxDelayMs: number;
+}
+
+const DEFAULT_POLICY: ImageRetryPolicy = {
+  maxRetries: MAX_RETRIES,
+  maxDelayMs: Infinity,
+};
+// Cover the 20-hour image handoff repair window. Once backoff reaches a minute,
+// keep checking at that rate; a successful load or unmount stops the timers.
+export const CHAT_IMAGE_RETRY_POLICY: ImageRetryPolicy = {
+  maxRetries: 20 * 60 + 6,
+  maxDelayMs: 60_000,
+};
 
 export type ImageStatus = "idle" | "retrying" | "failed";
 
@@ -18,6 +34,7 @@ export interface ImageRetryState {
   status: ImageStatus;
   retries: number;
   onFallback: boolean;
+  policy: ImageRetryPolicy;
 }
 
 export type ImageRetryEvent =
@@ -25,6 +42,7 @@ export type ImageRetryEvent =
       type: "reset";
       primarySrc: string | undefined;
       fallbackSrc: string | undefined;
+      policy?: ImageRetryPolicy;
     }
   | { type: "error" }
   /** The backoff delay after an error has passed */
@@ -34,6 +52,7 @@ export type ImageRetryEvent =
 export function initialImageRetry(
   primarySrc: string | undefined,
   fallbackSrc: string | undefined,
+  policy: ImageRetryPolicy = DEFAULT_POLICY,
 ): ImageRetryState {
   return {
     primarySrc,
@@ -42,12 +61,16 @@ export function initialImageRetry(
     status: "idle",
     retries: 0,
     onFallback: false,
+    policy,
   };
 }
 
-/** How long to wait before the next thumbnail attempt: 2s, 4s, 8s, 16s */
+/** Exponential backoff, bounded by the caller's delay cap. */
 export function retryDelayMs(state: ImageRetryState): number {
-  return BASE_DELAY_MS * Math.pow(2, state.retries - 1);
+  return Math.min(
+    state.policy.maxDelayMs,
+    BASE_DELAY_MS * Math.pow(2, state.retries - 1),
+  );
 }
 
 /** Whether a "retry" event is due after retryDelayMs (no timer while loading the fallback) */
@@ -61,10 +84,14 @@ export function imageRetryReducer(
 ): ImageRetryState {
   switch (event.type) {
     case "reset":
-      return initialImageRetry(event.primarySrc, event.fallbackSrc);
+      return initialImageRetry(
+        event.primarySrc,
+        event.fallbackSrc,
+        event.policy,
+      );
     case "error":
       if (state.onFallback) return { ...state, status: "failed" };
-      if (state.retries < MAX_RETRIES) {
+      if (state.retries < state.policy.maxRetries) {
         return { ...state, status: "retrying", retries: state.retries + 1 };
       }
       if (state.fallbackSrc) {

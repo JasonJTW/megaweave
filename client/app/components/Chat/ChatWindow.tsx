@@ -29,6 +29,7 @@ import { cn } from "@/lib/utils";
 import toast from "react-hot-toast";
 import { uploadImagesToS3Staging } from "@/services/imageUploadService";
 import { useImageWithRetry } from "@/hooks/useImageWithRetry";
+import { CHAT_IMAGE_RETRY_POLICY } from "@/utils/imageRetry";
 import { safeCompressImage } from "@/utils/imageProcessor";
 import { useAppDispatch, useAppSelector } from "@/app/store/hooks";
 import {
@@ -76,7 +77,7 @@ function ChatImage({
   React.ComponentProps<typeof Image>,
   "className" | "priority" | "draggable"
 >) {
-  const image = useImageWithRetry(url, undefined);
+  const image = useImageWithRetry(url, undefined, CHAT_IMAGE_RETRY_POLICY);
   return (
     <Image
       src={image.src || url}

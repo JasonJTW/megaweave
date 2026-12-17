@@ -354,17 +354,6 @@ it("requeues only active, undeleted posts missing embeddings for over five minut
   expect(enqueueEmbedding).toHaveBeenCalledWith(
     {
       postId: eligible.id,
-      post: {
-        title: "share post",
-        content: "",
-        type: "share",
-        categoryId: 1,
-        conditionLevel: 3,
-        tags: null,
-        items: [{ title: "Desk", quantity: 2 }],
-        city: null,
-        province: null,
-      },
     },
     {
       jobId: `reconcile-embedding-${eligible.id}`,

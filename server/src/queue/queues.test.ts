@@ -97,13 +97,6 @@ describe("post-reconcile jobs", () => {
   it("preserves the reconciliation job id and backoff when enqueueing an embedding", async () => {
     const data = {
       postId: 7,
-      post: {
-        title: "Desk",
-        content: "",
-        type: "share" as const,
-        categoryId: 1,
-        conditionLevel: 3,
-      },
     };
     await enqueuePostEmbedding(data, {
       jobId: "reconcile-embedding-7",

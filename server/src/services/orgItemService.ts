@@ -781,17 +781,7 @@ export const orgItemService = {
         },
       );
     }
-    await enqueuePostEmbedding({
-      postId,
-      post: {
-        title: input.title,
-        content: input.content,
-        type: "share",
-        categoryId: publicCategoryIdOf(input.orgCategory),
-        conditionLevel: input.conditionLevel,
-        items: [{ title: input.title, quantity: input.quantity }],
-      },
-    }).catch((error: unknown) => {
+    await enqueuePostEmbedding({ postId }).catch((error: unknown) => {
       reportFailure("QUEUE_ENQUEUE_FAILED", error, {
         queue: "post-embedding",
         postId,

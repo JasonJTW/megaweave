@@ -2,7 +2,6 @@ import type { Job } from "bullmq";
 import type { RowDataPacket } from "mysql2";
 import dbPool from "../../utils/db";
 import { getVectorRedisClient, type AppRedisClient } from "../../utils/redis";
-import type { PostItemData, PostType } from "../../types/post";
 import type {
   PostUploadImageJobData,
   PostDeleteImageJobData,
@@ -49,18 +48,6 @@ interface PostReconciliationDeps {
 interface MissingEmbeddingRow extends RowDataPacket {
   id: number;
   created_at: Date;
-  title: string;
-  content: string;
-  type: PostType;
-  category_id: number;
-  condition_level: number;
-  tags: string | null;
-  city: string | null;
-  province: string | null;
-}
-
-interface ItemRow extends RowDataPacket, PostItemData {
-  post_id: number;
 }
 
 async function requeueMissingEmbeddings(
@@ -72,9 +59,7 @@ async function requeueMissingEmbeddings(
   let cursor: { createdAt: Date; id: number } | undefined;
   while (requeued < EMBEDDING_LIMIT) {
     const [posts] = await dbPool.query<MissingEmbeddingRow[]>(
-      `SELECT p.id, p.created_at, p.title, p.content, p.type, p.category_id, p.condition_level,
-              p.tags, l.city, l.province
-       FROM posts p LEFT JOIN locations l ON l.id = p.location_id
+      `SELECT p.id, p.created_at FROM posts p
        WHERE p.deleted_at IS NULL AND p.status = 'active' AND p.embedding IS NULL
          AND p.created_at < NOW() - INTERVAL 5 MINUTE
          ${cursor ? "AND (p.created_at > ? OR (p.created_at = ? AND p.id > ?))" : ""}
@@ -107,17 +92,6 @@ async function requeueMissingEmbeddings(
     }
 
     if (eligible.length > 0) {
-      const [items] = await dbPool.query<ItemRow[]>(
-        `SELECT post_id, title, quantity FROM items WHERE post_id IN (${eligible.map(() => "?").join(",")}) ORDER BY id ASC`,
-        eligible.map((post) => post.id),
-      );
-      const itemsByPost = new Map<number, PostItemData[]>();
-      for (const item of items) {
-        const postItems = itemsByPost.get(item.post_id) ?? [];
-        postItems.push({ title: item.title, quantity: item.quantity });
-        itemsByPost.set(item.post_id, postItems);
-      }
-
       for (const post of eligible) {
         if (requeued === EMBEDDING_LIMIT) break;
         try {
@@ -125,17 +99,6 @@ async function requeueMissingEmbeddings(
           await enqueueEmbedding(
             {
               postId: post.id,
-              post: {
-                title: post.title,
-                content: post.content,
-                type: post.type,
-                categoryId: post.category_id,
-                conditionLevel: post.condition_level,
-                tags: post.tags,
-                items: itemsByPost.get(post.id) ?? [],
-                city: post.city,
-                province: post.province,
-              },
             },
             {
               jobId: `reconcile-embedding-${post.id}`,

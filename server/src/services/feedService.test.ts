@@ -575,6 +575,28 @@ describe("FeedService", () => {
       await service.getFilteredFeed({ limit: 50 }, vector);
     }
 
+    it("re-reads a cached Post vector after five minutes even when it is frequently read", async () => {
+      jest.useFakeTimers();
+      try {
+        await readCandidates([1]);
+        mockRedis.sendCommand.mockClear();
+        jest.advanceTimersByTime(4 * 60 * 1000);
+        await readCandidates([1]);
+        expect(mockRedis.sendCommand).not.toHaveBeenCalled();
+
+        jest.advanceTimersByTime(60 * 1000);
+        await readCandidates([1]);
+        expect(mockRedis.sendCommand).toHaveBeenCalledTimes(1);
+        expect(mockRedis.sendCommand.mock.calls[0][0]).toEqual([
+          "HGET",
+          "post:1",
+          "v",
+        ]);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
     async function fillCache(): Promise<void> {
       const capacity = getFeedVectorCacheSizes().postVectorCapacity;
       for (let start = 1; start <= capacity; start += 50) {

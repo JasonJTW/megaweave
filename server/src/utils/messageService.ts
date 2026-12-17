@@ -369,6 +369,16 @@ export const messageService = {
     if (!dto.sender_public_id && fallbackSenderPublicId) {
       dto.sender_public_id = fallbackSenderPublicId;
     }
+    if (
+      dto.metadata &&
+      typeof dto.metadata === "object" &&
+      !Array.isArray(dto.metadata)
+    ) {
+      const { pendingImageUploads: _pending, ...publicMetadata } =
+        dto.metadata as Record<string, unknown>;
+      dto.metadata =
+        Object.keys(publicMetadata).length > 0 ? publicMetadata : null;
+    }
     if (dto.attachments) {
       dto.attachments = dto.attachments.map((attachment) => ({
         ...attachment,

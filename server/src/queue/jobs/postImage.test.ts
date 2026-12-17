@@ -1,3 +1,7 @@
+jest.mock("../../utils/db", () => ({
+  __esModule: true,
+  default: { execute: jest.fn().mockResolvedValue([{}]) },
+}));
 import sharp from "sharp";
 import type { Job } from "bullmq";
 import { defaultImageStorage } from "../../storage/ImageStorage";

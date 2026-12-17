@@ -5,6 +5,7 @@ import { Server } from "socket.io";
 import { enqueueMessageUploadImages } from "./queue/queues";
 import { defaultImageStorage } from "./storage/ImageStorage";
 import { randomUUID } from "crypto";
+import { reportFailure } from "./utils/failureReporter";
 import { RowDataPacket } from "mysql2";
 import dbPool from "./utils/db";
 import { HttpError } from "./utils/httpError";
@@ -311,11 +312,21 @@ router.post(
       senderId,
       content || "",
       attachments,
+      "text",
+      files.length > 0 ? { pendingImageUploads: files } : null,
     );
 
     // createMessage commits its transaction before returning.
     if (files.length > 0) {
-      await enqueueMessageUploadImages({ messageId: message.id, files });
+      await enqueueMessageUploadImages({ messageId: message.id, files }).catch(
+        (error: unknown) => {
+          reportFailure("QUEUE_ENQUEUE_FAILED", error, {
+            queue: "post-image",
+            messageId: message.id,
+          });
+          // The committed metadata lets reconciliation retry a lost handoff.
+        },
+      );
     }
 
     // 4. Socket Push

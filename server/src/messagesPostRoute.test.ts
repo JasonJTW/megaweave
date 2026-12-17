@@ -200,6 +200,19 @@ describe("POST /api/messages with staged images", () => {
         { url: "messages/photo.webp", type: "image" },
         { url: "messages/second.webp", type: "image" },
       ],
+      "text",
+      {
+        pendingImageUploads: [
+          {
+            stagingKey: "staging/messages/photo.jpg",
+            s3Key: "messages/photo.webp",
+          },
+          {
+            stagingKey: "staging/messages/second.png",
+            s3Key: "messages/second.webp",
+          },
+        ],
+      },
     );
     expect(enqueueMessageUploadImages).toHaveBeenCalledTimes(1);
     expect(enqueueMessageUploadImages).toHaveBeenCalledWith({
@@ -298,4 +311,28 @@ it.each([
   expect(res.status).toBe(400);
   expect(res.body.code).toBe("INVALID_REQUEST");
   expect(defaultImageStorage.getPresignedUploadUrl).not.toHaveBeenCalled();
+});
+
+it("keeps a committed message successful when image enqueue fails", async () => {
+  jest
+    .mocked(enqueueMessageUploadImages)
+    .mockRejectedValueOnce(new Error("queue offline"));
+  const res = await send({ stagingKeys: ["staging/messages/photo.jpg"] });
+  expect(res.status).toBe(201);
+  expect(messageService.createMessage).toHaveBeenCalledTimes(1);
+  expect(messageService.createMessage).toHaveBeenCalledWith(
+    1,
+    SENDER.userId,
+    "hi",
+    [{ url: "messages/photo.webp", type: "image" }],
+    "text",
+    {
+      pendingImageUploads: [
+        {
+          stagingKey: "staging/messages/photo.jpg",
+          s3Key: "messages/photo.webp",
+        },
+      ],
+    },
+  );
 });

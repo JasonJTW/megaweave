@@ -4,6 +4,7 @@ import {
   postReconcileQueue,
   embeddingQueue,
   enqueuePostEmbedding,
+  enqueueMessageUploadImages,
   closeQueues,
   enqueuePostDeleteImages,
   enqueuePostUploadImages,
@@ -117,4 +118,14 @@ describe("post-reconcile jobs", () => {
     await closeQueues();
     expect(postReconcileQueue.close).toHaveBeenCalledTimes(1);
   });
+});
+
+it("deduplicates direct and recovery enqueues for the same message", async () => {
+  const data = { messageId: 42, files: [] };
+  await enqueueMessageUploadImages(data);
+  expect(postImageQueue.add).toHaveBeenCalledWith(
+    "upload-message-images",
+    data,
+    { jobId: "message-images-42" },
+  );
 });

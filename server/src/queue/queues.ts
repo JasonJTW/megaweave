@@ -42,7 +42,9 @@ export async function enqueuePostUploadImages(
 export async function enqueueMessageUploadImages(
   data: MessageUploadImageJobData,
 ): Promise<void> {
-  await postImageQueue.add("upload-message-images", data);
+  await postImageQueue.add("upload-message-images", data, {
+    jobId: `message-images-${data.messageId}`,
+  });
 }
 
 export async function enqueuePostDeleteImages(

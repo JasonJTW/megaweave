@@ -95,6 +95,10 @@ export async function processMessageUploadImages(
     (result): result is PromiseRejectedResult => result.status === "rejected",
   );
   if (failure) throw failure.reason;
+  await dbPool.execute(
+    "UPDATE messages SET metadata = JSON_REMOVE(metadata, '$.pendingImageUploads') WHERE id = ?",
+    [job.data.messageId],
+  );
 }
 
 async function processStagedImage(

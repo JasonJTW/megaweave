@@ -1,3 +1,4 @@
+import { processMessageImageReconciliation } from "./messageImages";
 import type { Job } from "bullmq";
 import type { RowDataPacket } from "mysql2";
 import dbPool from "../../utils/db";
@@ -294,6 +295,12 @@ export async function processPostReconciliation(
   } catch (error) {
     failures++;
     console.warn("[post-reconcile] Failed image upload scan failed:", error);
+  }
+  try {
+    await processMessageImageReconciliation();
+  } catch (error) {
+    failures++;
+    console.warn("[post-reconcile] Message image handoff scan failed:", error);
   }
   if (failures > 0)
     throw new Error(

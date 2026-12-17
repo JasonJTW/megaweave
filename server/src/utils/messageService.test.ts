@@ -36,3 +36,21 @@ it("presents stored message image keys as URLs while preserving existing attachm
   );
   expect(message.attachments?.[0].file_url).toBe("messages/photo.webp");
 });
+
+it("hides pending image handoffs from message DTOs without losing public metadata", () => {
+  const metadata = {
+    pendingImageUploads: [{ stagingKey: "staging/messages/private" }],
+    title: "public",
+  };
+  const dto = messageService.toMessageDTO({
+    id: 1,
+    conversation_id: 2,
+    sender_id: 3,
+    content: "",
+    is_read: false,
+    created_at: new Date(),
+    metadata,
+  });
+  expect(dto.metadata).toEqual({ title: "public" });
+  expect(metadata.pendingImageUploads).toBeDefined();
+});

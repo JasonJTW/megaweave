@@ -84,6 +84,10 @@ router.post(
     }
 
     const insertedId = await withTransaction(async (connection) => {
+      // Serialize replies with subtree deletion before reading the parent.
+      await connection.execute("SELECT id FROM posts WHERE id = ? FOR UPDATE", [
+        post_id,
+      ]);
       // 看不到的組織貼文與不存在一樣（ADR 0003）：不能留言，也不會通知
       if (!(await isPostVisibleTo(connection, post_id, effectiveUserId))) {
         throw new HttpError(404, "POST_NOT_FOUND", "Post not found");
@@ -114,7 +118,7 @@ router.post(
         const [parentRows] = await connection.execute<CommentRow[]>(
           `SELECT id, root_id, depth, path, item_id, post_id 
          FROM comments 
-         WHERE id = ? AND is_deleted = 0`,
+         WHERE id = ? AND is_deleted = 0 FOR UPDATE`,
           [parent_id],
         );
 
@@ -474,11 +478,11 @@ router.put(
     }
 
     const [rows] = await dbPool.execute<CommentRow[]>(
-      "SELECT id, user_id, is_deleted FROM comments WHERE id = ?",
+      "SELECT id, user_id FROM comments WHERE id = ? AND is_deleted = 0",
       [commentId],
     );
 
-    if (rows.length === 0 || rows[0].is_deleted === 1) {
+    if (rows.length === 0) {
       return next(new HttpError(404, "COMMENT_NOT_FOUND", "Comment not found"));
     }
 
@@ -493,10 +497,13 @@ router.put(
       );
     }
 
-    await dbPool.execute("UPDATE comments SET content = ? WHERE id = ?", [
-      content.trim(),
-      commentId,
-    ]);
+    const [result] = await dbPool.execute<ResultSetHeader>(
+      "UPDATE comments SET content = ? WHERE id = ? AND is_deleted = 0",
+      [content.trim(), commentId],
+    );
+    if (result.affectedRows === 0) {
+      return next(new HttpError(404, "COMMENT_NOT_FOUND", "Comment not found"));
+    }
 
     return res.status(200).json({
       message: "Comment updated successfully",
@@ -522,29 +529,56 @@ router.delete(
       return next(new HttpError(400, "INVALID_REQUEST", "Invalid comment ID"));
     }
 
-    const [rows] = await dbPool.execute<CommentRow[]>(
-      "SELECT id, user_id, is_deleted FROM comments WHERE id = ?",
-      [commentId],
-    );
+    await withTransaction(async (connection) => {
+      const [locations] = await connection.execute<CommentRow[]>(
+        "SELECT post_id FROM comments WHERE id = ? AND is_deleted = 0",
+        [commentId],
+      );
+      if (locations.length === 0) {
+        throw new HttpError(404, "COMMENT_NOT_FOUND", "Comment not found");
+      }
 
-    if (rows.length === 0 || rows[0].is_deleted === 1) {
-      return next(new HttpError(404, "COMMENT_NOT_FOUND", "Comment not found"));
-    }
-
-    const comment = rows[0];
-    if (comment.user_id !== userId && userRole !== "admin") {
-      return next(
-        new HttpError(
+      // POST takes the same lock: no reply can appear after its ancestor is hidden.
+      await connection.execute("SELECT id FROM posts WHERE id = ? FOR UPDATE", [
+        locations[0].post_id,
+      ]);
+      const [rows] = await connection.execute<CommentRow[]>(
+        "SELECT id, user_id, parent_id FROM comments WHERE id = ? AND is_deleted = 0 FOR UPDATE",
+        [commentId],
+      );
+      if (rows.length === 0) {
+        throw new HttpError(404, "COMMENT_NOT_FOUND", "Comment not found");
+      }
+      const comment = rows[0];
+      if (comment.user_id !== userId && userRole !== "admin") {
+        throw new HttpError(
           403,
           "FORBIDDEN",
           "Forbidden: You are not the owner of this comment",
-        ),
-      );
-    }
+        );
+      }
 
-    await dbPool.execute("UPDATE comments SET is_deleted = 1 WHERE id = ?", [
-      commentId,
-    ]);
+      // Descendants already disappear from the tree. Soft-delete them too so
+      // the per-row stats trigger counts exactly the comments still displayed.
+      await connection.execute(
+        `WITH RECURSIVE subtree AS (
+          SELECT id FROM comments WHERE id = ?
+          UNION ALL
+          SELECT c.id FROM comments c JOIN subtree s ON c.parent_id = s.id
+          WHERE c.post_id = ?
+        )
+        UPDATE comments c JOIN subtree s ON s.id = c.id
+        SET c.is_deleted = 1
+        WHERE c.is_deleted = 0`,
+        [commentId, locations[0].post_id],
+      );
+      if (comment.parent_id !== null) {
+        await connection.execute(
+          "UPDATE comments SET reply_count = GREATEST(reply_count - 1, 0) WHERE id = ?",
+          [comment.parent_id],
+        );
+      }
+    });
 
     return res.status(200).json({
       message: "Comment deleted successfully",

@@ -25,3 +25,6 @@ export const WORKER_CONCURRENCY = {
 
 /** 單一 post-image job 內同時處理的圖片數（每篇貼文最多 5 張） */
 export const POST_IMAGES_IN_PARALLEL_PER_JOB = 3;
+
+/** 原始圖片單檔上限：上傳授權與 worker 下載共用，沿用 multipart 的 10 MiB。 */
+export const MAX_IMAGE_UPLOAD_BYTES = 10 * 1024 * 1024;

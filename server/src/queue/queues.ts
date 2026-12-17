@@ -5,6 +5,7 @@
 import { Job, Queue, type JobsOptions } from "bullmq";
 import { bullmqConnection } from "./connection";
 import {
+  MessageUploadImageJobData,
   PostUploadImageJobData,
   PostDeleteImageJobData,
 } from "./jobs/postImage";
@@ -16,7 +17,7 @@ import type { SendEmailJobData } from "./jobs/email";
 import { getCacheRedisClient } from "../utils/redis";
 
 export const postImageQueue = new Queue<
-  PostUploadImageJobData | PostDeleteImageJobData
+  PostUploadImageJobData | PostDeleteImageJobData | MessageUploadImageJobData
 >("post-image", {
   connection: bullmqConnection,
   defaultJobOptions: {
@@ -36,6 +37,23 @@ export async function enqueuePostUploadImages(
   const job = await postImageQueue.add("upload-images", data, { delay: 100 });
   console.log(`🖼️ Enqueued upload images job for post #${data.postId}`);
   return job as Job<PostUploadImageJobData>;
+}
+
+export async function enqueueMessageUploadImages(
+  data: MessageUploadImageJobData,
+): Promise<void> {
+  const jobId = `message-images-${data.messageId}`;
+  const existing = await postImageQueue.getJob(jobId);
+  if (existing) {
+    if ((await existing.getState()) === "failed") {
+      await existing.retry("failed", {
+        resetAttemptsMade: true,
+        resetAttemptsStarted: true,
+      });
+    }
+    return;
+  }
+  await postImageQueue.add("upload-message-images", data, { jobId });
 }
 
 export async function enqueuePostDeleteImages(

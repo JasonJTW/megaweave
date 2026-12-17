@@ -27,6 +27,9 @@ import Image from "next/image";
 import { useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
 import toast from "react-hot-toast";
+import { uploadImagesToS3Staging } from "@/services/imageUploadService";
+import { useImageWithRetry } from "@/hooks/useImageWithRetry";
+import { CHAT_IMAGE_RETRY_POLICY } from "@/utils/imageRetry";
 import { safeCompressImage } from "@/utils/imageProcessor";
 import { useAppDispatch, useAppSelector } from "@/app/store/hooks";
 import {
@@ -60,6 +63,35 @@ const parseDate = (dateString: string) => {
   if (dateString.endsWith("Z")) return new Date(dateString);
   return new Date(dateString + "Z");
 };
+
+function ChatImage({
+  url,
+  alt,
+  sizes,
+  ...imageProps
+}: {
+  url: string;
+  alt: string;
+  sizes: string;
+} & Pick<
+  React.ComponentProps<typeof Image>,
+  "className" | "priority" | "draggable"
+>) {
+  const image = useImageWithRetry(url, undefined, CHAT_IMAGE_RETRY_POLICY);
+  return (
+    <Image
+      src={image.src || url}
+      alt={alt}
+      fill
+      sizes={sizes}
+      className="object-cover"
+      unoptimized
+      onError={image.onError}
+      onLoad={image.onLoad}
+      {...imageProps}
+    />
+  );
+}
 
 interface ChatWindowProps {
   conversationId: number;
@@ -580,34 +612,26 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     }, false);
 
     try {
-      const formData = new FormData();
-      formData.append("recipient_public_id", otherUser.public_id);
-      formData.append("content", content);
-
-      // If there is a pending weaving intent, include it so the backend
-      // can persist the system message in the same request.
+      const images = await Promise.all(
+        filesToSend.map(async (file) => {
+          const { blob } = await safeCompressImage(file, 1200, 1200, 0.85);
+          return { blob, filename: file.name };
+        }),
+      );
+      const stagingKeys = await uploadImagesToS3Staging(images, "messages");
       const sendPayload = getDraftSendPayload(draftToSend);
-      if (sendPayload) {
-        formData.append("item_id", sendPayload.item_id);
-        formData.append("item_title", sendPayload.item_title);
-        if (post && post.id) {
-          formData.append("post_id", String(post.id));
-        }
-      }
-
-      // Compress and append images
-      for (const file of filesToSend) {
-        const { blob: blobToUpload } = await safeCompressImage(
-          file,
-          1200,
-          1200,
-          0.85,
-        );
-        formData.append("images", blobToUpload, "image.webp");
-      }
 
       //* 失敗時由下方 catch 撤回樂觀訊息
-      await api("/api/messages", { method: "POST", body: formData });
+      await api("/api/messages", {
+        method: "POST",
+        body: {
+          recipient_public_id: otherUser.public_id,
+          content,
+          stagingKeys,
+          ...sendPayload,
+          ...(sendPayload && post?.id && { post_id: post.id }),
+        },
+      });
 
       // If successful, revalidate to get the actual message with real ID and status
       // This will replace the optimistic message
@@ -926,15 +950,10 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                                 openLightbox(msg.attachments![0].file_url)
                               }
                             >
-                              <Image
-                                src={msg.attachments[0].file_url}
+                              <ChatImage
+                                url={msg.attachments[0].file_url}
                                 alt={t("attachmentAlt")}
-                                fill
-                                className="object-cover"
                                 sizes="340px"
-                                unoptimized={msg.attachments[0].file_url.startsWith(
-                                  "blob:",
-                                )}
                               />
                             </div>
                           ) : (
@@ -960,15 +979,10 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                                   )}
                                   onClick={() => openLightbox(att.file_url)}
                                 >
-                                  <Image
-                                    src={att.file_url}
+                                  <ChatImage
+                                    url={att.file_url}
                                     alt={t("attachmentAlt")}
-                                    fill
-                                    className="object-cover"
                                     sizes="170px"
-                                    unoptimized={att.file_url.startsWith(
-                                      "blob:",
-                                    )}
                                   />
                                 </div>
                               ))}
@@ -1197,15 +1211,11 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
               {/* Prev image slot */}
               <div className="relative h-full" style={{ width: "33.33%" }}>
                 {lightboxIndex > 0 && (
-                  <Image
-                    src={lightboxUrls[lightboxIndex - 1]}
+                  <ChatImage
+                    url={lightboxUrls[lightboxIndex - 1]}
                     alt={t("previousImageAlt")}
-                    fill
                     className="pointer-events-none select-none object-contain"
                     sizes="90vw"
-                    unoptimized={lightboxUrls[lightboxIndex - 1].startsWith(
-                      "blob:",
-                    )}
                     draggable={false}
                   />
                 )}
@@ -1220,13 +1230,11 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                   touchAction: "none",
                 }}
               >
-                <Image
-                  src={lightboxUrls[lightboxIndex]}
+                <ChatImage
+                  url={lightboxUrls[lightboxIndex]}
                   alt={t("fullSizeImageAlt")}
-                  fill
                   className="pointer-events-none select-none object-contain"
                   sizes="90vw"
-                  unoptimized={lightboxUrls[lightboxIndex].startsWith("blob:")}
                   priority
                   draggable={false}
                 />
@@ -1234,15 +1242,11 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
               {/* Next image slot */}
               <div className="relative h-full" style={{ width: "33.33%" }}>
                 {lightboxIndex < lightboxUrls.length - 1 && (
-                  <Image
-                    src={lightboxUrls[lightboxIndex + 1]}
+                  <ChatImage
+                    url={lightboxUrls[lightboxIndex + 1]}
                     alt={t("nextImageAlt")}
-                    fill
                     className="pointer-events-none select-none object-contain"
                     sizes="90vw"
-                    unoptimized={lightboxUrls[lightboxIndex + 1].startsWith(
-                      "blob:",
-                    )}
                     draggable={false}
                   />
                 )}

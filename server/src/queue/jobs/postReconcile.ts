@@ -1,8 +1,10 @@
+import { processMessageImageReconciliation } from "./messageImages";
 import type { Job } from "bullmq";
 import type { RowDataPacket } from "mysql2";
 import dbPool from "../../utils/db";
 import { getVectorRedisClient, type AppRedisClient } from "../../utils/redis";
 import type {
+  MessageUploadImageJobData,
   PostUploadImageJobData,
   PostDeleteImageJobData,
 } from "./postImage";
@@ -38,7 +40,11 @@ interface PostReconciliationDeps {
   postImageQueue?: {
     getFailed: () => Promise<
       Pick<
-        Job<PostUploadImageJobData | PostDeleteImageJobData>,
+        Job<
+          | PostUploadImageJobData
+          | PostDeleteImageJobData
+          | MessageUploadImageJobData
+        >,
         "name" | "timestamp" | "data" | "updateData" | "retry"
       >[]
     >;
@@ -289,6 +295,12 @@ export async function processPostReconciliation(
   } catch (error) {
     failures++;
     console.warn("[post-reconcile] Failed image upload scan failed:", error);
+  }
+  try {
+    await processMessageImageReconciliation();
+  } catch (error) {
+    failures++;
+    console.warn("[post-reconcile] Message image handoff scan failed:", error);
   }
   if (failures > 0)
     throw new Error(

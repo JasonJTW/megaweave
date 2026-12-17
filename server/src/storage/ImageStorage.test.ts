@@ -1,3 +1,4 @@
+import { Readable } from "node:stream";
 import {
   HeadObjectCommand,
   NotFound,
@@ -144,4 +145,87 @@ describe("ImageStorage Module Tests", () => {
       expect(defaultImageStorage.getUrl(undefined)).toBe("");
     });
   });
+});
+
+describe("bounded image downloads", () => {
+  afterEach(() => jest.restoreAllMocks());
+  it("rejects an oversized declared object before buffering its body", async () => {
+    const body = Readable.from([Buffer.alloc(5)]);
+    const consume = jest.fn();
+    Object.assign(body, { transformToByteArray: consume });
+    jest
+      .spyOn(S3Client.prototype, "send")
+      .mockResolvedValue({ ContentLength: 5, Body: body } as never);
+    await expect(
+      new S3ImageStorage().getObjectBuffer("staging/messages/large", 4),
+    ).rejects.toThrow("exceeds");
+    expect(body.destroyed).toBe(true);
+    expect(consume).not.toHaveBeenCalled();
+  });
+  it.each([undefined, 1])(
+    "caps streamed bytes even when ContentLength is %s",
+    async (ContentLength) => {
+      const body = Readable.from([
+        Buffer.alloc(3),
+        Buffer.alloc(3),
+        Buffer.alloc(3),
+      ]);
+      Object.assign(body, {
+        transformToByteArray: async () => new Uint8Array(9),
+      });
+      jest
+        .spyOn(S3Client.prototype, "send")
+        .mockResolvedValue({ ContentLength, Body: body } as never);
+      await expect(
+        new S3ImageStorage().getObjectBuffer("staging/messages/large", 4),
+      ).rejects.toThrow("exceeds");
+      expect(body.destroyed).toBe(true);
+    },
+  );
+  it("assembles a valid body up to the exact limit", async () => {
+    const body = Readable.from([Buffer.from("ab"), Buffer.from("cd")]);
+    jest
+      .spyOn(S3Client.prototype, "send")
+      .mockResolvedValue({ ContentLength: 4, Body: body } as never);
+    await expect(
+      new S3ImageStorage().getObjectBuffer("staging/messages/ok", 4),
+    ).resolves.toEqual(Buffer.from("abcd"));
+  });
+});
+
+it("signs the exact byte length and content type in message upload authorization", async () => {
+  jest.replaceProperty(process, "env", {
+    ...process.env,
+    BUCKET_REGION: "us-east-1",
+    ACCESS_KEY: "test-key",
+    SECRET_ACCESS_KEY: "test-secret",
+    STAGING_BUCKET_NAME: "staging-bucket",
+  });
+  try {
+    const storage = new S3ImageStorage();
+    const url = new URL(
+      await storage.getPresignedUploadUrl(
+        "staging/messages/photo",
+        "image/jpeg",
+        300,
+        1024,
+      ),
+    );
+    expect(url.searchParams.get("X-Amz-SignedHeaders")?.split(";")).toEqual(
+      expect.arrayContaining(["content-length", "content-type"]),
+    );
+    const other = new URL(
+      await storage.getPresignedUploadUrl(
+        "staging/messages/photo",
+        "image/jpeg",
+        300,
+        1025,
+      ),
+    );
+    expect(url.searchParams.get("X-Amz-Signature")).not.toBe(
+      other.searchParams.get("X-Amz-Signature"),
+    );
+  } finally {
+    jest.restoreAllMocks();
+  }
 });

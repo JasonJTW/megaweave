@@ -1,6 +1,8 @@
 import { Worker, Job } from "bullmq";
 import { bullmqConnection } from "./connection";
 import {
+  MessageUploadImageJobData,
+  processMessageUploadImages,
   processPostUploadImages,
   processPostDeleteImages,
   PostUploadImageJobData,
@@ -105,9 +107,17 @@ export async function startWorkers(): Promise<void> {
 
   const postImageWorker = new Worker(
     "post-image",
-    async (job: Job<PostUploadImageJobData | PostDeleteImageJobData>) => {
+    async (
+      job: Job<
+        | PostUploadImageJobData
+        | PostDeleteImageJobData
+        | MessageUploadImageJobData
+      >,
+    ) => {
       if (job.name === "upload-images") {
         await processPostUploadImages(job as Job<PostUploadImageJobData>);
+      } else if (job.name === "upload-message-images") {
+        await processMessageUploadImages(job as Job<MessageUploadImageJobData>);
       } else if (job.name === "delete-images") {
         await processPostDeleteImages(job as Job<PostDeleteImageJobData>);
       }

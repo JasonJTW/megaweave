@@ -1,6 +1,16 @@
+jest.mock("../../utils/db", () => ({
+  __esModule: true,
+  default: { execute: jest.fn().mockResolvedValue([{}]) },
+}));
+import sharp from "sharp";
 import type { Job } from "bullmq";
 import { defaultImageStorage } from "../../storage/ImageStorage";
-import { processPostUploadImages, PostUploadImageJobData } from "./postImage";
+import {
+  processMessageUploadImages,
+  MessageUploadImageJobData,
+  processPostUploadImages,
+  PostUploadImageJobData,
+} from "./postImage";
 
 jest.mock("../../storage/ImageStorage", () => ({
   defaultImageStorage: {
@@ -158,5 +168,67 @@ describe("processPostUploadImages", () => {
       "S3 unavailable",
     );
     expect(storage.upload).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("message image jobs", () => {
+  const messageJob = () =>
+    ({
+      data: {
+        messageId: 12,
+        files: [
+          {
+            stagingKey: "staging/messages/photo.jpg",
+            s3Key: "messages/photo.webp",
+          },
+        ],
+      },
+      log: jest.fn().mockResolvedValue(0),
+    }) as unknown as Job<MessageUploadImageJobData>;
+
+  beforeEach(() => {
+    jest.resetAllMocks();
+    storage.delete.mockResolvedValue(undefined);
+    storage.exists.mockResolvedValue(false);
+  });
+
+  it("converts staged JPEG bytes to WebP and removes staging after uploading", async () => {
+    const jpeg = await sharp({
+      create: { width: 3, height: 2, channels: 3, background: "red" },
+    })
+      .jpeg()
+      .toBuffer();
+    storage.getObjectBuffer.mockResolvedValue(jpeg);
+    await processMessageUploadImages(messageJob());
+    expect(storage.getObjectBuffer).toHaveBeenCalledWith(
+      "staging/messages/photo.jpg",
+      10485760,
+    );
+    const [buffer, folder, filename, contentType] =
+      storage.upload.mock.calls[0];
+    expect((await sharp(buffer).metadata()).format).toBe("webp");
+    expect([folder, filename, contentType]).toEqual([
+      "messages",
+      "photo.webp",
+      "image/webp",
+    ]);
+    expect(storage.delete).toHaveBeenCalledWith(["staging/messages/photo.jpg"]);
+  });
+
+  it("keeps invalid image bytes in staging for a retry instead of publishing mislabeled WebP", async () => {
+    storage.getObjectBuffer.mockResolvedValue(Buffer.from("not an image"));
+    await expect(processMessageUploadImages(messageJob())).rejects.toThrow();
+    expect(storage.upload).not.toHaveBeenCalled();
+    expect(storage.delete).not.toHaveBeenCalled();
+  });
+
+  it("completes a retry when staging is gone and the final image already exists", async () => {
+    storage.getObjectBuffer.mockRejectedValue(new Error("No such key"));
+    storage.exists.mockResolvedValue(true);
+    await expect(
+      processMessageUploadImages(messageJob()),
+    ).resolves.toBeUndefined();
+    expect(storage.exists).toHaveBeenCalledWith("messages/photo.webp");
+    expect(storage.upload).not.toHaveBeenCalled();
   });
 });

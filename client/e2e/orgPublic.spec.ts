@@ -168,7 +168,7 @@ test.describe("Org Admin makes an item public", () => {
         const contactApi = await signedIn(contact);
         try {
           const sent = await publicUser.post(`${API_URL}/api/messages`, {
-            multipart: {
+            data: {
               recipient_public_id: published!.author_public_id,
               content: "還在嗎？",
             },
@@ -204,7 +204,7 @@ test.describe("Org Admin makes an item public", () => {
           );
           expect(inbox?.last_message_content).toBe("還在嗎？");
           const reply = await contactApi.post(`${API_URL}/api/messages`, {
-            multipart: {
+            data: {
               recipient_public_id: inbox!.other_public_id,
               content: "還在",
             },

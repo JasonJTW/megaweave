@@ -15,10 +15,11 @@ interface PresignedUrlResponse {
 
 /**
  * Uploads processed or raw images directly to S3 staging bucket via backend Presigned URLs.
- * Returns an array of S3 staging keys to be sent with the post creation/update payload.
+ * Returns S3 staging keys for the matching Post or message payload.
  */
 export async function uploadImagesToS3Staging(
   images: UploadableImage[],
+  category: "posts" | "messages" = "posts",
 ): Promise<string[]> {
   if (!images || images.length === 0) {
     return [];
@@ -26,13 +27,14 @@ export async function uploadImagesToS3Staging(
 
   // 1. Request presigned upload URLs from backend
   const { urls } = await api<PresignedUrlResponse>(
-    "/api/posts/presigned-urls",
+    `/api/${category}/presigned-urls`,
     {
       method: "POST",
       body: {
         files: images.map((img) => ({
           filename: img.filename,
           contentType: img.blob.type || "image/jpeg",
+          ...(category === "messages" && { size: img.blob.size }),
         })),
       },
     },

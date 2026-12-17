@@ -1689,14 +1689,15 @@ paths:
       summary: Send a message, optionally with images
       description: |
         `recipient_public_id` is a user `public_id`, or an org contact token (`org-post:<post>`,
-        `org-conv:<conversation>`, ADR 0004). Needs `content` or at least one image (max 10, 10 MB each).
+        `org-conv:<conversation>`, ADR 0004). Needs `content` or at least one staged image (max 10).
+        Upload image bytes with `POST /api/messages/presigned-urls`, then send `stagingKeys`.
+        Attachments are stored as final `messages/<name>.webp` keys and exposed as URLs;
+        the worker converts and uploads them after the message commits.
         With `post_id` and an item a system message about the item may be written first.
       security: [{ sessionCookie: [] }]
       requestBody:
         required: true
         content:
-          multipart/form-data:
-            schema: { $ref: "#/components/schemas/SendMessageInput" }
           application/json:
             schema: { $ref: "#/components/schemas/SendMessageInput" }
       responses:
@@ -1710,6 +1711,57 @@ paths:
                 properties:
                   message: { $ref: "#/components/schemas/Message" }
                   conversationId: { type: integer }
+        "4XX": { $ref: "#/components/responses/ClientError" }
+        "5XX": { $ref: "#/components/responses/ServerError" }
+  /api/messages/presigned-urls:
+    post:
+      tags: [messages]
+      operationId: presignMessageImages
+      summary: Get staging upload URLs for message images
+      description: PUT exactly the declared number of image bytes (up to 10 MiB per file) directly to each URL within five minutes, then send its stagingKey to POST /api/messages. Image conversion and final upload run asynchronously after the message commits.
+      security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [files]
+              additionalProperties: false
+              properties:
+                files:
+                  type: array
+                  minItems: 1
+                  maxItems: 10
+                  items:
+                    type: object
+                    required: [filename, contentType, size]
+                    additionalProperties: false
+                    properties:
+                      filename: { type: string, minLength: 1, maxLength: 255 }
+                      contentType: { type: string, pattern: '^image/[\w.+-]+$' }
+                      size: { type: integer, minimum: 1, maximum: 10485760 }
+      responses:
+        "200":
+          description: Message image staging keys and signed PUT URLs
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [urls]
+                properties:
+                  urls:
+                    type: array
+                    items:
+                      type: object
+                      required: [stagingKey, presignedUrl]
+                      properties:
+                        stagingKey:
+                          {
+                            type: string,
+                            pattern: '^staging/messages/[\w.-]+$',
+                          }
+                        presignedUrl: { type: string, format: uri }
         "4XX": { $ref: "#/components/responses/ClientError" }
         "5XX": { $ref: "#/components/responses/ServerError" }
   /api/messages/start:
@@ -4040,6 +4092,7 @@ components:
       additionalProperties: true
     SendMessageInput:
       type: object
+      additionalProperties: false
       required: [recipient_public_id]
       properties:
         recipient_public_id: { type: string, minLength: 1, maxLength: 64 }
@@ -4049,13 +4102,13 @@ components:
           oneOf:
             - { type: integer, minimum: 1 }
             - { type: string, pattern: "^\\d+$" }
-        item_id: { type: integer }
+        item_id: { type: [integer, string] }
         item_title: { type: string }
-        images:
+        stagingKeys:
           type: array
           maxItems: 10
-          description: multipart only; image files up to 10 MB each
-          items: { type: string, format: binary }
+          description: Keys returned by POST /api/messages/presigned-urls
+          items: { type: string, pattern: '^staging/messages/[\w.-]+$' }
     Message:
       type: object
       required: [id, conversation_id, content, created_at]

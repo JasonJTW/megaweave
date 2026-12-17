@@ -1,4 +1,5 @@
 import dbPool from "./db";
+import { defaultImageStorage } from "../storage/ImageStorage";
 import { RowDataPacket, ResultSetHeader } from "mysql2";
 import type { PoolConnection } from "mysql2/promise";
 import { displayNameSql } from "./displayName";
@@ -367,6 +368,14 @@ export const messageService = {
     const { sender_id: _s, ...dto } = msg;
     if (!dto.sender_public_id && fallbackSenderPublicId) {
       dto.sender_public_id = fallbackSenderPublicId;
+    }
+    if (dto.attachments) {
+      dto.attachments = dto.attachments.map((attachment) => ({
+        ...attachment,
+        file_url: attachment.file_url.startsWith("messages/")
+          ? defaultImageStorage.getUrl(attachment.file_url)
+          : attachment.file_url,
+      }));
     }
     return dto as MessageDTO;
   },

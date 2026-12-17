@@ -17,6 +17,11 @@ export interface PostUploadImageJobData {
   }>;
 }
 
+export interface MessageUploadImageJobData {
+  messageId: number;
+  files: PostUploadImageJobData["files"];
+}
+
 export interface PostDeleteImageJobData {
   s3Keys: string[];
 }
@@ -53,7 +58,7 @@ export async function processPostUploadImages(
     const batch = files.slice(i, i + POST_IMAGES_IN_PARALLEL_PER_JOB);
     results.push(
       ...(await Promise.allSettled(
-        batch.map((file) => processStagedImage(job, postId, file)),
+        batch.map((file) => processStagedImage(job, file)),
       )),
     );
   }
@@ -68,19 +73,44 @@ export async function processPostUploadImages(
   await job.log(finishMsg);
 }
 
+/** Message attachments share the image worker and its bounded storage concurrency. */
+export async function processMessageUploadImages(
+  job: Job<MessageUploadImageJobData>,
+): Promise<void> {
+  const results: PromiseSettledResult<void>[] = [];
+  for (
+    let i = 0;
+    i < job.data.files.length;
+    i += POST_IMAGES_IN_PARALLEL_PER_JOB
+  ) {
+    results.push(
+      ...(await Promise.allSettled(
+        job.data.files
+          .slice(i, i + POST_IMAGES_IN_PARALLEL_PER_JOB)
+          .map((file) => processStagedImage(job, file)),
+      )),
+    );
+  }
+  const failure = results.find(
+    (result): result is PromiseRejectedResult => result.status === "rejected",
+  );
+  if (failure) throw failure.reason;
+}
+
 async function processStagedImage(
-  job: Job<PostUploadImageJobData>,
-  postId: number,
+  job: Job<PostUploadImageJobData | MessageUploadImageJobData>,
   file: PostUploadImageJobData["files"][number],
 ): Promise<void> {
+  const postData = "postId" in job.data ? job.data : undefined;
   const segments = file.s3Key.split("/");
   const folder = segments[0];
   const fileName = segments.slice(1).join("/");
 
   try {
     if (
-      (job.data.reconcileAttempts ?? 0) > 0 &&
-      (await skipRemovedRetryImage(postId, file.s3Key))
+      postData &&
+      (postData.reconcileAttempts ?? 0) > 0 &&
+      (await skipRemovedRetryImage(postData.postId, file.s3Key))
     ) {
       // Skipped staging objects expire through the bucket's one-day lifecycle.
       await job.log(`Skipped removed image: ${file.s3Key}`);
@@ -133,6 +163,8 @@ async function processStagedImage(
         );
       }
     } catch (compressError) {
+      // Chat attachments must never publish raw bytes as image/webp.
+      if (!postData) throw compressError;
       const warnMsg = `⚠️ [Worker] sharp processing failed, uploading raw buffer`;
       console.warn(warnMsg, compressError);
       await job.log(warnMsg);
@@ -142,8 +174,9 @@ async function processStagedImage(
     // Reconciliation may have queued this retry before a later edit removed the image.
     // Recheck immediately before uploading, after staging reads and compression.
     if (
-      (job.data.reconcileAttempts ?? 0) > 0 &&
-      (await skipRemovedRetryImage(postId, file.s3Key))
+      postData &&
+      (postData.reconcileAttempts ?? 0) > 0 &&
+      (await skipRemovedRetryImage(postData.postId, file.s3Key))
     ) {
       await job.log(`Skipped removed image: ${file.s3Key}`);
       return;
@@ -160,7 +193,8 @@ async function processStagedImage(
 
     // An edit may finish its own deletion while our upload is still in flight.
     if (
-      (job.data.reconcileAttempts ?? 0) > 0 &&
+      postData &&
+      (postData.reconcileAttempts ?? 0) > 0 &&
       (await activeImagePostIds(file.s3Key)).length === 0
     ) {
       await removeOrphanedRetryImage(file.s3Key);
@@ -178,7 +212,7 @@ async function processStagedImage(
   } catch (uploadError) {
     const errMessage =
       uploadError instanceof Error ? uploadError.message : String(uploadError);
-    const errMsg = `❌ [Worker] S3 upload failed for post #${postId}: ${errMessage}`;
+    const errMsg = `❌ [Worker] S3 upload failed for ${file.s3Key}: ${errMessage}`;
     console.error(errMsg, uploadError);
     await job.log(errMsg);
     throw uploadError; // 重新拋出錯誤讓 BullMQ 進行 Retry

@@ -11,6 +11,7 @@ import { request } from "./testUtils/testApi";
 import messagesRouter from "./messages";
 import { messageService } from "./utils/messageService";
 import { defaultImageStorage } from "./storage/ImageStorage";
+import { enqueueMessageUploadImages } from "./queue/queues";
 import { errorMiddleware } from "./utils/errorHandler";
 import {
   FakeMembership,
@@ -67,34 +68,34 @@ jest.mock("./utils/messageService", () => ({
 
 jest.mock("./storage/ImageStorage", () => ({
   defaultImageStorage: {
+    getPresignedUploadUrl: jest
+      .fn()
+      .mockResolvedValue("https://staging.test/upload"),
     upload: jest.fn().mockResolvedValue({ url: "https://cdn.test/a.png" }),
   },
 }));
 
+jest.mock("./queue/queues", () => ({
+  enqueueMessageUploadImages: jest.fn().mockResolvedValue(undefined),
+}));
+
 function makeApp() {
   const app = express();
+  app.use(express.json());
   app.use("/api/messages", messagesRouter);
   app.use(errorMiddleware);
   return app;
 }
 
-const send = (fields: Record<string, string>, withAttachment = false) => {
-  let req = request(makeApp()).post("/api/messages");
-  if (withAttachment) {
-    req = req.attach("images", Buffer.from("png"), {
-      filename: "a.png",
-      contentType: "image/png",
+const send = (fields: Record<string, unknown>, withAttachment = false) =>
+  request(makeApp())
+    .post("/api/messages")
+    .send({
+      recipient_public_id: "recipient-pub",
+      content: "hi",
+      ...(withAttachment && { stagingKeys: ["staging/messages/a.png"] }),
+      ...fields,
     });
-  }
-  for (const [key, value] of Object.entries({
-    recipient_public_id: "recipient-pub",
-    content: "hi",
-    ...fields,
-  })) {
-    req = req.field(key, value);
-  }
-  return req;
-};
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -178,4 +179,123 @@ describe("POST /api/messages with post info", () => {
     expect(res.status).toBeLessThan(300);
     expect(messageService.createMessage).toHaveBeenCalledTimes(1);
   });
+});
+
+describe("POST /api/messages with staged images", () => {
+  it("saves final image keys and enqueues one job after the message commits without uploading", async () => {
+    const res = await send({
+      content: "",
+      stagingKeys: [
+        "staging/messages/photo.jpg",
+        "staging/messages/second.png",
+      ],
+    });
+
+    expect(res.status).toBe(201);
+    expect(messageService.createMessage).toHaveBeenCalledWith(
+      1,
+      SENDER.userId,
+      "",
+      [
+        { url: "messages/photo.webp", type: "image" },
+        { url: "messages/second.webp", type: "image" },
+      ],
+    );
+    expect(enqueueMessageUploadImages).toHaveBeenCalledTimes(1);
+    expect(enqueueMessageUploadImages).toHaveBeenCalledWith({
+      messageId: 1,
+      files: [
+        {
+          stagingKey: "staging/messages/photo.jpg",
+          s3Key: "messages/photo.webp",
+        },
+        {
+          stagingKey: "staging/messages/second.png",
+          s3Key: "messages/second.webp",
+        },
+      ],
+    });
+    expect(defaultImageStorage.upload).not.toHaveBeenCalled();
+  });
+});
+
+it.each([
+  ["staging/posts/photo.jpg"],
+  ["messages/photo.jpg"],
+  ["staging/messages/../photo.jpg"],
+  ["staging/messages/nested/photo.jpg"],
+  ["staging/messages/photo.jpg?other"],
+  Array.from({ length: 11 }, (_, i) => `staging/messages/${i}.jpg`),
+])("rejects invalid message staging keys: %j", async (...keys) => {
+  const res = await send({ stagingKeys: keys });
+  expect(res.status).toBe(400);
+  expect(res.body.code).toBe("INVALID_REQUEST");
+  expect(messageService.createMessage).not.toHaveBeenCalled();
+  expect(enqueueMessageUploadImages).not.toHaveBeenCalled();
+});
+
+it("does not enqueue images if creating the message fails", async () => {
+  jest
+    .mocked(messageService.createMessage)
+    .mockRejectedValueOnce(new Error("DB unavailable"));
+  const res = await send({ stagingKeys: ["staging/messages/photo.jpg"] });
+  expect(res.status).toBe(500);
+  expect(enqueueMessageUploadImages).not.toHaveBeenCalled();
+  expect(defaultImageStorage.upload).not.toHaveBeenCalled();
+});
+
+it("queues nothing for a text-only message", async () => {
+  const res = await send({});
+  expect(res.status).toBe(201);
+  expect(enqueueMessageUploadImages).not.toHaveBeenCalled();
+});
+
+it("issues message-scoped presigned upload URLs", async () => {
+  const res = await request(makeApp())
+    .post("/api/messages/presigned-urls")
+    .send({
+      files: [{ filename: "photo.jpg", contentType: "image/jpeg" }],
+    });
+  expect(res.status).toBe(200);
+  expect(res.body.urls).toEqual([
+    {
+      stagingKey: expect.stringMatching(/^staging\/messages\/[\w.-]+$/),
+      presignedUrl: "https://staging.test/upload",
+    },
+  ]);
+  expect(defaultImageStorage.getPresignedUploadUrl).toHaveBeenCalledWith(
+    res.body.urls[0].stagingKey,
+    "image/jpeg",
+    300,
+  );
+});
+
+it("does not enqueue or upload images if creating the conversation fails", async () => {
+  jest
+    .mocked(messageService.getConversationId)
+    .mockRejectedValueOnce(new Error("DB unavailable"));
+  const res = await send({ stagingKeys: ["staging/messages/photo.jpg"] });
+  expect(res.status).toBe(500);
+  expect(messageService.createMessage).not.toHaveBeenCalled();
+  expect(enqueueMessageUploadImages).not.toHaveBeenCalled();
+  expect(defaultImageStorage.upload).not.toHaveBeenCalled();
+});
+
+it.each([
+  {},
+  { files: [] },
+  { files: [{ filename: "photo.txt", contentType: "text/plain" }] },
+  {
+    files: Array.from({ length: 11 }, () => ({
+      filename: "photo.jpg",
+      contentType: "image/jpeg",
+    })),
+  },
+])("rejects malformed message presigning requests: %j", async (body) => {
+  const res = await request(makeApp())
+    .post("/api/messages/presigned-urls")
+    .send(body);
+  expect(res.status).toBe(400);
+  expect(res.body.code).toBe("INVALID_REQUEST");
+  expect(defaultImageStorage.getPresignedUploadUrl).not.toHaveBeenCalled();
 });

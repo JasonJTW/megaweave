@@ -2,7 +2,7 @@ import Router, { Request, Response, NextFunction } from "express";
 import { requireAuth } from "./middleware/auth";
 import { messageService } from "./utils/messageService";
 import { Server } from "socket.io";
-import { memoryUpload } from "./upload";
+import { enqueueMessageUploadImages } from "./queue/queues";
 import { defaultImageStorage } from "./storage/ImageStorage";
 import { randomUUID } from "crypto";
 import { RowDataPacket } from "mysql2";
@@ -22,6 +22,22 @@ import {
   presentMessage,
   resolveContactToken,
 } from "./services/orgConversation";
+
+const MessageStagingKeysSchema = z
+  .array(z.string().regex(/^staging\/messages\/[\w.-]+$/))
+  .max(10)
+  .default([]);
+
+const SendMessageSchema = z
+  .object({
+    recipient_public_id: z.string().optional(),
+    content: z.string().optional(),
+    item_id: z.union([z.string(), z.number().int().positive()]).optional(),
+    item_title: z.string().optional(),
+    post_id: z.union([z.string(), z.number()]).optional(),
+    stagingKeys: MessageStagingKeysSchema,
+  })
+  .strict();
 
 //* 收件人由 client 從 API 回應帶入（users.public_id 或組織聯絡代號）→ 格式錯是 client bug
 const RecipientIdSchema = z.string().trim().min(1).max(64);
@@ -47,6 +63,47 @@ async function resolveRecipient(
 }
 
 const router = Router();
+
+// The browser uploads bytes directly to staging; the API only signs the keys.
+router.post(
+  "/presigned-urls",
+  requireAuth,
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const parsed = z
+      .object({
+        files: z
+          .array(
+            z
+              .object({
+                filename: z.string().min(1).max(255),
+                contentType: z.string().regex(/^image\/[\w.+-]+$/),
+              })
+              .strict(),
+          )
+          .min(1)
+          .max(10),
+      })
+      .strict()
+      .safeParse(req.body);
+    if (!parsed.success) {
+      return next(
+        new HttpError(400, "INVALID_REQUEST", "Invalid image upload request"),
+      );
+    }
+    const urls = await Promise.all(
+      parsed.data.files.map(async (file) => {
+        const stagingKey = `staging/messages/${Date.now()}-${randomUUID()}`;
+        const presignedUrl = await defaultImageStorage.getPresignedUploadUrl(
+          stagingKey,
+          file.contentType,
+          300,
+        );
+        return { stagingKey, presignedUrl };
+      }),
+    );
+    res.json({ urls });
+  }),
+);
 
 // GET /api/messages/conversations - List all conversations
 router.get(
@@ -124,18 +181,25 @@ router.get(
 router.post(
   "/",
   requireAuth,
-  memoryUpload.array("images", 10),
   asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     const senderId = req.user!.userId;
     const senderPublicId = req.user!.public_id;
-    const { recipient_public_id, content, item_id, item_title, post_id } =
-      req.body;
+    const input = SendMessageSchema.safeParse(req.body);
+    if (!input.success) {
+      return next(
+        new HttpError(400, "INVALID_REQUEST", "Invalid message payload"),
+      );
+    }
+    const {
+      recipient_public_id,
+      content,
+      item_id,
+      item_title,
+      post_id,
+      stagingKeys,
+    } = input.data;
 
-    if (
-      !recipient_public_id ||
-      (!content &&
-        (!req.files || (req.files as Express.Multer.File[]).length === 0))
-    ) {
+    if (!recipient_public_id || (!content && stagingKeys.length === 0)) {
       return next(
         new HttpError(
           400,
@@ -178,22 +242,16 @@ router.post(
       }
     }
 
-    // 0. Process Attachments if any
-    const attachments: Array<{
-      url: string;
-      type: "image" | "video" | "file";
-    }> = [];
-    if (req.files && Array.isArray(req.files)) {
-      const files = req.files as Express.Multer.File[];
-      for (const file of files) {
-        const { url } = await defaultImageStorage.upload(
-          file.buffer,
-          "messages",
-          `${Date.now()}-${randomUUID()}.webp`,
-        );
-        attachments.push({ url, type: "image" });
-      }
-    }
+    // Persist final keys; only the worker reads or uploads image bytes.
+    const files = stagingKeys.map((stagingKey) => ({
+      stagingKey,
+      s3Key:
+        stagingKey.replace(/^staging\//, "").replace(/\.[^.]+$/, "") + ".webp",
+    }));
+    const attachments = files.map(({ s3Key }) => ({
+      url: s3Key,
+      type: "image" as const,
+    }));
 
     // 1. Get or Create Conversation（組織物品是組織對話，#140）
     const conversationId =
@@ -254,6 +312,11 @@ router.post(
       content || "",
       attachments,
     );
+
+    // createMessage commits its transaction before returning.
+    if (files.length > 0) {
+      await enqueueMessageUploadImages({ messageId: message.id, files });
+    }
 
     // 4. Socket Push
     const messageDTO = messageService.toMessageDTO(message, senderPublicId);

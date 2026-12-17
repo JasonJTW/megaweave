@@ -229,7 +229,7 @@ test.describe("Org posts below Public return 404 to viewers outside the tier", (
       };
       await expectNotFound(
         await outsider.post(`${API_URL}/api/messages`, {
-          multipart: {
+          data: {
             recipient_public_id: post.author_public_id,
             content: "is this still available?",
             item_id: "1",

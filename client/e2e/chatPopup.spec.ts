@@ -1,3 +1,5 @@
+import path from "path";
+import type { APIRequestContext } from "@playwright/test";
 import { randomUUID } from "crypto";
 import { request as playwrightRequest } from "@playwright/test";
 import { API_URL, test, expect } from "./fixtures/auth";
@@ -6,6 +8,7 @@ import zhTW from "../messages/zh-TW.json";
 test.describe("chat popup", () => {
   let publicId: string;
   let authorName: string;
+  let recipientState: Awaited<ReturnType<APIRequestContext["storageState"]>>;
 
   // The test user can't message their own post, so each test gets a post
   // from a freshly signed-up author.
@@ -45,8 +48,96 @@ test.describe("chat popup", () => {
       });
       expect(res.ok(), await res.text()).toBeTruthy();
       ({ public_id: publicId } = (await res.json()).post);
+      recipientState = await author.storageState();
     } finally {
       await author.dispose();
+    }
+  });
+
+  test("sends a staged chat image from the UI and renders it for the recipient", async ({
+    page,
+    browser,
+  }) => {
+    test.setTimeout(60_000);
+    const currentUser = page.waitForResponse(
+      (res) => res.url().endsWith("/api/currentUser") && res.ok(),
+    );
+    await page.goto(`/item/${publicId}`);
+    await currentUser;
+    await page
+      .getByRole("button", { name: zhTW.Comments.messageAboutItem })
+      .filter({ visible: true })
+      .first()
+      .click();
+    await expect(
+      page.getByRole("heading", { level: 2, name: authorName }),
+    ).toBeVisible({ timeout: 15_000 });
+    const composer = page.locator("form").filter({
+      has: page.getByPlaceholder(zhTW.Chat.popupPlaceholder),
+    });
+    await composer
+      .locator('input[type="file"]')
+      .setInputFiles(path.join(__dirname, "fixtures/files/sample.jpg"));
+    const sent = page.waitForResponse(
+      (res) =>
+        new URL(res.url()).pathname === "/api/messages" &&
+        res.request().method() === "POST",
+    );
+    await composer.locator('button[type="submit"]').click();
+    const response = await sent;
+    expect(response.status()).toBe(201);
+    expect(response.request().postDataJSON().stagingKeys).toEqual([
+      expect.stringMatching(/^staging\/messages\/[\w.-]+$/),
+    ]);
+    const { conversationId } = await response.json();
+
+    const recipient = await browser.newContext({
+      storageState: recipientState,
+      ignoreHTTPSErrors: true,
+      locale: "zh-TW",
+      extraHTTPHeaders: { "Accept-Language": "zh-TW,zh;q=0.9" },
+    });
+    try {
+      await recipient.addInitScript(() => {
+        window.localStorage.setItem("megaweave_tour_seen", "true");
+      });
+      const recipientPage = await recipient.newPage();
+      let initialImageFailed = false;
+      // Exercise the recipient's retry even when this worker finishes before navigation.
+      await recipientPage.route(
+        /\/messages\/[^/?]+\.webp(?:\?.*)?$/,
+        async (route) => {
+          if (!new URL(route.request().url()).searchParams.has("retry")) {
+            initialImageFailed = true;
+            await route.fulfill({
+              status: 404,
+              body: "Image is still processing",
+            });
+          } else {
+            await route.continue();
+          }
+        },
+      );
+      await recipientPage.goto(
+        `${new URL(page.url()).origin}/messages/${conversationId}`,
+      );
+      const image = recipientPage.getByAltText(zhTW.Chat.attachmentAlt);
+      await expect(image).toBeVisible({ timeout: 15_000 });
+      await expect(image).toHaveAttribute("src", /[?&]retry=/, {
+        timeout: 15_000,
+      });
+      await expect
+        .poll(
+          async () =>
+            image.evaluate(
+              (img: HTMLImageElement) => img.complete && img.naturalWidth > 0,
+            ),
+          { timeout: 45_000 },
+        )
+        .toBe(true);
+      expect(initialImageFailed).toBe(true);
+    } finally {
+      await recipient.close();
     }
   });
 

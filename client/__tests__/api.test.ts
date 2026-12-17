@@ -49,7 +49,7 @@ describe("api", () => {
     const form = new FormData();
     form.append("content", "hi");
 
-    await api("/api/messages", { method: "POST", body: form });
+    await api("/api/posts", { method: "POST", body: form });
 
     assert.equal(calls[0].init.body, form);
     assert.equal(calls[0].init.headers, undefined);

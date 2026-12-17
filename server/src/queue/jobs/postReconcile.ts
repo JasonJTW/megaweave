@@ -4,6 +4,7 @@ import dbPool from "../../utils/db";
 import { getVectorRedisClient, type AppRedisClient } from "../../utils/redis";
 import type { PostItemData, PostType } from "../../types/post";
 import type {
+  MessageUploadImageJobData,
   PostUploadImageJobData,
   PostDeleteImageJobData,
 } from "./postImage";
@@ -39,7 +40,11 @@ interface PostReconciliationDeps {
   postImageQueue?: {
     getFailed: () => Promise<
       Pick<
-        Job<PostUploadImageJobData | PostDeleteImageJobData>,
+        Job<
+          | PostUploadImageJobData
+          | PostDeleteImageJobData
+          | MessageUploadImageJobData
+        >,
         "name" | "timestamp" | "data" | "updateData" | "retry"
       >[]
     >;

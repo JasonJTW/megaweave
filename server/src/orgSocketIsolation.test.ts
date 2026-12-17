@@ -3,6 +3,7 @@
  *
  * 看不到 Internal／Members 貼文的檢視者對它按讚、留言、發起 Weave 時，
  * 貼文作者不能收到任何 Socket 推播或站內通知——否則推播本身就洩漏了物品存在。
+ * 留言路徑以真的 MySQL 在 comments.db.test.ts 驗證。
  *
  * 這裡用真的 createNotification 與一個記錄 emit 的 io，只把 MySQL 換成 fake；
  * 正向對照（看得到的檢視者會觸發推播）證明 io 確實接上了。
@@ -11,7 +12,6 @@
 import express from "express";
 import { request } from "./testUtils/testApi";
 import likeRouter from "./like";
-import commentsRouter from "./comments";
 import weavesRouter from "./weaves";
 import { errorMiddleware } from "./utils/errorHandler";
 import {
@@ -67,7 +67,7 @@ function execute(rawSql: string, params: unknown[] = []): [unknown, unknown] {
       undefined,
     ];
   }
-  // postVisibility.isPostVisibleTo（留言）與 weaveService.validatePost
+  // weaveService.validatePost
   if (
     /^SELECT (1|p\.user_id, p\.status, p\.type, p\.org_id, p\.org_unit_id, ps\.post_id IS NOT NULL AS mirrored) FROM posts p (LEFT JOIN post_sources ps ON ps\.post_id = p\.id )?WHERE p\.id = \?/.test(
       sql,
@@ -90,28 +90,14 @@ function execute(rawSql: string, params: unknown[] = []): [unknown, unknown] {
     ];
   }
 
-  // 正向對照用：按讚與留言成功寫入
+  // 正向對照用：按讚成功寫入
   if (sql === "SELECT 1 FROM post_likes WHERE user_id = ? AND post_id = ?")
     return [[], undefined];
-  if (
-    /^(INSERT INTO post_likes|UPDATE posts SET likes_count|UPDATE comments SET root_id)/.test(
-      sql,
-    )
-  ) {
+  if (/^(INSERT INTO post_likes|UPDATE posts SET likes_count)/.test(sql)) {
     return [{ affectedRows: 1 }, undefined];
   }
   if (sql === "SELECT likes_count FROM posts WHERE id = ?")
     return [[{ likes_count: 1 }], undefined];
-  if (sql.startsWith("INSERT INTO comments"))
-    return [{ insertId: 7 }, undefined];
-  if (/FROM comments c LEFT JOIN users u/.test(sql))
-    return [[{ id: 7, username: "viewer" }], undefined];
-  if (sql === "SELECT user_id, title, public_id FROM posts WHERE id = ?") {
-    return [
-      [{ user_id: post.user_id, title: post.title, public_id: post.public_id }],
-      undefined,
-    ];
-  }
 
   throw new Error(`fake DB: unexpected SQL: ${sql}`);
 }
@@ -157,13 +143,11 @@ const io = { to: jest.fn(() => ({ emit })) };
 
 const app = express();
 app.use(express.json());
-app.set("io", io); // comments.ts
 app.use((_req, res, next) => {
   res.locals.io = io; // like.ts, weaves.ts
   next();
 });
 app.use("/api/posts/:postId/like", likeRouter);
-app.use("/api/comments", commentsRouter);
 app.use("/api/weaves", weavesRouter);
 app.use(errorMiddleware);
 
@@ -182,8 +166,6 @@ function seedPost(audience_tier: FakePost["audience_tier"]) {
 
 const actions = {
   like: () => request(app).put("/api/posts/pub-1/like").send({ liked: true }),
-  comment: () =>
-    request(app).post("/api/comments").send({ post_id: 1, content: "mine?" }),
   weave: () => request(app).post("/api/weaves").send({ postId: 1 }),
 };
 
@@ -229,19 +211,16 @@ describe.each([
 });
 
 describe("control: a viewer who can see the post", () => {
-  it.each(["like", "comment"] as const)(
-    "%s notifies the post owner over the socket",
-    async (action) => {
-      seedPost("internal");
-      fake.memberships = [{ org_id: FAKE_ORG_ID, access_level: "internal" }];
+  it("like notifies the post owner over the socket", async () => {
+    seedPost("internal");
+    fake.memberships = [{ org_id: FAKE_ORG_ID, access_level: "internal" }];
 
-      const res = await actions[action]();
-      await settle();
+    const res = await actions.like();
+    await settle();
 
-      expect(res.status).toBeLessThan(300);
-      expect(io.to).toHaveBeenCalledWith(`user_${OWNER_ID}`);
-      expect(emit).toHaveBeenCalledWith("new_notification", expect.anything());
-      expect(fake.notificationInserts).toBe(1);
-    },
-  );
+    expect(res.status).toBeLessThan(300);
+    expect(io.to).toHaveBeenCalledWith(`user_${OWNER_ID}`);
+    expect(emit).toHaveBeenCalledWith("new_notification", expect.anything());
+    expect(fake.notificationInserts).toBe(1);
+  });
 });

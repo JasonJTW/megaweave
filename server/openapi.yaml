@@ -1180,7 +1180,7 @@ paths:
       tags: [comments]
       operationId: listComments
       summary: Comment tree of a post, grouped by item
-      description: 404 when the viewer cannot see the post.
+      description: 404 when the viewer cannot see the post. Replies below deleted comments are hidden and excluded from total.
       security: [{}, { sessionCookie: [] }]
       parameters:
         - {
@@ -1253,6 +1253,7 @@ paths:
       tags: [comments]
       operationId: getCommentCounts
       summary: Comment counts per item of a post
+      description: Counts exclude deleted comments and their hidden descendants.
       security: [{}, { sessionCookie: [] }]
       parameters:
         - {
@@ -1306,6 +1307,7 @@ paths:
       tags: [comments]
       operationId: updateComment
       summary: Edit own comment
+      description: An already-deleted comment returns 404 COMMENT_NOT_FOUND.
       security: [{ sessionCookie: [] }]
       requestBody:
         required: true
@@ -1334,6 +1336,7 @@ paths:
       tags: [comments]
       operationId: deleteComment
       summary: Soft-delete a comment (owner or admin)
+      description: Also soft-deletes hidden descendants. An already-deleted comment returns 404 COMMENT_NOT_FOUND.
       security: [{ sessionCookie: [] }]
       responses:
         "200":

@@ -59,7 +59,7 @@ for (const copy of LOCALES) {
     ).toBeVisible();
     await expect(page.getByText(copy.note, { exact: true })).toBeVisible();
 
-    await page.goto(`${copy.prefix}/about`);
+    await page.goto(`${copy.prefix}/support`);
     await page.getByRole("button", { name: copy.accountMenu }).click();
     const dialog = page.getByRole("dialog", { name: copy.accountMenu });
     await expect(
@@ -122,7 +122,7 @@ for (const copy of LOCALES) {
   guestTest(
     `visitors retain language switches in ${copy.locale}`,
     async ({ page, viewport }) => {
-      await page.goto(`${copy.prefix}/about`);
+      await page.goto(`${copy.prefix}/support`);
       await expect(
         page.getByRole("contentinfo").getByRole("link", {
           name: copy.otherLanguage,

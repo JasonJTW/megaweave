@@ -19,6 +19,8 @@ import {
   oldestFirst,
   parseGhOutput,
   ownOpenAgentPrs,
+  priorityAddedBy,
+  priorityFirst,
   prWork,
   release,
   screen,
@@ -153,6 +155,33 @@ describe("isStaleClaim", () => {
   it("is held while a PR references the issue, and needs a claim at all", () => {
     assert.equal(isStaleClaim(fixture("timeline-claim-with-pr.json"), NOW), false);
     assert.equal(isStaleClaim(fixture("timeline-121.json"), NOW), false);
+  });
+});
+
+describe("priorityAddedBy / priorityFirst", () => {
+  const labeled = (login, name = "agent:priority") => ({ event: "labeled", label: { name }, actor: { login } });
+  const priority = [{ name: "agent:priority" }];
+
+  it("reads who added agent:priority last", () => {
+    assert.equal(priorityAddedBy([labeled("JasonJTW"), { event: "unlabeled", label: { name: "agent:priority" } }, labeled("imcyrusss")]), "imcyrusss");
+    assert.equal(priorityAddedBy([labeled("imcyrusss"), labeled("JasonJTW")]), "JasonJTW");
+    assert.equal(priorityAddedBy([labeled("JasonJTW", "bug")]), null);
+  });
+
+  it("puts the maintainer's priority issues first, each group oldest first", () => {
+    const issues = [
+      issue({ number: 3, created_at: "2026-10-03T00:00:00Z", labels: priority }),
+      issue({ number: 1, created_at: "2026-10-01T00:00:00Z" }),
+      issue({ number: 4, created_at: "2026-10-04T00:00:00Z", labels: priority }),
+      issue({ number: 2, created_at: "2026-10-02T00:00:00Z", labels: priority }),
+    ];
+    const asked = [];
+    const addedBy = (n) => (asked.push(n), n === 2 ? "imcyrusss" : "JasonJTW");
+    const { ordered, ignored, priority: first } = priorityFirst(issues, addedBy);
+    assert.deepEqual(ordered.map((i) => i.number), [3, 4, 1, 2]);
+    assert.deepEqual([...first], [3, 4]);
+    assert.deepEqual(ignored, [{ issue: 2, reason: "agent:priority added by imcyrusss, not JasonJTW" }]);
+    assert.deepEqual(asked.sort(), [2, 3, 4]);
   });
 });
 
@@ -722,6 +751,38 @@ describe("next", () => {
     assert.equal(result.reason, "capacity");
     assert.deepEqual(result.deferred, [80, 81]);
     assert.deepEqual(writes.filter((w) => w.includes("--remove-label") || w.includes("--remove-assignee")), []);
+  });
+
+  it("claims the maintainer's agent:priority issue before older ones and reports passed-over priority issues", () => {
+    const numbers = [301, 302, 303, 304, 305];
+    const { routes, onWrite } = claimable(numbers);
+    const labeled = (login) => [{ event: "labeled", label: { name: "agent:priority" }, actor: { login } }];
+    const priority = [{ name: "agent:priority" }];
+    const issues = [
+      issue({ number: 301, created_at: "2026-10-01T00:00:00Z" }),
+      issue({ number: 302, created_at: "2026-10-02T00:00:00Z" }),
+      issue({ number: 303, created_at: "2026-10-03T00:00:00Z", labels: priority }),
+      issue({ number: 304, created_at: "2026-10-04T00:00:00Z", labels: priority, body: "no criteria" }),
+      issue({ number: 305, created_at: "2026-10-05T00:00:00Z", labels: priority }),
+    ];
+    const claimTimeline = (n) => routes[`paginate:repos/${REPO}/issues/${n}/timeline`];
+    const { gh } = fakeGh({
+      routes: {
+        ...routes,
+        [issuesPath]: issues,
+        [`paginate:repos/${REPO}/issues/303/timeline`]: () => [...labeled("JasonJTW"), ...claimTimeline(303)()],
+        [`paginate:repos/${REPO}/issues/304/timeline`]: labeled("JasonJTW"),
+        [`paginate:repos/${REPO}/issues/305/timeline`]: () => [...labeled("imcyrusss"), ...claimTimeline(305)()],
+      },
+      onWrite,
+    });
+    const result = next({ gh, now: NOW });
+    assert.deepEqual(result.items.map((i) => i.issue), [303, 301, 302]);
+    assert.equal(result.reason, "capacity");
+    assert.deepEqual(result.skippedPriority, [
+      { issue: 305, reason: "agent:priority added by imcyrusss, not JasonJTW" },
+      { issue: 304, reason: "no acceptance criteria" },
+    ]);
   });
 
   it("claims up to 3 issues in one run with no open PRs", () => {

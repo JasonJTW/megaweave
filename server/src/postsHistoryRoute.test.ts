@@ -154,15 +154,16 @@ describe("GET /api/posts/history", () => {
     expect(postService.getViewedPosts).toHaveBeenCalledWith(42, 3, 5);
   });
 
-  it("falls back to the defaults when page and limit are not numbers", async () => {
+  it("rejects supplied page and limit values that are not numbers", async () => {
     signIn();
-    (postService.getViewedPosts as jest.Mock).mockResolvedValueOnce(
-      EMPTY_HISTORY,
+
+    const res = await request(makeApp()).get(
+      "/api/posts/history?page=abc&limit=",
     );
 
-    await request(makeApp()).get("/api/posts/history?page=abc&limit=");
-
-    expect(postService.getViewedPosts).toHaveBeenCalledWith(42, 1, 20);
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("INVALID_REQUEST");
+    expect(postService.getViewedPosts).not.toHaveBeenCalled();
   });
 
   it("rejects an unauthenticated request with 401, not 404", async () => {

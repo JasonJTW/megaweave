@@ -22,6 +22,7 @@ import type { PostType } from "./types/post";
 import { enqueueUserVectorUpdate } from "./queue/queues";
 import { defaultImageStorage } from "./storage/ImageStorage";
 import { HttpError } from "./utils/httpError";
+import { PaginationQuerySchema } from "./utils/paginationSchema";
 import { asyncHandler } from "./utils/asyncHandler";
 import dbPool from "./utils/db";
 import { maskOrgPublishers } from "./services/orgPublisher";
@@ -244,9 +245,12 @@ router.post(
 // Get all posts api
 router.get(
   "/",
-  asyncHandler(async (req: Request, res: Response) => {
-    const page = parseInt(req.query.page as string) || 1;
-    const limit = parseInt(req.query.limit as string) || 10;
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const pagination = PaginationQuerySchema.safeParse(req.query);
+    if (!pagination.success) {
+      return next(new HttpError(400, "INVALID_REQUEST", "Invalid pagination"));
+    }
+    const { page, limit = 10 } = pagination.data;
     const category_id = req.query.category_id as string;
     const location = req.query.location as string;
     const city = req.query.city as string;
@@ -520,15 +524,22 @@ router.delete(
 router.get(
   "/history",
   requireAuth,
-  asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
-    const userId = req.user!.userId;
-    const page = parseInt(req.query.page as string) || 1;
-    const limit = parseInt(req.query.limit as string) || 20;
+  asyncHandler(
+    async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+      const userId = req.user!.userId;
+      const pagination = PaginationQuerySchema.safeParse(req.query);
+      if (!pagination.success) {
+        return next(
+          new HttpError(400, "INVALID_REQUEST", "Invalid pagination"),
+        );
+      }
+      const { page, limit = 20 } = pagination.data;
 
-    const result = await postService.getViewedPosts(userId, page, limit);
-    await maskOrgPublishers(dbPool, result.posts, { viewerUserId: userId });
-    res.status(200).json(result);
-  }),
+      const result = await postService.getViewedPosts(userId, page, limit);
+      await maskOrgPublishers(dbPool, result.posts, { viewerUserId: userId });
+      res.status(200).json(result);
+    },
+  ),
 );
 
 //* Get post details api (using public_id)

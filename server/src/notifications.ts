@@ -1,8 +1,10 @@
 import { asyncHandler } from "./utils/asyncHandler";
-import Router, { Request, Response } from "express";
+import Router, { NextFunction, Request, Response } from "express";
 import dbPool from "./utils/db";
 import { requireAuth } from "./middleware/auth";
 import { RowDataPacket } from "mysql2";
+import { HttpError } from "./utils/httpError";
+import { PaginationQuerySchema } from "./utils/paginationSchema";
 
 const router = Router();
 
@@ -10,10 +12,13 @@ const router = Router();
 router.get(
   "/",
   requireAuth,
-  asyncHandler(async (req: Request, res: Response) => {
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     const userId = req.user!.userId;
-    const page = parseInt(req.query.page as string) || 1;
-    const limit = parseInt(req.query.limit as string) || 20;
+    const pagination = PaginationQuerySchema.safeParse(req.query);
+    if (!pagination.success) {
+      return next(new HttpError(400, "INVALID_REQUEST", "Invalid pagination"));
+    }
+    const { page, limit = 20 } = pagination.data;
     const offset = (page - 1) * limit;
 
     const [notifications] = await dbPool.execute<RowDataPacket[]>(

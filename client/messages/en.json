@@ -34,7 +34,10 @@
     "orgAdmin": "Organization admin",
     "orgAdminDescription": "Manage units, members, items and reports",
     "adminOrgs": "Organizations",
-    "adminOrgsDescription": "Platform admin: set up organizations and manage their admins"
+    "adminOrgsDescription": "Platform admin: set up organizations and manage their admins",
+    "settings": "Settings",
+    "settingsDescription": "Language and notification preferences",
+    "accountMenu": "Account menu"
   },
   "Footer": {
     "about": "About Us",
@@ -161,6 +164,10 @@
     "orgReport": {
       "title": "Org report",
       "description": "Org admins see circulation, the share claimed at each tier and estimated avoided emissions."
+    },
+    "settings": {
+      "title": "Settings",
+      "description": "Choose the language for your interface and notifications."
     }
   },
   "Lalamove": {
@@ -1612,5 +1619,12 @@
       "heading": "Thank you for being part of the weave.",
       "body": "Share resources, invite a friend or support us:<br></br>every way you take part brings circulation closer to everyday life."
     }
+  },
+  "Settings": {
+    "title": "Settings",
+    "language": "Language",
+    "currentLanguage": "Current language: {language}",
+    "notificationLanguageNote": "Notifications, emails and Pushes use your selected language.",
+    "loading": "Loading settings..."
   }
 }

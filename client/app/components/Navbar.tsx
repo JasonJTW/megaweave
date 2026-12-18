@@ -25,6 +25,7 @@ import {
   Building2,
   ShieldCheck,
   HandHeart,
+  Settings,
   // FileText,
 } from "lucide-react";
 import { useOrgNav } from "@/lib/orgApi";
@@ -32,6 +33,12 @@ import { orgNavHref } from "@/lib/orgAdminRules";
 import { googleLogout } from "@react-oauth/google";
 import toast from "react-hot-toast";
 import { Button } from "@/components/ui/button";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import {
   Sheet,
   SheetContent,
@@ -76,6 +83,7 @@ import { ApiError } from "@/lib/apiError";
 const Navbar = () => {
   const { isNavbarVisible, isAtTop } = useNavbar();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
   const pathname = usePathname();
   const locale = useLocale();
   const t = useTranslations("Navbar");
@@ -86,7 +94,7 @@ const Navbar = () => {
   useChatSocket(null);
 
   const { conversations } = useConversations(); // Chat messages
-  const { user, mutate } = useUser(); // Check if user is logged in
+  const { user, loading, mutate } = useUser(); // Check if user is logged in
   const { isMember, isOrgAdmin } = useOrgNav(Boolean(user));
   const isPlatformAdmin = user?.role === "admin";
   //* 組織入口（ADR 0003）：能管組織 → 組織後台；只是成員 → 組織頁；
@@ -138,7 +146,7 @@ const Navbar = () => {
           },
         ]
       : []),
-    { href: "/user", label: t("profile"), icon: UserIcon },
+    ...(!user ? [{ href: "/user", label: t("profile"), icon: UserIcon }] : []),
   ];
 
   // 下拉菜單項目
@@ -208,6 +216,12 @@ const Navbar = () => {
             title: t("history"),
             description: t("historyDescription"),
             icon: History,
+          },
+          {
+            href: "/settings",
+            title: t("settings"),
+            description: t("settingsDescription"),
+            icon: Settings,
           },
         ]
       : []),
@@ -420,17 +434,63 @@ const Navbar = () => {
                       </NavigationMenuItem>
                     );
                   })}
-                  <NavigationMenuItem className="hidden sm:block">
-                    <LanguageSwitcher
-                      className={cn(
-                        navigationMenuTriggerStyle(),
-                        "bg-transparent px-3 text-[16px] font-semibold text-megaweave-forest-dark transition-all duration-200 hover:bg-primary-30",
-                      )}
-                      iconClassName="h-[16px] w-[18px]"
-                    />
-                  </NavigationMenuItem>
+                  {!loading && !user && (
+                    <NavigationMenuItem className="hidden sm:block">
+                      <LanguageSwitcher
+                        className={cn(
+                          navigationMenuTriggerStyle(),
+                          "bg-transparent px-3 text-[16px] font-semibold text-megaweave-forest-dark transition-all duration-200 hover:bg-primary-30",
+                        )}
+                        iconClassName="h-[16px] w-[18px]"
+                      />
+                    </NavigationMenuItem>
+                  )}
                 </NavigationMenuList>
               </NavigationMenu>
+              {user && (
+                <Popover
+                  open={isAccountMenuOpen}
+                  onOpenChange={setIsAccountMenuOpen}
+                >
+                  <PopoverTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={t("accountMenu")}
+                      className="h-9 w-9 rounded-full"
+                    >
+                      <Avatar size="sm" aria-hidden>
+                        <AvatarImage src={user.avatar_url} alt="" />
+                        <AvatarFallback className="bg-primary-30 text-megaweave-forest-dark">
+                          {user.username.charAt(0).toUpperCase()}
+                        </AvatarFallback>
+                      </Avatar>
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent
+                    align="end"
+                    aria-label={t("accountMenu")}
+                    className="min-w-48 p-2"
+                  >
+                    <Link
+                      href="/user"
+                      onClick={() => setIsAccountMenuOpen(false)}
+                      className="flex items-center gap-3 rounded-xl px-4 py-3 text-megaweave-forest-dark transition hover:bg-primary-30"
+                    >
+                      <UserIcon className="h-5 w-5" />
+                      {t("profile")}
+                    </Link>
+                    <Link
+                      href="/settings"
+                      onClick={() => setIsAccountMenuOpen(false)}
+                      className="flex items-center gap-3 rounded-xl px-4 py-3 text-megaweave-forest-dark transition hover:bg-primary-30"
+                    >
+                      <Settings aria-hidden className="h-5 w-5" />
+                      {t("settings")}
+                    </Link>
+                  </PopoverContent>
+                </Popover>
+              )}
               {/* //* nav bar hamburger menu */}
               <Sheet open={isMobileMenuOpen} onOpenChange={setIsMobileMenuOpen}>
                 <SheetTrigger asChild>
@@ -507,11 +567,13 @@ const Navbar = () => {
                           </Link>
                         );
                       })}
-                      <LanguageSwitcher
-                        onSwitch={() => setIsMobileMenuOpen(false)}
-                        className="w-full space-x-1 rounded-xl px-4 py-3 text-[16px] font-medium text-white transition-all duration-200"
-                        iconClassName="h-5 w-5"
-                      />
+                      {!loading && !user && (
+                        <LanguageSwitcher
+                          onSwitch={() => setIsMobileMenuOpen(false)}
+                          className="w-full space-x-1 rounded-xl px-4 py-3 text-[16px] font-medium text-white transition-all duration-200"
+                          iconClassName="h-5 w-5"
+                        />
+                      )}
                     </div>
                   </div>
                 </SheetContent>

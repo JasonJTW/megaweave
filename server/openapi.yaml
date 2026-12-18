@@ -1702,6 +1702,7 @@ paths:
       description: |
         `recipient_public_id` is a user `public_id`, or an org contact token (`org-post:<post>`,
         `org-conv:<conversation>`, ADR 0004). Needs `content` or at least one staged image (max 10).
+        Sending to yourself returns 400 `INVALID_REQUEST`.
         Upload image bytes with `POST /api/messages/presigned-urls`, then send `stagingKeys`.
         Attachments are stored as final `messages/<name>.webp` keys and exposed as URLs;
         the worker converts and uploads them after the message commits.
@@ -1781,6 +1782,7 @@ paths:
       tags: [messages]
       operationId: startConversation
       summary: Get or create the conversation with a recipient
+      description: Starting a conversation with yourself returns 400 `INVALID_REQUEST`.
       security: [{ sessionCookie: [] }]
       requestBody:
         required: true

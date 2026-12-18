@@ -102,6 +102,29 @@ beforeEach(() => {
   mockMemberships = {};
 });
 
+it.each(["/api/messages", "/api/messages/start"])(
+  "%s rejects yourself with INVALID_REQUEST before creating anything",
+  async (path) => {
+    jest
+      .mocked(messageService.getUserIdByPublicId)
+      .mockResolvedValueOnce(SENDER.userId);
+
+    const res = await request(makeApp())
+      .post(path)
+      .send({
+        recipient_public_id: SENDER.public_id,
+        content: "hi",
+        stagingKeys: ["staging/messages/a.png"],
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("INVALID_REQUEST");
+    expect(messageService.getConversationId).not.toHaveBeenCalled();
+    expect(messageService.createMessage).not.toHaveBeenCalled();
+    expect(enqueueMessageUploadImages).not.toHaveBeenCalled();
+  },
+);
+
 describe("POST /api/messages with post info", () => {
   it.each(["abc", "1.5", "-1", "0", "5abc"])(
     "rejects a malformed post_id (%s) with INVALID_REQUEST and sends nothing",

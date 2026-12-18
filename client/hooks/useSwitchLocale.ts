@@ -1,8 +1,9 @@
 "use client";
 
-import { usePathname, useRouter } from "@/i18n/navigation";
+import { usePathname } from "@/i18n/navigation";
+import { useRouter } from "next/navigation";
 import { dismissEnglishPrompt } from "@/i18n/languagePrompt";
-import type { Locale } from "@/i18n/routing";
+import { localizePath, type Locale } from "@/i18n/routing";
 import { useUser } from "@/app/contexts/UserContext";
 
 import { api } from "@/lib/api";
@@ -33,6 +34,8 @@ export function useSwitchLocale() {
     }
 
     const { search, hash } = window.location;
-    router.push(`${pathname}${search}${hash}`, { locale });
+    // Navigate to the canonical URL directly. A redundant /zh-TW redirect
+    // during a client transition can discard a real section's hash.
+    router.push(`${localizePath(locale, pathname)}${search}${hash}`);
   };
 }

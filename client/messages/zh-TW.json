@@ -34,7 +34,10 @@
     "orgAdmin": "組織後台",
     "orgAdminDescription": "管理單位、成員、物品與報表",
     "adminOrgs": "開通組織",
-    "adminOrgsDescription": "平台管理員：開通組織、管理各組織的管理員"
+    "adminOrgsDescription": "平台管理員：開通組織、管理各組織的管理員",
+    "settings": "設定",
+    "settingsDescription": "語言與通知偏好",
+    "accountMenu": "帳號選單"
   },
   "Footer": {
     "about": "關於我們",
@@ -161,6 +164,10 @@
     "orgReport": {
       "title": "組織報表",
       "description": "組織管理員查看流通件數、各層去化比例與估算避免排放量。"
+    },
+    "settings": {
+      "title": "設定",
+      "description": "選擇介面與通知使用的語言。"
     }
   },
   "Lalamove": {
@@ -1612,5 +1619,12 @@
       "heading": "謝謝您，成為交織的一部分。",
       "body": "分享資源、邀請朋友，或給我們一份支持，<br></br>每一種參與，都讓循環更靠近生活。"
     }
+  },
+  "Settings": {
+    "title": "設定",
+    "language": "語言",
+    "currentLanguage": "目前語言：{language}",
+    "notificationLanguageNote": "通知、Email 與推播會使用您選擇的語言。",
+    "loading": "載入設定中⋯"
   }
 }

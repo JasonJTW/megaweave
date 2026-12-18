@@ -180,6 +180,27 @@ describe("Middleware Route Guard & Route Taxonomy", () => {
       }
     });
 
+    it("sends Settings visitors to localized sign-in and allows signed-in users", async () => {
+      for (const [path, signIn] of [
+        ["/settings?from=notifications", "/signin"],
+        ["/en/settings?from=notifications", "/en/signin"],
+      ]) {
+        const guest = await middleware(createMockRequest(path));
+        assert.equal(guest.status, 307);
+        const location = new URL(guest.headers.get("location")!);
+        assert.equal(location.pathname, signIn);
+        assert.equal(location.searchParams.get("returnTo"), path);
+
+        const signedIn = await middleware(
+          createMockRequest(path, {
+            cookies: { "session-id": "valid-session", "user-role": "user" },
+          }),
+        );
+        assert.equal(signedIn.status, 200);
+        assert.equal(signedIn.headers.get("location"), null);
+      }
+    });
+
     it("preserves query parameters in returnTo when redirecting", async () => {
       const req = createMockRequest("/messages?page=2&filter=unread");
       const res = await middleware(req);

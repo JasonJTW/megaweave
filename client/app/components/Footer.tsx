@@ -7,10 +7,12 @@ import WeavingIcon from "./icons/WeavingIcon";
 import LanguageSwitcher from "./LanguageSwitcher";
 // import { useNavbar } from "../contexts/NavBarContext";
 import { cn } from "@/lib/utils";
+import { useUser } from "../contexts/UserContext";
 
 const Footer: FC = () => {
   // const { isNavbarVisible } = useNavbar();
   const pathname = usePathname();
+  const { user, loading } = useUser();
   const t = useTranslations("Footer");
   if (pathname.startsWith("/messages") || pathname.startsWith("/tinder")) {
     return null;
@@ -71,12 +73,14 @@ const Footer: FC = () => {
                       {t("support")}
                     </Link>
                   </li>
-                  <li>
-                    <LanguageSwitcher
-                      className="transition-all duration-200 hover:underline"
-                      iconClassName="h-3 w-3 sm:h-4 sm:w-4"
-                    />
-                  </li>
+                  {!loading && !user && (
+                    <li>
+                      <LanguageSwitcher
+                        className="transition-all duration-200 hover:underline"
+                        iconClassName="h-3 w-3 sm:h-4 sm:w-4"
+                      />
+                    </li>
+                  )}
                 </ul>
               </div>
 

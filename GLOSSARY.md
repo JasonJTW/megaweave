@@ -166,6 +166,24 @@ _Avoid_: Auto Publish
 **Pending Public (待公開)**:
 Org Admin 按下升級到 Public 後的 10 分鐘緩衝期，期間可一鍵取消，不進排行、不發通知。
 
+### 通知
+
+**Notification (通知)**:
+站內通知中心裡的一筆紀錄，告訴使用者與他有關的事件（按讚、留言、Weave 狀態變更等）。一律記錄，不受推播偏好影響。
+_Avoid_: Alert, Message, 訊息
+
+**Push (推播)**:
+送到使用者裝置系統通知列的提醒，App 沒開著也收得到。來源是一筆 Notification 或一則真人寫的私訊（對話裡的系統訊息不推播）；是額外的送達管道，不是另一種紀錄。
+_Avoid_: Push Notification, 推送, 手機通知
+
+**Push Device (推播裝置)**:
+使用者開啟推播的一台裝置（瀏覽器或主畫面 App）。同一時間只屬於一個帳號，登出即解除。
+_Avoid_: Subscription, Endpoint, Token
+
+**Push Category (推播分類)**:
+使用者可個別開關的推播類別：私訊、交織、留言、按讚、物流與訂單、組織，以及不可關閉的系統公告。只決定要不要推播，不影響 Notification。
+_Avoid_: Notification Type, Channel, 通知類型
+
 ## zh-TW 用語
 
 zh-TW 翻譯（`client/messages/zh-TW.json`、`server/src/messages/zh-TW.json`）稱呼使用者一律用「您／您的」，不用「你」。只有不是稱呼使用者的「你」（例如引述別人說的話）可以例外，並列入兩邊翻譯測試的 allowlist。

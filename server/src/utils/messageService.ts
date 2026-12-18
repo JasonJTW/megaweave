@@ -83,14 +83,18 @@ export const messageService = {
 
     const insert = async (db: TxConnection) => {
       const [result] = await db.execute<ResultSetHeader>(
-        "INSERT INTO conversations (user1_id, user2_id, org_id, org_user_id) VALUES (?, ?, ?, ?)",
+        `INSERT INTO conversations (user1_id, user2_id, org_id, org_user_id) VALUES (?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)`,
         [user1, user2, org?.orgId ?? null, org?.orgUserId ?? null],
       );
+      // A concurrent creator may have won after our SELECT. MySQL returns its
+      // id while leaving its organization identity and participant state intact.
       const conversationId = result.insertId;
       // Insert into conversation_users
       await db.execute(
-        "INSERT INTO conversation_users (conversation_id, user_id) VALUES (?, ?), (?, ?)",
-        [conversationId, userA, conversationId, userB],
+        `INSERT INTO conversation_users (conversation_id, user_id) VALUES (?, ?), (?, ?)
+         ON DUPLICATE KEY UPDATE user_id = user_id`,
+        [conversationId, user1, conversationId, user2],
       );
       return conversationId;
     };

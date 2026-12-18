@@ -233,6 +233,15 @@ router.post(
       return next(new HttpError(404, "USER_NOT_FOUND", "Recipient not found"));
     }
     const { recipientId } = recipient;
+    if (recipientId === senderId) {
+      return next(
+        new HttpError(
+          400,
+          "INVALID_REQUEST",
+          "Cannot send a message to yourself",
+        ),
+      );
+    }
 
     // 私訊本身不受組織限制，但附帶的貼文資訊會讓雙方都看到，所以寄件人與收件人都要看得到（ADR 0003）；
     // 只要帶了 post_id 就檢查，並在上傳附件與寫入任何訊息前擋下。任一方看不到都回同一個 404，不洩漏是哪一方
@@ -380,6 +389,15 @@ router.post(
     const recipient = await resolveRecipient(senderId, recipientPublicId.data);
     if (!recipient) {
       return next(new HttpError(404, "USER_NOT_FOUND", "Recipient not found"));
+    }
+    if (recipient.recipientId === senderId) {
+      return next(
+        new HttpError(
+          400,
+          "INVALID_REQUEST",
+          "Cannot send a message to yourself",
+        ),
+      );
     }
     const conversationId =
       recipient.conversationId ??

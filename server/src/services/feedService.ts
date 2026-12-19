@@ -169,7 +169,7 @@ async function fetchPostsByIds(
   const placeholders = postIds.map(() => "?").join(",");
   const query = `
     ${POST_FIELDS_SQL}
-    WHERE p.id IN (${placeholders}) AND p.deleted_at IS NULL AND ${PUBLIC_SURFACE_SQL}
+    WHERE p.id IN (${placeholders}) AND p.status = 'active' AND p.deleted_at IS NULL AND ${PUBLIC_SURFACE_SQL}
     GROUP BY p.id
   `;
 

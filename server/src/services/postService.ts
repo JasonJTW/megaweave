@@ -29,6 +29,7 @@ import { LocationInputData } from "../types/location";
 import { publicSurfaceCondition, viewerVisibility } from "./postVisibility";
 import { locationService } from "./locationService";
 import { loadPostVectorScope } from "./postVectorScope";
+import { refreshPublicTrending } from "./publicTrending";
 export type {
   PostType,
   PostItemData,
@@ -828,13 +829,13 @@ export class PostService {
       { isolationLevel: "READ COMMITTED" },
     );
 
-    // 下架的貼文立即移出公開熱門排行（不等 hot score 重算）
-    if (existing.status === "active" && merged.status === "inactive") {
+    // 狀態變更立即同步公開熱門排行（不等 hot score 重算）
+    if (existing.status !== merged.status) {
       try {
-        await getCacheRedisClient().zRem("feed:trending", String(postId));
+        await refreshPublicTrending(postId);
       } catch (redisErr) {
         console.warn(
-          "⚠️ Failed to remove inactive post from feed:trending:",
+          "⚠️ Failed to sync post status with feed:trending:",
           redisErr,
         );
       }

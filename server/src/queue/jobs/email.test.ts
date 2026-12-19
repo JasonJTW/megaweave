@@ -23,8 +23,9 @@ function recipient(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function mockJob(data: SendEmailJobData) {
+function mockJob(data: SendEmailJobData, id = "email-job-1") {
   return {
+    id,
     data,
     log: jest.fn().mockResolvedValue(undefined),
   } as unknown as Job<SendEmailJobData>;
@@ -196,6 +197,37 @@ describe("email worker", () => {
     await expect(processSendEmail(mockJob(weaveApproved))).rejects.toThrow(
       "rate limited",
     );
+  });
+
+  it("reuses the idempotency key when retrying a job after a timeout", async () => {
+    (dbPool.execute as jest.Mock).mockResolvedValue([[recipient()]]);
+    send.mockRejectedValueOnce(new Error("Request timed out"));
+
+    await expect(
+      processSendEmail(mockJob(weaveApproved, "123")),
+    ).rejects.toThrow("Request timed out");
+    await processSendEmail(mockJob(weaveApproved, "123"));
+
+    expect(send).toHaveBeenNthCalledWith(1, expect.any(Object), {
+      idempotencyKey: "email/123",
+    });
+    expect(send).toHaveBeenNthCalledWith(2, expect.any(Object), {
+      idempotencyKey: "email/123",
+    });
+  });
+
+  it("uses different idempotency keys for separate jobs with the same email data", async () => {
+    (dbPool.execute as jest.Mock).mockResolvedValue([[recipient()]]);
+
+    await processSendEmail(mockJob(deliveryRefunded, "123"));
+    await processSendEmail(mockJob(deliveryRefunded, "124"));
+
+    expect(send).toHaveBeenNthCalledWith(1, expect.any(Object), {
+      idempotencyKey: "email/123",
+    });
+    expect(send).toHaveBeenNthCalledWith(2, expect.any(Object), {
+      idempotencyKey: "email/124",
+    });
   });
 
   describe("EMAIL_TRANSPORT=log", () => {

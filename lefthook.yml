@@ -6,6 +6,8 @@ output:
 
 pre-commit:
   commands:
+    # client/, server/ and mobile/ are Prettier-formatted (each has its own .prettierrc).
+    # Agents also format on every edit (.claude/hooks/format-edited-file.mjs).
     format-client:
       root: "client/"
       glob: "*.{js,mjs,cjs,ts,mts,cts,tsx,json,md,css}"
@@ -18,6 +20,16 @@ pre-commit:
       stage_fixed: true
     lint-client:
       root: "client/"
+      glob: "*.{js,mjs,ts,mts,tsx}"
+      run: npx eslint --fix {staged_files}
+      stage_fixed: true
+    format-mobile:
+      root: "mobile/"
+      glob: "*.{js,mjs,cjs,ts,mts,cts,tsx,json,md,css}"
+      run: npx prettier --write --ignore-unknown {staged_files}
+      stage_fixed: true
+    lint-mobile:
+      root: "mobile/"
       glob: "*.{js,mjs,ts,mts,tsx}"
       run: npx eslint --fix {staged_files}
       stage_fixed: true
@@ -36,6 +48,11 @@ pre-commit:
     test:
       glob: *app
       run: make test
+    # mobile/ isn't in `make typecheck` or CI yet; this is its only type gate.
+    typecheck-mobile:
+      root: "mobile/"
+      glob: "*.{ts,tsx}"
+      run: npm run typecheck
     # The scripts' own node:test suites, which CI runs in db-migrations.yml and ci.yml
     test-scripts:
       glob: "scripts/**"

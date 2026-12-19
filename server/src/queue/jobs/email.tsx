@@ -217,12 +217,15 @@ export async function processSendEmail(
   }
 
   const resend = getResendClient();
-  const { data, error } = await resend.emails.send({
-    from: "JasonJTW <no-reply@notification.megaweaving.net>",
-    to: recipient.email,
-    subject,
-    react,
-  });
+  const { data, error } = await resend.emails.send(
+    {
+      from: "JasonJTW <no-reply@notification.megaweaving.net>",
+      to: recipient.email,
+      subject,
+      react,
+    },
+    { idempotencyKey: `email/${job.id}` },
+  );
 
   if (error) {
     await job.log(

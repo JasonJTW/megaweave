@@ -30,6 +30,7 @@ The app signs in with `X-Session-Transport: bearer`, stores the returned session
 ```bash
 npm run lint
 npm run typecheck
+npm test        # Jest (jest-expo); src/lib tests mock fetch and expo-secure-store
 ```
 
-Both run in lefthook on commits that touch `mobile/`; CI does not check `mobile/` yet.
+All three run in lefthook on commits that touch `mobile/`; CI does not check `mobile/` yet.

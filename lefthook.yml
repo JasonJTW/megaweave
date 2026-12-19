@@ -48,11 +48,15 @@ pre-commit:
     test:
       glob: *app
       run: make test
-    # mobile/ isn't in `make typecheck` or CI yet; this is its only type gate.
+    # mobile/ isn't in `make typecheck`, `make test` or CI yet; these are its only gates.
     typecheck-mobile:
       root: "mobile/"
       glob: "*.{ts,tsx}"
       run: npm run typecheck
+    test-mobile:
+      root: "mobile/"
+      glob: "*.{ts,tsx,json}"
+      run: npm test -- --silent
     # The scripts' own node:test suites, which CI runs in db-migrations.yml and ci.yml
     test-scripts:
       glob: "scripts/**"

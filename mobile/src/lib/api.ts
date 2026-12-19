@@ -42,16 +42,21 @@ export function setUnauthorizedHandler(handler: (() => void) | null) {
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  // The token this request carries; the shared one may change while it is in flight.
+  const sentToken = authToken;
   const headers = new Headers(init.headers);
-  if (authToken) headers.set("Authorization", `Bearer ${authToken}`);
+  if (sentToken) headers.set("Authorization", `Bearer ${sentToken}`);
 
   const response = await fetch(`${API_BASE_URL}${path}`, { ...init, headers });
   if (!response.ok) {
     // The server's error body is { code, errorMessage }; show the code, never errorMessage.
     const body = await response.json().catch(() => undefined);
-    // A 401 while carrying a token means the session expired or was revoked
-    // (signed out elsewhere, 30-day limit). A 401 without one is just a wrong password.
-    if (response.status === 401 && authToken) handleUnauthorized?.();
+    // A 401 on a request that carried the current token means that session expired or
+    // was revoked. A 401 without a token is a wrong password, and a 401 for an older
+    // token arriving late must not sign out the session that replaced it.
+    if (response.status === 401 && sentToken && sentToken === authToken) {
+      handleUnauthorized?.();
+    }
     throw new ApiError(response.status, body?.code);
   }
   return response.json() as Promise<T>;

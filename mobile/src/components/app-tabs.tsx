@@ -19,7 +19,7 @@ export default function AppTabs() {
           if (!data.isPrevented) Haptics.impactAsync();
         },
       }}
-      iconColor={{ default: "#fff", selected: "#0f0" }}
+      iconColor={{ default: colors.textSecondary, selected: colors.text }}
     >
       {/* `name` must match a file in src/app/ (index.tsx, messages.tsx, ...). */}
       <NativeTabs.Trigger name="index">

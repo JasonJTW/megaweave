@@ -58,20 +58,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUnauthorizedHandler(() => void forgetSession());
 
     async function restore() {
-      const token = await SecureStore.getItemAsync(TOKEN_KEY);
-      if (!token) {
-        setState({ status: "signedOut" });
-        return;
-      }
-      setAuthToken(token);
       try {
+        const token = await SecureStore.getItemAsync(TOKEN_KEY);
+        if (!token) {
+          setState({ status: "signedOut" });
+          return;
+        }
+        setAuthToken(token);
         const { user } = await apiGet<{ user: SessionUser }>(
           "/api/currentUser",
         );
         setState({ status: "signedIn", user });
       } catch (error) {
-        // A 401 already went through forgetSession. Anything else (server down, no
-        // network) keeps the token, so the next launch can still restore the session.
+        // A 401 already went through forgetSession. Anything else (keychain unreadable,
+        // server down, no network) shows the sign-in form but keeps the stored token,
+        // so the next launch can still restore the session.
         if (!(error instanceof ApiError && error.status === 401)) {
           setState({ status: "signedOut" });
         }
@@ -83,6 +84,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [forgetSession]);
 
   const signIn = useCallback(async (email: string, password: string) => {
+    // Drop a token kept from a failed restore: the sign-in request must not carry it,
+    // or a wrong password (401) would look like that session expiring.
+    setAuthToken(null);
     // The header asks the server for the session id in the body instead of cookies.
     const { token } = await apiPost<{ token?: string }>(
       "/api/signin",

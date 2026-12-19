@@ -64,3 +64,21 @@ it("pull-to-refresh fetches the categories again", async () => {
   expect(await screen.findByText("Tools")).toBeOnTheScreen();
   expect(apiGet).toHaveBeenCalledTimes(2);
 });
+
+it("a failed refresh stops the spinner and shows the error", async () => {
+  jest
+    .mocked(apiGet)
+    .mockResolvedValueOnce({ categories: [category(1, "Books")] })
+    .mockRejectedValueOnce(new Error("Network request failed"));
+  await renderHome();
+  await screen.findByText("Books");
+
+  await fireEvent(screen.getByTestId("categories"), "refresh");
+
+  expect(
+    await screen.findByText(/連不到 server：Network request failed/),
+  ).toBeOnTheScreen();
+  expect(
+    screen.getByTestId("categories").props.refreshControl.props.refreshing,
+  ).toBe(false);
+});

@@ -46,8 +46,14 @@ export default function HomeScreen() {
           refreshing={pulling}
           onRefresh={async () => {
             setPulling(true);
-            await mutate();
-            setPulling(false);
+            // SWR 2.5's argument-less mutate() resolves even when the refetch fails (the
+            // error lands in `error`, shown above); finally keeps the spinner from
+            // sticking should a version ever reject instead.
+            try {
+              await mutate();
+            } finally {
+              setPulling(false);
+            }
           }}
           renderItem={({ item }) => (
             <ThemedView type="backgroundElement" style={styles.row}>

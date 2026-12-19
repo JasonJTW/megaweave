@@ -3,7 +3,12 @@ import dbPool from "../utils/db";
 import { getCacheRedisClient, getVectorRedisClient } from "../utils/redis";
 import { postService } from "./postService";
 import { closeDatabase, resetDb } from "../testUtils/db/reset";
-import { createPost, createUser } from "../testUtils/db/fixtures";
+import {
+  createOrg,
+  createPost,
+  createUnit,
+  createUser,
+} from "../testUtils/db/fixtures";
 
 jest.mock("../queue/queues", () => ({
   enqueuePostUploadImages: jest.fn().mockResolvedValue(undefined),
@@ -317,7 +322,74 @@ describe("inTransaction hook", () => {
   });
 });
 
-describe("updatePost trending cleanup", () => {
+describe("updatePost trending synchronization", () => {
+  it("restores a reactivated post to an existing trending ranking", async () => {
+    const zRem = jest.fn().mockResolvedValue(1);
+    const zAdd = jest.fn().mockResolvedValue(1);
+    const exists = jest.fn().mockResolvedValue(1);
+    jest.mocked(getCacheRedisClient).mockReturnValue({
+      zRem,
+      zAdd,
+      exists,
+    } as unknown as ReturnType<typeof getCacheRedisClient>);
+    const author = await createUser("author");
+    const post = await createPost(author);
+
+    await postService.updatePost(post.publicId, author.id, {
+      status: "inactive",
+    });
+    expect(zRem).toHaveBeenCalledWith("feed:trending", String(post.id));
+    expect(zAdd).not.toHaveBeenCalled();
+
+    await postService.updatePost(post.publicId, author.id, {
+      status: "active",
+    });
+    expect(exists).toHaveBeenCalledWith("feed:trending");
+    expect(zAdd).toHaveBeenCalledWith("feed:trending", {
+      score: expect.any(Number),
+      value: String(post.id),
+    });
+    expect(zAdd.mock.calls[0][1].score).toBeGreaterThan(0);
+
+    await postService.updatePost(post.publicId, author.id, {
+      status: "active",
+      title: "Still active chair",
+    });
+    expect(zAdd).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { keyExists: 0, audienceTier: "public" as const },
+    { keyExists: 1, audienceTier: "internal" as const },
+    { keyExists: 1, audienceTier: "members" as const },
+  ])(
+    "does not add a reactivated $audienceTier post when keyExists=$keyExists",
+    async ({ keyExists, audienceTier }) => {
+      const zAdd = jest.fn().mockResolvedValue(1);
+      jest.mocked(getCacheRedisClient).mockReturnValue({
+        zAdd,
+        zRem: jest.fn().mockResolvedValue(1),
+        exists: jest.fn().mockResolvedValue(keyExists),
+      } as unknown as ReturnType<typeof getCacheRedisClient>);
+      const author = await createUser("author");
+      const org = await createOrg("Organization");
+      const unitId = await createUnit(org, "Office");
+      const post = await createPost(author, {
+        org: { orgId: org.id, unitId },
+        audienceTier,
+      });
+      await postService.updatePost(post.publicId, author.id, {
+        status: "inactive",
+      });
+
+      await postService.updatePost(post.publicId, author.id, {
+        status: "active",
+      });
+
+      expect(zAdd).not.toHaveBeenCalled();
+    },
+  );
+
   it("removes a post from feed:trending when it goes inactive, and only then", async () => {
     const zRem = jest.fn().mockResolvedValue(1);
     jest

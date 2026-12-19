@@ -5,6 +5,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -46,11 +47,24 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>({ status: "loading" });
+  // Every restore, sign-in and sign-out takes a new generation. An operation that
+  // finishes after a newer one started is stale and must not touch the token or state,
+  // or the screen could show one user while requests carry another user's token.
+  const generation = useRef(0);
+  const begin = () => ++generation.current;
+  const isStale = (op: number) => op !== generation.current;
 
   const forgetSession = useCallback(async () => {
+    begin();
     setAuthToken(null);
     setState({ status: "signedOut" });
-    await SecureStore.deleteItemAsync(TOKEN_KEY);
+    try {
+      await SecureStore.deleteItemAsync(TOKEN_KEY);
+    } catch (error) {
+      // The session is already gone from memory and the server rejects the token;
+      // a token left in the keychain only fails the next launch's restore once.
+      console.warn("Could not delete the session token", error);
+    }
   }, []);
 
   // On launch: restore the saved token and ask the server who it belongs to.
@@ -58,8 +72,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUnauthorizedHandler(() => void forgetSession());
 
     async function restore() {
+      const op = begin();
       try {
         const token = await SecureStore.getItemAsync(TOKEN_KEY);
+        if (isStale(op)) return;
         if (!token) {
           setState({ status: "signedOut" });
           return;
@@ -68,14 +84,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const { user } = await apiGet<{ user: SessionUser }>(
           "/api/currentUser",
         );
-        setState({ status: "signedIn", user });
+        if (!isStale(op)) setState({ status: "signedIn", user });
       } catch (error) {
         // A 401 already went through forgetSession. Anything else (keychain unreadable,
         // server down, no network) shows the sign-in form but keeps the stored token,
         // so the next launch can still restore the session.
-        if (!(error instanceof ApiError && error.status === 401)) {
-          setState({ status: "signedOut" });
+        if (
+          isStale(op) ||
+          (error instanceof ApiError && error.status === 401)
+        ) {
+          return;
         }
+        setState({ status: "signedOut" });
       }
     }
     void restore();
@@ -84,6 +104,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [forgetSession]);
 
   const signIn = useCallback(async (email: string, password: string) => {
+    const op = begin();
     // Drop a token kept from a failed restore: the sign-in request must not carry it,
     // or a wrong password (401) would look like that session expiring.
     setAuthToken(null);
@@ -94,14 +115,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       { "X-Session-Transport": "bearer" },
     );
     if (!token) throw new Error("Server did not return a session token");
+    if (isStale(op)) return;
 
     await SecureStore.setItemAsync(TOKEN_KEY, token);
+    if (isStale(op)) return;
     setAuthToken(token);
     const { user } = await apiGet<{ user: SessionUser }>("/api/currentUser");
-    setState({ status: "signedIn", user });
+    if (!isStale(op)) setState({ status: "signedIn", user });
   }, []);
 
   const signOut = useCallback(async () => {
+    begin();
     try {
       // Deletes the session in Redis, so the token stops working everywhere.
       await apiPost("/api/signout");

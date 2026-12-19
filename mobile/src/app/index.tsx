@@ -39,6 +39,7 @@ export default function HomeScreen() {
         )}
 
         <FlatList
+          testID="categories"
           data={data?.categories ?? []}
           keyExtractor={(category) => String(category.id)}
           contentContainerStyle={styles.list}

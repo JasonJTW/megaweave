@@ -36,7 +36,7 @@ type Route = (init: RequestInit) => { status: number; body?: unknown } | Error;
 
 // Fake server: "METHOD /path" → response, or an Error for a network failure.
 let routes: Record<string, Route> = {};
-const fetchMock = jest.fn(async (url: string, init: RequestInit = {}) => {
+async function fakeServer(url: string, init: RequestInit = {}) {
   const key = `${init.method ?? "GET"} ${url.replace("http://api.test", "")}`;
   const route = routes[key];
   if (!route) throw new Error(`No fake route for ${key}`);
@@ -47,7 +47,8 @@ const fetchMock = jest.fn(async (url: string, init: RequestInit = {}) => {
     status: result.status,
     json: async () => result.body,
   };
-});
+}
+const fetchMock = jest.fn(fakeServer);
 
 function bearerOf(init: RequestInit) {
   return new Headers(init.headers).get("Authorization");
@@ -74,6 +75,7 @@ beforeEach(() => {
   store.clear();
   routes = {};
   jest.clearAllMocks();
+  fetchMock.mockImplementation(fakeServer);
   globalThis.fetch = fetchMock as unknown as typeof fetch;
 });
 
@@ -208,5 +210,81 @@ describe("leaving the session", () => {
 
     expect(result.current.status).toBe("signedOut");
     await waitFor(() => expect(store.has(TOKEN_KEY)).toBe(false));
+  });
+});
+
+describe("overlapping operations", () => {
+  it("a sign-in that finishes after a newer one never replaces it", async () => {
+    const bob = {
+      ...alice,
+      userId: 8,
+      username: "bob",
+      email: "bob@example.com",
+    };
+    const pending: Record<string, (body: unknown) => void> = {};
+    fetchMock.mockImplementation(
+      async (url: string, init: RequestInit = {}) => {
+        const path = url.replace("http://api.test", "");
+        if (path === "/api/signin") {
+          const email = JSON.parse(String(init.body)).email as string;
+          const body = await new Promise(
+            (resolve) => (pending[email] = resolve),
+          );
+          return { ok: true, status: 200, json: async () => body };
+        }
+        const bearer = bearerOf(init);
+        const user = bearer === "Bearer tok-bob" ? bob : alice;
+        return { ok: true, status: 200, json: async () => ({ user }) };
+      },
+    );
+    const { result } = await renderAuth();
+
+    let first!: Promise<void>;
+    let second!: Promise<void>;
+    await act(async () => {
+      first = result.current.signIn("alice@example.com", "password1");
+      second = result.current.signIn("bob@example.com", "password1");
+    });
+    await act(async () => {
+      pending["bob@example.com"]({ message: "ok", token: "tok-bob" });
+      await second;
+    });
+    await act(async () => {
+      pending["alice@example.com"]({ message: "ok", token: "tok-alice" });
+      await first;
+    });
+
+    expect(result.current).toMatchObject({ status: "signedIn", user: bob });
+    expect(store.get(TOKEN_KEY)).toBe("tok-bob");
+  });
+
+  it("a failed keychain delete during sign-out is contained, not thrown", async () => {
+    store.set(TOKEN_KEY, "tok");
+    routes["GET /api/currentUser"] = currentUserFor("tok");
+    routes["POST /api/signout"] = () => ({ status: 200, body: {} });
+    const { result } = await renderAuth();
+    jest
+      .mocked(SecureStore.deleteItemAsync)
+      .mockRejectedValueOnce(new Error("keychain locked"));
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+
+    await act(() => result.current.signOut());
+
+    expect(result.current.status).toBe("signedOut");
+    expect(warn).toHaveBeenCalled();
+  });
+
+  it("a failed keychain delete after an expired session is contained too", async () => {
+    store.set(TOKEN_KEY, "tok");
+    routes["GET /api/currentUser"] = currentUserFor("other");
+    jest
+      .mocked(SecureStore.deleteItemAsync)
+      .mockRejectedValueOnce(new Error("keychain locked"));
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+
+    const { result } = await renderAuth();
+
+    expect(result.current.status).toBe("signedOut");
+    await waitFor(() => expect(warn).toHaveBeenCalled());
   });
 });

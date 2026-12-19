@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -50,7 +50,13 @@ function SignInForm() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // The disabled button doesn't stop the keyboard's return key; a ref (unlike state)
+  // blocks a second submit even before the next render.
+  const inFlight = useRef(false);
+
   async function submit() {
+    if (inFlight.current || !email || !password) return;
+    inFlight.current = true;
     setSubmitting(true);
     setError(null);
     try {
@@ -58,6 +64,7 @@ function SignInForm() {
     } catch (e) {
       setError(signInErrorMessage(e));
     } finally {
+      inFlight.current = false;
       setSubmitting(false);
     }
   }

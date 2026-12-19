@@ -1,7 +1,7 @@
 import express from "express";
 import postsRouter from "./posts";
 import notificationsRouter from "./notifications";
-import { getUserFromCookie } from "./session";
+import { getUserFromRequest } from "./session";
 import { createUser } from "./testUtils/db/fixtures";
 import { request } from "./testUtils/testApi";
 import { closeDatabase, resetDb } from "./testUtils/db/reset";
@@ -20,7 +20,7 @@ app.use(errorMiddleware);
 
 beforeEach(async () => {
   await resetDb();
-  jest.mocked(getUserFromCookie).mockResolvedValue(null);
+  jest.mocked(getUserFromRequest).mockResolvedValue(null);
 });
 afterAll(closeDatabase);
 
@@ -32,7 +32,7 @@ describe.each([
   beforeEach(async () => {
     if (!authenticated) return;
     const viewer = await createUser("viewer");
-    jest.mocked(getUserFromCookie).mockResolvedValue({
+    jest.mocked(getUserFromRequest).mockResolvedValue({
       userId: viewer.id,
       public_id: viewer.publicId,
       username: viewer.name,

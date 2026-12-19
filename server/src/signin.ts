@@ -316,8 +316,11 @@ router.post(
       joined_at: foundUser.created_at,
     };
 
-    await createUserSession(validUser, req, res);
-    res.status(200).json({ message: "Signin successful" });
+    //* token is null for the web client (it got cookies) and omitted from the response
+    const token = await createUserSession(validUser, req, res);
+    res
+      .status(200)
+      .json({ message: "Signin successful", ...(token && { token }) });
   }),
 );
 
@@ -386,8 +389,10 @@ router.post(
       joined_at: user.created_at,
     };
 
-    await createUserSession(googleUserSession, req, res);
-    return res.status(200).json({ message: "Google sign in successful" });
+    const token = await createUserSession(googleUserSession, req, res);
+    return res
+      .status(200)
+      .json({ message: "Google sign in successful", ...(token && { token }) });
   }),
 );
 
@@ -446,8 +451,11 @@ router.post(
       joined_at: user.created_at,
     };
 
-    await createUserSession(facebookUserSession, req, res);
-    return res.status(200).json({ message: "Facebook sign in successful" });
+    const token = await createUserSession(facebookUserSession, req, res);
+    return res.status(200).json({
+      message: "Facebook sign in successful",
+      ...(token && { token }),
+    });
   }),
 );
 

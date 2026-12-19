@@ -9,6 +9,7 @@ import type { Response as TestResponse } from "./testUtils/testApi";
 import { FakeSessionRedis } from "./testUtils/fakeSessionRedis";
 import {
   createUserSession,
+  getUserFromHandshake,
   removeUserSession,
   updateSessionsForUser,
   updateUserSession,
@@ -118,8 +119,8 @@ function makeApp() {
     "/login",
     asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
       try {
-        await createUserSession(alice, req, res);
-        return res.sendStatus(204);
+        const token = await createUserSession(alice, req, res);
+        return token ? res.json({ token }) : res.sendStatus(204);
       } catch (error) {
         return next(error);
       }
@@ -439,5 +440,111 @@ describe("暱稱：MySQL 是正式來源，session 是快取", () => {
     expect(me.body.user.username).toBe(alice.username);
     expect(dbPool.query).not.toHaveBeenCalled();
     expect(dbPool.execute).not.toHaveBeenCalled();
+  });
+});
+
+//* Native app：token 存在 Keychain，每個請求帶 Authorization: Bearer，沒有 cookie jar
+async function signedInApp() {
+  const res = await request(makeApp())
+    .post("/login")
+    .set("X-Session-Transport", "bearer");
+  expect(res.headers["set-cookie"]).toBeUndefined();
+  return res.body.token as string;
+}
+
+function sendAsApp(token: string, method: "get" | "post", path: string) {
+  const agent = request(makeApp());
+  return agent[method](path).set("Authorization", `Bearer ${token}`);
+}
+
+describe("native app 用 Authorization: Bearer 帶 session", () => {
+  it("登入時要求 bearer：回應內容拿到 token、不設 cookie，之後用 header 就能通過 requireAuth", async () => {
+    const token = await signedInApp();
+
+    expect(token).toMatch(/^[0-9a-f]{1024}$/);
+    const res = await sendAsApp(token, "get", "/me");
+    expect(res.status).toBe(200);
+    expect(res.body.user.userId).toBe(alice.userId);
+  });
+
+  it("瀏覽器登入不會在回應內容拿到 token（只有 httpOnly cookie）", async () => {
+    const res = await request(makeApp()).post("/login");
+
+    expect(res.status).toBe(204);
+    expect(res.body).toEqual({});
+  });
+
+  it("滑動續期一樣有效，但只延長 Redis 的期限，不送 Set-Cookie", async () => {
+    const token = await signedInApp();
+
+    advanceDays(8);
+    const renewed = await sendAsApp(token, "get", "/me");
+    expect(renewed.status).toBe(200);
+    expect(renewed.headers["set-cookie"]).toBeUndefined();
+
+    advanceDays(13); // 距離登入 21 天，距離上次使用 13 天
+    expect((await sendAsApp(token, "get", "/me")).status).toBe(200);
+  });
+
+  it("用 header 登出後 token 立刻失效，登出的回應也不帶 Set-Cookie", async () => {
+    const token = await signedInApp();
+
+    const logout = await sendAsApp(token, "post", "/logout");
+    expect(logout.status).toBe(204);
+    expect(logout.headers["set-cookie"]).toBeUndefined();
+
+    const res = await sendAsApp(token, "get", "/me");
+    expect(res.status).toBe(401);
+    expect(res.headers["set-cookie"]).toBeUndefined();
+  });
+
+  it("改暱稱這類 session 更新也認 header", async () => {
+    const token = await signedInApp();
+
+    expect((await sendAsApp(token, "post", "/rename")).status).toBe(204);
+    const res = await sendAsApp(token, "get", "/me");
+    expect(res.body.user.username).toBe("alice-renamed");
+  });
+
+  it("不是 session id 格式的 bearer（例如 fb-mirror token）不會被當成登入", async () => {
+    await signedInApp();
+
+    const res = await sendAsApp("mirror.token-value", "get", "/maybe");
+    expect(res.body.user).toBeNull();
+  });
+});
+
+describe("同時帶 cookie 和 bearer：HTTP 和 Socket.IO 都以 cookie 為準", () => {
+  async function twoSessions() {
+    const browser = await signedInBrowser(); // 瀏覽器的 session（cookie）
+    const appToken = await signedInApp(); // app 的另一個 session（token）
+    return { cookie: browser.get("session-id")!, appToken };
+  }
+
+  it("HTTP：cookie 有效時忽略 token；cookie 失效時也不改用 token", async () => {
+    const { cookie, appToken } = await twoSessions();
+    const both = (c: string) =>
+      request(makeApp())
+        .get("/maybe")
+        .set("Cookie", `session-id=${c}`)
+        .set("Authorization", `Bearer ${appToken}`);
+
+    expect((await both(cookie)).body.user.userId).toBe(alice.userId);
+    expect((await both("f".repeat(1024))).body.user).toBeNull();
+  });
+
+  it("Socket.IO handshake：選擇規則跟 HTTP 一樣", async () => {
+    const { cookie, appToken } = await twoSessions();
+
+    await expect(
+      getUserFromHandshake({ "session-id": cookie }, "f".repeat(1024)),
+    ).resolves.toMatchObject({ userId: alice.userId });
+    await expect(
+      getUserFromHandshake({ "session-id": "f".repeat(1024) }, appToken),
+    ).resolves.toBeNull();
+    await expect(getUserFromHandshake({}, appToken)).resolves.toMatchObject({
+      userId: alice.userId,
+    });
+    await expect(getUserFromHandshake({}, "not-a-session")).resolves.toBeNull();
   });
 });

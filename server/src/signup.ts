@@ -121,7 +121,7 @@ router.post(
       public_id: user.public_id,
       joined_at: user.created_at || new Date(),
     };
-    await createUserSession(userSession, req, res);
+    const token = await createUserSession(userSession, req, res);
     console.log("User session created:", userSession);
     console.log("---------");
     /// remove sensitive data before sending response
@@ -129,6 +129,7 @@ router.post(
     res.status(200).json({
       message: "Signup successful!",
       user: safeUser,
+      ...(token && { token }),
     });
   }),
 );

@@ -9,7 +9,7 @@ import { requireAuth } from "./middleware/auth";
 import { HttpError } from "./utils/httpError";
 import { asyncHandler } from "./utils/asyncHandler";
 import { PostIdSchema } from "./utils/idSchemas";
-import { getUserFromCookie } from "./session";
+import { getUserFromRequest } from "./session";
 import { isPostVisibleTo, viewerVisibility } from "./services/postVisibility";
 import { maskOrgComments, orgSideNameFor } from "./services/orgPublisher";
 
@@ -317,7 +317,7 @@ router.get(
       );
     }
 
-    const session = await getUserFromCookie(req);
+    const session = await getUserFromRequest(req);
     if (!(await isPostVisibleTo(dbPool, postId, session?.userId))) {
       return next(new HttpError(404, "POST_NOT_FOUND", "Post not found"));
     }
@@ -405,7 +405,7 @@ router.get(
       );
     }
 
-    const session = await getUserFromCookie(req);
+    const session = await getUserFromRequest(req);
     if (!(await isPostVisibleTo(dbPool, postId, session?.userId))) {
       return next(new HttpError(404, "POST_NOT_FOUND", "Post not found"));
     }
@@ -437,7 +437,7 @@ router.get(
   asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     const commentId = req.params.id;
     // 留言所屬貼文看不到時，留言也當作不存在
-    const session = await getUserFromCookie(req);
+    const session = await getUserFromRequest(req);
     const visibility = await viewerVisibility(dbPool, session?.userId);
     const [rows] = await dbPool.execute<CommentRow[]>(
       `SELECT c.id, c.post_id, c.item_id FROM comments c

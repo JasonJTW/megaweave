@@ -6,7 +6,7 @@ import type { ResultSetHeader, RowDataPacket } from "mysql2";
 import { request } from "./testUtils/testApi";
 import postsRouter from "./posts";
 import dbPool from "./utils/db";
-import { getUserFromCookie } from "./session";
+import { getUserFromRequest } from "./session";
 import { errorMiddleware } from "./utils/errorHandler";
 import { closeDatabase, resetDb } from "./testUtils/db/reset";
 import { createPost, createUser, type TestUser } from "./testUtils/db/fixtures";
@@ -29,7 +29,7 @@ afterAll(closeDatabase);
 
 function signIn(user: TestUser) {
   viewer = user;
-  jest.mocked(getUserFromCookie).mockResolvedValue({
+  jest.mocked(getUserFromRequest).mockResolvedValue({
     userId: user.id,
     public_id: user.publicId,
     username: user.name,

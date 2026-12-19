@@ -84,7 +84,7 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
 
   describe("1. requireAuth & requireRole Middleware with Cookie Tampering Defense", () => {
     it("requireAuth rejects unauthenticated requests with 401", async () => {
-      (sessionModule.getUserFromCookie as jest.Mock).mockResolvedValueOnce(
+      (sessionModule.getUserFromRequest as jest.Mock).mockResolvedValueOnce(
         null,
       );
 
@@ -105,7 +105,7 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
     });
 
     it("requireAuth rejects invalid/corrupted session with 401", async () => {
-      (sessionModule.getUserFromCookie as jest.Mock).mockResolvedValueOnce({
+      (sessionModule.getUserFromRequest as jest.Mock).mockResolvedValueOnce({
         userId: null,
         email: "",
       });
@@ -136,7 +136,7 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
         username: "attacker",
       };
 
-      (sessionModule.getUserFromCookie as jest.Mock).mockResolvedValueOnce(
+      (sessionModule.getUserFromRequest as jest.Mock).mockResolvedValueOnce(
         authoritativeSession,
       );
 

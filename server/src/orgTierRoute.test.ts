@@ -93,7 +93,7 @@ function makeApp() {
 }
 
 function signInAs(userId: number) {
-  (sessionModule.getUserFromCookie as jest.Mock).mockResolvedValue({
+  (sessionModule.getUserFromRequest as jest.Mock).mockResolvedValue({
     userId,
     role: "user",
     username: `user-${userId}`,

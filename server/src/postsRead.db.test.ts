@@ -4,7 +4,7 @@ import postsRouter from "./posts";
 import statsRouter from "./stats";
 import dbPool from "./utils/db";
 import { fetchEmbedding } from "./services/embeddingService";
-import { getUserFromCookie } from "./session";
+import { getUserFromRequest } from "./session";
 import { errorMiddleware } from "./utils/errorHandler";
 import { closeDatabase, resetDb } from "./testUtils/db/reset";
 import { createPost, createUser, type TestUser } from "./testUtils/db/fixtures";
@@ -23,12 +23,12 @@ jest.mock("./utils/redis", () => ({
 
 beforeEach(async () => {
   await resetDb();
-  jest.mocked(getUserFromCookie).mockResolvedValue(null);
+  jest.mocked(getUserFromRequest).mockResolvedValue(null);
 });
 afterAll(closeDatabase);
 
 function signIn(user: TestUser, role: "user" | "admin" = "user") {
-  jest.mocked(getUserFromCookie).mockResolvedValue({
+  jest.mocked(getUserFromRequest).mockResolvedValue({
     userId: user.id,
     public_id: user.publicId,
     username: user.name,

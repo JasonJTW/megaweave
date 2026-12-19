@@ -44,7 +44,7 @@ function makeApp() {
 }
 
 function signInAs(role: "admin" | "user" | "contributor") {
-  (sessionModule.getUserFromCookie as jest.Mock).mockResolvedValue({
+  (sessionModule.getUserFromRequest as jest.Mock).mockResolvedValue({
     userId: 1,
     role,
     username: "someone",
@@ -55,7 +55,7 @@ function signInAs(role: "admin" | "user" | "contributor") {
 }
 
 function signOut() {
-  (sessionModule.getUserFromCookie as jest.Mock).mockResolvedValue(null);
+  (sessionModule.getUserFromRequest as jest.Mock).mockResolvedValue(null);
 }
 
 async function createOrg(body: Record<string, unknown>) {

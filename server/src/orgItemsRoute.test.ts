@@ -65,7 +65,7 @@ function makeApp() {
 }
 
 function signInAs(userId: number, role: "admin" | "user" = "user") {
-  (sessionModule.getUserFromCookie as jest.Mock).mockResolvedValue({
+  (sessionModule.getUserFromRequest as jest.Mock).mockResolvedValue({
     userId,
     role,
     username: `user-${userId}`,
@@ -76,7 +76,7 @@ function signInAs(userId: number, role: "admin" | "user" = "user") {
 }
 
 function signOut() {
-  (sessionModule.getUserFromCookie as jest.Mock).mockResolvedValue(null);
+  (sessionModule.getUserFromRequest as jest.Mock).mockResolvedValue(null);
 }
 
 function api() {

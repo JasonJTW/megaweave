@@ -4,7 +4,7 @@ import type { Server, Socket } from "socket.io";
 import cookieParser from "cookie-parser";
 import { z } from "zod";
 import dbPool from "./utils/db";
-import { getUserFromCookies } from "./session";
+import { getUserFromCookies, getUserFromSessionToken } from "./session";
 import { UserSession } from "./schema";
 import { deliveryAccessFor } from "./services/delivery/access";
 
@@ -21,7 +21,7 @@ export function deliveryRoom(orderId: string): string {
 }
 
 /**
- * Handshake 驗證：從 session cookie 取得身分，存進 socket.data.user。
+ * Handshake 驗證：從 session cookie（瀏覽器）或 `auth.token`（native app）取得身分，存進 socket.data.user。
  * 身分只認 server 端 Redis session，不信任 client 傳來的任何 userId。
  */
 export async function authenticateSocket(
@@ -34,7 +34,10 @@ export async function authenticateSocket(
         cookies?: Record<string, string>;
       }
     ).cookies;
-    const user = await getUserFromCookies(cookies);
+    const token: unknown = socket.handshake.auth?.token;
+    const user = token
+      ? await getUserFromSessionToken(token)
+      : await getUserFromCookies(cookies);
 
     if (!user || !user.userId) {
       next(new Error("Unauthorized"));

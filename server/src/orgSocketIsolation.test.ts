@@ -130,7 +130,7 @@ jest.mock("./middleware/auth", () => ({
     next();
   },
 }));
-jest.mock("./session", () => ({ getUserFromCookie: jest.fn() }));
+jest.mock("./session", () => ({ getUserFromRequest: jest.fn() }));
 jest.mock("./queue/queues", () => ({
   enqueueUserVectorUpdate: jest.fn().mockResolvedValue(null),
   enqueueSendEmail: jest.fn().mockResolvedValue(null),

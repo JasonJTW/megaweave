@@ -56,7 +56,7 @@ function makeApp() {
 describe("GET /api/posts/:id", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    (sessionModule.getUserFromCookie as jest.Mock).mockResolvedValue(null);
+    (sessionModule.getUserFromRequest as jest.Mock).mockResolvedValue(null);
   });
 
   it.each(["hello", "123", "x".repeat(500), `${VALID_ID}-extra`])(
@@ -130,7 +130,7 @@ describe("GET /api/posts/:id for an org item (#140, ADR 0004)", () => {
   });
 
   it("shows the org, not the Unit Contact, to the public", async () => {
-    (sessionModule.getUserFromCookie as jest.Mock).mockResolvedValue(null);
+    (sessionModule.getUserFromRequest as jest.Mock).mockResolvedValue(null);
     (postService.getPostByPublicId as jest.Mock).mockResolvedValueOnce(
       orgPost(),
     );
@@ -148,7 +148,7 @@ describe("GET /api/posts/:id for an org item (#140, ADR 0004)", () => {
   });
 
   it("still shows the contact their own item as theirs", async () => {
-    (sessionModule.getUserFromCookie as jest.Mock).mockResolvedValue({
+    (sessionModule.getUserFromRequest as jest.Mock).mockResolvedValue({
       userId: 2,
     });
     (postService.getPostByPublicId as jest.Mock).mockResolvedValueOnce(

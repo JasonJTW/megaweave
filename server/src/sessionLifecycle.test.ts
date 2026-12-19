@@ -118,8 +118,8 @@ function makeApp() {
     "/login",
     asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
       try {
-        await createUserSession(alice, req, res);
-        return res.sendStatus(204);
+        const token = await createUserSession(alice, req, res);
+        return token ? res.json({ token }) : res.sendStatus(204);
       } catch (error) {
         return next(error);
       }
@@ -439,5 +439,74 @@ describe("暱稱：MySQL 是正式來源，session 是快取", () => {
     expect(me.body.user.username).toBe(alice.username);
     expect(dbPool.query).not.toHaveBeenCalled();
     expect(dbPool.execute).not.toHaveBeenCalled();
+  });
+});
+
+//* Native app：token 存在 Keychain，每個請求帶 Authorization: Bearer，沒有 cookie jar
+async function signedInApp() {
+  const res = await request(makeApp())
+    .post("/login")
+    .set("X-Session-Transport", "bearer");
+  expect(res.headers["set-cookie"]).toBeUndefined();
+  return res.body.token as string;
+}
+
+function sendAsApp(token: string, method: "get" | "post", path: string) {
+  const agent = request(makeApp());
+  return agent[method](path).set("Authorization", `Bearer ${token}`);
+}
+
+describe("native app 用 Authorization: Bearer 帶 session", () => {
+  it("登入時要求 bearer：回應內容拿到 token、不設 cookie，之後用 header 就能通過 requireAuth", async () => {
+    const token = await signedInApp();
+
+    expect(token).toMatch(/^[0-9a-f]{1024}$/);
+    const res = await sendAsApp(token, "get", "/me");
+    expect(res.status).toBe(200);
+    expect(res.body.user.userId).toBe(alice.userId);
+  });
+
+  it("瀏覽器登入不會在回應內容拿到 token（只有 httpOnly cookie）", async () => {
+    const res = await request(makeApp()).post("/login");
+
+    expect(res.status).toBe(204);
+    expect(res.body).toEqual({});
+  });
+
+  it("滑動續期一樣有效，但只延長 Redis 的期限，不送 Set-Cookie", async () => {
+    const token = await signedInApp();
+
+    advanceDays(8);
+    const renewed = await sendAsApp(token, "get", "/me");
+    expect(renewed.status).toBe(200);
+    expect(renewed.headers["set-cookie"]).toBeUndefined();
+
+    advanceDays(13); // 距離登入 21 天，距離上次使用 13 天
+    expect((await sendAsApp(token, "get", "/me")).status).toBe(200);
+  });
+
+  it("用 header 登出後 token 立刻失效", async () => {
+    const token = await signedInApp();
+
+    expect((await sendAsApp(token, "post", "/logout")).status).toBe(204);
+
+    const res = await sendAsApp(token, "get", "/me");
+    expect(res.status).toBe(401);
+    expect(res.headers["set-cookie"]).toBeUndefined();
+  });
+
+  it("改暱稱這類 session 更新也認 header", async () => {
+    const token = await signedInApp();
+
+    expect((await sendAsApp(token, "post", "/rename")).status).toBe(204);
+    const res = await sendAsApp(token, "get", "/me");
+    expect(res.body.user.username).toBe("alice-renamed");
+  });
+
+  it("不是 session id 格式的 bearer（例如 fb-mirror token）不會被當成登入", async () => {
+    await signedInApp();
+
+    const res = await sendAsApp("mirror.token-value", "get", "/maybe");
+    expect(res.body.user).toBeNull();
   });
 });

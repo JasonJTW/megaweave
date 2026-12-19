@@ -11,7 +11,7 @@ import {
   AuthenticatedRequest,
 } from "./middleware/auth";
 import likeRouter from "./like";
-import { getUserFromCookie } from "./session";
+import { getUserFromRequest } from "./session";
 import { postService } from "./services/postService";
 import { feedService } from "./services/feedService";
 import {
@@ -285,7 +285,7 @@ router.get(
     const t0 = performance.now();
     try {
       const tSessionStart = performance.now();
-      const session = await getUserFromCookie(req);
+      const session = await getUserFromRequest(req);
       const userId = session?.userId;
       const tSession = performance.now() - tSessionStart;
 
@@ -552,7 +552,7 @@ router.get(
     }
     const publicId = parsedId.data;
 
-    const session = await getUserFromCookie(req);
+    const session = await getUserFromRequest(req);
     const currentUserId = session?.userId;
     // 只信任 Express 解析後的 req.ip（trust proxy），client 自帶的 X-Forwarded-For 可偽造
     const viewerIp = req.ip || "unknown_ip";

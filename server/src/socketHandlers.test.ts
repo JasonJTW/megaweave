@@ -9,21 +9,29 @@ jest.mock("./utils/db", () => ({
 
 jest.mock("./session", () => ({
   getUserFromCookies: jest.fn(),
+  getUserFromSessionToken: jest.fn(),
 }));
 
 const mockQuery = dbPool.query as jest.Mock;
 const mockGetUserFromCookies = sessionModule.getUserFromCookies as jest.Mock;
+const mockGetUserFromSessionToken =
+  sessionModule.getUserFromSessionToken as jest.Mock;
 
 const buyer = { userId: 1, email: "buyer@test.com", role: "user" };
 const seller = { userId: 2, email: "seller@test.com", role: "user" };
 const stranger = { userId: 3, email: "stranger@test.com", role: "user" };
 const admin = { userId: 99, email: "admin@test.com", role: "admin" };
 
-function fakeSocket(user?: object, cookies?: Record<string, string>) {
+function fakeSocket(
+  user?: object,
+  cookies?: Record<string, string>,
+  auth: Record<string, unknown> = {},
+) {
   return {
     id: "socket-1",
     data: user ? { user } : {},
     request: { cookies },
+    handshake: { auth },
     join: jest.fn(),
   } as unknown as Socket & { join: jest.Mock };
 }
@@ -60,6 +68,30 @@ describe("authenticateSocket", () => {
     });
     expect(next).toHaveBeenCalledWith();
     expect(socket.data.user).toEqual(buyer);
+  });
+
+  it("authenticates a native app by the bearer token in handshake auth", async () => {
+    mockGetUserFromSessionToken.mockResolvedValue(buyer);
+    const socket = fakeSocket(undefined, {}, { token: "abc" });
+    const next = jest.fn();
+
+    await authenticateSocket(socket, next);
+
+    expect(mockGetUserFromSessionToken).toHaveBeenCalledWith("abc");
+    expect(mockGetUserFromCookies).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledWith();
+    expect(socket.data.user).toEqual(buyer);
+  });
+
+  it("rejects a handshake whose token has no session", async () => {
+    mockGetUserFromSessionToken.mockResolvedValue(null);
+    const socket = fakeSocket(undefined, {}, { token: "stale" });
+    const next = jest.fn();
+
+    await authenticateSocket(socket, next);
+
+    expect(next.mock.calls[0][0].message).toBe("Unauthorized");
+    expect(socket.data.user).toBeUndefined();
   });
 
   it("fails closed when the session lookup throws", async () => {

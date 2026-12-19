@@ -107,6 +107,41 @@ function setSessionCookies(
   setRoleCookie(res, role, maxAgeSeconds);
 }
 
+//* The same session id travels two ways. Browsers keep it in the httpOnly cookie, which
+//* page scripts cannot read. Native apps keep it in the OS keychain and send
+//* `Authorization: Bearer <id>`, because a cookie jar would bind them to browser rules
+//* (Secure, Domain) they cannot satisfy. Both resolve to the same Redis session.
+type SessionTransport = "cookie" | "bearer";
+
+//* createUserSession emits session ids as 1024 lowercase hex chars; any other bearer value
+//* (e.g. the fb-mirror token on /api/mirror) is not a session id and is ignored
+const SESSION_ID_PATTERN = /^[0-9a-f]{1,1024}$/i;
+
+function parseSessionToken(token: unknown): string | null {
+  return typeof token === "string" && SESSION_ID_PATTERN.test(token)
+    ? token.toLowerCase()
+    : null;
+}
+
+function readSessionId(
+  req: Request,
+): { sessionId: string; transport: SessionTransport } | null {
+  const cookie = req.cookies?.[COOKIE_SESSION_KEY];
+  if (cookie) return { sessionId: cookie, transport: "cookie" };
+  const [scheme, token] = (req.headers.authorization ?? "").split(" ");
+  const sessionId =
+    scheme?.toLowerCase() === "bearer" ? parseSessionToken(token) : null;
+  return sessionId ? { sessionId, transport: "bearer" } : null;
+}
+
+//* A sign-in request opts into a bearer token with `X-Session-Transport: bearer`;
+//* everything else (the web client) gets cookies, so browsers never see the raw id
+function requestedTransport(req: Request): SessionTransport {
+  return req.get("X-Session-Transport")?.toLowerCase() === "bearer"
+    ? "bearer"
+    : "cookie";
+}
+
 //* Redis 裡存的是 user 欄位加上續期用的時間戳（epoch ms）；sessionSchema 會濾掉時間戳，
 //* 所以 req.user 和 /api/currentUser 的回應不會帶出這些欄位
 const sessionMetaSchema = z.object({
@@ -221,11 +256,16 @@ async function ensureRedisConnection(): Promise<void> {
   }
 }
 
+/**
+ * Starts a session for `user`. A browser gets it as cookies and this returns null; a client
+ * that sent `X-Session-Transport: bearer` gets no cookies and this returns the token, which
+ * the route must put in its response body.
+ */
 export async function createUserSession(
   user: UserSession,
-  _req: Request,
+  req: Request,
   res: Response,
-) {
+): Promise<string | null> {
   try {
     // ✅ 檢查 Redis 連線
     await ensureRedisConnection();
@@ -247,8 +287,9 @@ export async function createUserSession(
 
     await addToUserIndex(user.userId, sessionId);
 
+    if (requestedTransport(req) === "bearer") return sessionId;
     setSessionCookies(res, sessionId, user.role, IDLE_TIMEOUT_SECONDS);
-    return sessionId;
+    return null;
   } catch (error) {
     console.error("Error creating user session:", error);
 
@@ -281,7 +322,7 @@ function clearSessionCookies(res: Response) {
 }
 
 export async function removeUserSession(req: Request, res: Response) {
-  const sessionId = req.cookies[COOKIE_SESSION_KEY];
+  const sessionId = readSessionId(req)?.sessionId;
 
   try {
     if (sessionId) {
@@ -339,10 +380,12 @@ export async function getUserSessionFromRedis(
   }
 }
 
-export async function getUserFromCookie(
+//* Read-only lookup (no renewal, no cookie writes) from the cookie or the bearer header
+export async function getUserFromRequest(
   req: Request,
 ): Promise<UserSession | null> {
-  return getUserFromCookies(req.cookies);
+  const session = readSessionId(req);
+  return session ? getUserSessionFromRedis(session.sessionId) : null;
 }
 
 //* 不依賴 Express Request 的版本，供 Socket.IO handshake 等非 HTTP route 使用
@@ -362,6 +405,14 @@ export async function getUserFromCookies(
   }
 }
 
+//* Socket.IO handshake for clients without cookies (native apps): `auth: { token }`
+export async function getUserFromSessionToken(
+  token: unknown,
+): Promise<UserSession | null> {
+  const sessionId = parseSessionToken(token);
+  return sessionId ? getUserSessionFromRedis(sessionId) : null;
+}
+
 /**
  * 給 auth middleware 用的 session 驗證：除了讀 session，也負責讓瀏覽器 cookie 跟 Redis 保持一致。
  * 瀏覽器帶著 session-id、Redis 卻沒有這個 session 時清掉 cookie，否則 Next middleware
@@ -371,10 +422,13 @@ export async function authenticateRequest(
   req: Request,
   res: Response,
 ): Promise<UserSession | null> {
-  const sessionId = req.cookies?.[COOKIE_SESSION_KEY];
-  if (!sessionId) {
+  const session = readSessionId(req);
+  if (!session) {
     return null;
   }
+  const { sessionId } = session;
+  //* A bearer client has no cookies to keep in sync: renewal only extends the Redis TTL
+  const usesCookies = session.transport === "cookie";
 
   const key = `${REDIS_SESSION_KEY}:${sessionId}`;
   //* Redis 連不上時往上丟 RedisConnectionError，不清 cookie：暫時故障不該把所有人登出
@@ -383,7 +437,7 @@ export async function authenticateRequest(
     const raw = await redisClient.get(key);
     const stored = raw === null ? null : parseStoredSession(raw);
     if (raw === null || !stored) {
-      clearSessionCookies(res);
+      if (usesCookies) clearSessionCookies(res);
       return null;
     }
 
@@ -400,7 +454,7 @@ export async function authenticateRequest(
     const ttlSeconds = Math.floor((expiresAt - now) / 1000);
     if (ttlSeconds <= 0) {
       await redisClient.del(key);
-      clearSessionCookies(res);
+      if (usesCookies) clearSessionCookies(res);
       return null;
     }
 
@@ -408,10 +462,16 @@ export async function authenticateRequest(
       const renewed: StoredSession = { ...user, ...meta, renewedAt: now };
       //* 讀完之後若有別的請求改了這筆 session（例如 sync-role），這次就不續期，免得蓋掉新值；
       //* renewedAt 沒更新，下一個請求會再續一次
-      if (await compareAndSet(key, raw, JSON.stringify(renewed), ttlSeconds)) {
+      const swapped = await compareAndSet(
+        key,
+        raw,
+        JSON.stringify(renewed),
+        ttlSeconds,
+      );
+      if (swapped && usesCookies) {
         setSessionCookies(res, sessionId, user.role, ttlSeconds);
       }
-    } else if (req.cookies?.["user-role"] !== user.role) {
+    } else if (usesCookies && req.cookies?.["user-role"] !== user.role) {
       //* role 改過（或 cookie 被竄改）時讓 Next middleware 看到的 role 跟 session 一致
       setRoleCookie(res, user.role, ttlSeconds);
     }
@@ -445,9 +505,9 @@ export async function updateUserSession(
   updates: Partial<UserSession>,
 ): Promise<UserSession | null> {
   try {
-    const sessionId = req.cookies[COOKIE_SESSION_KEY];
+    const sessionId = readSessionId(req)?.sessionId;
     if (!sessionId) {
-      throw new UpdateSessionError("No session ID found in cookies");
+      throw new UpdateSessionError("No session ID found in the request");
     }
 
     // ✅ 檢查 Redis 連線

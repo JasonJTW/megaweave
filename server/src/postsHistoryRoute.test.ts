@@ -65,7 +65,7 @@ function makeApp() {
 }
 
 function signIn() {
-  (sessionModule.getUserFromCookie as jest.Mock).mockResolvedValue({
+  (sessionModule.getUserFromRequest as jest.Mock).mockResolvedValue({
     userId: 42,
     email: "viewer@example.com",
     role: "user",
@@ -167,7 +167,7 @@ describe("GET /api/posts/history", () => {
   });
 
   it("rejects an unauthenticated request with 401, not 404", async () => {
-    (sessionModule.getUserFromCookie as jest.Mock).mockResolvedValue(null);
+    (sessionModule.getUserFromRequest as jest.Mock).mockResolvedValue(null);
 
     const res = await request(makeApp()).get("/api/posts/history");
 

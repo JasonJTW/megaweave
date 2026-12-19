@@ -107,6 +107,26 @@ describe("POST /signin (native)", () => {
     expect(createUserSession).toHaveBeenCalledTimes(1);
   });
 
+  it("puts the session token in the body when the session module issues one", async () => {
+    mockUserRow({ password: hashed, salt });
+    jest.mocked(createUserSession).mockResolvedValueOnce("a1b2c3");
+
+    const res = await signin().set("X-Session-Transport", "bearer");
+
+    expect(res.status).toBe(200);
+    expect(res.body.token).toBe("a1b2c3");
+  });
+
+  it("leaves the token out of the body for a cookie sign-in", async () => {
+    mockUserRow({ password: hashed, salt });
+    jest.mocked(createUserSession).mockResolvedValueOnce(null);
+
+    const res = await signin();
+
+    expect(res.status).toBe(200);
+    expect(res.body).not.toHaveProperty("token");
+  });
+
   it("returns 401 when the stored hash is corrupted", async () => {
     mockUserRow({ password: "not-a-hex-hash", salt });
 
@@ -228,6 +248,27 @@ describe("POST /signin/facebook", () => {
       );
     },
   );
+
+  it("returns the session token for a native app sign-in", async () => {
+    jest.mocked(verifyFacebookToken).mockResolvedValue({
+      ok: true,
+      user: { id: "facebook-id", name: "Facebook User", email: EMAIL },
+    });
+    mockUserRow({ providers: JSON.stringify(["facebook"]) });
+    (dbPool.execute as jest.Mock)
+      .mockResolvedValueOnce([[{ id: 1 }], []])
+      .mockResolvedValueOnce([{}, []]);
+    mockUserRow({ providers: JSON.stringify(["facebook"]) });
+    jest.mocked(createUserSession).mockResolvedValueOnce("f00d");
+
+    const res = await request(app)
+      .post("/signin/facebook")
+      .set("X-Session-Transport", "bearer")
+      .send({ accessToken: "user-token" });
+
+    expect(res.status).toBe(200);
+    expect(res.body.token).toBe("f00d");
+  });
 
   it.each([
     [{ ok: false, reason: "invalid" }, 401, "INVALID_SOCIAL_TOKEN"],

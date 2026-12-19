@@ -59,7 +59,7 @@ function makeApp() {
 }
 
 function signInAs(userId: number, role: "admin" | "user" = "user") {
-  (sessionModule.getUserFromCookie as jest.Mock).mockResolvedValue({
+  (sessionModule.getUserFromRequest as jest.Mock).mockResolvedValue({
     userId,
     role,
     username: `user-${userId}`,
@@ -290,7 +290,7 @@ describe("who can enter the Org Admin back office", () => {
   });
 
   it("turns away a signed-out visitor", async () => {
-    (sessionModule.getUserFromCookie as jest.Mock).mockResolvedValue(null);
+    (sessionModule.getUserFromRequest as jest.Mock).mockResolvedValue(null);
 
     const res = await api().get("/api/org-admin/orgs");
 

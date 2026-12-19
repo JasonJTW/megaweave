@@ -334,6 +334,44 @@ describe("overlapping operations", () => {
     expect(result.current.status).toBe("signedIn");
   });
 
+  it("a slow keychain delete from sign-out cannot erase the next sign-in's token", async () => {
+    store.set(TOKEN_KEY, "tok");
+    routes["GET /api/currentUser"] = () => ({
+      status: 200,
+      body: { user: alice },
+    });
+    routes["POST /api/signout"] = () => ({ status: 200, body: {} });
+    routes["POST /api/signin"] = () => ({
+      status: 200,
+      body: { token: "tok-new" },
+    });
+    const { result } = await renderAuth();
+    let releaseDelete!: () => void;
+    jest
+      .mocked(SecureStore.deleteItemAsync)
+      .mockImplementationOnce(async (key: string) => {
+        await new Promise<void>((resolve) => (releaseDelete = resolve));
+        store.delete(key);
+      });
+
+    let signOut!: Promise<void>;
+    await act(async () => {
+      signOut = result.current.signOut();
+    });
+    await waitFor(() => expect(releaseDelete).toBeDefined());
+    let signIn!: Promise<void>;
+    await act(async () => {
+      signIn = result.current.signIn("alice@example.com", "password1");
+    });
+    await act(async () => {
+      releaseDelete();
+      await Promise.all([signOut, signIn]);
+    });
+
+    expect(result.current.status).toBe("signedIn");
+    expect(store.get(TOKEN_KEY)).toBe("tok-new");
+  });
+
   it("a failed keychain delete during sign-out is contained, not thrown", async () => {
     store.set(TOKEN_KEY, "tok");
     routes["GET /api/currentUser"] = currentUserFor("tok");

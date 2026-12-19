@@ -297,6 +297,43 @@ describe("overlapping operations", () => {
     expect(store.get(TOKEN_KEY)).toBe("tok-new");
   });
 
+  it("a slow keychain write from an older sign-in cannot overwrite a newer one", async () => {
+    let releaseFirstWrite!: () => void;
+    jest
+      .mocked(SecureStore.setItemAsync)
+      .mockImplementationOnce(async (key: string, value: string) => {
+        await new Promise<void>((resolve) => (releaseFirstWrite = resolve));
+        store.set(key, value);
+      });
+    let n = 0;
+    routes["POST /api/signin"] = () => ({
+      status: 200,
+      body: { token: ++n === 1 ? "tok-first" : "tok-second" },
+    });
+    routes["GET /api/currentUser"] = () => ({
+      status: 200,
+      body: { user: alice },
+    });
+    const { result } = await renderAuth();
+
+    let first!: Promise<void>;
+    await act(async () => {
+      first = result.current.signIn("alice@example.com", "password1");
+    });
+    await waitFor(() => expect(releaseFirstWrite).toBeDefined());
+    let second!: Promise<void>;
+    await act(async () => {
+      second = result.current.signIn("alice@example.com", "password1");
+    });
+    await act(async () => {
+      releaseFirstWrite();
+      await Promise.all([first, second]);
+    });
+
+    expect(store.get(TOKEN_KEY)).toBe("tok-second");
+    expect(result.current.status).toBe("signedIn");
+  });
+
   it("a failed keychain delete during sign-out is contained, not thrown", async () => {
     store.set(TOKEN_KEY, "tok");
     routes["GET /api/currentUser"] = currentUserFor("tok");

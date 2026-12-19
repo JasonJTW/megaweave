@@ -54,18 +54,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const begin = () => ++generation.current;
   const isStale = (op: number) => op !== generation.current;
 
+  // Keychain writes run one at a time in call order, and a write whose operation went
+  // stale while it waited is skipped. A generation check alone can't stop a write that
+  // already started, which could otherwise land after a newer one and persist the
+  // wrong account for the next launch.
+  const keychainQueue = useRef<Promise<void>>(Promise.resolve());
+  const persist = useCallback((op: number, write: () => Promise<void>) => {
+    const run = keychainQueue.current.then(() =>
+      op !== generation.current ? undefined : write(),
+    );
+    keychainQueue.current = run.catch(() => {});
+    return run;
+  }, []);
+
   const forgetSession = useCallback(async () => {
-    begin();
+    const op = begin();
     setAuthToken(null);
     setState({ status: "signedOut" });
     try {
-      await SecureStore.deleteItemAsync(TOKEN_KEY);
+      await persist(op, () => SecureStore.deleteItemAsync(TOKEN_KEY));
     } catch (error) {
       // The session is already gone from memory and the server rejects the token;
       // a token left in the keychain only fails the next launch's restore once.
       console.warn("Could not delete the session token", error);
     }
-  }, []);
+  }, [persist]);
 
   // On launch: restore the saved token and ask the server who it belongs to.
   useEffect(() => {
@@ -103,26 +116,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => setUnauthorizedHandler(null);
   }, [forgetSession]);
 
-  const signIn = useCallback(async (email: string, password: string) => {
-    const op = begin();
-    // Drop a token kept from a failed restore: the sign-in request must not carry it,
-    // or a wrong password (401) would look like that session expiring.
-    setAuthToken(null);
-    // The header asks the server for the session id in the body instead of cookies.
-    const { token } = await apiPost<{ token?: string }>(
-      "/api/signin",
-      { email, password },
-      { "X-Session-Transport": "bearer" },
-    );
-    if (!token) throw new Error("Server did not return a session token");
-    if (isStale(op)) return;
+  const signIn = useCallback(
+    async (email: string, password: string) => {
+      const op = begin();
+      // Drop a token kept from a failed restore: the sign-in request must not carry it,
+      // or a wrong password (401) would look like that session expiring.
+      setAuthToken(null);
+      // The header asks the server for the session id in the body instead of cookies.
+      const { token } = await apiPost<{ token?: string }>(
+        "/api/signin",
+        { email, password },
+        { "X-Session-Transport": "bearer" },
+      );
+      if (!token) throw new Error("Server did not return a session token");
+      if (isStale(op)) return;
 
-    await SecureStore.setItemAsync(TOKEN_KEY, token);
-    if (isStale(op)) return;
-    setAuthToken(token);
-    const { user } = await apiGet<{ user: SessionUser }>("/api/currentUser");
-    if (!isStale(op)) setState({ status: "signedIn", user });
-  }, []);
+      await persist(op, () => SecureStore.setItemAsync(TOKEN_KEY, token));
+      if (isStale(op)) return;
+      setAuthToken(token);
+      const { user } = await apiGet<{ user: SessionUser }>("/api/currentUser");
+      if (!isStale(op)) setState({ status: "signedIn", user });
+    },
+    [persist],
+  );
 
   const signOut = useCallback(async () => {
     const op = begin();

@@ -40,7 +40,6 @@ export async function refreshPublicTrending(postId: number): Promise<void> {
     weave_count: 0,
     created_at: row.created_at,
   });
-  if (score <= 0) return;
   if (await redis.exists(TRENDING_KEY)) {
     await redis.zAdd(TRENDING_KEY, { score, value: String(postId) });
   }

@@ -323,6 +323,33 @@ describe("inTransaction hook", () => {
 });
 
 describe("updatePost trending synchronization", () => {
+  it("restores an aged post with a zero hot score on reactivation", async () => {
+    const zAdd = jest.fn().mockResolvedValue(1);
+    jest.mocked(getCacheRedisClient).mockReturnValue({
+      zAdd,
+      zRem: jest.fn().mockResolvedValue(1),
+      exists: jest.fn().mockResolvedValue(1),
+    } as unknown as ReturnType<typeof getCacheRedisClient>);
+    const author = await createUser("author");
+    const post = await createPost(author);
+    await dbPool.execute(
+      "UPDATE posts SET created_at = NOW() - INTERVAL 60 DAY WHERE id = ?",
+      [post.id],
+    );
+
+    await postService.updatePost(post.publicId, author.id, {
+      status: "inactive",
+    });
+    await postService.updatePost(post.publicId, author.id, {
+      status: "active",
+    });
+
+    expect(zAdd).toHaveBeenCalledWith("feed:trending", {
+      score: 0,
+      value: String(post.id),
+    });
+  });
+
   it("restores a reactivated post to an existing trending ranking", async () => {
     const zRem = jest.fn().mockResolvedValue(1);
     const zAdd = jest.fn().mockResolvedValue(1);

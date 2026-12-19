@@ -125,14 +125,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signOut = useCallback(async () => {
-    begin();
+    const op = begin();
     try {
       // Deletes the session in Redis, so the token stops working everywhere.
       await apiPost("/api/signout");
     } catch {
       // Already expired, or the server is unreachable: the phone forgets the token anyway.
     }
-    await forgetSession();
+    // A sign-in that started meanwhile (e.g. after a second, faster sign-out) owns the
+    // session now; this late completion must not delete it.
+    if (!isStale(op)) await forgetSession();
   }, [forgetSession]);
 
   const value = useMemo(

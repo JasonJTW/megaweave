@@ -258,6 +258,45 @@ describe("overlapping operations", () => {
     expect(store.get(TOKEN_KEY)).toBe("tok-bob");
   });
 
+  it("a sign-out that finishes after a newer sign-in leaves that session alone", async () => {
+    store.set(TOKEN_KEY, "tok");
+    routes["GET /api/currentUser"] = (init) =>
+      bearerOf(init) === "Bearer tok-new" || bearerOf(init) === "Bearer tok"
+        ? { status: 200, body: { user: alice } }
+        : { status: 401, body: {} };
+    const { result } = await renderAuth();
+    let finishSignout!: () => void;
+    fetchMock.mockImplementation(
+      async (url: string, init: RequestInit = {}) => {
+        if (url.endsWith("/api/signout")) {
+          await new Promise<void>((resolve) => (finishSignout = resolve));
+          return { ok: true, status: 200, json: async () => ({}) };
+        }
+        if (url.endsWith("/api/signin")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ token: "tok-new" }),
+          };
+        }
+        return fakeServer(url, init);
+      },
+    );
+
+    let slowSignOut!: Promise<void>;
+    await act(async () => {
+      slowSignOut = result.current.signOut();
+    });
+    await act(() => result.current.signIn("alice@example.com", "password1"));
+    await act(async () => {
+      finishSignout();
+      await slowSignOut;
+    });
+
+    expect(result.current.status).toBe("signedIn");
+    expect(store.get(TOKEN_KEY)).toBe("tok-new");
+  });
+
   it("a failed keychain delete during sign-out is contained, not thrown", async () => {
     store.set(TOKEN_KEY, "tok");
     routes["GET /api/currentUser"] = currentUserFor("tok");

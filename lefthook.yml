@@ -61,6 +61,10 @@ pre-commit:
     test-scripts:
       glob: "scripts/**"
       run: node --test scripts/*.test.mjs
+    # Claude Code hooks' node:test suites (not in CI yet)
+    test-claude-hooks:
+      glob: ".claude/hooks/**"
+      run: node --test .claude/hooks/*.test.mjs
     # services/fb-mirror is its own package, with its own node_modules and node --test suite
     test-fb-mirror:
       root: "services/fb-mirror/"

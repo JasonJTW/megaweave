@@ -20,14 +20,19 @@ jest.mock("./session", () => ({
   createUserSession: jest.fn().mockResolvedValue(undefined),
 }));
 
-//* Google 驗證會連網抓憑證；這裡讓每個 credential 都驗證失敗
+//* Google 驗證會連網抓憑證；預設讓每個 credential 都驗證失敗，個別測試再換成成功
+const mockVerifyIdToken = jest.fn();
 jest.mock("google-auth-library", () => ({
   OAuth2Client: jest.fn().mockImplementation(() => ({
-    verifyIdToken: jest
-      .fn()
-      .mockRejectedValue(new Error("Wrong number of segments in token")),
+    verifyIdToken: (...args: unknown[]) => mockVerifyIdToken(...args),
   })),
 }));
+
+beforeEach(() => {
+  mockVerifyIdToken.mockRejectedValue(
+    new Error("Wrong number of segments in token"),
+  );
+});
 
 jest.mock("./middleware/rateLimiter", () => ({
   authRateLimiter: [
@@ -192,6 +197,48 @@ describe("POST /signin/google", () => {
     expect(res.status).toBe(401);
     expect(res.body.code).toBe("INVALID_SOCIAL_TOKEN");
     expect(createUserSession).not.toHaveBeenCalled();
+  });
+
+  describe("with a credential Google accepts", () => {
+    beforeEach(() => {
+      jest.clearAllMocks();
+      mockVerifyIdToken.mockResolvedValue({
+        getPayload: () => ({ sub: "google-id", email: EMAIL, name: "G User" }),
+      });
+      mockUserRow({ providers: JSON.stringify(["google"]) });
+      (dbPool.execute as jest.Mock)
+        .mockResolvedValueOnce([[{ id: 1 }], []])
+        .mockResolvedValueOnce([{}, []]);
+      mockUserRow({ providers: JSON.stringify(["google"]) });
+    });
+
+    it("returns the session token for a native app sign-in", async () => {
+      jest.mocked(createUserSession).mockResolvedValueOnce("9009");
+
+      const res = await request(app)
+        .post("/signin/google")
+        .set("X-Session-Transport", "bearer")
+        .send({ credential: "google-id-token" });
+
+      expect(res.status).toBe(200);
+      expect(res.body.token).toBe("9009");
+      expect(createUserSession).toHaveBeenCalledWith(
+        expect.objectContaining({ email: EMAIL, provider: "google" }),
+        expect.anything(),
+        expect.anything(),
+      );
+    });
+
+    it("leaves the token out for a cookie sign-in", async () => {
+      jest.mocked(createUserSession).mockResolvedValueOnce(null);
+
+      const res = await request(app)
+        .post("/signin/google")
+        .send({ credential: "google-id-token" });
+
+      expect(res.status).toBe(200);
+      expect(res.body).not.toHaveProperty("token");
+    });
   });
 });
 

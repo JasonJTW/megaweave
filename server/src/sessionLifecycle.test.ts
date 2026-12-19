@@ -9,6 +9,7 @@ import type { Response as TestResponse } from "./testUtils/testApi";
 import { FakeSessionRedis } from "./testUtils/fakeSessionRedis";
 import {
   createUserSession,
+  getUserFromHandshake,
   removeUserSession,
   updateSessionsForUser,
   updateUserSession,
@@ -485,10 +486,12 @@ describe("native app 用 Authorization: Bearer 帶 session", () => {
     expect((await sendAsApp(token, "get", "/me")).status).toBe(200);
   });
 
-  it("用 header 登出後 token 立刻失效", async () => {
+  it("用 header 登出後 token 立刻失效，登出的回應也不帶 Set-Cookie", async () => {
     const token = await signedInApp();
 
-    expect((await sendAsApp(token, "post", "/logout")).status).toBe(204);
+    const logout = await sendAsApp(token, "post", "/logout");
+    expect(logout.status).toBe(204);
+    expect(logout.headers["set-cookie"]).toBeUndefined();
 
     const res = await sendAsApp(token, "get", "/me");
     expect(res.status).toBe(401);
@@ -508,5 +511,40 @@ describe("native app 用 Authorization: Bearer 帶 session", () => {
 
     const res = await sendAsApp("mirror.token-value", "get", "/maybe");
     expect(res.body.user).toBeNull();
+  });
+});
+
+describe("同時帶 cookie 和 bearer：HTTP 和 Socket.IO 都以 cookie 為準", () => {
+  async function twoSessions() {
+    const browser = await signedInBrowser(); // 瀏覽器的 session（cookie）
+    const appToken = await signedInApp(); // app 的另一個 session（token）
+    return { cookie: browser.get("session-id")!, appToken };
+  }
+
+  it("HTTP：cookie 有效時忽略 token；cookie 失效時也不改用 token", async () => {
+    const { cookie, appToken } = await twoSessions();
+    const both = (c: string) =>
+      request(makeApp())
+        .get("/maybe")
+        .set("Cookie", `session-id=${c}`)
+        .set("Authorization", `Bearer ${appToken}`);
+
+    expect((await both(cookie)).body.user.userId).toBe(alice.userId);
+    expect((await both("f".repeat(1024))).body.user).toBeNull();
+  });
+
+  it("Socket.IO handshake：選擇規則跟 HTTP 一樣", async () => {
+    const { cookie, appToken } = await twoSessions();
+
+    await expect(
+      getUserFromHandshake({ "session-id": cookie }, "f".repeat(1024)),
+    ).resolves.toMatchObject({ userId: alice.userId });
+    await expect(
+      getUserFromHandshake({ "session-id": "f".repeat(1024) }, appToken),
+    ).resolves.toBeNull();
+    await expect(getUserFromHandshake({}, appToken)).resolves.toMatchObject({
+      userId: alice.userId,
+    });
+    await expect(getUserFromHandshake({}, "not-a-session")).resolves.toBeNull();
   });
 });

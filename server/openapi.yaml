@@ -10,11 +10,9 @@ info:
     Conventions:
     - Errors: every 4xx/5xx JSON error has the `ApiError` shape. Error codes live in
       `server/src/utils/errorCodes.ts` and are deliberately not listed per operation.
-    - Auth: `sessionCookie` is the session id cookie set by signin/signup. Operations
-      without `security` are public; `optionalAuth` operations accept the cookie and
-      personalise the response when it is present. Native apps send the same session id
-      as `Authorization: Bearer <id>` instead (see `sessionCookie`); every operation that
-      accepts the cookie accepts the header.
+    - Auth: `sessionCookie` is the session id cookie set by signin/signup; native apps send
+      the same id as `sessionBearer` instead. Operations without `security` are public;
+      `optionalAuth` operations accept either and personalise the response when present.
     - `x-dev-only: true` marks operations that only do anything outside production
       (Lalamove sandbox) or are only mounted on an isolated benchmark instance.
     - Row-shaped responses (posts, weaves, messages, org items) mirror MySQL rows and
@@ -225,7 +223,7 @@ paths:
       tags: [auth]
       operationId: getCurrentUser
       summary: The session's user
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       responses:
         "200":
           description: Session user
@@ -244,7 +242,7 @@ paths:
       operationId: updateCurrentUserSession
       summary: Merge fields into the session
       description: Changing `role` or `userId` is refused (403).
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       requestBody:
         required: true
         content:
@@ -274,7 +272,7 @@ paths:
       tags: [me]
       operationId: getMe
       summary: Everything the user page needs in one request
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       responses:
         "200":
           description: Profile, stats, own posts, weaves and (contributor/admin) member card
@@ -311,7 +309,7 @@ paths:
       tags: [me]
       operationId: updateMyLocale
       summary: Set the account language used for emails
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       requestBody:
         required: true
         content:
@@ -339,7 +337,7 @@ paths:
       operationId: createPostImageUploadUrls
       summary: Presigned S3 staging upload URLs for post images
       description: Each URL is valid for 300 seconds. At most `UPLOAD_IMAGE_LIMIT` (default 5) files.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       requestBody:
         required: true
         content:
@@ -416,7 +414,7 @@ paths:
         Accepts JSON or urlencoded fields; `categoryId`/`conditionLevel`/`lat`/`lng` may be
         numeric strings and `items`/`stagingKeys` JSON-encoded strings. `expires_at` is accepted
         as an alias of `expiresAt`.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       requestBody:
         required: true
         content:
@@ -479,7 +477,7 @@ paths:
       description: |
         Personalised when the session cookie is present. A non-empty `search` switches to semantic
         search (at most 300 characters). Responds with a `Server-Timing` header.
-      security: [{}, { sessionCookie: [] }]
+      security: [{}, { sessionCookie: [] }, { sessionBearer: [] }]
       parameters:
         - { $ref: "#/components/parameters/Page" }
         - { name: limit, in: query, schema: { type: integer, default: 20 } }
@@ -523,7 +521,7 @@ paths:
       tags: [posts]
       operationId: getViewedPosts
       summary: Posts the user has viewed
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       parameters:
         - { $ref: "#/components/parameters/Page" }
         - {
@@ -551,7 +549,7 @@ paths:
       operationId: getPost
       summary: Post detail
       description: Counts a view. `id` must be a UUID. Visibility follows the viewer's org tier.
-      security: [{}, { sessionCookie: [] }]
+      security: [{}, { sessionCookie: [] }, { sessionBearer: [] }]
       responses:
         "200":
           description: Post
@@ -569,7 +567,7 @@ paths:
       operationId: updatePost
       summary: Edit a post (owner or admin)
       description: Same field coercions as create; `deletedImageIds` is accepted as an alias of `deleteImageIds`, and `expiresAt` `""` clears the expiry.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       requestBody:
         required: true
         content:
@@ -592,7 +590,7 @@ paths:
       tags: [posts]
       operationId: deletePost
       summary: Soft-delete a post (owner or admin)
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       responses:
         "200": { $ref: "#/components/responses/Message" }
         "4XX": { $ref: "#/components/responses/ClientError" }
@@ -602,7 +600,7 @@ paths:
       tags: [posts]
       operationId: generatePostEmbedding
       summary: Generate and save a post embedding now (admin)
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       x-required-role: admin
       parameters:
         - name: id
@@ -635,7 +633,7 @@ paths:
       tags: [posts]
       operationId: getLikeStatus
       summary: Whether the user likes the post
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       responses:
         "200":
           description: Like state
@@ -652,7 +650,7 @@ paths:
       tags: [posts]
       operationId: setLike
       summary: Set the like state (idempotent)
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       requestBody:
         required: true
         content:
@@ -680,7 +678,7 @@ paths:
       operationId: toggleLike
       summary: Toggle the like state (legacy; prefer PUT)
       deprecated: true
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       responses:
         "200":
           description: New like state
@@ -782,7 +780,7 @@ paths:
       operationId: uploadAvatar
       summary: Upload a new avatar
       description: Image file up to 10 MB; replaces and deletes the previous avatar.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       requestBody:
         required: true
         content:
@@ -810,7 +808,7 @@ paths:
       tags: [profile]
       operationId: deleteAvatar
       summary: Remove the avatar
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       responses:
         "200": { $ref: "#/components/responses/Message" }
         "4XX": { $ref: "#/components/responses/ClientError" }
@@ -880,7 +878,7 @@ paths:
       tags: [profile]
       operationId: updateMyMemberCard
       summary: Update the signed-in contributor's or admin's member card
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       x-required-role: [admin, contributor]
       requestBody:
         required: true
@@ -914,7 +912,7 @@ paths:
       operationId: getMyBio
       summary: Bio of the signed-in user
       description: Also backfills an empty custom_name with the username.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       responses:
         "200":
           description: Current value (absent when there is no profile row)
@@ -931,7 +929,7 @@ paths:
       operationId: setMyBio
       summary: Set the signed-in user's bio
       description: A `user_id`/`userId` in the body that is not the session user's is refused (403).
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       requestBody:
         required: true
         content:
@@ -961,7 +959,7 @@ paths:
       operationId: getMyCustomName
       summary: Display name of the signed-in user
       description: Reads `user_profiles`.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       responses:
         "200":
           description: Current value (absent when there is no profile row)
@@ -978,7 +976,7 @@ paths:
       operationId: setMyCustomName
       summary: Set the signed-in user's display name
       description: A `user_id`/`userId` in the body that is not the session user's is refused (403). A non-empty name also updates every session of the user.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       requestBody:
         required: true
         content:
@@ -1008,7 +1006,7 @@ paths:
       operationId: getMyContactEmail
       summary: Contact email of the signed-in user
       description: Reads `user_profiles`.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       responses:
         "200":
           description: Current value (absent when there is no profile row)
@@ -1025,7 +1023,7 @@ paths:
       operationId: setMyContactEmail
       summary: Set the signed-in user's contact email
       description: A `user_id`/`userId` in the body that is not the session user's is refused (403).
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       requestBody:
         required: true
         content:
@@ -1056,7 +1054,7 @@ paths:
       operationId: getMyContactPhone
       summary: Contact phone of the signed-in user
       description: Reads `user_profiles`.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       responses:
         "200":
           description: Current value (absent when there is no profile row)
@@ -1073,7 +1071,7 @@ paths:
       operationId: setMyContactPhone
       summary: Set the signed-in user's contact phone
       description: A `user_id`/`userId` in the body that is not the session user's is refused (403).
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       requestBody:
         required: true
         content:
@@ -1103,7 +1101,7 @@ paths:
       tags: [stats]
       operationId: getMyStats
       summary: The signed-in user's stats and posts
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       responses:
         "200":
           description: Stats (all zero when not calculated yet)
@@ -1139,7 +1137,7 @@ paths:
       tags: [stats]
       operationId: refreshMyStats
       summary: Recalculate the signed-in user's stats
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       responses:
         "200":
           description: Recalculated
@@ -1212,7 +1210,7 @@ paths:
       operationId: listComments
       summary: Comment tree of a post, grouped by item
       description: 404 when the viewer cannot see the post. Replies below deleted comments are hidden and excluded from total.
-      security: [{}, { sessionCookie: [] }]
+      security: [{}, { sessionCookie: [] }, { sessionBearer: [] }]
       parameters:
         - {
             name: post_id,
@@ -1244,7 +1242,7 @@ paths:
       tags: [comments]
       operationId: createComment
       summary: Comment on a post or reply to a comment
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       requestBody:
         required: true
         content:
@@ -1285,7 +1283,7 @@ paths:
       operationId: getCommentCounts
       summary: Comment counts per item of a post
       description: Counts exclude deleted comments and their hidden descendants.
-      security: [{}, { sessionCookie: [] }]
+      security: [{}, { sessionCookie: [] }, { sessionBearer: [] }]
       parameters:
         - {
             name: post_id,
@@ -1315,7 +1313,7 @@ paths:
       tags: [comments]
       operationId: getComment
       summary: Locate a comment (its post and item)
-      security: [{}, { sessionCookie: [] }]
+      security: [{}, { sessionCookie: [] }, { sessionBearer: [] }]
       responses:
         "200":
           description: Comment location
@@ -1339,7 +1337,7 @@ paths:
       operationId: updateComment
       summary: Edit own comment
       description: An already-deleted comment returns 404 COMMENT_NOT_FOUND.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       requestBody:
         required: true
         content:
@@ -1368,7 +1366,7 @@ paths:
       operationId: deleteComment
       summary: Soft-delete a comment (owner or admin)
       description: Also soft-deletes hidden descendants. An already-deleted comment returns 404 COMMENT_NOT_FOUND.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       responses:
         "200":
           description: Deleted
@@ -1387,7 +1385,7 @@ paths:
       tags: [weaves]
       operationId: listMyWeaves
       summary: Weaves where the user is giver or receiver
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       parameters:
         - {
             name: role,
@@ -1421,7 +1419,7 @@ paths:
       operationId: requestWeave
       summary: Request items of a post
       description: "`items` takes precedence over the legacy single-item `itemId`/`quantity` fields."
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       requestBody:
         required: true
         content:
@@ -1466,7 +1464,7 @@ paths:
       operationId: listActingUnits
       summary: Org units the user may request a post on behalf of
       description: An empty list means the client hides the "on behalf of" choice (ADR 0004).
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       parameters:
         - {
             name: postId,
@@ -1525,7 +1523,7 @@ paths:
       tags: [weaves]
       operationId: getWeave
       summary: One of the user's weaves
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: integer } }
       responses:
@@ -1545,7 +1543,7 @@ paths:
       tags: [weaves]
       operationId: updateWeaveStatus
       summary: Move a weave through its approval and two-sided completion flow
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: integer } }
       requestBody:
@@ -1576,7 +1574,7 @@ paths:
       tags: [notifications]
       operationId: listNotifications
       summary: The user's notifications, newest first
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       parameters:
         - { $ref: "#/components/parameters/Page" }
         - {
@@ -1607,7 +1605,7 @@ paths:
       operationId: markNotificationRead
       summary: Mark one of the user's notifications read
       description: Succeeds even when the id is not the user's (nothing changes).
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: integer } }
       responses:
@@ -1619,7 +1617,7 @@ paths:
       tags: [notifications]
       operationId: markAllNotificationsRead
       summary: Mark all of the user's notifications read
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       responses:
         "200": { $ref: "#/components/responses/Success" }
         "4XX": { $ref: "#/components/responses/ClientError" }
@@ -1629,7 +1627,7 @@ paths:
       tags: [admin]
       operationId: enqueueTestEmail
       summary: Enqueue a transactional email (manual testing, admin)
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       x-required-role: admin
       requestBody:
         required: true
@@ -1730,7 +1728,7 @@ paths:
         Attachments are stored as final `messages/<name>.webp` keys and exposed as URLs;
         the worker converts and uploads them after the message commits.
         With `post_id` and an item a system message about the item may be written first.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       requestBody:
         required: true
         content:
@@ -1755,7 +1753,7 @@ paths:
       operationId: presignMessageImages
       summary: Get staging upload URLs for message images
       description: PUT exactly the declared number of image bytes (up to 10 MiB per file) directly to each URL within five minutes, then send its stagingKey to POST /api/messages. Image conversion and final upload run asynchronously after the message commits.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       requestBody:
         required: true
         content:
@@ -1806,7 +1804,7 @@ paths:
       operationId: startConversation
       summary: Get or create the conversation with a recipient
       description: Starting a conversation with yourself returns 400 `INVALID_REQUEST`.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       requestBody:
         required: true
         content:
@@ -1834,7 +1832,7 @@ paths:
       tags: [messages]
       operationId: listConversations
       summary: The user's conversations
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       responses:
         "200":
           description: Conversations
@@ -1856,7 +1854,7 @@ paths:
       tags: [messages]
       operationId: getConversationMessages
       summary: Messages of a conversation, 20 per page
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: integer } }
         - {
@@ -1891,7 +1889,7 @@ paths:
       tags: [messages]
       operationId: markConversationRead
       summary: Mark a conversation read for the user
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: integer } }
       responses:
@@ -1945,7 +1943,7 @@ paths:
       operationId: requestLalamoveQuotation
       summary: Delivery quotations for one or more service types
       description: Calls the paid Lalamove API once per service type, so a session is required. `serviceTypes` wins over `serviceType` (default `MOTORCYCLE`). An unsupported, duplicated or empty service type list is refused with `INVALID_REQUEST`.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       requestBody:
         required: true
         content:
@@ -2004,7 +2002,7 @@ paths:
       tags: [lalamove]
       operationId: getLalamoveOrder
       summary: Delivery order detail from the database (buyer, seller or admin)
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       responses:
         "200":
           description: Order
@@ -2022,7 +2020,7 @@ paths:
       tags: [lalamove]
       operationId: cancelLalamoveOrder
       summary: Cancel a delivery order (creator or admin)
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       responses:
         "200": { $ref: "#/components/responses/DeliveryCancelled" }
         "4XX": { $ref: "#/components/responses/ClientError" }
@@ -2032,7 +2030,7 @@ paths:
       tags: [lalamove]
       operationId: cancelLalamoveOrderViaPost
       summary: Cancel a delivery order (POST alias of DELETE)
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       parameters:
         - { $ref: "#/components/parameters/DeliveryOrderId" }
       responses:
@@ -2044,7 +2042,7 @@ paths:
       tags: [lalamove]
       operationId: getLalamoveDriver
       summary: Driver detail and location (buyer, seller or admin)
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       parameters:
         - { $ref: "#/components/parameters/DeliveryOrderId" }
         - {
@@ -2244,7 +2242,7 @@ paths:
       operationId: createCheckout
       summary: Create a delivery payment and the ECPay auto-submit form
       description: "`pickup` and `dropoff` take an existing `locationId` or an address object (created on the fly)."
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       requestBody:
         required: true
         content:
@@ -2310,7 +2308,7 @@ paths:
       tags: [payments]
       operationId: getPaymentStatus
       summary: Payment and dispatch state of one of the user's payments
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       parameters:
         - {
             name: merchantTradeNo,
@@ -2414,7 +2412,7 @@ paths:
       tags: [admin]
       operationId: getAdminMetrics
       summary: Process, database and Redis status
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       x-required-role: admin
       responses:
         "200":
@@ -2443,7 +2441,7 @@ paths:
       tags: [admin]
       operationId: runAdminCleanup
       summary: Run the admin cleanup job (currently a no-op)
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       x-required-role: admin
       responses:
         "200":
@@ -2463,7 +2461,7 @@ paths:
       tags: [admin]
       operationId: listOrganizations
       summary: All organisations with their org admins
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       x-required-role: admin
       responses:
         "200":
@@ -2485,7 +2483,7 @@ paths:
       tags: [admin]
       operationId: createOrganization
       summary: Create an organisation and its first org admin (ADR 0003)
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       x-required-role: admin
       requestBody:
         required: true
@@ -2533,7 +2531,7 @@ paths:
       tags: [admin]
       operationId: getOrganization
       summary: One organisation
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       x-required-role: admin
       responses:
         "200":
@@ -2551,7 +2549,7 @@ paths:
       tags: [admin]
       operationId: updateOrganization
       summary: Update organisation settings (only the fields sent)
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       x-required-role: admin
       requestBody:
         required: true
@@ -2583,7 +2581,7 @@ paths:
       tags: [org-admin]
       operationId: listAdministeredOrgs
       summary: Organisations the caller administers (platform admins see all)
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       responses:
         "200":
           description: Organisations
@@ -2609,7 +2607,7 @@ paths:
       operationId: getAdministeredOrg
       summary: Units and members of an organisation
       description: Every `/api/org-admin/orgs/{orgId}` operation answers 404 unless the caller is an org admin of it or a platform admin.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       parameters:
         - { $ref: "#/components/parameters/OrgId" }
       responses:
@@ -2646,7 +2644,7 @@ paths:
       tags: [org-admin]
       operationId: getOrgSettings
       summary: Auto Release and publisher display settings
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       responses:
         "200": { $ref: "#/components/responses/OrgSettings" }
         "4XX": { $ref: "#/components/responses/ClientError" }
@@ -2655,7 +2653,7 @@ paths:
       tags: [org-admin]
       operationId: updateOrgSettings
       summary: Update Auto Release and publisher display (only the fields sent)
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       requestBody:
         required: true
         content:
@@ -2676,7 +2674,7 @@ paths:
       tags: [org-admin]
       operationId: createOrgUnit
       summary: Create a unit (one level)
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       parameters:
         - { $ref: "#/components/parameters/OrgId" }
       requestBody:
@@ -2706,7 +2704,7 @@ paths:
       operationId: addOrgMember
       summary: Add a registered account as org admin or org member
       description: "`unitIds` are the units the member becomes Unit Contact of (ADR 0004)."
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       parameters:
         - { $ref: "#/components/parameters/OrgId" }
       requestBody:
@@ -2753,7 +2751,7 @@ paths:
       operationId: updateOrgMember
       summary: Replace a member's role and contact units
       description: The org keeps at least one org admin. Requests sent on behalf of removed units are auto-declined.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       requestBody:
         required: true
         content:
@@ -2786,7 +2784,7 @@ paths:
       operationId: removeOrgMember
       summary: Remove a membership (the account stays)
       description: The org keeps at least one org admin. Requests the person no longer qualifies for are auto-declined; held items wait for a handover.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       responses:
         "204": { description: Removed }
         "4XX": { $ref: "#/components/responses/ClientError" }
@@ -2796,7 +2794,7 @@ paths:
       tags: [org-admin]
       operationId: getOrgReport
       summary: Organisation report (circulation, tiers, units, value, avoided emissions)
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       parameters:
         - { $ref: "#/components/parameters/OrgId" }
       responses:
@@ -2851,7 +2849,7 @@ paths:
       tags: [org-admin]
       operationId: listPendingHandovers
       summary: People still holding a unit's items who are no longer its contact
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       responses:
         "200":
           description: Pending handovers by unit
@@ -2888,7 +2886,7 @@ paths:
       tags: [org-admin]
       operationId: handOverOrgItems
       summary: Move a person's items and open weaves in a unit to another contact of it
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       requestBody:
         required: true
         content:
@@ -2948,7 +2946,7 @@ paths:
       tags: [orgs]
       operationId: listMyOrgs
       summary: Organisations the user belongs to, with manageable units
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       responses:
         "200":
           description: Organisations
@@ -2971,7 +2969,7 @@ paths:
       operationId: getMyOrgAccess
       summary: The user's access in an organisation
       description: Every `/api/orgs/{orgId}` operation answers 404 unless the caller is a member of the organisation or a platform admin.
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       parameters:
         - { $ref: "#/components/parameters/OrgId" }
       responses:
@@ -2991,7 +2989,7 @@ paths:
       tags: [orgs]
       operationId: listOrgPagePosts
       summary: Listed items the user's tier can see (organisation page)
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       parameters:
         - { $ref: "#/components/parameters/OrgId" }
       responses:
@@ -3017,7 +3015,7 @@ paths:
       tags: [orgs]
       operationId: listManagedOrgItems
       summary: Back-office item list (unit contacts see their units, org admins everything)
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       parameters:
         - { name: unitId, in: query, schema: { type: integer, minimum: 1 } }
         - {
@@ -3064,7 +3062,7 @@ paths:
       tags: [orgs]
       operationId: createOrgItem
       summary: List a Share item on behalf of a unit (starts Internal)
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       requestBody:
         required: true
         content:
@@ -3117,7 +3115,7 @@ paths:
       tags: [orgs]
       operationId: listOrgItemRequests
       summary: "Requests for one item (contacts of its unit or org admins)"
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       responses:
         "200":
           description: OK
@@ -3143,7 +3141,7 @@ paths:
       operationId: changeOrgItemTier
       summary: "Change an item's audience tier"
       description: "Unit contacts may only raise their unit's items from Internal to Members; org admins may raise and lower. Going Public uses `pending-public` (ADR 0003)."
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       requestBody:
         required: true
         content:
@@ -3173,7 +3171,7 @@ paths:
       tags: [orgs]
       operationId: getOrgItemPublicListing
       summary: "Prefill for the go-public dialog (org admins)"
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       responses:
         "200":
           description: OK
@@ -3195,7 +3193,7 @@ paths:
       operationId: startOrgItemPendingPublic
       summary: "Start the 10-minute pending-public period (org admins)"
       description: "Items with an asset number need `assetDisposalConfirmed: true`."
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       requestBody:
         required: true
         content:
@@ -3222,7 +3220,7 @@ paths:
       tags: [orgs]
       operationId: cancelOrgItemPendingPublic
       summary: "Cancel pending-public; the item keeps its tier"
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       responses:
         "200":
           description: OK
@@ -3243,7 +3241,7 @@ paths:
       tags: [orgs]
       operationId: skipOrgItemPendingPublic
       summary: "Go Public immediately (demo organisations only)"
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       responses:
         "200":
           description: OK
@@ -3265,7 +3263,7 @@ paths:
       operationId: setOrgItemAutoRelease
       summary: "Override Auto Release for one item"
       description: "`days` is only allowed (and required) with `mode: auto`."
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       requestBody:
         required: true
         content:
@@ -3296,7 +3294,7 @@ paths:
       tags: [orgs]
       operationId: listOrgItemTierEvents
       summary: "Tier change history of an item"
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       responses:
         "200":
           description: OK
@@ -3321,7 +3319,7 @@ paths:
       tags: [orgs]
       operationId: getOrgItemTimeline
       summary: "Item lifecycle timeline (listing, tiers, handovers, requests, approvals, completion)"
-      security: [{ sessionCookie: [] }]
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       responses:
         "200":
           description: OK
@@ -3546,6 +3544,14 @@ components:
         sign in with `X-Session-Transport: bearer`, send the same id as
         `Authorization: Bearer <id>` (and as `auth.token` in the Socket.IO handshake); the
         cookie wins when a request carries both. Bearer requests never receive `Set-Cookie`.
+    sessionBearer:
+      type: http
+      scheme: bearer
+      description: |
+        The same Redis session id as `sessionCookie`, sent by native apps as
+        `Authorization: Bearer <id>`. Obtained from signin/signup with
+        `X-Session-Transport: bearer`. Every operation that accepts the cookie accepts this;
+        the cookie wins when a request carries both.
     mirrorToken:
       type: http
       scheme: bearer

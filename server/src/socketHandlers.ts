@@ -4,7 +4,7 @@ import type { Server, Socket } from "socket.io";
 import cookieParser from "cookie-parser";
 import { z } from "zod";
 import dbPool from "./utils/db";
-import { getUserFromCookies, getUserFromSessionToken } from "./session";
+import { getUserFromHandshake } from "./session";
 import { UserSession } from "./schema";
 import { deliveryAccessFor } from "./services/delivery/access";
 
@@ -34,10 +34,10 @@ export async function authenticateSocket(
         cookies?: Record<string, string>;
       }
     ).cookies;
-    const token: unknown = socket.handshake.auth?.token;
-    const user = token
-      ? await getUserFromSessionToken(token)
-      : await getUserFromCookies(cookies);
+    const user = await getUserFromHandshake(
+      cookies,
+      socket.handshake.auth?.token,
+    );
 
     if (!user || !user.userId) {
       next(new Error("Unauthorized"));

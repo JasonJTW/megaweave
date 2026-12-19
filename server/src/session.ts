@@ -123,15 +123,25 @@ function parseSessionToken(token: unknown): string | null {
     : null;
 }
 
+//* The one place that decides which credential identifies a request, for HTTP and
+//* Socket.IO alike: the cookie wins when a client carries both
+function selectSessionId(
+  cookie: string | undefined,
+  bearerToken: unknown,
+): { sessionId: string; transport: SessionTransport } | null {
+  if (cookie) return { sessionId: cookie, transport: "cookie" };
+  const sessionId = parseSessionToken(bearerToken);
+  return sessionId ? { sessionId, transport: "bearer" } : null;
+}
+
 function readSessionId(
   req: Request,
 ): { sessionId: string; transport: SessionTransport } | null {
-  const cookie = req.cookies?.[COOKIE_SESSION_KEY];
-  if (cookie) return { sessionId: cookie, transport: "cookie" };
   const [scheme, token] = (req.headers.authorization ?? "").split(" ");
-  const sessionId =
-    scheme?.toLowerCase() === "bearer" ? parseSessionToken(token) : null;
-  return sessionId ? { sessionId, transport: "bearer" } : null;
+  return selectSessionId(
+    req.cookies?.[COOKIE_SESSION_KEY],
+    scheme?.toLowerCase() === "bearer" ? token : undefined,
+  );
 }
 
 //* A sign-in request opts into a bearer token with `X-Session-Transport: bearer`;
@@ -322,7 +332,12 @@ function clearSessionCookies(res: Response) {
 }
 
 export async function removeUserSession(req: Request, res: Response) {
-  const sessionId = readSessionId(req)?.sessionId;
+  const session = readSessionId(req);
+  const sessionId = session?.sessionId;
+  //* A bearer client has no cookies, and bearer responses never carry Set-Cookie
+  const clearCookies = () => {
+    if (session?.transport !== "bearer") clearSessionCookies(res);
+  };
 
   try {
     if (sessionId) {
@@ -333,11 +348,11 @@ export async function removeUserSession(req: Request, res: Response) {
     }
 
     // ✅ 清除所有相關 Cookies
-    clearSessionCookies(res);
+    clearCookies();
   } catch (error) {
     console.error("Error removing user session:", error);
     // 即使 Redis 刪除失敗，也至少嘗試清除 Cookies
-    clearSessionCookies(res);
+    clearCookies();
     throw error; // 丟出錯誤讓呼叫者處理 Response
   }
 }
@@ -388,29 +403,13 @@ export async function getUserFromRequest(
   return session ? getUserSessionFromRedis(session.sessionId) : null;
 }
 
-//* 不依賴 Express Request 的版本，供 Socket.IO handshake 等非 HTTP route 使用
-export async function getUserFromCookies(
+//* Socket.IO handshake: browsers send the session cookie, native apps `auth: { token }`
+export async function getUserFromHandshake(
   cookies: Record<string, string | undefined> | undefined,
-): Promise<UserSession | null> {
-  const sessionId = cookies?.[COOKIE_SESSION_KEY];
-  if (!sessionId) {
-    return null;
-  }
-
-  try {
-    return await getUserSessionFromRedis(sessionId);
-  } catch (error) {
-    console.error("Error getting user from cookie:", error);
-    return null;
-  }
-}
-
-//* Socket.IO handshake for clients without cookies (native apps): `auth: { token }`
-export async function getUserFromSessionToken(
   token: unknown,
 ): Promise<UserSession | null> {
-  const sessionId = parseSessionToken(token);
-  return sessionId ? getUserSessionFromRedis(sessionId) : null;
+  const session = selectSessionId(cookies?.[COOKIE_SESSION_KEY], token);
+  return session ? getUserSessionFromRedis(session.sessionId) : null;
 }
 
 /**

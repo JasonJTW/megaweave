@@ -8,14 +8,12 @@ jest.mock("./utils/db", () => ({
 }));
 
 jest.mock("./session", () => ({
-  getUserFromCookies: jest.fn(),
-  getUserFromSessionToken: jest.fn(),
+  getUserFromHandshake: jest.fn(),
 }));
 
 const mockQuery = dbPool.query as jest.Mock;
-const mockGetUserFromCookies = sessionModule.getUserFromCookies as jest.Mock;
-const mockGetUserFromSessionToken =
-  sessionModule.getUserFromSessionToken as jest.Mock;
+const mockGetUserFromHandshake =
+  sessionModule.getUserFromHandshake as jest.Mock;
 
 const buyer = { userId: 1, email: "buyer@test.com", role: "user" };
 const seller = { userId: 2, email: "seller@test.com", role: "user" };
@@ -45,7 +43,7 @@ beforeEach(() => {
 
 describe("authenticateSocket", () => {
   it("rejects a handshake without a valid session", async () => {
-    mockGetUserFromCookies.mockResolvedValue(null);
+    mockGetUserFromHandshake.mockResolvedValue(null);
     const socket = fakeSocket(undefined, {});
     const next = jest.fn();
 
@@ -57,45 +55,34 @@ describe("authenticateSocket", () => {
   });
 
   it("attaches the session user to socket.data", async () => {
-    mockGetUserFromCookies.mockResolvedValue(buyer);
+    mockGetUserFromHandshake.mockResolvedValue(buyer);
     const socket = fakeSocket(undefined, { "session-id": "abc" });
     const next = jest.fn();
 
     await authenticateSocket(socket, next);
 
-    expect(mockGetUserFromCookies).toHaveBeenCalledWith({
-      "session-id": "abc",
-    });
     expect(next).toHaveBeenCalledWith();
     expect(socket.data.user).toEqual(buyer);
   });
 
-  it("authenticates a native app by the bearer token in handshake auth", async () => {
-    mockGetUserFromSessionToken.mockResolvedValue(buyer);
-    const socket = fakeSocket(undefined, {}, { token: "abc" });
-    const next = jest.fn();
+  it("passes both the cookies and the handshake auth token to the session lookup", async () => {
+    mockGetUserFromHandshake.mockResolvedValue(buyer);
+    const socket = fakeSocket(
+      undefined,
+      { "session-id": "abc" },
+      { token: "def" },
+    );
 
-    await authenticateSocket(socket, next);
+    await authenticateSocket(socket, jest.fn());
 
-    expect(mockGetUserFromSessionToken).toHaveBeenCalledWith("abc");
-    expect(mockGetUserFromCookies).not.toHaveBeenCalled();
-    expect(next).toHaveBeenCalledWith();
-    expect(socket.data.user).toEqual(buyer);
-  });
-
-  it("rejects a handshake whose token has no session", async () => {
-    mockGetUserFromSessionToken.mockResolvedValue(null);
-    const socket = fakeSocket(undefined, {}, { token: "stale" });
-    const next = jest.fn();
-
-    await authenticateSocket(socket, next);
-
-    expect(next.mock.calls[0][0].message).toBe("Unauthorized");
-    expect(socket.data.user).toBeUndefined();
+    expect(mockGetUserFromHandshake).toHaveBeenCalledWith(
+      { "session-id": "abc" },
+      "def",
+    );
   });
 
   it("fails closed when the session lookup throws", async () => {
-    mockGetUserFromCookies.mockRejectedValue(new Error("redis down"));
+    mockGetUserFromHandshake.mockRejectedValue(new Error("redis down"));
     const socket = fakeSocket(undefined, { "session-id": "abc" });
     const next = jest.fn();
 

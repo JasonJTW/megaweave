@@ -8,6 +8,27 @@ export interface ClosableServer {
   closeAllConnections(): void;
 }
 
+/** 把多個 server 當成一個關：全部都 close 回呼之後才回呼（dev 的 HTTPS 加上給手機的 HTTP，見 server.ts） */
+export function combineServers(servers: ClosableServer[]): ClosableServer {
+  return {
+    close(callback) {
+      let open = servers.length;
+      for (const server of servers) {
+        server.close(() => {
+          open -= 1;
+          if (open === 0) callback();
+        });
+      }
+    },
+    closeIdleConnections() {
+      for (const server of servers) server.closeIdleConnections();
+    },
+    closeAllConnections() {
+      for (const server of servers) server.closeAllConnections();
+    },
+  };
+}
+
 export interface ShutdownDeps {
   server: ClosableServer;
   io: { close(): unknown };

@@ -96,7 +96,10 @@ export async function enablePush(): Promise<PushState> {
 
   const key = await fetchPublicKey();
   if (!key) return readPushState();
-  await registerPushServiceWorker();
+  // Without a registered worker, serviceWorker.ready never settles: fail instead
+  if (!(await registerPushServiceWorker())) {
+    throw new Error("Push service worker registration failed");
+  }
   const registration = await navigator.serviceWorker.ready;
   const subscription = await registration.pushManager.subscribe({
     userVisibleOnly: true,
@@ -145,15 +148,19 @@ export async function releasePushDevice(): Promise<void> {
 /**
  * After sign-in: a device that still has a subscription is bound to the signed-in
  * account, so it never keeps receiving a previous account's Pushes (e.g. one whose
- * session expired without a logout). Never throws.
+ * session expired without a logout). When binding fails the subscription is dropped
+ * instead: the push service then answers 410 and the server removes the device, so
+ * the previous account's Pushes stop either way. Never throws.
  */
 export async function bindPushDeviceToUser(): Promise<void> {
+  let subscription: PushSubscription | null = null;
   try {
     if (typeof Notification === "undefined") return;
     if (Notification.permission !== "granted") return;
-    const subscription = await currentSubscription();
+    subscription = await currentSubscription();
     if (subscription) await saveDevice(subscription);
   } catch (error) {
     console.warn("Failed to bind this device's Push subscription:", error);
+    await subscription?.unsubscribe().catch(() => false);
   }
 }

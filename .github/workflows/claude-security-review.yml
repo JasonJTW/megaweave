@@ -87,6 +87,9 @@ jobs:
           LABEL: Claude Security Review
           VERDICT: ${{ steps.review.outputs.verdict }}
           CACHE_HIT: ${{ steps.cache.outputs.cache-hit }}
+          # No Claude verdict (quota, outage) passes with a warning while a Codex auth is set:
+          # the required Codex Review checks this standard too (ADR 0008, 2026-12 revision).
+          DEFER_TO_CODEX: ${{ secrets.CODEX_AUTH_JSON != '' || secrets.CODEX_AUTH_JSON_ZIYI != '' }}
         run: node scripts/review-pool.mjs enforce
 
       # Only non-blocking verdicts reach the cache.

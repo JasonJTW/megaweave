@@ -18,8 +18,8 @@
 //                                         RETRY_RESULT] -> mode, verdict (JSON)
 //   node scripts/review-pool.mjs codex-comment  VERDICT (JSON), HEAD_SHA, CURRENT_HEAD_SHA, OUT_FILE
 //                                         -> post (body written to OUT_FILE when true)
-//   node scripts/review-pool.mjs enforce  LABEL, VERDICT, CACHE_HIT, [VERDICT_DIR, COMMENT_POSTED]
-//                                         -> cacheable
+//   node scripts/review-pool.mjs enforce  LABEL, VERDICT, CACHE_HIT, [VERDICT_DIR, COMMENT_POSTED,
+//                                         DEFER_TO_CODEX] -> cacheable
 //   node scripts/review-pool.mjs auth-writeback  AUTH_FILE, SEED_AUTH_JSON, OUT_FILE -> write
 //
 // Tokens and Codex accounts are only ever named here (Claude "maintainer", "ziyi"; Codex
@@ -431,6 +431,14 @@ function enforce() {
   const verdict = parseVerdict(process.env.VERDICT);
   setOutput("cacheable", "false");
   if (!verdict) {
+    // The Claude reviews only: Codex Review is a required check over both standards and
+    // fails closed (its own stand-in is Claude), so a Claude outage leaves the PR reviewed.
+    if (process.env.DEFER_TO_CODEX === "true") {
+      console.log(
+        `::warning::${label}: no Claude verdict (Claude quota or outage, see the review step log); deferring to the required Codex Review, which checks the same standard.`,
+      );
+      return 0;
+    }
     console.log(`::error::${label}: no review verdict returned; see the review step log.`);
     return 1;
   }

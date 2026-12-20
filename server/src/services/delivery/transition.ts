@@ -53,7 +53,9 @@ function keyOf(ref: DeliveryOrderRef): { sql: string; value: string | number } {
 }
 
 /**
- * 狀態、稽核紀錄、付款連動與退款標記（refund_due_at）在同一個交易寫入；commit 後才排退款。
+ * 狀態、稽核紀錄、付款連動與退款標記（refund_due_at）在同一個交易寫入；commit 後才排退款，
+ * 而且只在交易內讀到付款是 PAID 時才排：退款 job 以外送單 id 去重並保留 30 天，
+ * 沒付款就排的 job 會略過、卻佔住 id，擋掉之後晚到付款（PAID_AFTER_ORDER_CLOSED）的真退款。
  * 排退款失敗（例如 Redis 暫時連不上）不丟錯：轉移已生效，對帳 worker 會依 refund_due_at 補排
  */
 export async function transitionDeliveryOrder(
@@ -97,6 +99,7 @@ export async function transitionDeliveryOrder(
 
   const conn = await db.getConnection();
   let result: DeliveryTransitionResult;
+  let refundOwed = false;
   try {
     await conn.beginTransaction();
     //* status IN (?) 需要 query() 展開陣列
@@ -131,6 +134,14 @@ export async function transitionDeliveryOrder(
           [order.payment_id],
         );
       }
+      if (refundable && order.payment_id != null) {
+        //* 鎖定讀：與付款回呼的 PENDING → PAID 序列化，讀到的是 commit 前的最新狀態
+        const [payments] = await conn.query<RowDataPacket[]>(
+          "SELECT status FROM payments WHERE id = ? FOR UPDATE",
+          [order.payment_id],
+        );
+        refundOwed = payments[0]?.status === "PAID";
+      }
     }
     await conn.commit();
   } catch (error) {
@@ -141,8 +152,8 @@ export async function transitionDeliveryOrder(
   }
   if (!result.applied) return result;
 
-  if (refundable) {
-    //* 退款 worker 再確認付款仍是 PAID，沒付過款的單會略過
+  if (refundOwed) {
+    //* 之後才付款的，由付款回呼排退款（PAID_AFTER_ORDER_CLOSED）
     try {
       await enqueueDeliveryRefund({
         deliveryOrderId: result.deliveryOrderId!,

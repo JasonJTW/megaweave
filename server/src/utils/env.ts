@@ -72,6 +72,11 @@ function createEnvSchema(env: NodeJS.ProcessEnv, role: "api" | "worker") {
     CORS_ORIGINS: apiValue,
     ECPAY_RETURN_URL: apiValue,
     RESEND_API_KEY: workerValue,
+    // Development only: a plain-HTTP listener for the mobile dev build on the LAN
+    // (server.ts). Refused in production, where the API must only serve HTTPS.
+    DEV_HTTP_PORT: production
+      ? z.never().optional()
+      : z.string().regex(/^\d+$/).optional(),
   });
 }
 

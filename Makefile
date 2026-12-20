@@ -92,8 +92,11 @@ dev-services:
 
 redis: dev-services
 
+# 重建後的 cache Redis 沒有持久化，交給 dev-services 重寫隔離標記（make dev-seed 會檢查）
 dev-services-recreate:
+	@sh scripts/ensure-docker.sh
 	docker compose -f docker-compose.dev.yml up -d --wait --force-recreate redis-cache redis-queue redis-vector mysql s3
+	$(MAKE) dev-services
 
 redis-stop:
 	docker compose -f docker-compose.dev.yml down

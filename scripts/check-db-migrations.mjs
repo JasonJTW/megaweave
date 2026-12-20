@@ -499,6 +499,16 @@ async function main() {
   const changes = classifyChanges(git("diff", "--name-status", "-M", mergeBase, headRef, "--", DB_DIR));
 
   if (!changes.touched) {
+    // A PR labelled needs-migration waits for approval even without server/db/ changes
+    if (labelRules({ schemaChange: false, destructive: false, labels }).approvalRequired) {
+      const approval = await approvalFromGitHub(labels);
+      if (!approval.approved) {
+        return report([
+          `\`${LABEL_NEEDS_MIGRATION}\` asks for a maintainer review: it passes only with the \`${LABEL_APPROVED}\` label from a maintainer (${approval.reason})`,
+        ]);
+      }
+      log(`Approval verified: ${approval.reason}`);
+    }
     log(inActions ? "::notice::No server/db/ changes; skipping the migration check." : "No server/db/ changes; nothing to check.");
     return 0;
   }

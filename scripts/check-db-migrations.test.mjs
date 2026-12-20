@@ -121,6 +121,10 @@ describe("labelRules", () => {
   it("requires nothing when server/db/ changed without a schema change", () => {
     assert.deepEqual(check(false, false, []), { failures: [], approvalRequired: false });
   });
+
+  it("requires approval for needs-migration even without a schema change", () => {
+    assert.deepEqual(check(false, false, ["needs-migration"]), { failures: [], approvalRequired: true });
+  });
 });
 
 describe("normalizeDump", () => {

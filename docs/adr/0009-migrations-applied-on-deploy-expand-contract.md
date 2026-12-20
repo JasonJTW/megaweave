@@ -1,4 +1,4 @@
-# Migration 用 dbmate 在部署時自動套用，只允許相容舊程式碼的變更，破壞性變更要維護者核准
+# Migration 用 dbmate 在部署時自動套用，只允許相容舊程式碼的變更；新增的變更標 `schema-changed` 免審，破壞性變更標 `needs-migration`，一律要維護者核准
 
 原本 `server/db/migrations/` 的 SQL 檔由維護者在 PR 合併後手動套用到 production，部署流程不知道哪些已經跑過，也沒有任何檢查確認 migration 與 `schema.sql` 一致（E2E 用 `schema.sql` 建庫，migration 檔從沒被執行過）。貢獻者的 agent 也會寫 migration，手動套用成了瓶頸，也會出現程式碼已部署、schema 還沒更新的空窗。改為：`schema.sql` 仍是唯一的完整 schema，migration 是純 SQL 的 [dbmate](https://github.com/amacneil/dbmate) 檔（`YYYYMMDDHHMMSS_slug.sql`，`-- migrate:up` 之後是 SQL，結尾是空的 `-- migrate:down`），dbmate 依版本號（檔名開頭 14 位數字）順序套用，並把版本記錄在 `schema_migrations` 表，記錄過的版本永不重跑；`megaweaving-cicd.yaml` 的後端部署在 `docker compose up` 之前先備份資料庫，再 `dbmate migrate --strict` 套用尚未記錄的 migration，遇到第一個錯誤就停止並中止部署，舊版繼續運作。dbmate 把每個檔案與版本紀錄包在同一個 transaction：只有 DML 的檔案要嘛全部生效要嘛全部不生效；MySQL 的 DDL 會隱式 commit，含 DDL 的檔案中途失敗時，前面的語句已生效但版本不會被記錄，由維護者處理（`docs/deployment.md`）。
 

@@ -2,6 +2,8 @@ import {
   ApiError,
   apiGet,
   apiPost,
+  PRODUCTION_API_URL,
+  resolveBaseUrl,
   setAuthToken,
   setUnauthorizedHandler,
 } from "@/lib/api";
@@ -111,5 +113,41 @@ describe("ApiError", () => {
       status: 502,
       code: undefined,
     });
+  });
+});
+
+describe("resolveBaseUrl", () => {
+  it("prefers EXPO_PUBLIC_API_URL and drops a trailing slash", () => {
+    expect(
+      resolveBaseUrl({
+        configured: "https://staging.example.com/",
+        appVariant: "production",
+        metroHostUri: "192.168.3.117:8081",
+        isDev: true,
+      }),
+    ).toBe("https://staging.example.com");
+  });
+
+  it("sends the production variant to the production API", () => {
+    expect(resolveBaseUrl({ appVariant: "production", isDev: false })).toBe(
+      PRODUCTION_API_URL,
+    );
+    expect(PRODUCTION_API_URL).toBe("https://api.megaweaving.net");
+  });
+
+  it("sends a dev build to the HTTP port on the Mac running Metro", () => {
+    expect(
+      resolveBaseUrl({
+        appVariant: "development",
+        metroHostUri: "192.168.3.117:8081",
+        isDev: true,
+      }),
+    ).toBe("http://192.168.3.117:8450");
+  });
+
+  it("fails loudly when a non-production build has nowhere to go", () => {
+    expect(() =>
+      resolveBaseUrl({ appVariant: "development", isDev: false }),
+    ).toThrow("EXPO_PUBLIC_API_URL is not set");
   });
 });

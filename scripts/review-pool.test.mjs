@@ -403,6 +403,44 @@ describe("CLI", () => {
     assert.match(hit.stdout, /::notice::.*reusing its verdict/);
   });
 
+  it("enforce defers a missing Claude verdict to Codex Review only when Codex is configured", () => {
+    const deferred = run("enforce", { LABEL: "Claude Code Review", VERDICT: "", DEFER_TO_CODEX: "true" });
+    assert.equal(deferred.status, 0, deferred.stdout);
+    assert.equal(deferred.outputs.cacheable, "false");
+    assert.match(deferred.stdout, /::warning::Claude Code Review: no Claude verdict.*deferring to the required Codex Review/);
+    assert.throws(() => readFileSync(join(deferred.dir, ".review-verdict", "verdict.json")), { code: "ENOENT" });
+
+    // Without Codex, Codex Review passes unreviewed ("not-configured"), so nothing to defer to.
+    const alone = run("enforce", { LABEL: "Claude Code Review", VERDICT: "", DEFER_TO_CODEX: "false" });
+    assert.equal(alone.status, 1);
+    assert.match(alone.stdout, /::error::Claude Code Review: no review verdict returned/);
+
+    // A verdict is a verdict: a blocking one never defers.
+    const blocked = run("enforce", {
+      LABEL: "Claude Code Review",
+      VERDICT: '{"blocking":true,"summary":"bug"}',
+      DEFER_TO_CODEX: "true",
+    });
+    assert.equal(blocked.status, 1);
+  });
+
+  it("only the Claude reviews defer, and only while a Codex auth is set; Codex Review never does", () => {
+    const enforceStep = (file) => {
+      const workflow = readFileSync(new URL(`../.github/workflows/${file}`, import.meta.url), "utf8");
+      const enforce = workflow.slice(workflow.indexOf("- name: Enforce verdict"));
+      return enforce.slice(0, enforce.indexOf("\n      - name:", 1));
+    };
+    for (const file of ["claude-code-review.yml", "claude-security-review.yml"]) {
+      assert.match(
+        enforceStep(file),
+        /DEFER_TO_CODEX: \$\{\{ secrets\.CODEX_AUTH_JSON != '' \|\| secrets\.CODEX_AUTH_JSON_ZIYI != '' \}\}/,
+        file,
+      );
+    }
+    // Codex Review is the backstop: its Claude stand-in must still fail without a verdict.
+    assert.doesNotMatch(enforceStep("codex-review.yml"), /DEFER_TO_CODEX/);
+  });
+
   it("result warns and names the fallback token when it was used", () => {
     const res = run("result", {
       LABEL: "Claude Code Review",

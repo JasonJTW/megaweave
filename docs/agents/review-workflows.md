@@ -20,6 +20,7 @@ Draft and fork PRs are skipped (forks get no secrets). The logic lives in `scrip
 - Odd PR numbers start code review on the maintainer token and security review on the second token; even PRs swap. The Codex stand-in follows code review's order. With the second slot unset, every Claude review runs on the maintainer token.
 - If the first run fails or returns no verdict, the review reruns once with the other token and logs `::warning::… reran with the <name> token`. A blocking verdict is a verdict and never reruns. A warning means the named token needs checking (`claude setup-token` tokens last a year).
 - An unset token is skipped with a notice. While `CLAUDE_CODE_OAUTH_TOKEN_ZIYI` is unset, every review runs on the maintainer token.
+- When no token returns a verdict (usually the Claude quota, at 0 tokens used) and a Codex auth secret is set, `Claude Code Review` and `Claude Security Review` pass with `::warning::… deferring to the required Codex Review`: Codex Review checks both standards and fails closed, since its own stand-in is this Claude pool. A blocking Claude verdict never defers. Without a Codex auth the check fails as before, because Codex Review then passes unreviewed. Repeated deferrals mean the Claude quota or token needs checking.
 
 ## Verdict cache (ADR 0006 amendment)
 

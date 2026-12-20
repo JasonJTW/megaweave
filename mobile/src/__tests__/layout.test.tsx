@@ -7,6 +7,7 @@ import {
   waitFor,
 } from "expo-router/testing-library";
 import * as SplashScreen from "expo-splash-screen";
+import { StyleSheet, useColorScheme } from "react-native";
 import { Keyframe } from "react-native-reanimated";
 
 import RootLayout from "@/app/_layout";
@@ -76,6 +77,8 @@ beforeEach(() => {
 // renderRouter switches to fake timers and leaves them on.
 afterEach(() => {
   jest.useRealTimers();
+  // The React Native preset mocks useColorScheme as a jest.fn returning "light".
+  jest.mocked(useColorScheme).mockReturnValue("light");
 });
 
 test("opens on the home tab", async () => {
@@ -138,3 +141,34 @@ test("the splash overlay hides the native splash, then removes itself", async ()
   // The tabs stay usable once the overlay is gone.
   expect(isFocused(homeContent())).toBe(true);
 });
+
+// app.config.ts sets extra.appVariant; the overlay must match that variant's native splash.
+const mockExpoConfig: { extra?: { appVariant?: string } } = {};
+jest.mock("expo-constants", () => ({
+  __esModule: true,
+  default: {
+    get expoConfig() {
+      return mockExpoConfig;
+    },
+  },
+}));
+
+test.each([
+  ["production", "light", "#FDFCE8", "splash-icon.png"],
+  ["production", "dark", "#000000", "splash-icon.png"],
+  ["development", "light", "#1A1340", "splash-icon-nightly.png"],
+  ["development", "dark", "#1A1340", "splash-icon-nightly.png"],
+] as const)(
+  "the %s splash overlay matches its native %s splash",
+  async (appVariant, scheme, color, image) => {
+    mockExpoConfig.extra = { appVariant };
+    jest.mocked(useColorScheme).mockReturnValue(scheme);
+    await renderApp();
+
+    const overlay = screen.getByTestId("splash-overlay");
+    expect(StyleSheet.flatten(overlay.props.style).backgroundColor).toBe(color);
+    const [logo] = overlay.children;
+    if (typeof logo === "string") throw new Error("expected the logo image");
+    expect(JSON.stringify(logo.props.source)).toContain(`/${image}`);
+  },
+);

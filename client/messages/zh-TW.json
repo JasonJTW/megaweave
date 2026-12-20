@@ -1625,6 +1625,13 @@
     "language": "語言",
     "currentLanguage": "目前語言：{language}",
     "notificationLanguageNote": "通知、Email 與推播會使用您選擇的語言。",
-    "loading": "載入設定中⋯"
+    "loading": "載入設定中⋯",
+    "push": {
+      "title": "推播",
+      "deviceSwitch": "在這台裝置接收推播",
+      "description": "開啟後，每則通知也會以推播送到這台裝置，App 沒開著也收得到。",
+      "enableFailed": "無法開啟推播，請稍後再試",
+      "disableFailed": "無法關閉推播，請稍後再試"
+    }
   }
 }

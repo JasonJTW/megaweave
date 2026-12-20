@@ -9,6 +9,7 @@ import {
   PostDeleteImageJobData,
 } from "./jobs/postImage";
 import { processSendEmail, SendEmailJobData } from "./jobs/email";
+import { processPushDelivery, PushDeliveryJobData } from "./jobs/pushDelivery";
 import {
   processPostEmbedding,
   PostEmbeddingJobData,
@@ -162,6 +163,27 @@ export async function startWorkers(): Promise<void> {
     reportExhaustedJob(emailWorker.name, job, err);
     console.error(
       `❌ [email-worker] Job ${formatJobId(job?.id)} (${job?.name}) failed: ${err.message}`,
+    );
+  });
+
+  // ─── Push Delivery Worker ──────────────────────────────────────────────
+  const pushDeliveryWorker = new Worker<PushDeliveryJobData>(
+    "push-delivery",
+    async (job: Job<PushDeliveryJobData>) => {
+      if (job.name === "deliver-push") {
+        await processPushDelivery(job);
+      }
+    },
+    {
+      connection: bullmqConnection,
+      concurrency: WORKER_CONCURRENCY["push-delivery"],
+    },
+  );
+
+  pushDeliveryWorker.on("failed", (job, err) => {
+    reportExhaustedJob(pushDeliveryWorker.name, job, err);
+    console.error(
+      `❌ [push-delivery] Job ${formatJobId(job?.id)} (${job?.name}) failed: ${err.message}`,
     );
   });
 
@@ -485,6 +507,7 @@ export async function startWorkers(): Promise<void> {
   activeWorkers = [
     postImageWorker,
     emailWorker,
+    pushDeliveryWorker,
     embeddingWorker,
     userVectorWorker,
     hotScoreWorker,

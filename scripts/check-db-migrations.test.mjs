@@ -7,6 +7,7 @@ import {
   checkMigrationFiles,
   classifyChanges,
   findDestructive,
+  labelRules,
   normalizeDump,
   parseLabels,
   parseMigration,
@@ -87,6 +88,42 @@ describe("classifyChanges", () => {
 
   it("reports nothing outside server/db/", () => {
     assert.equal(classifyChanges("M\tserver/src/api.ts\n").touched, false);
+  });
+});
+
+describe("labelRules", () => {
+  const check = (schemaChange, destructive, labels) =>
+    labelRules({ schemaChange, destructive, labels });
+
+  it("passes an additive change labelled schema-changed, without review", () => {
+    assert.deepEqual(check(true, false, ["schema-changed"]), { failures: [], approvalRequired: false });
+  });
+
+  it("asks an unlabelled additive change for schema-changed", () => {
+    const { failures, approvalRequired } = check(true, false, []);
+    assert.equal(approvalRequired, false);
+    assert.match(failures.join("\n"), /add the `schema-changed` label/);
+  });
+
+  it("asks a destructive change for needs-migration and requires approval", () => {
+    for (const labels of [[], ["schema-changed"]]) {
+      const { failures, approvalRequired } = check(true, true, labels);
+      assert.equal(approvalRequired, true);
+      assert.match(failures.join("\n"), /add the `needs-migration` label/);
+    }
+    assert.deepEqual(check(true, true, ["needs-migration"]), { failures: [], approvalRequired: true });
+  });
+
+  it("requires approval whenever needs-migration is on, even for an additive change", () => {
+    assert.deepEqual(check(true, false, ["needs-migration"]), { failures: [], approvalRequired: true });
+  });
+
+  it("requires nothing when server/db/ changed without a schema change", () => {
+    assert.deepEqual(check(false, false, []), { failures: [], approvalRequired: false });
+  });
+
+  it("requires approval for needs-migration even without a schema change", () => {
+    assert.deepEqual(check(false, false, ["needs-migration"]), { failures: [], approvalRequired: true });
   });
 });
 

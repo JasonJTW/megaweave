@@ -77,6 +77,7 @@ import { useNotification } from "../contexts/NotificationContext";
 import WeavingIcon from "./icons/WeavingIcon";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 import { api } from "@/lib/api";
+import { releasePushDevice } from "@/lib/push";
 import { ApiError } from "@/lib/apiError";
 
 // cleaned up
@@ -108,6 +109,9 @@ const Navbar = () => {
       } catch (googleError) {
         console.warn("Error during Google logout:", googleError);
       }
+
+      //* This device stops receiving the account's Pushes; needs the session, so before signout
+      await releasePushDevice();
 
       try {
         await api("/api/signout", { method: "POST" });

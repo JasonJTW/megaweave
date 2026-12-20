@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "@/i18n/navigation";
 import { useUser } from "@/app/contexts/UserContext";
 import LanguageSwitcher from "@/app/components/LanguageSwitcher";
+import PushSection from "./PushSection";
 import { signinUrlForCurrentPage } from "@/lib/returnTo";
 
 export default function SettingsPage() {
@@ -39,6 +40,7 @@ export default function SettingsPage() {
         <h1 className="type-h4 mb-8 text-megaweave-forest-dark">
           {t("title")}
         </h1>
+        <PushSection />
         <section
           id="language"
           aria-labelledby="language-heading"

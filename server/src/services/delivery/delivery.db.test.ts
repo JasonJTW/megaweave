@@ -1,11 +1,12 @@
 /**
  * DeliveryOrder module 對真的 MySQL：轉移的守衛（狀態機、比較並設定、事件時間）、稽核紀錄、
- * 付款連動、退款、推播，以及誰能看一張外送單（ADR 0001）。只 mock 退款佇列（Redis）
+ * 付款連動、退款、推播，以及誰能看一張外送單（ADR 0001）。只 mock 退款佇列（Redis）、綠界與通知
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
+import type { Job } from "bullmq";
 import type { Server } from "socket.io";
 import dbPool from "../../utils/db";
 import { closeDatabase, resetDb } from "../../testUtils/db/reset";
@@ -16,6 +17,12 @@ import {
 } from "../../testUtils/db/fixtures";
 import { enqueueDeliveryRefund } from "../../queue/queues";
 import {
+  processDeliveryRefund,
+  type DeliveryRefundJobData,
+} from "../../queue/jobs/deliveryRefund";
+import { PaymentService } from "../payment/paymentService";
+import type { IPaymentProvider } from "../payment/types";
+import {
   deliveryAccessFor,
   listOrdersOwedRefund,
   transitionDeliveryOrder,
@@ -24,6 +31,9 @@ import {
 
 jest.mock("../../queue/queues", () => ({
   enqueueDeliveryRefund: jest.fn().mockResolvedValue(undefined),
+}));
+jest.mock("../deliveryNotifier", () => ({
+  notifyDeliveryUser: jest.fn().mockResolvedValue(undefined),
 }));
 
 const emits: Array<{ room: string; payload: { status: string } }> = [];
@@ -232,6 +242,38 @@ describe("transitionDeliveryOrder side effects", () => {
     },
   );
 
+  it.each(["EXPIRED", "CANCELLED"] as const)(
+    "PAYMENT_PENDING → %s with a PENDING payment queues no refund",
+    async (to) => {
+      const user = await createUser("u");
+      const o = await order(user, {
+        status: "PAYMENT_PENDING",
+        paymentStatus: "PENDING",
+        lalamoveOrderId: null,
+      });
+      const result = await transitionDeliveryOrder(dbPool, { id: o.id }, to, {
+        source: "user",
+        payload: {},
+      });
+      expect(result.applied).toBe(true);
+      expect(enqueueDeliveryRefund).not.toHaveBeenCalled();
+    },
+  );
+
+  it("CANCELLED with a PAID payment queues one refund", async () => {
+    const user = await createUser("u");
+    const o = await order(user, { status: "ASSIGNING_DRIVER" });
+    await transitionDeliveryOrder(dbPool, { id: o.id }, "CANCELLED", {
+      source: "user",
+      payload: {},
+    });
+    expect(enqueueDeliveryRefund).toHaveBeenCalledTimes(1);
+    expect(enqueueDeliveryRefund).toHaveBeenCalledWith({
+      deliveryOrderId: o.id,
+      reason: "CANCELLED",
+    });
+  });
+
   it("keeps the move when the refund enqueue fails, and the sweep picks the order up", async () => {
     const user = await createUser("u");
     const o = await order(user, { status: "ASSIGNING_DRIVER" });
@@ -324,6 +366,100 @@ describe("transitionDeliveryOrder side effects", () => {
       [`delivery_${o.id}`, `delivery_${o.lalamoveOrderId}`].sort(),
     );
     expect(emits.every((e) => e.payload.status === "PICKED_UP")).toBe(true);
+  });
+});
+
+describe("a payment that arrives after the order expired", () => {
+  afterEach(() => {
+    (enqueueDeliveryRefund as jest.Mock).mockResolvedValue(undefined);
+    jest.restoreAllMocks();
+  });
+
+  /**
+   * 照 BullMQ 的行為模擬退款佇列：jobId 是 delivery-refund-<id>，跑完的 job 仍保留，
+   * 同 id 的新 job 會被默默丟掉
+   */
+  function fakeRefundQueue() {
+    const jobs = new Map<string, DeliveryRefundJobData>();
+    const pending: string[] = [];
+    (enqueueDeliveryRefund as jest.Mock).mockImplementation(
+      (data: DeliveryRefundJobData) => {
+        const id = `delivery-refund-${data.deliveryOrderId}`;
+        if (!jobs.has(id)) {
+          jobs.set(id, data);
+          pending.push(id);
+        }
+        return Promise.resolve();
+      },
+    );
+    return {
+      jobs,
+      async drain(service: PaymentService) {
+        while (pending.length > 0) {
+          const data = jobs.get(pending.shift()!)!;
+          const job = {
+            data,
+            attemptsMade: 0,
+            opts: { attempts: 3 },
+            log: jest.fn().mockResolvedValue(0),
+          } as unknown as Job<DeliveryRefundJobData>;
+          await processDeliveryRefund(job, service);
+        }
+      },
+    };
+  }
+
+  it("queues exactly one refund job, and processing it refunds the payment", async () => {
+    const queue = fakeRefundQueue();
+    const user = await createUser("u");
+    const o = await order(user, {
+      status: "PAYMENT_PENDING",
+      paymentStatus: "PENDING",
+      lalamoveOrderId: null,
+    });
+    const [[payment]] = await dbPool.execute<RowDataPacket[]>(
+      "SELECT merchant_trade_no FROM payments WHERE id = ?",
+      [o.paymentId],
+    );
+    const provider = {
+      providerName: "MOCK_ECPAY",
+      verifyAndParseCallback: jest.fn().mockResolvedValue({
+        isValid: true,
+        isSuccess: true,
+        merchantTradeNo: payment.merchant_trade_no as string,
+        tradeNo: "T-LATE",
+        amount: 150,
+        rtnCode: 1,
+        rtnMsg: "Succeeded",
+        simulatedPaid: false,
+        rawPayload: {},
+      }),
+      refundPayment: jest.fn().mockResolvedValue({ isSuccess: true }),
+    } as unknown as IPaymentProvider;
+    const service = new PaymentService({
+      dbPool,
+      provider,
+      enqueueDeliveryRefund,
+      scheduleDispatchCheck: jest.fn().mockResolvedValue(undefined),
+      notifyDeliveryUser: jest.fn().mockResolvedValue(undefined),
+    });
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+
+    // 對帳把沒付款的單標為過期，期間排入的 job 立刻跑完
+    await transitionDeliveryOrder(dbPool, { id: o.id }, "EXPIRED", {
+      source: "background_reconciliation_worker",
+      expectedFrom: "PAYMENT_PENDING",
+      payload: {},
+    });
+    await queue.drain(service);
+
+    // 綠界的成功回呼晚到
+    await service.handlePaymentCallback({});
+    await queue.drain(service);
+
+    expect(queue.jobs.size).toBe(1);
+    expect(provider.refundPayment).toHaveBeenCalledTimes(1);
+    expect((await row(o.id)).payment_status).toBe("REFUNDED");
   });
 });
 

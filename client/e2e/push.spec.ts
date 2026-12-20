@@ -64,6 +64,9 @@ test("Push: turn on in Settings, show a delivered push, turn off, and release on
 }, testInfo) => {
   test.skip(browserName !== "chromium", "Push is tested on Chromium only");
   test.skip(!hasTestUser, "E2E_USER_EMAIL / E2E_USER_PASSWORD not set");
+  // Launches a second, full Chromium and subscribes through its real push service:
+  // under the full suite's load that outlasts the default 30 s timeout
+  test.slow();
   const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } =
     testInfo.project.use;
 

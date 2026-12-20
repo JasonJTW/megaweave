@@ -32,3 +32,12 @@
 - **每個帳號有自己的 concurrency group**（Cyrus `codex-auth`，名字不變，讓還沒合入新 workflow 的 PR 與新的 run 仍排在同一個 queue；子毅 `codex-auth-ziyi`），所以同一個帳號的 refresh token 不會互相覆蓋，兩個帳號又能同時跑。寫回用同一把 `CODEX_AUTH_WRITEBACK_TOKEN`，寫回各自的 secret。
 - **Claude token 池只剩維護者的 token。** `CLAUDE_CODE_OAUTH_TOKEN_ZIYI` 的位置保留但不設定，現有的「未設定就跳過」邏輯讓所有 Claude review 用維護者的 token；之後若有用 Claude 的貢獻者加入，可以填回這個位置（屆時再改名）。
 - 一次 Codex run 的步驟移到 local action `.github/actions/codex-run`，兩個 job（先用的帳號、另一個帳號）共用。
+
+## 修訂（2026-12）：Claude 沒有判定時改由 Codex Review 把關
+
+Claude token 池只剩維護者一個 token，額度用完時兩個 Claude review 都會在呼叫模型前失敗、沒有判定，所有 PR 都卡住，而 Codex Review 早已對同一份標準（`code-review.md` 與 `security-review.md`）給出判定。
+
+- **Claude 的 review 沒有判定、且至少一個 Codex auth secret 已設定時，check 以 warning 通過**（`DEFER_TO_CODEX`），由必要檢查 `Codex Review` 把關。Codex Review 本身 fail closed：兩個 Codex 帳號都沒有判定時由 Claude 代打，Claude 沒額度就會紅燈，所以不會有 PR 在沒人 review 的情況下合入。
+- **有判定就照判定**：blocking 的 Claude 判定仍然擋下 PR，只有「沒有判定」才交給 Codex。延後的結果不寫入判定快取，下一次 push 仍會先試 Claude。
+- **沒有任何 Codex auth 時不延後**：那時 Codex Review 是 `not-configured`、不 review 就通過，延後等於沒人把關。
+- 沒有另外開一個 Codex job 用 Claude 的 prompt 重跑：Codex Review 已涵蓋兩份標準，再跑一次只是重複花貢獻者的 ChatGPT 額度，而且同一個帳號的 concurrency group 只留一個等待中的 run，多出來的 job 會互相擠掉。

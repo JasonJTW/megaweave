@@ -1,16 +1,39 @@
+import Constants from "expo-constants";
 import { Image } from "expo-image";
 import * as SplashScreen from "expo-splash-screen";
 import { useState } from "react";
-import { Dimensions, StyleSheet, View } from "react-native";
+import { Dimensions, StyleSheet, useColorScheme, View } from "react-native";
 import Animated, { Easing, Keyframe } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 
 const INITIAL_SCALE_FACTOR = Dimensions.get("screen").height / 90;
 const DURATION = 600;
 
+// Matches the native splash in app.json and app.config.ts, so the hand-off is seamless.
+// The development variant (MegaNightly) has its own image and a night background in
+// both light and dark mode.
+const SPLASH = {
+  production: {
+    image: require("@/assets/images/splash-icon.png"),
+    background: { light: "#FDFCE8", dark: "#000000" },
+  },
+  development: {
+    image: require("@/assets/images/splash-icon-nightly.png"),
+    background: { light: "#1A1340", dark: "#1A1340" },
+  },
+};
+
 export function AnimatedSplashOverlay() {
   const [animate, setAnimate] = useState(false);
   const [visible, setVisible] = useState(true);
+  const splash =
+    SPLASH[
+      Constants.expoConfig?.extra?.appVariant === "production"
+        ? "production"
+        : "development"
+    ];
+  const background =
+    splash.background[useColorScheme() === "dark" ? "dark" : "light"];
 
   if (!visible) return null;
 
@@ -33,12 +56,8 @@ export function AnimatedSplashOverlay() {
     },
   });
 
-  const image = (
-    <Image
-      style={styles.image}
-      source={require("@/assets/images/expo-logo.png")}
-    />
-  );
+  const image = <Image style={styles.splashImage} source={splash.image} />;
+  const overlayStyle = [styles.splashOverlay, { backgroundColor: background }];
 
   return animate ? (
     <Animated.View
@@ -48,7 +67,7 @@ export function AnimatedSplashOverlay() {
           scheduleOnRN(setVisible, false);
         }
       })}
-      style={styles.splashOverlay}
+      style={overlayStyle}
       testID="splash-overlay"
     >
       {image}
@@ -60,7 +79,7 @@ export function AnimatedSplashOverlay() {
           setAnimate(true);
         });
       }}
-      style={styles.splashOverlay}
+      style={overlayStyle}
       testID="splash-overlay"
     >
       {image}
@@ -162,9 +181,12 @@ const styles = StyleSheet.create({
     height: 128,
     position: "absolute",
   },
+  splashImage: {
+    width: 120,
+    height: 120,
+  },
   splashOverlay: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: "#208AEF",
     alignItems: "center",
     justifyContent: "center",
     zIndex: 1000,

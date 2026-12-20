@@ -78,6 +78,19 @@ function getPool(): ReturnType<typeof mysql.createPool> {
   const poolConfig = getDbPoolConfig();
   _pool = mysql.createPool(poolConfig);
 
+  // `timezone` above only converts JS dates; NOW() and TIMESTAMP columns follow
+  // the session time zone, which defaults to the server's. Pin it to UTC so
+  // comparisons with JS-written dates don't depend on how MySQL is configured.
+  // The pool emits this before handing the connection out, so the SET is queued
+  // ahead of the caller's first query.
+  _pool.on("connection", (connection) => {
+    connection.query("SET time_zone = '+00:00'", (err) => {
+      if (!err) return;
+      console.error("Failed to set the session time zone to UTC:", err);
+      connection.destroy();
+    });
+  });
+
   // 錯誤處理
   _pool.on("error", (err: unknown) => {
     console.error("Database pool error:", err);

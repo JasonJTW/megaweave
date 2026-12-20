@@ -4,7 +4,7 @@
 # =============================================================================
 
 .PHONY: help dev dev-client dev-server dev-worker build build-dev test e2e lint typecheck install \
-        dev-services dev-db-reset dev-seed redis redis-stop logs clean \
+        dev-services dev-services-recreate dev-db-reset dev-seed redis redis-stop logs clean \
         benchmark-up benchmark-down benchmark-reset \
         e2e-up e2e-down e2e-reset e2e-seed
 
@@ -20,6 +20,7 @@ help:
 	@echo "  make dev-worker   啟動 BullMQ worker（email、embedding、S3、hot score）"
 	@echo "  make dev-services 啟動開發用 Docker 服務（Redis:6379-6381, MySQL:3307, S3 mock:9000）"
 	@echo "  make redis        同 make dev-services"
+	@echo "  make dev-services-recreate  改了 docker-compose.dev.yml 後重建開發用容器（會中斷其他 worktree 的 DB 測試）"
 	@echo "  make redis-stop   停止開發用 Docker 服務（保留資料）"
 	@echo "  make dev-db-reset 刪除開發用 MySQL / S3 / Redis 資料並重新初始化"
 	@echo "  make dev-seed     清空開發資料並建立測試帳號與 fixture（與 E2E 相同）"
@@ -75,9 +76,11 @@ dev-worker:
 # -----------------------------------------------------------------------------
 # 開發用 Docker 服務（Redis x3、MySQL、S3 mock；詳見 docs/development.md）
 # -----------------------------------------------------------------------------
+# --no-recreate：每個 worktree 的 bind mount 路徑不同，沒有它會砍掉別的 worktree 正在用的容器
+# （見 scripts/ensure-test-db.sh）；改了 docker-compose.dev.yml 要套用時跑 make dev-services-recreate
 dev-services:
 	@sh scripts/ensure-docker.sh
-	docker compose -f docker-compose.dev.yml up -d --wait redis-cache redis-queue redis-vector mysql s3
+	docker compose -f docker-compose.dev.yml up -d --wait --no-recreate redis-cache redis-queue redis-vector mysql s3
 	docker compose -f docker-compose.dev.yml run --rm dev-marker
 	@echo "✅ 開發服務已啟動："
 	@echo "   [Cache]  redis://localhost:6379 (Session, Socket.IO, Cooldowns, Trending)"
@@ -88,6 +91,12 @@ dev-services:
 	@echo "   [S3]     http://127.0.0.1:9000 (buckets megaweave-dev, megaweave-dev-staging)"
 
 redis: dev-services
+
+# 重建後的 cache Redis 沒有持久化，交給 dev-services 重寫隔離標記（make dev-seed 會檢查）
+dev-services-recreate:
+	@sh scripts/ensure-docker.sh
+	docker compose -f docker-compose.dev.yml up -d --wait --force-recreate redis-cache redis-queue redis-vector mysql s3
+	$(MAKE) dev-services
 
 redis-stop:
 	docker compose -f docker-compose.dev.yml down

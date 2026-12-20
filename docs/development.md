@@ -30,6 +30,8 @@ make dev-services   # Redis x3, MySQL, S3 mock (make dev and make redis run it t
 make dev-seed       # optional: wipe the dev data and create the test accounts and fixtures
 ```
 
+Every worktree shares these containers. `make dev-services` and the DB tests' `scripts/ensure-test-db.sh` start them with `--no-recreate`, so one worktree never replaces a container another is using; after changing `docker-compose.dev.yml`, run `make dev-services-recreate` to apply it.
+
 | Service | Address | Notes |
 | ------- | ------- | ----- |
 | Redis cache / queue / vector | `localhost:6379` / `6380` / `6381` | Redis Insight on `http://localhost:8001` |

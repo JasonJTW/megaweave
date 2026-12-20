@@ -1,4 +1,5 @@
-import { createHmac } from "crypto";
+import { createHmac, createPublicKey, type JsonWebKey } from "crypto";
+import { OAuth2Client } from "google-auth-library";
 import { z } from "zod";
 
 const GRAPH_VERSION = "v18.0";
@@ -78,5 +79,72 @@ export async function verifyFacebookToken(
       : { ok: false, reason: "invalid" };
   } catch {
     return { ok: false, reason: "unavailable" };
+  }
+}
+
+//* Limited Login (iOS SDK when the user declines App Tracking) returns an OIDC id token instead
+// of a Graph access token. It is an RS256 JWT signed by Facebook's published keys
+// (https://limited.facebook.com/.well-known/openid-configuration/).
+const LIMITED_LOGIN_ISSUER = "https://www.facebook.com";
+const LIMITED_LOGIN_JWKS =
+  "https://www.facebook.com/.well-known/oauth/openid/jwks/";
+const jwksSchema = z.object({
+  keys: z.array(
+    z.looseObject({ kid: z.string().min(1), kty: z.literal("RSA") }),
+  ),
+});
+const limitedClaimsSchema = z.object({
+  sub: z.string().min(1),
+  name: z.string().min(1),
+  email: z.email().optional(),
+});
+const jwtVerifier = new OAuth2Client();
+
+export async function verifyFacebookLimitedToken(
+  authenticationToken: string,
+  config: { appId?: string } = { appId: process.env.FACEBOOK_APP_ID },
+  fetchImpl: typeof fetch = fetch,
+): Promise<FacebookVerification> {
+  if (!config.appId) return { ok: false, reason: "unavailable" };
+
+  let pems: Record<string, string>;
+  try {
+    const jwksResponse = await fetchImpl(LIMITED_LOGIN_JWKS);
+    if (!jwksResponse.ok) return { ok: false, reason: "unavailable" };
+    const jwks = jwksSchema.parse(await jwksResponse.json());
+    pems = Object.fromEntries(
+      jwks.keys.map(({ kid, ...jwk }) => [
+        kid,
+        createPublicKey({ key: jwk as JsonWebKey, format: "jwk" })
+          .export({ type: "spki", format: "pem" })
+          .toString(),
+      ]),
+    );
+  } catch {
+    return { ok: false, reason: "unavailable" };
+  }
+
+  try {
+    //* Checks the signature, iat/exp (with clock skew), issuer and audience. Its errors quote
+    // the whole token, so they are never logged.
+    const ticket = await jwtVerifier.verifySignedJwtWithCertsAsync(
+      authenticationToken,
+      pems,
+      config.appId,
+      [LIMITED_LOGIN_ISSUER],
+    );
+    const claims = limitedClaimsSchema.safeParse(ticket.getPayload());
+    return claims.success
+      ? {
+          ok: true,
+          user: {
+            id: claims.data.sub,
+            name: claims.data.name,
+            email: claims.data.email,
+          },
+        }
+      : { ok: false, reason: "invalid" };
+  } catch {
+    return { ok: false, reason: "invalid" };
   }
 }

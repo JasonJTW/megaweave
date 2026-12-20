@@ -15,9 +15,15 @@ jest.mock("./redis");
 
 // The production MySQL's time zone is configured outside the repo: simulate a
 // server running at +08:00 and check the pool still works in UTC.
+// Worktrees share the dev MySQL, so the global change is held under a named lock
+// (concurrent runs take turns) and always restored to +00:00, the zone every
+// MySQL in this repo starts with (docker-compose files, CI), never to a value read
+// while another run may hold +08:00.
+const TIME_ZONE_LOCK = "megaweave-tz-test";
+const REPO_TIME_ZONE = "+00:00";
+
 describe("pool on a MySQL server whose global time zone is +08:00", () => {
   let admin: mysql.Connection;
-  let originalTimeZone: string;
 
   beforeAll(async () => {
     admin = await mysql.createConnection({
@@ -26,17 +32,22 @@ describe("pool on a MySQL server whose global time zone is +08:00", () => {
       user: testDb.user,
       password: testDb.password,
     });
-    const [rows] = await admin.query<RowDataPacket[]>(
-      "SELECT @@global.time_zone AS tz",
+    // Released when this session ends, so a crashed run never holds it
+    const [locked] = await admin.query<RowDataPacket[]>(
+      "SELECT GET_LOCK(?, 120) AS acquired",
+      [TIME_ZONE_LOCK],
     );
-    originalTimeZone = rows[0].tz as string;
+    if (locked[0].acquired !== 1) {
+      throw new Error(`Timed out waiting for the ${TIME_ZONE_LOCK} lock`);
+    }
     await admin.query("SET GLOBAL time_zone = '+08:00'");
     // Drop connections opened before the change: the next query opens new ones.
     await closeDatabase();
-  });
+  }, 150_000); // Covers the GET_LOCK wait while another worktree's run holds it
 
   afterAll(async () => {
-    await admin.query("SET GLOBAL time_zone = ?", [originalTimeZone]);
+    await admin.query("SET GLOBAL time_zone = ?", [REPO_TIME_ZONE]);
+    await admin.query("SELECT RELEASE_LOCK(?)", [TIME_ZONE_LOCK]);
     await admin.end();
     await closeDatabase();
   });

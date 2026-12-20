@@ -1,4 +1,5 @@
 import {
+  combineServers,
   createShutdown,
   FORCE_CLOSE_CONNECTIONS_MS,
   FORCED_EXIT_MS,
@@ -87,5 +88,47 @@ describe("createShutdown", () => {
 
     jest.advanceTimersByTime(FORCED_EXIT_MS - FORCE_CLOSE_CONNECTIONS_MS);
     expect(exit).toHaveBeenCalledWith(1);
+  });
+});
+
+describe("combineServers", () => {
+  //* dev 的 HTTPS（web）＋給手機的 HTTP（DEV_HTTP_PORT）：兩個都關完才算關完
+  function fakeServer() {
+    let onClosed: (() => void) | null = null;
+    const server = {
+      close: jest.fn((cb: () => void) => {
+        onClosed = cb;
+      }),
+      closeIdleConnections: jest.fn(),
+      closeAllConnections: jest.fn(),
+    };
+    return { server, finishClose: () => onClosed?.() };
+  }
+
+  it("calls back once, after every server has closed", () => {
+    const https = fakeServer();
+    const lan = fakeServer();
+    const done = jest.fn();
+
+    combineServers([https.server, lan.server]).close(done);
+    https.finishClose();
+    expect(done).not.toHaveBeenCalled();
+    lan.finishClose();
+
+    expect(done).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops idle and remaining connections on every server", () => {
+    const https = fakeServer();
+    const lan = fakeServer();
+    const both = combineServers([https.server, lan.server]);
+
+    both.closeIdleConnections();
+    both.closeAllConnections();
+
+    for (const { server } of [https, lan]) {
+      expect(server.closeIdleConnections).toHaveBeenCalledTimes(1);
+      expect(server.closeAllConnections).toHaveBeenCalledTimes(1);
+    }
   });
 });

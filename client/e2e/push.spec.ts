@@ -109,6 +109,9 @@ test("Push: turn on in Settings, show a delivered push, turn off, and release on
       testInfo.outputPath("profile"),
       {
         channel: "chromium",
+        // ignoreHTTPSErrors covers page requests only: registering a service worker
+        // still needs a trusted certificate, and CI serves a self-signed one
+        args: ["--ignore-certificate-errors"],
         baseURL,
         ignoreHTTPSErrors: true,
         locale: "zh-TW",

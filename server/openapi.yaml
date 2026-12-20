@@ -209,11 +209,13 @@ paths:
                 - type: object
                   required: [accessToken]
                   properties:
-                    accessToken: { type: string }
+                    accessToken: { type: string, minLength: 1 }
+                  not: { required: [authenticationToken] }
                 - type: object
                   required: [authenticationToken]
                   properties:
-                    authenticationToken: { type: string }
+                    authenticationToken: { type: string, minLength: 1 }
+                  not: { required: [accessToken] }
       responses:
         "200": { $ref: "#/components/responses/SignedIn" }
         "4XX": { $ref: "#/components/responses/ClientError" }

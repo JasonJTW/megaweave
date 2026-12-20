@@ -1,4 +1,7 @@
 // signin.test.ts
+import path from "path";
+import SwaggerParser from "@apidevtools/swagger-parser";
+import Ajv from "ajv";
 import express, { NextFunction, Request, Response } from "express";
 import { request } from "./testUtils/testApi";
 import dbPool from "./utils/db";
@@ -256,6 +259,42 @@ describe("POST /signin/facebook", () => {
       expect.anything(),
       expect.anything(),
     );
+  });
+
+  let facebookBodySchema: object;
+  beforeAll(async () => {
+    const spec = await SwaggerParser.dereference(
+      path.join(__dirname, "..", "openapi.yaml"),
+    );
+    const operation = spec.paths?.["/api/signin/facebook"]?.post as unknown as {
+      requestBody: { content: { "application/json": { schema: object } } };
+    };
+    facebookBodySchema =
+      operation.requestBody.content["application/json"].schema;
+  });
+
+  //* openapi.yaml and the Zod schema must accept the same bodies: a contract-valid body
+  // reaches a verifier (401 here), any other body is a 400.
+  it.each([
+    [{ accessToken: "x" }, true],
+    [{ authenticationToken: "x" }, true],
+    [{ accessToken: "x", extra: "ignored" }, true],
+    [{}, false],
+    [{ accessToken: "" }, false],
+    [{ authenticationToken: 123 }, false],
+    [{ accessToken: "x", authenticationToken: "y" }, false],
+    [{ accessToken: "x", authenticationToken: 123 }, false],
+    [{ accessToken: 123, authenticationToken: "y" }, false],
+  ])("agrees with openapi.yaml on body %j", async (body, contractValid) => {
+    expect(new Ajv({ strict: false }).validate(facebookBodySchema, body)).toBe(
+      contractValid,
+    );
+
+    const rejected = { ok: false, reason: "invalid" } as const;
+    jest.mocked(verifyFacebookToken).mockResolvedValue(rejected);
+    jest.mocked(verifyFacebookLimitedToken).mockResolvedValue(rejected);
+    const res = await request(app).post("/signin/facebook").send(body);
+    expect(res.status).toBe(contractValid ? 401 : 400);
   });
 
   it("maps a rejected Limited Login token to 401", async () => {

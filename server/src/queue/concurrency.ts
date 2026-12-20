@@ -6,6 +6,8 @@ export const WORKER_CONCURRENCY = {
   // 同時最多 4 × POST_IMAGES_IN_PARALLEL_PER_JOB 張圖持有原圖與解碼緩衝，調高前先確認 worker 記憶體上限
   "post-image": 4,
   email: 1,
+  // Each job waits on the push services' HTTPS responses
+  "push-delivery": 5,
   // 每個 job 主要在等待 OpenAI embeddings API；調高前確認帳號的 RPM / TPM 上限
   "post-embedding": 4,
   "user-vector": 5,

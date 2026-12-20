@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
 import dotenv from "dotenv";
+import webpush from "web-push";
 import { assertEnvAtBoot, validateEnv } from "./env";
 
 const developmentEnv = dotenv.parse(
@@ -174,6 +175,49 @@ describe("validateEnv", () => {
       ).toThrow(key);
     },
   );
+});
+
+describe("validateEnv VAPID settings", () => {
+  const keys = webpush.generateVAPIDKeys();
+  const vapid = {
+    VAPID_PUBLIC_KEY: keys.publicKey,
+    VAPID_PRIVATE_KEY: keys.privateKey,
+    VAPID_SUBJECT: "mailto:push@megaweave.test",
+  };
+
+  it.each(["api", "worker"] as const)(
+    "accepts production without VAPID settings (Push off) for %s",
+    (role) => {
+      expect(() => validateEnv(productionEnv, role)).not.toThrow();
+    },
+  );
+
+  it.each(["api", "worker"] as const)(
+    "accepts a complete VAPID key pair for %s",
+    (role) => {
+      expect(() =>
+        validateEnv({ ...productionEnv, ...vapid }, role),
+      ).not.toThrow();
+    },
+  );
+
+  it.each(Object.keys(vapid))("rejects VAPID settings without %s", (key) => {
+    expect(() =>
+      validateEnv({ ...productionEnv, ...vapid, [key]: "" }, "worker"),
+    ).toThrow(key);
+  });
+
+  it.each([
+    ["VAPID_PUBLIC_KEY", "not-a-key"],
+    ["VAPID_PUBLIC_KEY", keys.privateKey],
+    ["VAPID_PRIVATE_KEY", keys.publicKey],
+    ["VAPID_SUBJECT", "push@megaweave.test"],
+    ["VAPID_SUBJECT", "http://megaweave.test"],
+  ])("rejects a malformed %s", (key, value) => {
+    expect(() =>
+      validateEnv({ ...productionEnv, ...vapid, [key]: value }, "api"),
+    ).toThrow(key);
+  });
 });
 
 describe("assertEnvAtBoot", () => {

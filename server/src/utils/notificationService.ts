@@ -3,6 +3,8 @@ import { ResultSetHeader } from "mysql2";
 import type { SocketBroadcaster } from "./socket";
 import z from "zod";
 import { NOTIFICATION_TYPES } from "./notificationTypes";
+import { enqueuePushDelivery } from "../queue/queues";
+import { reportFailure } from "./failureReporter";
 
 export const NotificationTypeSchema = z.enum(NOTIFICATION_TYPES);
 
@@ -57,9 +59,22 @@ export const createNotification = async (
       newNotification,
     );
 
+    // 3. 推播（Push）：背景 job 送到收件人的裝置。不等 queue，排入失敗也不影響這筆通知
+    schedulePush(newNotification.id);
+
     return newNotification;
   } catch (error) {
     console.error("Failed to create notification:", error);
     throw error;
   }
 };
+
+function schedulePush(notificationId: number): void {
+  const report = (error: unknown) =>
+    reportFailure("PUSH_ENQUEUE_FAILED", error, { notificationId });
+  try {
+    enqueuePushDelivery({ kind: "notification", notificationId }).catch(report);
+  } catch (error) {
+    report(error);
+  }
+}

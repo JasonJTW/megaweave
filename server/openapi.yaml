@@ -36,6 +36,8 @@ tags:
   - name: weaves
     description: Item handover requests between giver and receiver
   - name: notifications
+  - name: push
+    description: Push Devices (Web Push subscriptions) of the logged-in user
   - name: messages
   - name: lalamove
     description: Delivery quotes, orders, tracking and the Lalamove webhook
@@ -1618,6 +1620,63 @@ paths:
       operationId: markAllNotificationsRead
       summary: Mark all of the user's notifications read
       security: [{ sessionCookie: [] }, { sessionBearer: [] }]
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "4XX": { $ref: "#/components/responses/ClientError" }
+        "5XX": { $ref: "#/components/responses/ServerError" }
+  /api/push/public-key:
+    get:
+      tags: [push]
+      operationId: getPushPublicKey
+      summary: VAPID public key browsers subscribe with
+      responses:
+        "200":
+          description: The key, or null when Push is not configured on this server
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [publicKey]
+                properties:
+                  publicKey:
+                    type: [string, "null"]
+                    description: Uncompressed P-256 public key, base64url
+        "5XX": { $ref: "#/components/responses/ServerError" }
+  /api/push/devices:
+    put:
+      tags: [push]
+      operationId: registerPushDevice
+      summary: Store this device's Push subscription for the user
+      description: >-
+        Upserts by endpoint: a device that another account subscribed is re-bound to the
+        user, so it never receives the previous account's Pushes. The endpoint must be a
+        browser push service (FCM, Mozilla, Apple, Windows); anything else is
+        `INVALID_REQUEST`. `SERVICE_UNAVAILABLE` when Push is not configured.
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PushSubscription" }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "4XX": { $ref: "#/components/responses/ClientError" }
+        "5XX": { $ref: "#/components/responses/ServerError" }
+    delete:
+      tags: [push]
+      operationId: removePushDevice
+      summary: Remove this device from the user's Push Devices
+      description: Called when Push is turned off on the device and before logout. A device bound to another account is left alone.
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [endpoint]
+              properties:
+                endpoint: { type: string, maxLength: 1024 }
       responses:
         "200": { $ref: "#/components/responses/Success" }
         "4XX": { $ref: "#/components/responses/ClientError" }
@@ -4140,6 +4199,23 @@ components:
             anyOf:
               - { required: [notes] }
               - { required: [conversation_id] }
+    PushSubscription:
+      type: object
+      description: A browser's `PushSubscription.toJSON()`
+      required: [endpoint, keys]
+      properties:
+        endpoint: { type: string, format: uri, maxLength: 1024 }
+        expirationTime: { type: [number, "null"] }
+        keys:
+          type: object
+          required: [p256dh, auth]
+          properties:
+            p256dh:
+              type: string
+              description: Uncompressed P-256 public key (65 bytes), base64url
+            auth:
+              type: string
+              description: Auth secret (16 bytes), base64url
     Notification:
       type: object
       properties:

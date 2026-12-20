@@ -1625,6 +1625,13 @@
     "language": "Language",
     "currentLanguage": "Current language: {language}",
     "notificationLanguageNote": "Notifications, emails and Pushes use your selected language.",
-    "loading": "Loading settings..."
+    "loading": "Loading settings...",
+    "push": {
+      "title": "Push",
+      "deviceSwitch": "Receive Pushes on this device",
+      "description": "When on, every notification also arrives on this device as a Push, even when the app is closed.",
+      "enableFailed": "Couldn't turn on Push. Please try again.",
+      "disableFailed": "Couldn't turn off Push. Please try again."
+    }
   }
 }

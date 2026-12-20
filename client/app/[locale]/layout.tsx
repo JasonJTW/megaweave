@@ -18,6 +18,7 @@ import Footer from "@/app/components/Footer";
 import SwitchToEnglishPrompt from "@/app/components/SwitchToEnglishPrompt";
 import StoreProvider from "@/app/store/StoreProvider";
 import { ChatPopup } from "@/app/components/Chat/ChatPopup";
+import PushServiceWorker from "@/app/components/PushServiceWorker";
 import { LocationProvider } from "@/app/contexts/LocationContext";
 
 dotenv.config();
@@ -200,6 +201,7 @@ export default async function RootLayout({
                       <StoreProvider>
                         <Navbar />
                         <ChatPopup />
+                        <PushServiceWorker />
 
                         {/* Facebook SDK */}
                         <Script id="facebook-sdk" strategy="afterInteractive">

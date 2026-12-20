@@ -5,10 +5,14 @@ import dbPool from "./utils/db";
 import { createUserSession } from "./session";
 import { generateSalt, hashPassword } from "./passwordHasher";
 import { errorMiddleware } from "./utils/errorHandler";
-import { verifyFacebookToken } from "./services/facebookAuth";
+import {
+  verifyFacebookLimitedToken,
+  verifyFacebookToken,
+} from "./services/facebookAuth";
 
 jest.mock("./services/facebookAuth", () => ({
   verifyFacebookToken: jest.fn(),
+  verifyFacebookLimitedToken: jest.fn(),
 }));
 
 jest.mock("./utils/db", () => ({
@@ -229,6 +233,45 @@ describe("POST /signin/facebook", () => {
     },
   );
 
+  it("verifies a Limited Login authenticationToken with the OIDC verifier", async () => {
+    jest.mocked(verifyFacebookLimitedToken).mockResolvedValue({
+      ok: true,
+      user: { id: "facebook-id", name: "Facebook User", email: EMAIL },
+    });
+    mockUserRow({ providers: JSON.stringify(["facebook"]) });
+    (dbPool.execute as jest.Mock)
+      .mockResolvedValueOnce([[{ id: 1 }], []])
+      .mockResolvedValueOnce([{}, []]);
+    mockUserRow({ providers: JSON.stringify(["facebook"]) });
+
+    const res = await request(app)
+      .post("/signin/facebook")
+      .send({ authenticationToken: "limited-token" });
+
+    expect(res.status).toBe(200);
+    expect(verifyFacebookLimitedToken).toHaveBeenCalledWith("limited-token");
+    expect(verifyFacebookToken).not.toHaveBeenCalled();
+    expect(createUserSession).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: 1, provider: "facebook" }),
+      expect.anything(),
+      expect.anything(),
+    );
+  });
+
+  it("maps a rejected Limited Login token to 401", async () => {
+    jest
+      .mocked(verifyFacebookLimitedToken)
+      .mockResolvedValue({ ok: false, reason: "invalid" });
+
+    const res = await request(app)
+      .post("/signin/facebook")
+      .send({ authenticationToken: "limited-token" });
+
+    expect(res.status).toBe(401);
+    expect(res.body.code).toBe("INVALID_SOCIAL_TOKEN");
+    expect(createUserSession).not.toHaveBeenCalled();
+  });
+
   it.each([
     [{ ok: false, reason: "invalid" }, 401, "INVALID_SOCIAL_TOKEN"],
     [{ ok: false, reason: "unavailable" }, 503, "SERVICE_UNAVAILABLE"],
@@ -258,12 +301,15 @@ describe("POST /signin/facebook", () => {
     { accessToken: "" },
     { accessToken: 123 },
     { accessToken: ["user-token"] },
+    { authenticationToken: "" },
+    { authenticationToken: 123 },
   ])("rejects a missing or malformed access token (%j)", async (body) => {
     const res = await request(app).post("/signin/facebook").send(body);
 
     expect(res.status).toBe(400);
     expect(res.body.code).toBe("INVALID_REQUEST");
     expect(verifyFacebookToken).not.toHaveBeenCalled();
+    expect(verifyFacebookLimitedToken).not.toHaveBeenCalled();
     expect(createUserSession).not.toHaveBeenCalled();
   });
 });

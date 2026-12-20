@@ -190,10 +190,11 @@ paths:
     post:
       tags: [auth]
       operationId: signinFacebook
-      summary: Sign in or sign up with a Facebook access token
+      summary: Sign in or sign up with a Facebook access token or Limited Login token
       description: >-
-        Rate limited (auth limiter). Verifies that the token was issued to this Facebook app
-        before setting the session and `user-role` cookies. Returns 401 INVALID_SOCIAL_TOKEN
+        Rate limited (auth limiter). Takes a Graph `accessToken` (web SDK, classic iOS login)
+        or the OIDC `authenticationToken` of an iOS Limited Login, and verifies that it was
+        issued to this Facebook app before setting the session and `user-role` cookies. Returns 401 INVALID_SOCIAL_TOKEN
         for an invalid token or missing email, and 503 SERVICE_UNAVAILABLE when server
         credentials are missing or Facebook cannot be reached. With `X-Session-Transport:
         bearer` it sets no cookies and returns the session id as `token`.
@@ -204,10 +205,15 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              required: [accessToken]
-              properties:
-                accessToken: { type: string }
+              oneOf:
+                - type: object
+                  required: [accessToken]
+                  properties:
+                    accessToken: { type: string }
+                - type: object
+                  required: [authenticationToken]
+                  properties:
+                    authenticationToken: { type: string }
       responses:
         "200": { $ref: "#/components/responses/SignedIn" }
         "4XX": { $ref: "#/components/responses/ClientError" }

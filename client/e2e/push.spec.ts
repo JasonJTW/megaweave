@@ -3,9 +3,12 @@ import { test, expect, prepareContext } from "./fixtures/base";
 import { API_URL, hasTestUser, testUser } from "./fixtures/auth";
 
 // Push (#323) on Chromium only: WebKit has no CDP to deliver a push with.
-// The headless shell Playwright uses by default has no push service and no
-// notifications, and Chromium turns Push off in incognito contexts, so this spec
-// launches the full Chromium (channel "chromium") with a regular profile.
+// The headless shell Playwright uses by default has no notifications, and Chromium
+// turns Push off in incognito contexts, so this spec launches the full Chromium
+// (channel "chromium") with a regular profile.
+// Subscribing goes through Google's push service, which hangs at random under test
+// load, so the page gets a stand-in PushManager subscription (stubPushManager); the
+// push itself still reaches the real service worker through CDP.
 
 const SWITCH_NAME = "在這台裝置接收推播";
 
@@ -13,6 +16,36 @@ function isPushDevices(method: string) {
   return (response: { url(): string; request(): { method(): string } }) =>
     new URL(response.url()).pathname === "/api/push/devices" &&
     response.request().method() === method;
+}
+
+/** Replaces PushManager subscribe/getSubscription with an in-page fake subscription */
+function stubPushManager() {
+  let current: PushSubscription | null = null;
+  let count = 0;
+  const bytes = (n: number) =>
+    btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(n))))
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/, "");
+  PushManager.prototype.subscribe = async function () {
+    count += 1;
+    const json = {
+      endpoint: `https://fcm.googleapis.com/fcm/send/e2e-${count}-${bytes(8)}`,
+      expirationTime: null,
+      keys: { p256dh: bytes(65), auth: bytes(16) },
+    };
+    const subscription = {
+      endpoint: json.endpoint,
+      toJSON: () => json,
+      unsubscribe: async () => {
+        if (current === subscription) current = null;
+        return true;
+      },
+    } as unknown as PushSubscription;
+    current = subscription;
+    return subscription;
+  };
+  PushManager.prototype.getSubscription = async () => current;
 }
 
 async function serviceWorkerRegistrationId(cdp: CDPSession): Promise<string> {
@@ -64,8 +97,8 @@ test("Push: turn on in Settings, show a delivered push, turn off, and release on
 }, testInfo) => {
   test.skip(browserName !== "chromium", "Push is tested on Chromium only");
   test.skip(!hasTestUser, "E2E_USER_EMAIL / E2E_USER_PASSWORD not set");
-  // Launches a second, full Chromium and subscribes through its real push service:
-  // under the full suite's load that outlasts the default 30 s timeout
+  // Launches a second, full Chromium: under the full suite's load that can outlast
+  // the default 30 s timeout
   test.slow();
   const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } =
     testInfo.project.use;
@@ -86,9 +119,12 @@ test("Push: turn on in Settings, show a delivered push, turn off, and release on
         deviceScaleFactor,
         isMobile,
         hasTouch,
+        // playwright.config.ts blocks service workers for every other spec
+        serviceWorkers: "allow",
       },
     );
     await prepareContext(context);
+    await context.addInitScript(stubPushManager);
     await context.grantPermissions(["notifications"], { origin: baseURL });
     // A session of its own: logging out below must not end the session other specs share
     const signIn = await context.request.post(`${API_URL}/api/signin`, {

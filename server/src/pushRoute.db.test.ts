@@ -184,6 +184,7 @@ describe("PUT /api/push/devices", () => {
   it.each([
     "https://updates.push.services.mozilla.com/wpush/v2/abc",
     "https://web.push.apple.com/QGx",
+    "https://jmt17.google.com/fcm/send/abc:def",
     "https://wns2-par02p.notify.windows.com/w/?token=abc",
   ])("accepts the push service endpoint %s", async (endpoint) => {
     signIn(await createUser("alice"));

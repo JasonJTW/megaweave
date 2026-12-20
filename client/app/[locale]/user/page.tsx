@@ -51,6 +51,7 @@ import { signinUrlForCurrentPage } from "@/lib/returnTo";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 import { ApiError } from "@/lib/apiError";
 import { api } from "@/lib/api";
+import { releasePushDevice } from "@/lib/push";
 // 定義表單資料型別（無需 zod）
 type ContactSettingsValues = {
   email?: string; // 可選填的電子郵件
@@ -698,6 +699,9 @@ const UserPage = () => {
       } catch (googleError) {
         console.warn("Error during Google logout:", googleError);
       }
+
+      //* This device stops receiving the account's Pushes; needs the session, so before signout
+      await releasePushDevice();
 
       //* Sign out from the server
       try {

@@ -33,6 +33,7 @@ export interface PushPayload {
 // anywhere else (an internal address, say) is refused when it is stored.
 const PUSH_SERVICE_HOSTS = [
   /^fcm\.googleapis\.com$/, // Chrome, Edge on Android, Samsung Internet
+  /^jmt\d+\.google\.com$/, // Chromium builds without Google API keys
   /^[a-z0-9-]+\.push\.services\.mozilla\.com$/, // Firefox
   /^[a-z0-9-]+\.push\.apple\.com$/, // Safari, iOS home-screen apps
   /^[a-z0-9-]+\.notify\.windows\.com$/, // Edge on Windows

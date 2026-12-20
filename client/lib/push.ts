@@ -1,0 +1,159 @@
+import { api } from "./api";
+import { pushState, type PushState } from "@/utils/pushState";
+
+//* 這台裝置的推播（Push）：service worker、瀏覽器的 PushSubscription 與 server 的 Push Device 保持一致
+//* - 開啟：在點擊當下先要通知權限（iOS 只接受使用者手勢裡的請求），再訂閱、存到 server
+//* - 關閉、登出：先從 server 移除這台裝置，再取消瀏覽器的訂閱
+
+const SERVICE_WORKER_URL = "/sw.js";
+
+let publicKey: Promise<string | null> | null = null;
+
+function fetchPublicKey(): Promise<string | null> {
+  publicKey ??= api<{ publicKey: string | null }>("/api/push/public-key")
+    .then((res) => res.publicKey)
+    .catch(() => {
+      publicKey = null; // Retry on the next call
+      return null;
+    });
+  return publicKey;
+}
+
+function supportsServiceWorker(): boolean {
+  return typeof navigator !== "undefined" && "serviceWorker" in navigator;
+}
+
+/** Registers the Push service worker (public/sw.js); called once from the app layout */
+export function registerPushServiceWorker(): Promise<ServiceWorkerRegistration | null> {
+  if (!supportsServiceWorker()) return Promise.resolve(null);
+  return navigator.serviceWorker
+    .register(SERVICE_WORKER_URL, { scope: "/", updateViaCache: "none" })
+    .catch((error: unknown) => {
+      console.warn("Service worker registration failed:", error);
+      return null;
+    });
+}
+
+async function currentSubscription(): Promise<PushSubscription | null> {
+  if (!supportsServiceWorker()) return null;
+  const registration = await navigator.serviceWorker.getRegistration("/");
+  return (await registration?.pushManager?.getSubscription()) ?? null;
+}
+
+function isIOS(): boolean {
+  return (
+    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+  );
+}
+
+function isStandalone(): boolean {
+  return (
+    window.matchMedia?.("(display-mode: standalone)").matches ||
+    (navigator as Navigator & { standalone?: boolean }).standalone === true
+  );
+}
+
+/** This device's Push state (utils/pushState) */
+export async function readPushState(): Promise<PushState> {
+  const hasNotification = typeof Notification !== "undefined";
+  return pushState({
+    configured: Boolean(await fetchPublicKey()),
+    serviceWorker: supportsServiceWorker(),
+    pushManager: typeof PushManager !== "undefined",
+    notification: hasNotification,
+    permission: hasNotification ? Notification.permission : null,
+    ios: isIOS(),
+    standalone: isStandalone(),
+    subscribed: Boolean(await currentSubscription().catch(() => null)),
+  });
+}
+
+//* Safari 只收 BufferSource，不收 base64url 字串
+function keyBytes(base64Url: string): Uint8Array<ArrayBuffer> {
+  const base64 = base64Url.replace(/-/g, "+").replace(/_/g, "/");
+  const binary = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, "="));
+  const bytes = new Uint8Array(new ArrayBuffer(binary.length));
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+function saveDevice(subscription: PushSubscription): Promise<unknown> {
+  return api("/api/push/devices", {
+    method: "PUT",
+    body: subscription.toJSON(),
+  });
+}
+
+/**
+ * Turns Push on for this device. Call straight from the tap: the permission request
+ * comes first, before any other await. Resolves with the resulting state ("denied"
+ * when the user refused); rejects when subscribing or saving failed.
+ */
+export async function enablePush(): Promise<PushState> {
+  const permission = await Notification.requestPermission();
+  if (permission !== "granted") return readPushState();
+
+  const key = await fetchPublicKey();
+  if (!key) return readPushState();
+  await registerPushServiceWorker();
+  const registration = await navigator.serviceWorker.ready;
+  const subscription = await registration.pushManager.subscribe({
+    userVisibleOnly: true,
+    applicationServerKey: keyBytes(key),
+  });
+  try {
+    await saveDevice(subscription);
+  } catch (error) {
+    // Not stored: don't leave a subscription the server can't deliver to
+    await subscription.unsubscribe().catch(() => false);
+    throw error;
+  }
+  return readPushState();
+}
+
+async function removeDevice(subscription: PushSubscription): Promise<void> {
+  try {
+    await api("/api/push/devices", {
+      method: "DELETE",
+      body: { endpoint: subscription.endpoint },
+    });
+  } finally {
+    // Even if the server call failed, an unsubscribed endpoint stops receiving: the
+    // push service answers 410 and the server removes the device on the next Push
+    await subscription.unsubscribe().catch(() => false);
+  }
+}
+
+/** Turns Push off for this device only; rejects when the server call failed */
+export async function disablePush(): Promise<PushState> {
+  const subscription = await currentSubscription();
+  if (subscription) await removeDevice(subscription);
+  return readPushState();
+}
+
+/** Before logout: this device stops receiving the account's Pushes. Never throws */
+export async function releasePushDevice(): Promise<void> {
+  try {
+    const subscription = await currentSubscription();
+    if (subscription) await removeDevice(subscription);
+  } catch (error) {
+    console.warn("Failed to remove this device's Push subscription:", error);
+  }
+}
+
+/**
+ * After sign-in: a device that still has a subscription is bound to the signed-in
+ * account, so it never keeps receiving a previous account's Pushes (e.g. one whose
+ * session expired without a logout). Never throws.
+ */
+export async function bindPushDeviceToUser(): Promise<void> {
+  try {
+    if (typeof Notification === "undefined") return;
+    if (Notification.permission !== "granted") return;
+    const subscription = await currentSubscription();
+    if (subscription) await saveDevice(subscription);
+  } catch (error) {
+    console.warn("Failed to bind this device's Push subscription:", error);
+  }
+}

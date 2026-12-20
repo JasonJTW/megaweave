@@ -1,8 +1,8 @@
 name: DB migrations
 
 # ADR 0009: base schema.sql + the migrations a PR adds must equal the PR's schema.sql,
-# destructive statements need the `migration-approved` label (added by an admin), and schema changes need
-# `needs-migration`. The logic lives in scripts/check-db-migrations.mjs (runs locally too).
+# additive schema changes need `schema-changed`, and destructive ones need `needs-migration` plus the
+# `migration-approved` label (added by an admin). The logic lives in scripts/check-db-migrations.mjs (runs locally too).
 # No `paths` filter: "DB migrations" is a required check, and a required check that
 # never reports blocks the PR, so PRs without server/db/ changes pass in-job.
 # labeled/unlabeled re-run the check, so adding a label re-evaluates it.

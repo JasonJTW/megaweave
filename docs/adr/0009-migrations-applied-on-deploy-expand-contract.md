@@ -10,8 +10,8 @@
 
 ## Consequences
 
-- 改 schema 的 PR 要同時改 `schema.sql`、新增 migration 檔並標 `needs-migration`；CI 用「main 的 `schema.sql` + dbmate 套用本 PR 新增的 migration」與「PR 的 `schema.sql`」各建一個資料庫，dump 後必須相同，並檢查檔名、`migrate:up`／`migrate:down` 格式與版本順序。
-- 帶 `needs-migration` 的 PR 可以 auto-merge；只有破壞性變更需要維護者核准。
+- 改 schema 的 PR 要同時改 `schema.sql`、新增 migration 檔並依層級標 label：只新增的變更標 `schema-changed`，破壞性變更（或改到已合併的 migration）標 `needs-migration`；CI 用「main 的 `schema.sql` + dbmate 套用本 PR 新增的 migration」與「PR 的 `schema.sql`」各建一個資料庫，dump 後必須相同，並檢查檔名、`migrate:up`／`migrate:down` 格式與版本順序。
+- 帶 `schema-changed` 的 PR 可以 auto-merge；帶 `needs-migration` 的 PR 一律要維護者加 `migration-approved` 才會通過。
 - 部署前備份是 `scripts/backup-db.sh`：`mysqldump --single-transaction` 壓縮後保留在 EC2 主機 repo 之外的目錄（預設最新 5 份），設定 `BACKUP_S3_URI` 時另外上傳 S3；只有存在待套用的 migration 時才備份。搬到 RDS 後只換掉這個 script（改成建立 snapshot），部署流程其他部分不變。
 - 自動套用預設關閉（repository variable `AUTO_MIGRATE` 不是 `true` 時部署只印 notice）。開啟前，維護者先用只讀的 `scripts/check-prod-schema.mjs` 比對 production schema 與 `schema.sql` 建出的 schema，一致才用 `scripts/baseline-db.mjs` 把現有 migration 記錄為已套用（以同名的空 migration 讓 dbmate 記錄版本，不執行原本的 SQL）；`dbmate status` 沒有任何已套用的 migration 時，開啟後的部署會拒絕執行。
 - `migration-approved` 只有在最近一次加上它的人是 repo admin 時才算數；有 triage 權限的人（包括貢獻者的 agent）自己加的 label 會被忽略。

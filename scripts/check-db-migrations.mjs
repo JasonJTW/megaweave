@@ -10,11 +10,13 @@
 //   1. schema: a database built from the base server/db/schema.sql, with the other
 //      migrations recorded as applied and the added ones applied by dbmate (as the deploy
 //      does), must dump the same as one built from the branch's schema.sql;
-//   2. destructive statements (DROP, RENAME, MODIFY, CHANGE, TRUNCATE, DELETE without
-//      WHERE) in added migrations, and edits to migrations already on BASE, need the
-//      `migration-approved` label, and in Actions it counts only when its latest `labeled`
-//      event was by a repository admin (verifyApproval);
-//   3. a change to schema.sql or an added migration needs the `needs-migration` label.
+//   2. labels (labelRules): a change to schema.sql or an added migration is labelled by
+//      tier. Additive changes take `schema-changed` and need no review. Destructive
+//      statements (DROP, RENAME, MODIFY, CHANGE, TRUNCATE, DELETE without WHERE) in added
+//      migrations, and edits to migrations already on BASE, take `needs-migration`. A PR
+//      with `needs-migration` passes only with the `migration-approved` label, which in
+//      Actions counts only when its latest `labeled` event was by a repository admin
+//      (verifyApproval).
 //
 // Environment (all optional):
 //   BASE_SHA            base commit or ref (default origin/main)
@@ -33,8 +35,32 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+/** An additive schema change: no review needed */
+export const LABEL_SCHEMA_CHANGED = "schema-changed";
+/** A destructive migration (or an edited one): passes only with LABEL_APPROVED */
 export const LABEL_NEEDS_MIGRATION = "needs-migration";
 export const LABEL_APPROVED = "migration-approved";
+
+/**
+ * The label tier a server/db/ change needs (pure). `schemaChange`: schema.sql changed or a
+ * migration was added; `destructive`: an added migration has a destructive statement or
+ * a migration on the base was edited. Returns the label failures and whether the PR
+ * needs `migration-approved` (destructive, or labelled `needs-migration` by choice).
+ */
+export function labelRules({ schemaChange, destructive, labels }) {
+  const failures = [];
+  const hasReviewLabel = labels.includes(LABEL_NEEDS_MIGRATION);
+  if (destructive && !hasReviewLabel) {
+    failures.push(
+      `This PR has a destructive or edited migration: add the \`${LABEL_NEEDS_MIGRATION}\` label (ADR 0009), e.g. gh pr edit <PR> --add-label ${LABEL_NEEDS_MIGRATION}`,
+    );
+  } else if (schemaChange && !hasReviewLabel && !labels.includes(LABEL_SCHEMA_CHANGED)) {
+    failures.push(
+      `This PR changes ${SCHEMA} or adds a migration: add the \`${LABEL_SCHEMA_CHANGED}\` label (ADR 0009), e.g. gh pr edit <PR> --add-label ${LABEL_SCHEMA_CHANGED}`,
+    );
+  }
+  return { failures, approvalRequired: destructive || hasReviewLabel };
+}
 
 const DB_DIR = "server/db/";
 const SCHEMA = "server/db/schema.sql";
@@ -480,13 +506,6 @@ async function main() {
   const failures = [];
   log(`Merge-base ${mergeBase.slice(0, 12)}; added migrations: ${changes.added.length ? changes.added.map(basename).join(", ") : "none"}`);
 
-  // (c) needs-migration label
-  if ((changes.schemaChanged || changes.added.length > 0) && !labels.includes(LABEL_NEEDS_MIGRATION)) {
-    failures.push(
-      `This PR changes ${SCHEMA} or adds a migration: add the \`${LABEL_NEEDS_MIGRATION}\` label (ADR 0009), e.g. gh pr edit <PR> --add-label ${LABEL_NEEDS_MIGRATION}`,
-    );
-  }
-
   // (0) dbmate format and version order
   const contents = new Map(changes.added.map((file) => [basename(file), git("show", `${headRef}:${file}`)]));
   const addedNames = [...contents.keys()];
@@ -497,10 +516,22 @@ async function main() {
   failures.push(...formatFailures);
   const ups = new Map(addedNames.map((name) => [name, parseMigration(contents.get(name)).up]));
 
-  // (b) destructive statements and edited migrations
-  const needsApproval = changes.editedExisting.length > 0 || [...ups.values()].some((up) => findDestructive(up).length > 0);
+  // (b) label tier, destructive statements and edited migrations
+  const destructive = changes.editedExisting.length > 0 || [...ups.values()].some((up) => findDestructive(up).length > 0);
+  const tier = labelRules({
+    schemaChange: changes.schemaChanged || changes.added.length > 0,
+    destructive,
+    labels,
+  });
+  failures.push(...tier.failures);
+  const needsApproval = tier.approvalRequired;
   const approval = needsApproval ? await approvalFromGitHub(labels) : { approved: false, reason: "not needed" };
   const approved = approval.approved;
+  if (needsApproval && !destructive && !approved) {
+    failures.push(
+      `\`${LABEL_NEEDS_MIGRATION}\` asks for a maintainer review: it passes only with the \`${LABEL_APPROVED}\` label from a maintainer (an additive change takes \`${LABEL_SCHEMA_CHANGED}\` instead)`,
+    );
+  }
   if (needsApproval && labels.includes(LABEL_APPROVED)) {
     log(approved ? `Approval verified: ${approval.reason}` : `${inActions ? "::warning::" : "WARNING: "}\`${LABEL_APPROVED}\` ignored: ${approval.reason}`);
   }

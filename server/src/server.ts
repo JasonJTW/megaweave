@@ -29,7 +29,8 @@ async function startServer() {
     const { ensureVectorIndexExists } =
       await import("./services/vectorIndexService");
     const { setSocketIO } = await import("./utils/socket");
-    const { createShutdown } = await import("./utils/gracefulShutdown");
+    const { combineServers, createShutdown } =
+      await import("./utils/gracefulShutdown");
     const { registerSocketHandlers } = await import("./socketHandlers");
 
     const CORS_ORIGINS = process.env.CORS_ORIGINS
@@ -37,6 +38,11 @@ async function startServer() {
       : ["https://localhost:3000"];
     const PORT = parseInt(process.env.PORT || "8443");
     const ENABLE_HTTPS = process.env.ENABLE_HTTPS === "true";
+    //* 只在開發環境：同一個 app 另外開一個純 HTTP 的 port，給區網裡的手機（它不信任 mkcert 憑證）。
+    //* production 設了會在 assertEnvAtBoot 被擋下（utils/env.ts）
+    const DEV_HTTP_PORT = process.env.DEV_HTTP_PORT
+      ? parseInt(process.env.DEV_HTTP_PORT)
+      : null;
 
     console.log("Cors Origins:", CORS_ORIGINS);
     const app = createApp({
@@ -99,6 +105,13 @@ async function startServer() {
       },
     });
 
+    //* 給手機的 HTTP listener 跟主 server 共用同一個 app 與 Socket.IO
+    const lanServer =
+      DEV_HTTP_PORT !== null && DEV_HTTP_PORT !== PORT
+        ? http.createServer(app)
+        : null;
+    if (lanServer) io.attach(lanServer);
+
     //* 3.Attach Redis adapter to Socket.IO
     io.adapter(createAdapter(pubClient, subClient));
 
@@ -115,10 +128,15 @@ async function startServer() {
         `${ENABLE_HTTPS ? "Secure " : ""}Server listening on port ${PORT}`,
       );
     });
+    lanServer?.listen(DEV_HTTP_PORT, () => {
+      console.log(
+        `Dev HTTP listener for phones on the LAN on port ${DEV_HTTP_PORT}`,
+      );
+    });
 
     //* 關機順序與逾時見 utils/gracefulShutdown.ts；這裡只提供要收尾的連線
     const shutdown = createShutdown({
-      server,
+      server: combineServers(lanServer ? [server, lanServer] : [server]),
       io,
       cleanup: async () => {
         console.log("\n=== Starting graceful shutdown sequence ===");

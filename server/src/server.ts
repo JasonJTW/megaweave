@@ -32,6 +32,7 @@ async function startServer() {
     const { combineServers, createShutdown } =
       await import("./utils/gracefulShutdown");
     const { registerSocketHandlers } = await import("./socketHandlers");
+    const { createDevHttpServer } = await import("./devHttpServer");
 
     const CORS_ORIGINS = process.env.CORS_ORIGINS
       ? process.env.CORS_ORIGINS.split(",").map((origin) => origin.trim())
@@ -105,12 +106,11 @@ async function startServer() {
       },
     });
 
-    //* 給手機的 HTTP listener 跟主 server 共用同一個 app 與 Socket.IO
+    //* 給手機的 HTTP listener 跟主 server 共用同一個 app 與 Socket.IO engine（見 devHttpServer.ts）
     const lanServer =
       DEV_HTTP_PORT !== null && DEV_HTTP_PORT !== PORT
-        ? http.createServer(app)
+        ? createDevHttpServer(app, io)
         : null;
-    if (lanServer) io.attach(lanServer);
 
     //* 3.Attach Redis adapter to Socket.IO
     io.adapter(createAdapter(pubClient, subClient));

@@ -1,84 +1,162 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
+import { router } from "expo-router";
+import { Alert } from "react-native";
+import { SafeAreaProvider } from "react-native-safe-area-context";
 import { SWRConfig } from "swr";
 
 import HomeScreen from "@/app/index";
+import type { FeedPost } from "@/components/home/post-card";
 import { apiGet } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 
 jest.mock("@/lib/api", () => ({
-  API_BASE_URL: "http://api.test",
+  CDN_BASE_URL: "http://cdn.test",
   apiGet: jest.fn(),
 }));
+jest.mock("@/lib/auth", () => ({ useAuth: jest.fn() }));
+jest.mock("expo-router", () => ({ router: { navigate: jest.fn() } }));
 
-const category = (id: number, name: string) => ({
+const post = (id: number, overrides: Partial<FeedPost> = {}): FeedPost => ({
   id,
-  name_en: name,
-  description: `${name} things`,
-  status: "active",
+  title: `Post ${id}`,
+  content: `About post ${id}`,
+  type: "share",
+  created_at: "2026-12-16T04:00:00.000Z",
+  expires_at: "2099-12-30T04:00:00.000Z",
+  view_count: 0,
+  username: "megaweaving",
+  ...overrides,
+});
+const page = (posts: FeedPost[], totalPages = 1) => ({
+  posts,
+  pagination: { totalPages },
 });
 
-// A fresh SWR cache per test, so one test's data never leaks into the next.
 function renderHome() {
   return render(
-    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-      <HomeScreen />
-    </SWRConfig>,
+    <SafeAreaProvider
+      initialMetrics={{
+        frame: { x: 0, y: 0, width: 390, height: 844 },
+        insets: { top: 47, left: 0, right: 0, bottom: 34 },
+      }}
+    >
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <HomeScreen />
+      </SWRConfig>
+    </SafeAreaProvider>,
   );
 }
 
-beforeEach(() => jest.mocked(apiGet).mockReset());
+beforeEach(() => {
+  jest.mocked(apiGet).mockReset();
+  jest
+    .mocked(useAuth)
+    .mockReturnValue({ status: "signedOut" } as ReturnType<typeof useAuth>);
+  jest.mocked(router.navigate).mockClear();
+});
 
-it("lists the categories from the API", async () => {
-  jest.mocked(apiGet).mockResolvedValue({
-    categories: [category(1, "Books"), category(2, "Toys")],
-  });
+it("lists the feed's posts like the web cards", async () => {
+  jest.mocked(apiGet).mockResolvedValue(
+    page([
+      post(1, {
+        title: "免費贈送三分板",
+        province: "臺北市",
+        city: "中正區",
+        location_name: "YouBike 捷運站",
+        view_count: 5,
+        expires_at: "2099-12-30T04:00:00.000Z",
+      }),
+    ]),
+  );
 
   await renderHome();
 
-  expect(await screen.findByText("Books")).toBeOnTheScreen();
-  expect(screen.getByText("Toys things")).toBeOnTheScreen();
-  expect(apiGet).toHaveBeenCalledWith("/api/categories");
+  expect(await screen.findByText("免費贈送三分板")).toBeOnTheScreen();
+  expect(screen.getByText("About post 1")).toBeOnTheScreen();
+  expect(screen.getByText("臺北市, 中正區, YouBike 捷運站")).toBeOnTheScreen();
+  expect(screen.getByText("2026/12/16 - 2099/12/30")).toBeOnTheScreen();
+  expect(screen.getByText("5")).toBeOnTheScreen();
+  expect(apiGet).toHaveBeenCalledWith("/api/posts/feed?page=1&limit=12");
 });
 
-it("says the server is unreachable when the request fails", async () => {
-  jest.mocked(apiGet).mockRejectedValue(new Error("Network request failed"));
-
-  await renderHome();
-
-  expect(
-    await screen.findByText(/連不到 server：Network request failed/),
-  ).toBeOnTheScreen();
-});
-
-it("pull-to-refresh fetches the categories again", async () => {
+it("marks an expired post", async () => {
   jest
     .mocked(apiGet)
-    .mockResolvedValueOnce({ categories: [category(1, "Books")] })
-    .mockResolvedValueOnce({
-      categories: [category(1, "Books"), category(3, "Tools")],
-    });
+    .mockResolvedValue(
+      page([post(1, { expires_at: "2020-01-01T00:00:00.000Z" })]),
+    );
+
   await renderHome();
-  await screen.findByText("Books");
 
-  await fireEvent(screen.getByTestId("categories"), "refresh");
+  expect(await screen.findByText("已過期")).toBeOnTheScreen();
+});
 
-  expect(await screen.findByText("Tools")).toBeOnTheScreen();
+it("loads the next page at the end of the list, and stops after the last", async () => {
+  jest
+    .mocked(apiGet)
+    .mockResolvedValueOnce(page([post(1), post(2)], 2))
+    // The feed re-ranks between requests; post 2 coming back must not show twice.
+    .mockResolvedValueOnce(page([post(2), post(3)], 2));
+  await renderHome();
+  await screen.findByText("Post 2");
+
+  await fireEvent(screen.getByTestId("feed"), "endReached");
+
+  expect(await screen.findByText("Post 3")).toBeOnTheScreen();
+  expect(screen.getAllByText("Post 2")).toHaveLength(1);
+  expect(apiGet).toHaveBeenLastCalledWith("/api/posts/feed?page=2&limit=12");
+
+  await fireEvent(screen.getByTestId("feed"), "endReached");
   expect(apiGet).toHaveBeenCalledTimes(2);
 });
 
-it("a failed refresh stops the spinner and shows the error", async () => {
+it("says the server is unreachable, and a pull refetches", async () => {
   jest
     .mocked(apiGet)
-    .mockResolvedValueOnce({ categories: [category(1, "Books")] })
-    .mockRejectedValueOnce(new Error("Network request failed"));
+    .mockRejectedValueOnce(new Error("Network request failed"))
+    .mockResolvedValueOnce(page([post(1)]));
   await renderHome();
-  await screen.findByText("Books");
-
-  await fireEvent(screen.getByTestId("categories"), "refresh");
-
   expect(
-    await screen.findByText(/連不到 server：Network request failed/),
+    await screen.findByText("連不到 server，下拉重新整理"),
   ).toBeOnTheScreen();
-  expect(
-    screen.getByTestId("categories").props.refreshControl.props.refreshing,
-  ).toBe(false);
+
+  await fireEvent(screen.getByTestId("feed"), "refresh");
+
+  expect(await screen.findByText("Post 1")).toBeOnTheScreen();
+  expect(screen.getByTestId("feed").props.refreshControl.props.refreshing).toBe(
+    false,
+  );
+});
+
+it("sends a signed-out visitor who wants to post to the sign-in tab", async () => {
+  jest.mocked(apiGet).mockResolvedValue(page([]));
+  await renderHome();
+
+  await fireEvent.press(await screen.findByText("+ 許願"));
+
+  expect(router.navigate).toHaveBeenCalledWith("/profile");
+});
+
+it("tells a signed-in user that posting is coming", async () => {
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  jest.mocked(useAuth).mockReturnValue({
+    status: "signedIn",
+    user: { userId: 7 },
+  } as ReturnType<typeof useAuth>);
+  jest.mocked(apiGet).mockResolvedValue(page([]));
+  await renderHome();
+
+  await fireEvent.press(await screen.findByText("+ 分享"));
+
+  expect(router.navigate).not.toHaveBeenCalled();
+  expect(alert).toHaveBeenCalledWith("發文功能即將推出", expect.any(String));
+});
+
+it("opens the profile tab from the header", async () => {
+  jest.mocked(apiGet).mockResolvedValue(page([]));
+  await renderHome();
+
+  await fireEvent.press(screen.getByRole("button", { name: "我的" }));
+
+  expect(router.navigate).toHaveBeenCalledWith("/profile");
 });

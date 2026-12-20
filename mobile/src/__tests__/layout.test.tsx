@@ -29,10 +29,11 @@ jest.mock("expo-splash-screen", () => ({
 
 jest.mock("expo-haptics", () => ({ impactAsync: jest.fn() }));
 
+// The home feed's empty page; the other tabs make no requests while signed out.
 globalThis.fetch = jest.fn(async () => ({
   ok: true,
   status: 200,
-  json: async () => [],
+  json: async () => ({ posts: [], pagination: { totalPages: 0 } }),
 })) as unknown as typeof fetch;
 
 function renderApp() {
@@ -57,7 +58,7 @@ function isFocused(content: Element) {
   return node.props.pointerEvents !== "none";
 }
 
-const homeContent = () => screen.getByText("分類");
+const homeContent = () => screen.getByText("megaweaving");
 
 // What the native tab bar reports when the user taps a tab.
 async function tapTab(name: string) {
@@ -96,7 +97,7 @@ test.each([
     "/notifications",
     () => screen.getByText("這裡會顯示留言、交織與系統通知"),
   ],
-  ["profile", "/profile", () => screen.getByPlaceholderText("密碼")],
+  ["profile", "/profile", () => screen.getByPlaceholderText("請輸入您的密碼")],
 ])("tapping the %s tab opens it with a buzz", async (tab, path, content) => {
   const app = await renderApp();
 

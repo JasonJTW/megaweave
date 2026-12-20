@@ -23,9 +23,71 @@ const NIGHTLY = {
   background: "#1A1340",
 };
 
+// Sign in with Google and Facebook. All public values: they ship inside the app.
+const SOCIAL = {
+  // The web client's OAuth client (server GOOGLE_CLIENT_ID): the audience of the id
+  // tokens the server verifies.
+  googleWebClientId:
+    "131624534272-962qm4uqvukjtiv39v7dtua3lp9bkrcd.apps.googleusercontent.com",
+  // One iOS OAuth client per bundle id, in the same Google Cloud project as the web one.
+  googleIosClientId: {
+    production: "",
+    development: "",
+  },
+  facebookAppId: "579393365235075",
+  facebookClientToken: "",
+};
+
+// Native config for Google and Facebook sign-in; a provider without its ids is left out,
+// and its button reports that it is not set up (src/lib/social-sign-in.ts).
+function socialPlugins(): { plugins: ExpoConfig["plugins"]; extra: object } {
+  const plugins: NonNullable<ExpoConfig["plugins"]> = [];
+  const googleIosClientId = SOCIAL.googleIosClientId[APP_VARIANT];
+  if (googleIosClientId) {
+    const prefix = googleIosClientId.replace(
+      /\.apps\.googleusercontent\.com$/,
+      "",
+    );
+    plugins.push([
+      "@react-native-google-signin/google-signin",
+      { iosUrlScheme: `com.googleusercontent.apps.${prefix}` },
+    ]);
+  }
+  if (SOCIAL.facebookClientToken) {
+    plugins.push([
+      "react-native-fbsdk-next",
+      {
+        appID: SOCIAL.facebookAppId,
+        clientToken: SOCIAL.facebookClientToken,
+        displayName: "Megaweaving",
+        scheme: `fb${SOCIAL.facebookAppId}`,
+        // Login only: no analytics events, no advertising id, no tracking prompt.
+        autoLogAppEventsEnabled: false,
+        advertiserIDCollectionEnabled: false,
+        iosUserTrackingPermission: false,
+      },
+    ]);
+  }
+  return {
+    plugins,
+    extra: {
+      googleWebClientId: SOCIAL.googleWebClientId,
+      googleIosClientId: googleIosClientId || undefined,
+      facebookReady: Boolean(SOCIAL.facebookClientToken),
+    },
+  };
+}
+
 export default ({ config }: ConfigContext): ExpoConfig => {
-  const base = config as ExpoConfig;
-  const extra = { ...base.extra, appVariant: APP_VARIANT };
+  const social = socialPlugins();
+  const base = {
+    ...(config as ExpoConfig),
+    plugins: [
+      ...((config as ExpoConfig).plugins ?? []),
+      ...(social.plugins ?? []),
+    ],
+  };
+  const extra = { ...base.extra, ...social.extra, appVariant: APP_VARIANT };
   if (APP_VARIANT === "production") return { ...base, extra };
 
   return {

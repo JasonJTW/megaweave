@@ -9,6 +9,7 @@ import {
 import { z } from "zod";
 import { PaymentService } from "./services/payment/paymentService";
 import { createPaymentService } from "./services/payment/defaultPaymentService";
+import { isRefundableStatus } from "./services/delivery/status";
 import { requireAuth, AuthenticatedRequest } from "./middleware/auth";
 import dbPool from "./utils/db";
 import { RowDataPacket } from "mysql2/promise";
@@ -283,7 +284,7 @@ export type PaymentOutcome =
   | "PAYMENT_FAILED" // 付款失敗 / 已取消
   | "PLACING" // 已付款，正在向 Lalamove 叫車（含結果不明的等待期）
   | "DISPATCHED" // 已建立 Lalamove 訂單
-  | "REFUNDING" // 叫車失敗 / 訂單逾期，退款處理中
+  | "REFUNDING" // 叫車失敗 / 訂單逾期或取消，退款處理中
   | "REFUNDED"; // 已退款
 
 export function derivePaymentOutcome(
@@ -295,8 +296,7 @@ export function derivePaymentOutcome(
     return "REFUNDED";
   if (paymentStatus === "PAID") {
     // 外送單已終止（含已取消的孤兒 Lalamove 單）優先於 lalamove_order_id 判斷
-    if (deliveryStatus === "FAILED" || deliveryStatus === "EXPIRED")
-      return "REFUNDING";
+    if (isRefundableStatus(deliveryStatus)) return "REFUNDING";
     if (lalamoveOrderId) return "DISPATCHED";
     return "PLACING";
   }

@@ -303,6 +303,7 @@ describe("POST /signin/facebook", () => {
     { accessToken: ["user-token"] },
     { authenticationToken: "" },
     { authenticationToken: 123 },
+    { accessToken: "user-token", authenticationToken: "limited-token" },
   ])("rejects a missing or malformed access token (%j)", async (body) => {
     const res = await request(app).post("/signin/facebook").send(body);
 

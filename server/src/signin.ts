@@ -401,10 +401,16 @@ router.post(
 
 // Facebook sign in
 //* The web SDK and a classic iOS login send a Graph `accessToken`; an iOS Limited Login
-// sends its OIDC `authenticationToken`.
+// sends its OIDC `authenticationToken`. Exactly one of them, as in the OpenAPI `oneOf`.
 const facebookSigninSchema = z.union([
-  z.object({ accessToken: z.string().min(1) }),
-  z.object({ authenticationToken: z.string().min(1) }),
+  z.object({
+    accessToken: z.string().min(1),
+    authenticationToken: z.never().optional(),
+  }),
+  z.object({
+    authenticationToken: z.string().min(1),
+    accessToken: z.never().optional(),
+  }),
 ]);
 
 router.post(
@@ -419,7 +425,7 @@ router.post(
     }
 
     const verification =
-      "accessToken" in payload.data
+      payload.data.accessToken !== undefined
         ? await verifyFacebookToken(payload.data.accessToken)
         : await verifyFacebookLimitedToken(payload.data.authenticationToken);
     if (!verification.ok && verification.reason === "unavailable") {

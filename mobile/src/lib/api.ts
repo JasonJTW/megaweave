@@ -1,23 +1,46 @@
 import Constants from "expo-constants";
 
-// Port of the HTTP-only API instance for mobile dev:
-//   cd server && ENABLE_HTTPS=false PORT=8450 npm run dev:api
+// The dev server's plain-HTTP listener for phones on the LAN (DEV_HTTP_PORT in
+// server/.env.development): a phone does not trust the Mac's mkcert HTTPS certificate.
 const DEV_API_PORT = 8450;
 
-// The phone can't reach the Mac as "localhost" (that is the phone itself), so in dev
-// the API host is taken from the Metro dev server address Expo Go connected to,
-// e.g. "192.168.3.117:8081". EXPO_PUBLIC_API_URL overrides it (tunnels, staging).
-function resolveBaseUrl(): string {
-  const configured = process.env.EXPO_PUBLIC_API_URL;
-  if (configured) return configured.replace(/\/$/, "");
+export const PRODUCTION_API_URL = "https://api.megaweaving.net";
 
-  const metroHost = Constants.expoConfig?.hostUri?.split(":")[0];
-  if (__DEV__ && metroHost) return `http://${metroHost}:${DEV_API_PORT}`;
+type BaseUrlInputs = {
+  configured?: string;
+  appVariant?: unknown;
+  metroHostUri?: string;
+  isDev: boolean;
+};
+
+// Where requests go, in order:
+// 1. EXPO_PUBLIC_API_URL (tunnels, a staging server).
+// 2. The production variant (Megaweaving, app.config.ts) calls the production API, so a
+//    Release build without the variable still works instead of failing on launch.
+// 3. In dev, the Mac running Metro: the phone can't reach it as "localhost" (that is the
+//    phone itself), so the host comes from the Metro address the app connected to,
+//    e.g. "192.168.3.117:8081".
+export function resolveBaseUrl({
+  configured,
+  appVariant,
+  metroHostUri,
+  isDev,
+}: BaseUrlInputs): string {
+  if (configured) return configured.replace(/\/$/, "");
+  if (appVariant === "production") return PRODUCTION_API_URL;
+
+  const metroHost = metroHostUri?.split(":")[0];
+  if (isDev && metroHost) return `http://${metroHost}:${DEV_API_PORT}`;
 
   throw new Error("EXPO_PUBLIC_API_URL is not set");
 }
 
-export const API_BASE_URL = resolveBaseUrl();
+export const API_BASE_URL = resolveBaseUrl({
+  configured: process.env.EXPO_PUBLIC_API_URL,
+  appVariant: Constants.expoConfig?.extra?.appVariant,
+  metroHostUri: Constants.expoConfig?.hostUri,
+  isDev: __DEV__,
+});
 
 export class ApiError extends Error {
   constructor(

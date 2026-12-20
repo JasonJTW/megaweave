@@ -21,8 +21,11 @@ const productionSharedKeys = [
 ];
 const apiKeys = ["GOOGLE_CLIENT_ID", "CORS_ORIGINS", "ECPAY_RETURN_URL"];
 const workerKeys = ["RESEND_API_KEY"];
+// The development template turns on the phones' plain-HTTP listener; production refuses it.
+const { DEV_HTTP_PORT: _devHttpPort, ...developmentWithoutLanHttp } =
+  developmentEnv;
 const productionEnv = {
-  ...developmentEnv,
+  ...developmentWithoutLanHttp,
   NODE_ENV: "production",
   ...Object.fromEntries(
     [...productionSharedKeys, ...apiKeys, ...workerKeys].map((key) => [
@@ -131,6 +134,24 @@ describe("validateEnv", () => {
     expect(message).toContain("OPENAI_API_KEY");
     expect(message).not.toContain("secret-invalid-url-value");
     expect(message).not.toContain("secret-access-key-value");
+  });
+
+  it("lets development serve phones over plain HTTP on DEV_HTTP_PORT", () => {
+    expect(developmentEnv.DEV_HTTP_PORT).toBe("8450");
+    expect(() =>
+      validateEnv({ ...developmentEnv, DEV_HTTP_PORT: undefined }, "api"),
+    ).not.toThrow();
+    expect(() =>
+      validateEnv({ ...developmentEnv, DEV_HTTP_PORT: "lan" }, "api"),
+    ).toThrow("DEV_HTTP_PORT");
+  });
+
+  it("refuses DEV_HTTP_PORT in production, so the API never serves plain HTTP there", () => {
+    for (const role of ["api", "worker"] as const) {
+      expect(() =>
+        validateEnv({ ...productionEnv, DEV_HTTP_PORT: "8450" }, role),
+      ).toThrow("DEV_HTTP_PORT");
+    }
   });
 
   it.each(["localhost:6379", "http://localhost:6379", "redis:localhost"])(

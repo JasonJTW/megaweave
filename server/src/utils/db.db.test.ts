@@ -23,7 +23,9 @@ const TIME_ZONE_LOCK = "megaweave-tz-test";
 const REPO_TIME_ZONE = "+00:00";
 
 describe("pool on a MySQL server whose global time zone is +08:00", () => {
-  let admin: mysql.Connection;
+  let admin: mysql.Connection | undefined;
+  // Only the run holding the lock may touch the global time zone
+  let holdsLock = false;
 
   beforeAll(async () => {
     admin = await mysql.createConnection({
@@ -40,16 +42,23 @@ describe("pool on a MySQL server whose global time zone is +08:00", () => {
     if (locked[0].acquired !== 1) {
       throw new Error(`Timed out waiting for the ${TIME_ZONE_LOCK} lock`);
     }
+    holdsLock = true;
     await admin.query("SET GLOBAL time_zone = '+08:00'");
     // Drop connections opened before the change: the next query opens new ones.
     await closeDatabase();
   }, 150_000); // Covers the GET_LOCK wait while another worktree's run holds it
 
   afterAll(async () => {
-    await admin.query("SET GLOBAL time_zone = ?", [REPO_TIME_ZONE]);
-    await admin.query("SELECT RELEASE_LOCK(?)", [TIME_ZONE_LOCK]);
-    await admin.end();
-    await closeDatabase();
+    try {
+      if (holdsLock) {
+        await admin!.query("SET GLOBAL time_zone = ?", [REPO_TIME_ZONE]);
+        await admin!.query("SELECT RELEASE_LOCK(?)", [TIME_ZONE_LOCK]);
+      }
+    } finally {
+      // Ending the session also releases a lock still held
+      await admin?.end();
+      await closeDatabase();
+    }
   });
 
   beforeEach(resetDb);

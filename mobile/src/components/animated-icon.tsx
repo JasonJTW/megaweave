@@ -49,6 +49,7 @@ export function AnimatedSplashOverlay() {
         }
       })}
       style={styles.splashOverlay}
+      testID="splash-overlay"
     >
       {image}
     </Animated.View>
@@ -60,6 +61,7 @@ export function AnimatedSplashOverlay() {
         });
       }}
       style={styles.splashOverlay}
+      testID="splash-overlay"
     >
       {image}
     </View>

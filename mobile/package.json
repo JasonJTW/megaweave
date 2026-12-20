@@ -54,10 +54,12 @@
   "private": true,
   "jest": {
     "preset": "jest-expo",
+    "resolver": "react-native-reanimated/jest/resolver",
     "setupFiles": [
       "<rootDir>/jest.setup.ts"
     ],
     "moduleNameMapper": {
+      "^@/assets/(.*)$": "<rootDir>/assets/$1",
       "\\.css$": "<rootDir>/jest.style-stub.js"
     }
   }

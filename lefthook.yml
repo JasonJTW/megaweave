@@ -6,6 +6,8 @@ output:
 
 pre-commit:
   commands:
+    # client/, server/ and mobile/ are Prettier-formatted (each has its own .prettierrc).
+    # Agents also format on every edit (.claude/hooks/format-edited-file.mjs).
     format-client:
       root: "client/"
       glob: "*.{js,mjs,cjs,ts,mts,cts,tsx,json,md,css}"
@@ -18,6 +20,16 @@ pre-commit:
       stage_fixed: true
     lint-client:
       root: "client/"
+      glob: "*.{js,mjs,ts,mts,tsx}"
+      run: npx eslint --fix {staged_files}
+      stage_fixed: true
+    format-mobile:
+      root: "mobile/"
+      glob: "*.{js,mjs,cjs,ts,mts,cts,tsx,json,md,css}"
+      run: npx prettier --write --ignore-unknown {staged_files}
+      stage_fixed: true
+    lint-mobile:
+      root: "mobile/"
       glob: "*.{js,mjs,ts,mts,tsx}"
       run: npx eslint --fix {staged_files}
       stage_fixed: true
@@ -36,10 +48,23 @@ pre-commit:
     test:
       glob: *app
       run: make test
+    # mobile/ isn't in `make typecheck`, `make test` or CI yet; these are its only gates.
+    typecheck-mobile:
+      root: "mobile/"
+      glob: "*.{ts,tsx}"
+      run: npm run typecheck
+    test-mobile:
+      root: "mobile/"
+      glob: "*.{ts,tsx,json}"
+      run: npm test -- --silent
     # The scripts' own node:test suites, which CI runs in db-migrations.yml and ci.yml
     test-scripts:
       glob: "scripts/**"
       run: node --test scripts/*.test.mjs
+    # Claude Code hooks' node:test suites (not in CI yet)
+    test-claude-hooks:
+      glob: ".claude/hooks/**"
+      run: node --test .claude/hooks/*.test.mjs
     # services/fb-mirror is its own package, with its own node_modules and node --test suite
     test-fb-mirror:
       root: "services/fb-mirror/"

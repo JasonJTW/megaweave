@@ -35,8 +35,10 @@ if [ "$PWD" != "$main" ]; then
   npm ci
   npm ci --prefix client
   npm ci --prefix server
+  [ ! -f mobile/package-lock.json ] || npm ci --prefix mobile
 else
-  for dir in . client server; do
+  for dir in . client server mobile; do
+    [ -f "$dir/package-lock.json" ] || continue
     [ -d "$dir/node_modules" ] || npm ci --prefix "$dir"
   done
 fi

@@ -557,6 +557,50 @@ describe("the app icon badge", () => {
     assert.deepEqual(calls, ["clear", "clear"]);
   });
 
+  // Another open window of the app, on the channel lib/push.ts shares the badge on
+  function otherWindow() {
+    const channel = new BroadcastChannel("megaweave-app-badge");
+    const received: unknown[] = [];
+    channel.onmessage = (event) => received.push(event.data);
+    return { channel, received };
+  }
+  const delivered = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+  it("drops a reload that finishes after another window wrote the badge", async () => {
+    // Window B read the Notification and cleared the badge while A was reloading
+    const calls = badgingNavigator();
+    const b = otherWindow();
+    try {
+      const { load, resolve } = deferredLoad();
+      const pending = reconcileAppBadge(load);
+      b.channel.postMessage("written");
+      await delivered();
+      resolve({ unreadNotifications: 1, conversations: [] });
+      await pending;
+
+      assert.deepEqual(calls, []);
+    } finally {
+      b.channel.close();
+    }
+  });
+
+  it("tells the other windows about each badge it writes", async () => {
+    badgingNavigator();
+    const b = otherWindow();
+    try {
+      await showAppBadge(2);
+      await reconcileAppBadge(async () => ({
+        unreadNotifications: 1,
+        conversations: [],
+      }));
+      await delivered();
+
+      assert.equal(b.received.length, 2);
+    } finally {
+      b.channel.close();
+    }
+  });
+
   it("leaves the service worker's badge when the unread counts can't be loaded", async () => {
     const calls = badgingNavigator();
 

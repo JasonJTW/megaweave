@@ -164,7 +164,7 @@ export async function disablePush(): Promise<PushState> {
  */
 export async function releasePushDevice(): Promise<void> {
   badgeHeld = true;
-  badgeVersion += 1;
+  badgeWritten();
   await applyAppBadge(0);
   try {
     const subscription = await currentSubscription();
@@ -206,8 +206,29 @@ type BadgingNavigator = Navigator & {
   clearAppBadge?: () => Promise<void>;
 };
 
-//* 每次由視窗設定徽章（已讀後重算、登出清除）就加一：在那之前開始的重新載入，結果不再採用
+//* 每次設定徽章（已讀後重算、登出清除）就加一：在那之前開始的重新載入，結果不再採用。
+//* 徽章是所有開著的視窗共用的，所以別的視窗寫入時也加一（BroadcastChannel；沒有就只管自己）
 let badgeVersion = 0;
+const BADGE_CHANNEL = "megaweave-app-badge";
+let badgeChannel: BroadcastChannel | null | undefined;
+
+function otherWindows(): BroadcastChannel | null {
+  if (badgeChannel !== undefined) return badgeChannel;
+  if (typeof BroadcastChannel === "undefined") return (badgeChannel = null);
+  const channel = new BroadcastChannel(BADGE_CHANNEL);
+  channel.onmessage = () => {
+    badgeVersion += 1;
+  };
+  // Never keeps a test process (or a worker) alive by itself
+  (channel as BroadcastChannel & { unref?: () => void }).unref?.();
+  return (badgeChannel = channel);
+}
+
+/** This window writes the badge: reloads started before it, here or in another window, are older */
+function badgeWritten(): void {
+  badgeVersion += 1;
+  otherWindows()?.postMessage("written");
+}
 //* 登出中（releasePushDevice 之後）不設徽章；requestedBadge 是視窗最後要的數字，登出失敗時放回
 let badgeHeld = false;
 let requestedBadge: number | null = null;
@@ -215,7 +236,7 @@ let signedOut = false;
 
 /** Shows the count on the app icon (0 clears it); does nothing where the Badging API is missing. Never throws */
 export async function showAppBadge(count: number): Promise<void> {
-  badgeVersion += 1;
+  badgeWritten();
   requestedBadge = count;
   if (badgeHeld) return;
   await applyAppBadge(count);
@@ -223,7 +244,7 @@ export async function showAppBadge(count: number): Promise<void> {
 
 /** Once signed out: clears the badge, also while a logout holds it. Never throws */
 export async function clearAppBadge(): Promise<void> {
-  badgeVersion += 1;
+  badgeWritten();
   requestedBadge = null;
   await applyAppBadge(0);
 }
@@ -305,6 +326,7 @@ export async function reconcileAppBadge(
 ): Promise<void> {
   // Logging out: the Push's badge belongs to the account being signed out
   if (badgeHeld) {
+    badgeWritten();
     await applyAppBadge(0);
     return;
   }
@@ -317,11 +339,15 @@ export async function reconcileAppBadge(
     } catch {
       // Can't tell: leave the Push's badge
     }
-    if (confirmed && signedOut) await applyAppBadge(0);
+    if (confirmed && signedOut) {
+      badgeWritten();
+      await applyAppBadge(0);
+    }
     return;
   }
   // Signed in, counts not loaded yet: their first load sets the badge
   if (!load) return;
+  otherWindows(); // Listen from now on: another window's write makes this reload older
   const version = badgeVersion;
   let unread: Awaited<ReturnType<LoadUnread>> = null;
   try {
@@ -334,6 +360,7 @@ export async function reconcileAppBadge(
   }
   // The window showed a newer count meanwhile (a read, the logout): this one is older
   if (unread && badgeVersion === version) {
+    badgeWritten();
     await applyAppBadge(
       appBadgeCount(unread.unreadNotifications, unread.conversations),
     );

@@ -25,6 +25,12 @@ make logs    # tail everything; also logs-api / logs-worker / logs-frontend
 make down
 ```
 
+## Email
+
+- **Inbound**: ImprovMX forwards every `*@megaweaving.net` address (a catch-all, plus named aliases such as `contact` and `support`) to the maintainer's inbox. It is configured in the ImprovMX dashboard, not in any repository. Use an `@megaweaving.net` address wherever a config asks for a contact email (`VAPID_SUBJECT`, third-party sign-ups).
+- **Outbound**: transactional mail goes through Resend from `notification.megaweaving.net` (sender set in `server/src/queue/jobs/email.tsx`). That subdomain only sends; mail to it reaches no one.
+- **DNS**: the MX and Resend verification records are set by hand at the DNS provider; the Terraform in Megaweaving-infra does not manage them.
+
 ## Database migrations (ADR 0009)
 
 The backend deploy can apply new files in `server/db/migrations/` before it starts the new containers. It is **off** until the repository variable `AUTO_MIGRATE` is `true`; until then every deploy prints a "Migrations skipped" notice and migrations are applied by hand, as before.

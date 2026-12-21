@@ -1632,6 +1632,15 @@
       "description": "When on, notifications in the categories below also arrive on this device as Pushes, even when the app is closed.",
       "enableFailed": "Couldn't turn on Push. Please try again.",
       "disableFailed": "Couldn't turn off Push. Please try again.",
+      "needsInstall": {
+        "body": "On iPhone and iPad, Push works only in the megaweaving app on your home screen. Add it to your home screen, then turn Push on there. You can choose what to push now.",
+        "action": "Add to home screen"
+      },
+      "denied": {
+        "generic": "Notifications are blocked for this site. Allow them in your browser's site settings (usually the icon next to the address bar), then reload this page.",
+        "ios": "Notifications are turned off for megaweaving. Open the Settings app, go to Notifications → megaweaving, turn on Allow Notifications, then reopen the app."
+      },
+      "unsupported": "Push isn't supported on this browser.",
       "categories": {
         "title": "What to push",
         "description": "Applies to every device where Push is on. Turned-off categories still appear in your notifications.",

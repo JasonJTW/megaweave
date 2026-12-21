@@ -1428,7 +1428,7 @@ paths:
       tags: [weaves]
       operationId: requestWeave
       summary: Request items of a post
-      description: "`items` takes precedence over the legacy single-item `itemId`/`quantity` fields."
+      description: "A non-empty `items` array takes precedence over the legacy single-item `itemId`/`quantity` fields. Item IDs must be positive integers (null or omitted means the whole personal post), and quantities must be positive integers. Malformed requests return INVALID_REQUEST."
       security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       requestBody:
         required: true
@@ -1438,17 +1438,20 @@ paths:
               type: object
               required: [postId]
               properties:
-                postId: { type: integer, description: Numeric post id }
+                postId:
+                  { type: integer, minimum: 1, description: Numeric post id }
                 items:
                   type: array
+                  maxItems: 20
                   items:
                     type: object
                     properties:
-                      itemId: { type: integer }
-                      item_id: { type: integer }
-                      quantity: { type: integer, default: 1 }
-                itemId: { type: integer, deprecated: true }
-                quantity: { type: integer, default: 1, deprecated: true }
+                      itemId: { type: [integer, "null"], minimum: 1 }
+                      item_id: { type: [integer, "null"], minimum: 1 }
+                      quantity: { type: integer, minimum: 1, default: 1 }
+                itemId: { type: integer, minimum: 1, deprecated: true }
+                quantity:
+                  { type: integer, minimum: 1, default: 1, deprecated: true }
                 notes: { type: [string, "null"] }
                 actingUnitId:
                   type: [integer, "null"]

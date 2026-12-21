@@ -144,6 +144,19 @@ export async function requestWeave(
 ): Promise<RequestWeaveResult> {
   const { postId, items, notes, initiator, actingUnitId } = params;
 
+  if (
+    items.length > 20 ||
+    items.some(
+      (item) =>
+        (item.itemId !== null &&
+          (!Number.isSafeInteger(item.itemId) || item.itemId < 1)) ||
+        !Number.isSafeInteger(item.quantity) ||
+        item.quantity < 1,
+    )
+  ) {
+    throw new WeaveError(400, "INVALID_REQUEST", "Invalid requested items");
+  }
+
   const post = await validatePost(postId, initiator.id);
   const { user_id: postOwnerId, type: postType } = post;
   const isWish = postType === "wish";
@@ -152,8 +165,7 @@ export async function requestWeave(
   if (
     post.org_id !== null &&
     !isWish &&
-    (items.length === 0 ||
-      items.some((item) => !item.itemId || item.quantity < 1))
+    (items.length === 0 || items.some((item) => item.itemId === null))
   ) {
     throw new WeaveError(
       400,

@@ -24,6 +24,19 @@ import { publicSurfaceCondition } from "./services/postVisibility";
 const router = Router();
 
 const ActingUnitIdSchema = z.number().int().positive().nullable().optional();
+const RequestedItemSchema = z.object({
+  itemId: z.number().int().positive().nullable().optional(),
+  item_id: z.number().int().positive().nullable().optional(),
+  quantity: z.number().int().positive().default(1),
+});
+const RequestWeaveSchema = z.object({
+  postId: z.number().int().positive(),
+  items: z.array(RequestedItemSchema).max(20).optional(),
+  itemId: z.number().int().positive().optional(),
+  quantity: z.number().int().positive().default(1),
+  notes: z.string().nullable().optional(),
+  actingUnitId: ActingUnitIdSchema,
+});
 const WeaveIdSchema = z.coerce.number().int().positive();
 const ActingUnitsQuerySchema = z.object({
   postId: z.coerce.number().int().positive(),
@@ -36,39 +49,30 @@ router.post(
   "/",
   requireAuth,
   asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
-    const { postId, itemId, quantity = 1, notes } = req.body;
+    const parsed = RequestWeaveSchema.safeParse(req.body);
+    if (!parsed.success)
+      return next(
+        new HttpError(400, "INVALID_REQUEST", "Invalid weave request"),
+      );
+    const { postId, itemId, quantity, notes, actingUnitId } = parsed.data;
 
-    if (!postId)
-      return next(new HttpError(400, "INVALID_REQUEST", "Post ID is required"));
-
-    // 「代表誰」（ADR 0004）：省略、null（我個人）或單位 id；能否代表由 weaveService 判斷
-    const actingUnit = ActingUnitIdSchema.safeParse(req.body.actingUnitId);
-    if (!actingUnit.success)
-      return next(new HttpError(400, "INVALID_REQUEST", "Invalid acting unit"));
-
-    // Normalise items: support array format and legacy single-item format
-    interface IncomingItem {
-      itemId?: number;
-      item_id?: number;
-      quantity?: number;
-    }
-    let items: Array<{ itemId: number | null; quantity: number }> = [];
-    if (Array.isArray(req.body.items) && req.body.items.length > 0) {
-      items = req.body.items.map((it: IncomingItem) => ({
-        itemId:
-          it.itemId || it.item_id ? Number(it.itemId ?? it.item_id) : null,
-        quantity: Number(it.quantity || 1),
-      }));
-    } else if (itemId) {
-      items = [{ itemId: Number(itemId), quantity: Number(quantity || 1) }];
-    }
+    // Normalise items: support array format and legacy single-item format.
+    // A null item id remains the personal whole-post request sentinel.
+    const items = parsed.data.items?.length
+      ? parsed.data.items.map((item) => ({
+          itemId: item.itemId ?? item.item_id ?? null,
+          quantity: item.quantity,
+        }))
+      : itemId !== undefined
+        ? [{ itemId, quantity }]
+        : [];
 
     const result = await requestWeave(
       {
-        postId: Number(postId),
+        postId,
         items,
         notes: notes ?? null,
-        actingUnitId: actingUnit.data,
+        actingUnitId,
         initiator: {
           id: Number(req.user!.userId),
           name: req.user?.username ?? "Someone",
@@ -80,7 +84,7 @@ router.post(
     // 🧠 觸發使用者興趣向量更新（fire-and-forget）
     enqueueUserVectorUpdate({
       userId: Number(req.user!.userId),
-      postId: Number(postId),
+      postId,
       action: "weave",
     }).catch((err) =>
       console.error("Failed to enqueue user-vector (weave):", err),

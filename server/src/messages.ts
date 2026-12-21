@@ -3,7 +3,10 @@ import Router, { Request, Response, NextFunction } from "express";
 import { requireAuth } from "./middleware/auth";
 import { messageService } from "./utils/messageService";
 import { Server } from "socket.io";
-import { enqueueMessageUploadImages } from "./queue/queues";
+import {
+  enqueueMessageUploadImages,
+  enqueuePushDelivery,
+} from "./queue/queues";
 import { defaultImageStorage } from "./storage/ImageStorage";
 import { randomUUID } from "crypto";
 import { reportFailure } from "./utils/failureReporter";
@@ -341,7 +344,10 @@ router.post(
       );
     }
 
-    // 4. Socket Push
+    // 4. Push to the recipient's devices (not the sender's); a failed enqueue doesn't fail the send
+    schedulePush(message.id, recipientId);
+
+    // 5. Socket Push
     const messageDTO = messageService.toMessageDTO(message, senderPublicId);
 
     console.log(
@@ -370,6 +376,18 @@ router.post(
     res.status(201).json({ message: messageDTO, conversationId });
   }),
 );
+
+function schedulePush(messageId: number, recipientId: number): void {
+  const report = (error: unknown) =>
+    reportFailure("PUSH_ENQUEUE_FAILED", error, { messageId });
+  try {
+    enqueuePushDelivery({ kind: "message", messageId, recipientId }).catch(
+      report,
+    );
+  } catch (error) {
+    report(error);
+  }
+}
 
 // POST /api/messages/start - Get or create conversation (no DB message written here)
 router.post(

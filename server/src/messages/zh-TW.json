@@ -128,6 +128,11 @@
         "content": "您已接手「{unitName}」的 {itemCount} 件物品與 {weaveCount} 筆進行中的申請"
       }
     },
-    "anonymousActor": "匿名"
+    "anonymousActor": "匿名",
+    "message": {
+      "title": "新訊息",
+      "text": "{sender}：{preview}",
+      "image": "{sender} 傳送了一張圖片"
+    }
   }
 }

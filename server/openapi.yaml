@@ -1692,6 +1692,31 @@ paths:
         "200": { $ref: "#/components/responses/Success" }
         "4XX": { $ref: "#/components/responses/ClientError" }
         "5XX": { $ref: "#/components/responses/ServerError" }
+  /api/push/devices/test:
+    post:
+      tags: [push]
+      operationId: sendTestPush
+      summary: Send a test Push to this device
+      description: >-
+        Queues a Push with a fixed text in the user's language to this one device (by
+        its endpoint) through the same delivery as every Push; tapping it opens Settings.
+        It is no Notification and Push Categories don't apply. `PUSH_DEVICE_NOT_FOUND`
+        when the endpoint is not one of the user's Push Devices, `RATE_LIMITED` past 3 a
+        minute per account, `SERVICE_UNAVAILABLE` when Push is not configured.
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [endpoint]
+              properties:
+                endpoint: { type: string, maxLength: 1024 }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "4XX": { $ref: "#/components/responses/ClientError" }
+        "5XX": { $ref: "#/components/responses/ServerError" }
   /api/push/preferences:
     get:
       tags: [push]

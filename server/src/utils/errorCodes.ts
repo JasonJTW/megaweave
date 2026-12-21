@@ -19,6 +19,9 @@ export const ERROR_CODES = [
   "USE_SOCIAL_SIGNIN",
   "EMAIL_NOT_REGISTERED",
 
+  //* 推播
+  "PUSH_DEVICE_NOT_FOUND",
+
   //* 找不到資源
   "POST_NOT_FOUND",
   "USER_NOT_FOUND",

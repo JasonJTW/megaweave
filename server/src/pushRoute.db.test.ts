@@ -1,6 +1,6 @@
 /**
  * /api/push: this device's Push subscription for the logged-in user (store, re-bind, remove)
- * and the VAPID public key browsers subscribe with.
+ * the VAPID public key browsers subscribe with, and a test Push to this device.
  */
 import express from "express";
 import type { RowDataPacket } from "mysql2/promise";
@@ -11,10 +11,12 @@ import { errorMiddleware } from "./utils/errorHandler";
 import { getUserFromRequest } from "./session";
 import { closeDatabase, resetDb } from "./testUtils/db/reset";
 import { createUser, type TestUser } from "./testUtils/db/fixtures";
+import { enqueuePushDelivery } from "./queue/queues";
 
 jest.mock("./session", () =>
   jest.requireActual("./testUtils/mockSessionModule").mockSessionModule(),
 );
+jest.mock("./queue/queues", () => ({ enqueuePushDelivery: jest.fn() }));
 
 const VAPID = {
   VAPID_PUBLIC_KEY:
@@ -28,8 +30,10 @@ beforeEach(async () => {
   await resetDb();
   Object.assign(process.env, VAPID);
   jest.mocked(getUserFromRequest).mockResolvedValue(null);
+  jest.mocked(enqueuePushDelivery).mockReset().mockResolvedValue(undefined);
 });
 afterEach(() => {
+  delete process.env.ENABLE_RATE_LIMIT_TEST;
   for (const key of Object.keys(VAPID)) {
     if (savedEnv[key] === undefined) delete process.env[key];
     else process.env[key] = savedEnv[key];
@@ -335,5 +339,102 @@ describe("/api/push/preferences", () => {
     expect((await request(app()).get("/api/push/preferences")).body).toEqual(
       defaults,
     );
+  });
+});
+
+describe("POST /api/push/devices/test", () => {
+  it("requires sign-in", async () => {
+    const res = await request(app())
+      .post("/api/push/devices/test")
+      .send({ endpoint: subscription.endpoint });
+
+    expect(res.status).toBe(401);
+    expect(enqueuePushDelivery).not.toHaveBeenCalled();
+  });
+
+  it("queues a test Push to this device only", async () => {
+    const alice = await createUser("alice");
+    signIn(alice);
+    await request(app()).put("/api/push/devices").send(subscription);
+    await request(app())
+      .put("/api/push/devices")
+      .send({ ...subscription, endpoint: `${subscription.endpoint}-laptop` });
+
+    const res = await request(app())
+      .post("/api/push/devices/test")
+      .send({ endpoint: subscription.endpoint });
+
+    expect(res.status).toBe(200);
+    expect(jest.mocked(enqueuePushDelivery).mock.calls).toEqual([
+      [{ kind: "test", userId: alice.id, endpoint: subscription.endpoint }],
+    ]);
+  });
+
+  it("refuses a device of another account", async () => {
+    const alice = await createUser("alice");
+    const bob = await createUser("bob");
+    signIn(alice);
+    await request(app()).put("/api/push/devices").send(subscription);
+    signIn(bob);
+
+    const res = await request(app())
+      .post("/api/push/devices/test")
+      .send({ endpoint: subscription.endpoint });
+
+    expect(res.status).toBe(404);
+    expect(res.body.code).toBe("PUSH_DEVICE_NOT_FOUND");
+    expect(enqueuePushDelivery).not.toHaveBeenCalled();
+  });
+
+  it("refuses a request without an endpoint", async () => {
+    signIn(await createUser("alice"));
+
+    const res = await request(app()).post("/api/push/devices/test").send({});
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("INVALID_REQUEST");
+  });
+
+  it("refuses with SERVICE_UNAVAILABLE when Push is not configured", async () => {
+    const alice = await createUser("alice");
+    signIn(alice);
+    await request(app()).put("/api/push/devices").send(subscription);
+    delete process.env.VAPID_PRIVATE_KEY;
+
+    const res = await request(app())
+      .post("/api/push/devices/test")
+      .send({ endpoint: subscription.endpoint });
+
+    expect(res.status).toBe(503);
+    expect(enqueuePushDelivery).not.toHaveBeenCalled();
+  });
+
+  it("allows a few test Pushes a minute per account", async () => {
+    // The limiter counts nothing while it is off, so the earlier tests left no hits
+    const alice = await createUser("alice");
+    const bob = await createUser("bob");
+    signIn(bob);
+    await request(app()).put("/api/push/devices").send(subscription);
+    signIn(alice);
+    const aliceDevice = {
+      ...subscription,
+      endpoint: `${subscription.endpoint}-alice`,
+    };
+    await request(app()).put("/api/push/devices").send(aliceDevice);
+    process.env.ENABLE_RATE_LIMIT_TEST = "true";
+    const server = app();
+    const send = (endpoint: string) =>
+      request(server).post("/api/push/devices/test").send({ endpoint });
+
+    const statuses: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      statuses.push((await send(aliceDevice.endpoint)).status);
+    }
+    signIn(bob);
+    const bobRes = await send(subscription.endpoint);
+
+    expect(statuses).toEqual([200, 200, 200, 429]);
+    expect(bobRes.status).toBe(200);
+    expect(enqueuePushDelivery).toHaveBeenCalledTimes(4);
   });
 });

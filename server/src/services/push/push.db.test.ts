@@ -9,6 +9,8 @@ import { createUser, type TestUser } from "../../testUtils/db/fixtures";
 import { messageService } from "../../utils/messageService";
 import {
   deliverPush,
+  ownsPushDevice,
+  PUSH_CATEGORIES,
   pushPreferences,
   PushSendError,
   registerPushDevice,
@@ -474,6 +476,116 @@ describe("deliverPush", () => {
         { sender: null },
       ),
     ).toEqual({ sent: 0, removed: 0, failed: 0 });
+  });
+});
+
+describe("a test Push", () => {
+  it("goes to this device only, in the user's language, opening Settings", async () => {
+    const bob = await createUser("bob");
+    const alice = await createUser("alice");
+    const thisDevice = subscription();
+    const otherDevice = subscription();
+    const alicesDevice = subscription();
+    await registerPushDevice(bob.id, thisDevice, null);
+    await registerPushDevice(bob.id, otherDevice, null);
+    await registerPushDevice(alice.id, alicesDevice, null);
+    const { sender, sent } = recordingSender();
+
+    const zh = await deliverPush(
+      { kind: "test", userId: bob.id, endpoint: thisDevice.endpoint },
+      { sender },
+    );
+    await setLocale(bob, "en");
+    await deliverPush(
+      { kind: "test", userId: bob.id, endpoint: thisDevice.endpoint },
+      { sender },
+    );
+
+    expect(zh).toEqual({ sent: 1, removed: 0, failed: 0 });
+    expect(sent.map((s) => s.endpoint)).toEqual([
+      thisDevice.endpoint,
+      thisDevice.endpoint,
+    ]);
+    expect(sent[0].payload).toMatchObject({
+      title: "測試通知",
+      body: "這台裝置的推播運作正常",
+      url: "/settings",
+    });
+    expect(sent[1].payload).toMatchObject({
+      title: "Test notification",
+      body: "Push is working on this device",
+      url: "/en/settings",
+    });
+  });
+
+  it("sends nothing to a device of another account", async () => {
+    const bob = await createUser("bob");
+    const alice = await createUser("alice");
+    const alicesDevice = subscription();
+    await registerPushDevice(alice.id, alicesDevice, null);
+    const { sender, sent } = recordingSender();
+
+    expect(
+      await deliverPush(
+        { kind: "test", userId: bob.id, endpoint: alicesDevice.endpoint },
+        { sender },
+      ),
+    ).toEqual({ sent: 0, removed: 0, failed: 0 });
+    expect(sent).toEqual([]);
+  });
+
+  it("ignores Push Categories and writes no Notification", async () => {
+    const bob = await createUser("bob");
+    const device = subscription();
+    await registerPushDevice(bob.id, device, null);
+    await updatePushPreferences(
+      bob.id,
+      Object.fromEntries(PUSH_CATEGORIES.map((c) => [c, false])),
+    );
+    const { sender, sent } = recordingSender();
+
+    await deliverPush(
+      { kind: "test", userId: bob.id, endpoint: device.endpoint },
+      { sender },
+    );
+
+    expect(sent).toHaveLength(1);
+    const [rows] = await dbPool.execute<RowDataPacket[]>(
+      "SELECT COUNT(*) AS n FROM notifications",
+    );
+    expect(Number(rows[0].n)).toBe(0);
+  });
+
+  it("removes the device when its subscription is gone", async () => {
+    const bob = await createUser("bob");
+    const gone = subscription();
+    const other = subscription();
+    await registerPushDevice(bob.id, gone, null);
+    await registerPushDevice(bob.id, other, null);
+    const { sender } = recordingSender({ [gone.endpoint]: 410 });
+
+    expect(
+      await deliverPush(
+        { kind: "test", userId: bob.id, endpoint: gone.endpoint },
+        { sender },
+      ),
+    ).toEqual({ sent: 0, removed: 1, failed: 0 });
+    expect(await deviceEndpoints(bob)).toEqual([other.endpoint]);
+  });
+});
+
+describe("ownsPushDevice", () => {
+  it("is true only for a device of this account", async () => {
+    const bob = await createUser("bob");
+    const alice = await createUser("alice");
+    const device = subscription();
+    await registerPushDevice(alice.id, device, null);
+
+    expect(await ownsPushDevice(alice.id, device.endpoint)).toBe(true);
+    expect(await ownsPushDevice(bob.id, device.endpoint)).toBe(false);
+    expect(await ownsPushDevice(alice.id, "https://fcm.googleapis.com/x")).toBe(
+      false,
+    );
   });
 });
 

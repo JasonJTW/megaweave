@@ -105,15 +105,24 @@ export const pushDeliveryQueue = new Queue<PushDeliveryJobData>(
   },
 );
 
+// One job per source, so a source enqueued twice is pushed once; every test Push is its own
+function pushDeliveryJobId(data: PushDeliveryJobData): string | undefined {
+  switch (data.kind) {
+    case "message":
+      return `push-message-${data.messageId}-${data.recipientId}`;
+    case "notification":
+      return `push-notification-${data.notificationId}`;
+    case "test":
+      return undefined;
+  }
+}
+
 /** Push this source to its recipient's devices (services/push) */
 export async function enqueuePushDelivery(
   data: PushDeliveryJobData,
 ): Promise<void> {
   await pushDeliveryQueue.add("deliver-push", data, {
-    jobId:
-      data.kind === "message"
-        ? `push-message-${data.messageId}-${data.recipientId}`
-        : `push-notification-${data.notificationId}`,
+    jobId: pushDeliveryJobId(data),
   });
 }
 

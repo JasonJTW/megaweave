@@ -20,6 +20,7 @@ Edit the right-hand column to match whatever vocabulary you actually use.
 | -------------------- | ---------- | ----------------------------------------------------------------------------------------------------- |
 | `agent:claimed`      | Issue      | An agent holds the issue (`docs/agents/contributing.md`, ADR 0007)                                     |
 | `agent:priority`     | Issue      | Maintainer only: agents pick this issue before older ones; ignored unless `JasonJTW` added it last     |
-| `needs-migration`    | PR         | The PR changes `server/db/schema.sql` and adds a migration; the `DB migrations` check requires it      |
-| `migration-approved` | PR         | Maintainer only: lets the `DB migrations` check pass a destructive migration (ADR 0009)               |
+| `schema-changed`     | PR         | The PR changes `server/db/schema.sql` with additive migrations only; no review needed (ADR 0009)       |
+| `needs-migration`    | PR         | The PR has a destructive migration or edits a merged one; passes only with `migration-approved`        |
+| `migration-approved` | PR         | Maintainer only: lets the `DB migrations` check pass a `needs-migration` PR (ADR 0009)                |
 | `adr-approved`       | PR         | Maintainer only: lets the `ADR decisions` check pass a changed, renamed or deleted ADR                |

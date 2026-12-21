@@ -512,28 +512,30 @@ const TeamInfoPage = () => {
               </div>
               {/* Key Frame Section */}
 
+              {/* Every SVG below carries its intrinsic size, so the page keeps its
+                  layout while they load instead of growing under the reader. */}
               <div className="mx-10 mt-2 md:mt-20">
                 <div className="flex h-full items-center justify-center">
-                  <img src="/assets/KeyFrame.svg" />
+                  <img src="/assets/KeyFrame.svg" width={1120} height={180} />
                 </div>
                 <h3 className="pb-30 relative mb-[27px] pt-20 font-ddin text-2xl font-bold text-[#333333] sm:text-[20px] md:text-[50px]">
                   {t("sections.megaweaving")}
                 </h3>
                 <div className="flex h-full items-center justify-center">
-                  <img src="/assets/megaweaving.svg" />
+                  <img src="/assets/megaweaving.svg" width={891} height={745} />
                 </div>
 
                 <h3 className="relative pb-[27px] pt-[60px] font-ddin text-2xl font-bold text-[#333333] sm:text-[20px] md:text-[50px]">
                   {t("sections.resources")}
                 </h3>
                 <div className="flex h-full items-center justify-center">
-                  <img src="/assets/Resources.svg" />
+                  <img src="/assets/Resources.svg" width={650} height={650} />
                 </div>
                 <h3 className="relative mb-[27px] pt-[50px] font-ddin text-2xl font-bold text-[#333333] sm:text-[20px] md:text-[50px]">
                   {t("sections.bridging")}
                 </h3>
                 <div className="flex h-full items-center justify-center">
-                  <img src="/assets/Bridging.svg" />
+                  <img src="/assets/Bridging.svg" width={554} height={360} />
                 </div>
                 <h3 className="pb-30 relative mb-[26px] pt-[50px] font-ddin text-2xl font-bold text-megaweave-forest sm:text-[20px] md:text-[50px]">
                   {t("sections.weaver")}
@@ -542,13 +544,13 @@ const TeamInfoPage = () => {
                   id="our-team"
                   className="mb-[100px] flex h-full items-center justify-center"
                 >
-                  <img src="/assets/Weaver.svg" />
+                  <img src="/assets/Weaver.svg" width={600} height={361} />
                 </div>
               </div>
               {/* Partner Section */}
               <div className="mt-10 md:mt-80">
                 <div className="flex h-full items-center justify-center">
-                  <img src="/assets/OurTeam.svg" />
+                  <img src="/assets/OurTeam.svg" width={1120} height={180} />
                 </div>
 
                 <div className="mb-16 mt-8 grid grid-cols-1 items-center justify-center gap-8 md:grid-cols-2">
@@ -579,15 +581,27 @@ const TeamInfoPage = () => {
               <div>
                 {/* Timeline in mobile & small */}
                 <div className="flex h-full w-full items-center justify-center md:hidden">
-                  <img src="/assets/Timeline-title.svg" />
+                  <img
+                    src="/assets/Timeline-title.svg"
+                    width={342}
+                    height={61}
+                  />
                 </div>
                 <div className="flex h-full items-center justify-center pt-12 md:hidden">
-                  <img src="/assets/Timeline-narrow.svg" />
+                  <img
+                    src="/assets/Timeline-narrow.svg"
+                    width={320}
+                    height={1066}
+                  />
                 </div>
 
                 {/* Timeline in md & large */}
                 <div className="hidden h-full items-center justify-center pt-20 md:flex lg:flex">
-                  <img src="/assets/Timeline-wide.svg" />
+                  <img
+                    src="/assets/Timeline-wide.svg"
+                    width={908}
+                    height={1829}
+                  />
                 </div>
               </div>
             </div>

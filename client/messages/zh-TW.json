@@ -1625,6 +1625,45 @@
     "language": "語言",
     "currentLanguage": "目前語言：{language}",
     "notificationLanguageNote": "通知、Email 與推播會使用您選擇的語言。",
-    "loading": "載入設定中⋯"
+    "loading": "載入設定中⋯",
+    "push": {
+      "title": "推播",
+      "deviceSwitch": "在這台裝置接收推播",
+      "description": "開啟後，下方分類的通知也會以推播送到這台裝置，App 沒開著也收得到。",
+      "enableFailed": "無法開啟推播，請稍後再試",
+      "disableFailed": "無法關閉推播，請稍後再試",
+      "needsInstall": {
+        "body": "在 iPhone 和 iPad 上，只有加入主畫面的 megaweaving App 能收到推播。請先加入主畫面，再到 App 裡開啟推播。推播內容現在就能先設定好。",
+        "action": "加入主畫面"
+      },
+      "denied": {
+        "generic": "這個網站的通知已被封鎖。請到瀏覽器的網站設定（通常在網址列旁的圖示）允許通知，再重新整理此頁。",
+        "ios": "megaweaving 的通知已關閉。請打開「設定」App，前往「通知」→「megaweaving」，開啟「允許通知」，再重新開啟 App。"
+      },
+      "unsupported": "這個瀏覽器不支援推播。",
+      "categories": {
+        "title": "推播內容",
+        "description": "套用到所有開啟推播的裝置。關閉的分類仍會出現在您的通知中心。",
+        "messages": "私訊",
+        "weaves": "交織",
+        "comments": "留言與回覆",
+        "likes": "按讚",
+        "orders": "物流與訂單",
+        "organisation": "組織",
+        "system": "系統公告",
+        "systemAlwaysOn": "一律開啟",
+        "saveFailed": "無法儲存推播設定，請稍後再試"
+      }
+    }
+  },
+  "PushInvitation": {
+    "title": "對方一回覆就通知您",
+    "enableBody": "在這台裝置開啟推播，對方一回覆您就會收到，即使沒開著 Megaweaving 也一樣。",
+    "installBody": "iPhone 與 iPad 需要先把 Megaweaving 加到主畫面，才能收到推播。",
+    "enable": "開啟推播",
+    "install": "查看加入方式",
+    "later": "稍後再說",
+    "enabled": "已在這台裝置開啟推播。",
+    "enableFailed": "無法開啟推播，請再試一次。"
   }
 }

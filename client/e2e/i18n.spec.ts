@@ -55,6 +55,9 @@ test.describe("language switcher", () => {
     page,
   }) => {
     await page.goto("/about?ref=e2e#our-team");
+    // The page renders after the team loads; clicking the footer before that
+    // races the whole page growing above it
+    await expect(page.locator("#our-team")).toBeVisible();
     await page
       .getByRole("contentinfo")
       .getByRole("link", { name: "English" })

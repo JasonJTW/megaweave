@@ -3,6 +3,37 @@ import { z } from "zod";
 
 const nonEmpty = z.string().trim().min(1);
 const redisUrl = z.url({ protocol: /^rediss?$/, hostname: /.+/ });
+
+/** base64url text that decodes to exactly `bytes` bytes */
+function base64UrlKey(bytes: number) {
+  return z
+    .string()
+    .regex(/^[A-Za-z0-9_-]+$/)
+    .refine((value) => Buffer.from(value, "base64url").length === bytes);
+}
+
+// Push (VAPID). Optional everywhere: without them Push is off. Set all three or none.
+const VAPID_KEYS = [
+  "VAPID_PUBLIC_KEY",
+  "VAPID_PRIVATE_KEY",
+  "VAPID_SUBJECT",
+] as const;
+const vapidShape = {
+  // Uncompressed P-256 point
+  VAPID_PUBLIC_KEY: base64UrlKey(65).optional(),
+  VAPID_PRIVATE_KEY: base64UrlKey(32).optional(),
+  VAPID_SUBJECT: z
+    .string()
+    .regex(/^(mailto:\S+@\S+|https:\/\/\S+)$/)
+    .optional(),
+};
+
+/** Blank values count as unset, so `VAPID_PUBLIC_KEY=` in a template means "Push off" */
+function blankToUndefined(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return Object.fromEntries(
+    VAPID_KEYS.map((key) => [key, env[key]?.trim() || undefined]),
+  );
+}
 function createEnvSchema(env: NodeJS.ProcessEnv, role: "api" | "worker") {
   const production = env.NODE_ENV === "production";
   const productionValue = production ? nonEmpty : z.string().optional();
@@ -49,6 +80,16 @@ function createEnvSchema(env: NodeJS.ProcessEnv, role: "api" | "worker") {
   });
 }
 
+const vapidSchema = z.object(vapidShape).superRefine((vapid, ctx) => {
+  const set = VAPID_KEYS.filter((key) => vapid[key] !== undefined);
+  if (set.length === 0 || set.length === VAPID_KEYS.length) return;
+  for (const key of VAPID_KEYS) {
+    if (vapid[key] === undefined) {
+      ctx.addIssue({ code: "custom", path: [key], message: "required" });
+    }
+  }
+});
+
 export type ValidatedEnv = z.infer<ReturnType<typeof createEnvSchema>>;
 
 /** Validate boot configuration without including supplied values in errors. */
@@ -58,10 +99,13 @@ export function validateEnv(
 ): ValidatedEnv {
   const schema = createEnvSchema(env, role);
   const result = schema.safeParse(env);
-  if (!result.success) {
-    const names = [
-      ...new Set(result.error.issues.map((issue) => issue.path[0])),
-    ];
+  const vapid = vapidSchema.safeParse(blankToUndefined(env));
+  const issues = [
+    ...(result.error?.issues ?? []),
+    ...(vapid.error?.issues ?? []),
+  ];
+  if (!result.success || !vapid.success) {
+    const names = [...new Set(issues.map((issue) => issue.path[0]))];
     throw new Error(`Invalid environment variables: ${names.join(", ")}`);
   }
   return result.data;

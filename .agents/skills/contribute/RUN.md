@@ -51,7 +51,7 @@ Ship the items one at a time: each push runs the E2E suite in the pre-push hook,
 1. `bash .agents/skills/contribute/scripts/prepare.sh --e2e`: it resets the E2E database when this branch's `schema.sql` differs from the one it was built from.
 2. If the branch has commits, `git push -u origin <branch>` and let the hook finish. When it fails, fix the cause yourself in that worktree (the same rules as IMPLEMENTER.md), commit, and push again; when you cannot, treat the item as `blocked`. Never bypass a hook.
 3. Then by the report:
-   - **`done`, `pr` null**: check the PR body the implementer wrote (its report gives the path): `HEAD_REF=<branch> PR_BODY="$(cat <file>)" node <clone>/scripts/check-agent-pr.mjs` must pass. `gh pr create --base main --head <branch> --title "<conventional commit title>" --body-file <file>`, adding `--label needs-migration` for a schema change. Then `gh pr merge --auto --merge <pr>` and `watch_pull_request` with the PR's URL and `until: "merged"`.
+   - **`done`, `pr` null**: check the PR body the implementer wrote (its report gives the path): `HEAD_REF=<branch> PR_BODY="$(cat <file>)" node <clone>/scripts/check-agent-pr.mjs` must pass. `gh pr create --base main --head <branch> --title "<conventional commit title>" --body-file <file>`, adding `--label schema-changed` for a schema change. Then `gh pr merge --auto --merge <pr>` and `watch_pull_request` with the PR's URL and `until: "merged"`.
    - **`done`, with a PR**: mark a draft ready (`gh pr ready <pr>`), enable auto-merge if it is off, and make sure you watch it.
    - **`decision`**: a Decision point (below), with the implementer's questions.
    - **`blocked`**: comment the progress on the issue (below). The claim stays; the next run resumes it.

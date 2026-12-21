@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useReducer } from "react";
+import { useCallback, useEffect, useLayoutEffect, useReducer } from "react";
 import {
   imageRetryReducer,
   initialImageRetry,
@@ -37,9 +37,11 @@ export function useImageWithRetry(
   }, [primarySrc, fallbackSrc, maxRetries, maxDelayMs]);
 
   // 等待退避時間後重試縮圖；unmount 或狀態改變時清除計時器
+  // A layout effect arms the timer in the same commit that renders
+  // status "retrying", so the DOM never shows a retry with no timer behind it.
   const waiting = isWaitingToRetry(state);
   const delay = retryDelayMs(state);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!waiting) return;
     const timer = setTimeout(() => dispatch({ type: "retry" }), delay);
     return () => clearTimeout(timer);

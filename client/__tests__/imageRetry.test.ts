@@ -76,6 +76,21 @@ describe("imageRetry", () => {
     assert.equal(run(thumbnailNeverExists, null).status, "failed");
   });
 
+  it("keeps an early failure when the mount-time reset repeats the same image", () => {
+    // A fast 404 can fire before the hook's reset effect runs on mount
+    const failed = imageRetryReducer(initialImageRetry(thumb, original), {
+      type: "error",
+    });
+    const state = imageRetryReducer(failed, {
+      type: "reset",
+      primarySrc: thumb,
+      fallbackSrc: original,
+      policy: { maxRetries: MAX_RETRIES, maxDelayMs: Infinity },
+    });
+    assert.equal(state, failed);
+    assert.ok(isWaitingToRetry(state));
+  });
+
   it("starts over when the post's image changes", () => {
     const state = imageRetryReducer(run(thumbnailNeverExists), {
       type: "reset",

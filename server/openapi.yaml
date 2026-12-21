@@ -36,6 +36,8 @@ tags:
   - name: weaves
     description: Item handover requests between giver and receiver
   - name: notifications
+  - name: push
+    description: Push Devices (Web Push subscriptions) of the logged-in user
   - name: messages
   - name: lalamove
     description: Delivery quotes, orders, tracking and the Lalamove webhook
@@ -188,10 +190,11 @@ paths:
     post:
       tags: [auth]
       operationId: signinFacebook
-      summary: Sign in or sign up with a Facebook access token
+      summary: Sign in or sign up with a Facebook access token or Limited Login token
       description: >-
-        Rate limited (auth limiter). Verifies that the token was issued to this Facebook app
-        before setting the session and `user-role` cookies. Returns 401 INVALID_SOCIAL_TOKEN
+        Rate limited (auth limiter). Takes a Graph `accessToken` (web SDK, classic iOS login)
+        or the OIDC `authenticationToken` of an iOS Limited Login, and verifies that it was
+        issued to this Facebook app before setting the session and `user-role` cookies. Returns 401 INVALID_SOCIAL_TOKEN
         for an invalid token or missing email, and 503 SERVICE_UNAVAILABLE when server
         credentials are missing or Facebook cannot be reached. With `X-Session-Transport:
         bearer` it sets no cookies and returns the session id as `token`.
@@ -202,10 +205,17 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              required: [accessToken]
-              properties:
-                accessToken: { type: string }
+              oneOf:
+                - type: object
+                  required: [accessToken]
+                  properties:
+                    accessToken: { type: string, minLength: 1 }
+                  not: { required: [authenticationToken] }
+                - type: object
+                  required: [authenticationToken]
+                  properties:
+                    authenticationToken: { type: string, minLength: 1 }
+                  not: { required: [accessToken] }
       responses:
         "200": { $ref: "#/components/responses/SignedIn" }
         "4XX": { $ref: "#/components/responses/ClientError" }
@@ -1620,6 +1630,106 @@ paths:
       security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       responses:
         "200": { $ref: "#/components/responses/Success" }
+        "4XX": { $ref: "#/components/responses/ClientError" }
+        "5XX": { $ref: "#/components/responses/ServerError" }
+  /api/push/public-key:
+    get:
+      tags: [push]
+      operationId: getPushPublicKey
+      summary: VAPID public key browsers subscribe with
+      responses:
+        "200":
+          description: The key, or null when Push is not configured on this server
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [publicKey]
+                properties:
+                  publicKey:
+                    type: [string, "null"]
+                    description: Uncompressed P-256 public key, base64url
+        "5XX": { $ref: "#/components/responses/ServerError" }
+  /api/push/devices:
+    put:
+      tags: [push]
+      operationId: registerPushDevice
+      summary: Store this device's Push subscription for the user
+      description: >-
+        Upserts by endpoint: a device that another account subscribed is re-bound to the
+        user, so it never receives the previous account's Pushes. The endpoint must be a
+        browser push service (FCM, Mozilla, Apple, Windows); anything else is
+        `INVALID_REQUEST`. `SERVICE_UNAVAILABLE` when Push is not configured.
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PushSubscription" }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "4XX": { $ref: "#/components/responses/ClientError" }
+        "5XX": { $ref: "#/components/responses/ServerError" }
+    delete:
+      tags: [push]
+      operationId: removePushDevice
+      summary: Remove this device from the user's Push Devices
+      description: Called when Push is turned off on the device and before logout. A device bound to another account is left alone.
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [endpoint]
+              properties:
+                endpoint: { type: string, maxLength: 1024 }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "4XX": { $ref: "#/components/responses/ClientError" }
+        "5XX": { $ref: "#/components/responses/ServerError" }
+  /api/push/preferences:
+    get:
+      tags: [push]
+      operationId: getPushPreferences
+      summary: The user's Push Categories
+      description: >-
+        Per account, so they apply on every Push Device. When the user never changed any,
+        the defaults: every category on except `likes`. System announcements are always
+        pushed and have no switch. A category only decides whether to Push; the
+        Notification is recorded either way.
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
+      responses:
+        "200":
+          description: Every Push Category
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PushPreferences" }
+        "4XX": { $ref: "#/components/responses/ClientError" }
+        "5XX": { $ref: "#/components/responses/ServerError" }
+    patch:
+      tags: [push]
+      operationId: updatePushPreferences
+      summary: Turn some Push Categories on or off
+      description: >-
+        Categories left out keep their value. An empty body, an unknown category or a
+        non-boolean value is `INVALID_REQUEST`.
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/PushPreferenceValues"
+                - minProperties: 1
+      responses:
+        "200":
+          description: Every Push Category after the change
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PushPreferences" }
         "4XX": { $ref: "#/components/responses/ClientError" }
         "5XX": { $ref: "#/components/responses/ServerError" }
   /api/send:
@@ -4140,6 +4250,39 @@ components:
             anyOf:
               - { required: [notes] }
               - { required: [conversation_id] }
+    PushSubscription:
+      type: object
+      description: A browser's `PushSubscription.toJSON()`
+      required: [endpoint, keys]
+      properties:
+        endpoint: { type: string, format: uri, maxLength: 1024 }
+        expirationTime: { type: [number, "null"] }
+        keys:
+          type: object
+          required: [p256dh, auth]
+          properties:
+            p256dh:
+              type: string
+              description: Uncompressed P-256 public key (65 bytes), base64url
+            auth:
+              type: string
+              description: Auth secret (16 bytes), base64url
+    PushPreferences:
+      description: Every Push Category (GLOSSARY) and whether the user receives it; system announcements always push
+      allOf:
+        - $ref: "#/components/schemas/PushPreferenceValues"
+        - required: [messages, weaves, comments, likes, orders, organisation]
+    PushPreferenceValues:
+      type: object
+      description: Push Categories by name; a category left out is not part of it
+      additionalProperties: false
+      properties:
+        messages: { type: boolean, description: Private messages }
+        weaves: { type: boolean, description: "WEAVE_* Notifications" }
+        comments: { type: boolean, description: COMMENT and COMMENT_REPLY }
+        likes: { type: boolean, description: "LIKE; off by default" }
+        orders: { type: boolean, description: "ORDER_UPDATE" }
+        organisation: { type: boolean, description: ORG_HANDOVER }
     Notification:
       type: object
       properties:

@@ -4,6 +4,7 @@ import { randomUUID } from "crypto";
 import { request as playwrightRequest } from "@playwright/test";
 import { API_URL, test, expect } from "./fixtures/auth";
 import zhTW from "../messages/zh-TW.json";
+import { PUSH_INVITATION_KEY, offerPushInvitation } from "./fixtures/base";
 
 test.describe("chat popup", () => {
   let publicId: string;
@@ -134,28 +135,20 @@ test.describe("chat popup", () => {
       await image.locator("..").click();
       const fullImage = recipientPage.getByAltText(zhTW.Chat.fullSizeImageAlt);
       await expect(fullImage).toBeVisible();
+      // The fake clock only fires timers that exist when it jumps: wait until
+      // the failed load has armed the next retry (not just img.complete).
+      const retryArmed = () =>
+        expect(fullImage).toHaveAttribute("data-retry-status", "retrying");
       // Keep storage unavailable past the original 30-second retry budget.
       for (let attempt = 1; attempt <= 5; attempt++) {
-        await expect
-          .poll(() =>
-            fullImage.evaluate(
-              (img: HTMLImageElement) => img.complete && img.naturalWidth === 0,
-            ),
-          )
-          .toBe(true);
+        await retryArmed();
         await recipientPage.clock.fastForward(2000 * 2 ** (attempt - 1) + 200);
         await expect(fullImage).toHaveAttribute(
           "src",
           new RegExp(`[?&]retry=${attempt}$`),
         );
       }
-      await expect
-        .poll(() =>
-          fullImage.evaluate(
-            (img: HTMLImageElement) => img.complete && img.naturalWidth === 0,
-          ),
-        )
-        .toBe(true);
+      await retryArmed();
       const storedImageUrl = new URL((await fullImage.getAttribute("src"))!);
       storedImageUrl.search = "";
       await expect
@@ -237,5 +230,73 @@ test.describe("chat popup", () => {
         .first(),
     ).toBeAttached({ timeout: 15_000 });
     await expect(header).toBeHidden();
+  });
+
+  test("invites to turn on Push after the first message, once", async ({
+    page,
+    context,
+    browserName,
+  }) => {
+    // WebKit runs as an iPhone in a Safari tab: Push needs the home-screen app there,
+    // so the invitation links to /install. The headless Chromium shell has no
+    // notifications, so it never invites; e2e/push.spec.ts turns Push on from the
+    // invitation in a full Chromium
+    test.skip(
+      browserName !== "webkit",
+      "Chromium's headless shell has no Push",
+    );
+    await offerPushInvitation(context);
+
+    const currentUser = page.waitForResponse(
+      (res) => res.url().endsWith("/api/currentUser") && res.ok(),
+    );
+    await page.goto(`/item/${publicId}`, { timeout: 30_000 });
+    await currentUser;
+    await page
+      .getByRole("button", { name: zhTW.Comments.messageAboutItem })
+      .filter({ visible: true })
+      .first()
+      .click();
+    await expect(
+      page.getByRole("heading", { level: 2, name: authorName }),
+    ).toBeVisible({ timeout: 15_000 });
+
+    const composer = page.locator("form").filter({
+      has: page.getByPlaceholder(zhTW.Chat.popupPlaceholder),
+    });
+    const send = async (text: string) => {
+      const sent = page.waitForResponse(
+        (res) =>
+          new URL(res.url()).pathname === "/api/messages" &&
+          res.request().method() === "POST",
+      );
+      await composer.getByPlaceholder(zhTW.Chat.popupPlaceholder).fill(text);
+      await composer.locator('button[type="submit"]').click();
+      expect((await sent).status()).toBe(201);
+    };
+    const invitation = page.getByRole("complementary", {
+      name: zhTW.PushInvitation.title,
+    });
+
+    await send("Is it still available?");
+    await expect(invitation).toBeVisible({ timeout: 15_000 });
+    await expect(
+      invitation.getByRole("link", { name: zhTW.PushInvitation.install }),
+    ).toHaveAttribute("href", "/install");
+    await invitation
+      .getByRole("button", { name: zhTW.PushInvitation.later })
+      .click();
+    await expect(invitation).toBeHidden();
+    await expect
+      .poll(() =>
+        page.evaluate(
+          (key) => JSON.parse(localStorage.getItem(key) ?? "{}").dismissed,
+          PUSH_INVITATION_KEY,
+        ),
+      )
+      .toBe(true);
+
+    await send("Thanks!");
+    await expect(invitation).toBeHidden();
   });
 });

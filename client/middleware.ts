@@ -145,7 +145,8 @@ export const config = {
      * - static assets (.svg, .png, .ico, .jpg, .json, etc.)
      *   `.ico` matters: without it /favicon2.ico is treated as a page, gets a locale
      *   rewrite and returns 404
+     * - sw.js (the Push service worker, public/sw.js)
      */
-    "/((?!api|monitoring|_next/static|_next/image|favicon.ico|manifest.json|sitemap(?:/|\\.xml)|robots.txt|.*\\.(?:svg|png|ico|jpg|jpeg|gif|webp|woff|woff2|json|txt)$).*)",
+    "/((?!api|monitoring|_next/static|_next/image|favicon.ico|manifest.json|sw\\.js$|sitemap(?:/|\\.xml)|robots.txt|.*\\.(?:svg|png|ico|jpg|jpeg|gif|webp|woff|woff2|json|txt)$).*)",
   ],
 };

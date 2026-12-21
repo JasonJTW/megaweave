@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {
   appBadgeCount,
   appBadgeFrom,
+  clearAppBadge,
+  resumeAppBadge,
   bindPushDeviceToUser,
   releasePushDevice,
   showAppBadge,
@@ -304,6 +306,9 @@ describe("changePushPreferences", () => {
 });
 
 describe("the app icon badge", () => {
+  // releasePushDevice holds the badge until a failed logout resumes it
+  afterEach(() => resumeAppBadge());
+
   function badgingNavigator(fail = false) {
     const calls: string[] = [];
     stubGlobal("navigator", {
@@ -426,6 +431,46 @@ describe("the app icon badge", () => {
     await pending;
 
     assert.deepEqual(calls, ["clear"]);
+  });
+
+  it("an unread update during logout doesn't bring the badge back", async () => {
+    const calls = badgingNavigator();
+    let found: (() => void) | undefined;
+    (navigator as unknown as Record<string, unknown>).serviceWorker = {
+      getRegistration: () =>
+        new Promise((resolve) => {
+          found = () => resolve(undefined);
+        }),
+    };
+
+    const logout = releasePushDevice();
+    while (!found) await new Promise((resolve) => setImmediate(resolve));
+    await showAppBadge(3); // a Notification arrives while the device is released
+    found();
+    await logout;
+
+    assert.deepEqual(calls, ["clear"]);
+  });
+
+  it("a failed logout shows the latest count again", async () => {
+    const calls = badgingNavigator();
+
+    await releasePushDevice();
+    await showAppBadge(2);
+    resumeAppBadge();
+    await new Promise((resolve) => setImmediate(resolve));
+
+    assert.deepEqual(calls, ["clear", "set 2"]);
+  });
+
+  it("clears the badge once signed out, even mid-logout", async () => {
+    const calls = badgingNavigator();
+
+    await releasePushDevice();
+    await showAppBadge(4);
+    await clearAppBadge();
+
+    assert.deepEqual(calls, ["clear", "clear"]);
   });
 
   it("leaves the service worker's badge when the unread counts can't be loaded", async () => {

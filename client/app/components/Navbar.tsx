@@ -79,9 +79,11 @@ import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 import { api } from "@/lib/api";
 import {
   appBadgeFrom,
+  clearAppBadge,
   onAppBadgeSet,
   reconcileAppBadge,
   releasePushDevice,
+  resumeAppBadge,
   showAppBadge,
   type LoadUnread,
 } from "@/lib/push";
@@ -113,6 +115,14 @@ const Navbar = () => {
   const { user, loading, mutate } = useUser(); // Check if user is logged in
 
   //* App 圖示徽章跟著已讀更新（#327）：讀了 Notification（含全部已讀）或對話就重算
+  //* 登出後（或 session 過期）清掉徽章；登入就恢復跟著未讀數
+  const userId = user?.userId ?? null;
+  const wasSignedIn = useRef(false);
+  useEffect(() => {
+    if (userId !== null) resumeAppBadge();
+    else if (wasSignedIn.current) void clearAppBadge();
+    wasSignedIn.current = userId !== null;
+  }, [userId]);
   //* 兩邊都成功載入過才設定：載入失敗時的 0／空清單不代表沒有未讀
   const badgeCount = user
     ? appBadgeFrom(
@@ -180,6 +190,7 @@ const Navbar = () => {
     } catch (error) {
       console.error("Error signing out:", error);
       toast.error(apiErrorMessage(error, t("unexpectedError")));
+      resumeAppBadge(); // Still signed in: the badge follows the unread counts again
     }
   };
   const messageUnreadCount = conversations.reduce(

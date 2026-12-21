@@ -157,9 +157,15 @@ export async function disablePush(): Promise<PushState> {
   return announce(readPushState());
 }
 
-/** Before logout: this device stops receiving the account's Pushes and drops its badge. Never throws */
+/**
+ * Before logout: this device stops receiving the account's Pushes and drops its badge.
+ * The badge then stays clear (unread updates during the logout don't bring it back)
+ * until resumeAppBadge, for a logout that failed. Never throws.
+ */
 export async function releasePushDevice(): Promise<void> {
-  await showAppBadge(0);
+  badgeHeld = true;
+  badgeVersion += 1;
+  await applyAppBadge(0);
   try {
     const subscription = await currentSubscription();
     if (subscription) await removeDevice(subscription);
@@ -202,11 +208,30 @@ type BadgingNavigator = Navigator & {
 
 //* 每次由視窗設定徽章（已讀後重算、登出清除）就加一：在那之前開始的重新載入，結果不再採用
 let badgeVersion = 0;
+//* 登出中（releasePushDevice 之後）不設徽章；requestedBadge 是視窗最後要的數字，登出失敗時放回
+let badgeHeld = false;
+let requestedBadge: number | null = null;
 
 /** Shows the count on the app icon (0 clears it); does nothing where the Badging API is missing. Never throws */
 export async function showAppBadge(count: number): Promise<void> {
   badgeVersion += 1;
+  requestedBadge = count;
+  if (badgeHeld) return;
   await applyAppBadge(count);
+}
+
+/** Once signed out: clears the badge, also while a logout holds it. Never throws */
+export async function clearAppBadge(): Promise<void> {
+  badgeVersion += 1;
+  requestedBadge = null;
+  await applyAppBadge(0);
+}
+
+/** After a logout that failed (still signed in): shows the latest count again */
+export function resumeAppBadge(): void {
+  if (!badgeHeld) return;
+  badgeHeld = false;
+  if (requestedBadge !== null) void showAppBadge(requestedBadge);
 }
 
 async function applyAppBadge(count: number): Promise<void> {

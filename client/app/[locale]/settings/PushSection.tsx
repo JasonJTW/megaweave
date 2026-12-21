@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import toast from "react-hot-toast";
 import { Switch } from "@/components/ui/switch";
@@ -12,28 +12,48 @@ import PushCategories from "./PushCategories";
 //* 這台裝置的推播開關與帳號的推播分類。不能直接開啟的裝置看到對應的說明：
 //* - needs-install：iPhone/iPad 的 Safari 分頁，改成加入主畫面的說明卡
 //* - denied：開關停用，附重新允許通知的步驟（iOS 與一般瀏覽器各一種）
-//* - unsupported：瀏覽器不支援推播
+//* - unsupported：瀏覽器不支援推播；unconfigured（server 沒設定推播）整段不顯示
 //* 推播分類屬於帳號，每種狀態都能先設定好
 export default function PushSection() {
   const t = useTranslations("Settings.push");
   const [state, setState] = useState<PushState | null>(null);
   const [busy, setBusy] = useState(false);
 
+  //* 開關每次動作加一；動作進行中或期間開始的重讀，結果都不採用（權限對話框也會觸發 focus）
+  const changes = useRef({ running: 0, generation: 0 });
+
+  //* 每次回到這個頁面都重讀：使用者照說明去系統設定允許通知後回來，開關要能用
   useEffect(() => {
     let active = true;
-    readPushState().then((next) => {
-      if (active) setState(next);
-    });
+    const refresh = () => {
+      if (document.visibilityState !== "visible") return;
+      const { running, generation } = changes.current;
+      if (running > 0) return;
+      readPushState().then((next) => {
+        const now = changes.current;
+        if (active && now.running === 0 && now.generation === generation) {
+          setState(next);
+        }
+      });
+    };
+    refresh();
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("focus", refresh);
     return () => {
       active = false;
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("focus", refresh);
     };
   }, []);
 
-  if (!state) return null;
+  //* server 沒設定推播（unconfigured）：整段不顯示，不怪罪瀏覽器
+  if (!state || state === "unconfigured") return null;
 
   //* 不能在 enablePush 之前 await 任何東西：iOS 只接受點擊當下發出的權限請求
   const toggle = (on: boolean) => {
     setBusy(true);
+    changes.current.running += 1;
+    changes.current.generation += 1;
     (on ? enablePush() : disablePush())
       .then(setState)
       .catch((error: unknown) => {
@@ -41,7 +61,10 @@ export default function PushSection() {
         toast.error(t(on ? "enableFailed" : "disableFailed"));
         return readPushState().then(setState);
       })
-      .finally(() => setBusy(false));
+      .finally(() => {
+        changes.current.running -= 1;
+        setBusy(false);
+      });
   };
 
   return (

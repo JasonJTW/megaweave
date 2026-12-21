@@ -58,10 +58,15 @@ function emulateDevice(page: Page, device: Device) {
       }
       // A plain function, not a class: static fields can compile to helpers this
       // serialized script doesn't have
-      const permission = device.permission ?? "default";
-      w.Notification = Object.assign(function Notification() {}, {
-        permission,
-        requestPermission: () => Promise.resolve(permission),
+      // Read on every access, so a spec can change it as the user would in system settings
+      w.__e2ePushPermission = device.permission ?? "default";
+      const Notification = function Notification() {};
+      Object.defineProperty(Notification, "permission", {
+        configurable: true,
+        get: () => w.__e2ePushPermission,
+      });
+      w.Notification = Object.assign(Notification, {
+        requestPermission: () => Promise.resolve(w.__e2ePushPermission),
       });
     },
     { device, iphoneUA: IPHONE_UA },
@@ -116,6 +121,30 @@ for (const { locale, prefix, t } of LOCALES) {
       await expect(page.getByText(t.denied.generic)).toBeVisible();
       await expect(page.getByText(t.denied.ios)).toHaveCount(0);
       await expectCategoriesEditable(page);
+    });
+
+    test("the switch works once notifications are allowed again and the user comes back", async ({
+      page,
+    }) => {
+      await emulateDevice(page, {
+        ios: true,
+        standalone: true,
+        permission: "denied",
+      });
+      await openSettings(page);
+      const deviceSwitch = page.getByRole("switch", { name: t.deviceSwitch });
+      await expect(deviceSwitch).toBeDisabled();
+
+      // The user follows the steps in iOS Settings, then returns to the app
+      await page.evaluate(() => {
+        (window as unknown as Record<string, unknown>).__e2ePushPermission =
+          "granted";
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+
+      await expect(deviceSwitch).toBeEnabled();
+      await expect(deviceSwitch).toHaveAttribute("aria-checked", "false");
+      await expect(page.getByText(t.denied.ios)).toHaveCount(0);
     });
 
     test("a denied home-screen app gets the iOS Settings steps", async ({

@@ -1,6 +1,11 @@
 //* 這台裝置的推播（Push）狀態：只看瀏覽器能力，不碰任何 API；Settings 依它決定顯示什麼
 export type PushState =
-  "unsupported" | "needs-install" | "denied" | "available" | "enabled";
+  | "unconfigured"
+  | "unsupported"
+  | "needs-install"
+  | "denied"
+  | "available"
+  | "enabled";
 
 export interface PushCapabilities {
   /** The server has VAPID keys (GET /api/push/public-key returned one) */
@@ -18,7 +23,8 @@ export interface PushCapabilities {
 }
 
 export function pushState(c: PushCapabilities): PushState {
-  if (!c.configured) return "unsupported";
+  //* server 沒設定 VAPID key：不是瀏覽器的問題，Settings 整段不顯示
+  if (!c.configured) return "unconfigured";
   //* iOS 只有加到主畫面的 App 能推播（16.4+）；Safari 分頁連 PushManager 都沒有
   if (c.ios && !c.standalone) return "needs-install";
   if (!c.serviceWorker || !c.pushManager || !c.notification) {

@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {
   bindPushDeviceToUser,
   enablePush,
+  disablePush,
+  onPushStateChange,
   changePushPreferences,
   type PushPreferences,
 } from "../lib/push";
@@ -115,6 +117,66 @@ describe("enablePush", () => {
     } finally {
       console.warn = warn;
     }
+  });
+});
+
+describe("onPushStateChange", () => {
+  /** A desktop browser that can subscribe; the server stores and removes devices */
+  function subscribableDevice() {
+    let current: ReturnType<typeof fakeSubscription>["subscription"] | null =
+      null;
+    const registration = {
+      pushManager: {
+        getSubscription: async () => current,
+        subscribe: async () => {
+          const fake = fakeSubscription();
+          const unsubscribe = fake.subscription.unsubscribe;
+          fake.subscription.unsubscribe = async () => {
+            current = null;
+            return unsubscribe();
+          };
+          current = fake.subscription;
+          return fake.subscription;
+        },
+      },
+    };
+    stubGlobal("Notification", {
+      permission: "granted",
+      requestPermission: async () => "granted",
+    });
+    stubGlobal("PushManager", function PushManager() {});
+    stubGlobal("window", { matchMedia: () => ({ matches: false }) });
+    stubGlobal("navigator", {
+      userAgent: "Chrome",
+      platform: "Linux",
+      maxTouchPoints: 0,
+      serviceWorker: {
+        register: async () => registration,
+        ready: Promise.resolve(registration),
+        getRegistration: async () => registration,
+      },
+    });
+    stubGlobal("fetch", async (url: string) =>
+      new URL(url, "https://x").pathname === "/api/push/public-key"
+        ? jsonResponse(200, { publicKey: "BEl62iUYgUivxIkv69yViEuiBIa" })
+        : new Response(null, { status: 204 }),
+    );
+  }
+
+  it("tells every listener the new state when Push is turned on or off anywhere", async () => {
+    // e.g. the invitation card turns Push on while Settings is open
+    subscribableDevice();
+    const seen: string[] = [];
+    const unsubscribe = onPushStateChange((state) => seen.push(state));
+    try {
+      assert.equal(await enablePush(), "enabled");
+      assert.equal(await disablePush(), "available");
+    } finally {
+      unsubscribe();
+    }
+    await enablePush();
+
+    assert.deepEqual(seen, ["enabled", "available"]);
   });
 });
 

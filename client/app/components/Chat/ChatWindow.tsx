@@ -55,6 +55,7 @@ import { User } from "@/app/types/schema";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 import { api } from "@/lib/api";
 import { draftRole } from "@/lib/weave";
+import { invitePush } from "@/lib/pushInvitation";
 import { useDisplayName } from "@/hooks/useDisplayName";
 
 // Helper to parse date safely as UTC if needed
@@ -637,6 +638,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       // If successful, revalidate to get the actual message with real ID and status
       // This will replace the optimistic message
       mutate(); // Revalidate all messages for this conversation
+      void invitePush("message");
     } catch (error) {
       console.error("Error sending message:", error);
       toast.error(apiErrorMessage(error, t("sendFailed")));

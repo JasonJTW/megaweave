@@ -86,6 +86,27 @@ function saveDevice(subscription: PushSubscription): Promise<unknown> {
   });
 }
 
+type PushStateListener = (state: PushState) => void;
+const stateListeners = new Set<PushStateListener>();
+
+/**
+ * Calls the listener with the new state each time Push is turned on or off on this
+ * device, from wherever (Settings, the invitation card), so every view showing it
+ * agrees; returns the unsubscribe.
+ */
+export function onPushStateChange(listener: PushStateListener): () => void {
+  stateListeners.add(listener);
+  return () => {
+    stateListeners.delete(listener);
+  };
+}
+
+async function announce(state: Promise<PushState>): Promise<PushState> {
+  const next = await state;
+  stateListeners.forEach((listener) => listener(next));
+  return next;
+}
+
 /**
  * Turns Push on for this device. Call straight from the tap: the permission request
  * comes first, before any other await. Resolves with the resulting state ("denied"
@@ -93,10 +114,10 @@ function saveDevice(subscription: PushSubscription): Promise<unknown> {
  */
 export async function enablePush(): Promise<PushState> {
   const permission = await Notification.requestPermission();
-  if (permission !== "granted") return readPushState();
+  if (permission !== "granted") return announce(readPushState());
 
   const key = await fetchPublicKey();
-  if (!key) return readPushState();
+  if (!key) return announce(readPushState());
   // Without a registered worker, serviceWorker.ready never settles: fail instead
   if (!(await registerPushServiceWorker())) {
     throw new Error("Push service worker registration failed");
@@ -113,7 +134,7 @@ export async function enablePush(): Promise<PushState> {
     await subscription.unsubscribe().catch(() => false);
     throw error;
   }
-  return readPushState();
+  return announce(readPushState());
 }
 
 async function removeDevice(subscription: PushSubscription): Promise<void> {
@@ -133,7 +154,7 @@ async function removeDevice(subscription: PushSubscription): Promise<void> {
 export async function disablePush(): Promise<PushState> {
   const subscription = await currentSubscription();
   if (subscription) await removeDevice(subscription);
-  return readPushState();
+  return announce(readPushState());
 }
 
 /** Before logout: this device stops receiving the account's Pushes. Never throws */

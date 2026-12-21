@@ -68,6 +68,7 @@ const REFUND_SWEEP_GRACE_MINUTES = 10;
  *
  * Phase 2 – 進行中訂單 Lalamove 對帳
  *   掃描超過 3 分鐘未更新的 ASSIGNING_DRIVER / ON_GOING / PICKED_UP 訂單，
+ *   優先檢查從未對帳或最久未檢查者；每次嘗試（含失敗）都記錄檢查時間，避免前 30 筆佔滿掃描。
  *   主動查詢 Lalamove API，若發現狀態不一致則自動補正 DB 並發送 Socket.IO 即時推播。
  */
 export async function processDeliveryReconciliation(
@@ -191,7 +192,7 @@ export async function processDeliveryReconciliation(
      WHERE status IN ('ASSIGNING_DRIVER', 'ON_GOING', 'PICKED_UP')
        AND lalamove_order_id IS NOT NULL
        AND updated_at < NOW() - INTERVAL 3 MINUTE
-     ORDER BY updated_at ASC
+     ORDER BY last_reconciled_at ASC, id ASC
      LIMIT 30`,
   );
 
@@ -215,6 +216,14 @@ export async function processDeliveryReconciliation(
     try {
       // 避免突發呼叫灌爆 API rate limit
       await sleep(300);
+
+      // 查詢失敗、無變動或略過轉移也要輪到下一批；保留 updated_at 的業務變更時間。
+      await dbPool.query(
+        `UPDATE delivery_orders
+         SET last_reconciled_at = NOW(3), updated_at = updated_at
+         WHERE id = ?`,
+        [row.id],
+      );
 
       const remoteDetail = await getLalamoveOrderDetail(row.lalamove_order_id);
       const remoteRawStatus = remoteDetail.status;

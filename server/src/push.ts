@@ -6,7 +6,10 @@ import { z } from "zod";
 import { asyncHandler } from "./utils/asyncHandler";
 import { requireAuth } from "./middleware/auth";
 import { HttpError } from "./utils/httpError";
+import { createRateLimiter } from "./middleware/rateLimiter";
+import { enqueuePushDelivery } from "./queue/queues";
 import {
+  ownsPushDevice,
   pushPreferences,
   PushPreferencesChangeSchema,
   pushPublicKey,
@@ -18,7 +21,16 @@ import {
 
 const router = Router();
 
-const RemoveDeviceSchema = z.object({ endpoint: z.string().min(1).max(1024) });
+const DeviceSchema = z.object({ endpoint: z.string().min(1).max(1024) });
+
+// A test Push reaches a push service on the user's behalf: a few a minute per account
+const testPushLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  limit: 3,
+  prefix: "rl:push-test:",
+  errorMessage: "Too many test Pushes, please try again in a minute.",
+  keyGenerator: (req) => `user:${req.user!.userId}`,
+});
 
 // GET /public-key — null when Push is not configured on this server
 router.get("/public-key", (_req: Request, res: Response) => {
@@ -56,11 +68,43 @@ router.delete(
   "/devices",
   requireAuth,
   asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
-    const parsed = RemoveDeviceSchema.safeParse(req.body);
+    const parsed = DeviceSchema.safeParse(req.body);
     if (!parsed.success) {
       return next(new HttpError(400, "INVALID_REQUEST", "Invalid endpoint"));
     }
     await removePushDevice(req.user!.userId, parsed.data.endpoint);
+    res.status(200).json({ success: true });
+  }),
+);
+
+// POST /devices/test — send a test Push to this device (one of the user's Push Devices)
+// through the push-delivery job; no Notification, Push Categories don't apply
+router.post(
+  "/devices/test",
+  requireAuth,
+  testPushLimiter,
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    if (!pushPublicKey()) {
+      return next(
+        new HttpError(503, "SERVICE_UNAVAILABLE", "Push is not configured"),
+      );
+    }
+    const parsed = DeviceSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return next(new HttpError(400, "INVALID_REQUEST", "Invalid endpoint"));
+    }
+    const userId = req.user!.userId;
+    const { endpoint } = parsed.data;
+    if (!(await ownsPushDevice(userId, endpoint))) {
+      return next(
+        new HttpError(
+          404,
+          "PUSH_DEVICE_NOT_FOUND",
+          "This device is not one of your Push Devices",
+        ),
+      );
+    }
+    await enqueuePushDelivery({ kind: "test", userId, endpoint });
     res.status(200).json({ success: true });
   }),
 );

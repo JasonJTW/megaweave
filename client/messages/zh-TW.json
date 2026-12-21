@@ -1097,6 +1097,7 @@
     "INVALID_SOCIAL_TOKEN": "社群帳號驗證失敗，請重新登入。",
     "USE_SOCIAL_SIGNIN": "這個 Email 是用 {providers} 註冊的，請改用 {providers} 登入。",
     "EMAIL_NOT_REGISTERED": "這個 Email 還沒有註冊帳號，請對方先註冊。",
+    "PUSH_DEVICE_NOT_FOUND": "這台裝置已不再接收推播，請關閉再重新開啟推播後重試。",
     "POST_NOT_FOUND": "找不到這則貼文，可能已被刪除。",
     "USER_NOT_FOUND": "找不到這位使用者。",
     "COMMENT_NOT_FOUND": "找不到這則留言，可能已被刪除。",
@@ -1653,7 +1654,10 @@
         "system": "系統公告",
         "systemAlwaysOn": "一律開啟",
         "saveFailed": "無法儲存推播設定，請稍後再試"
-      }
+      },
+      "testAction": "傳送測試推播",
+      "testSent": "已送出測試推播，幾秒內應該會出現在這台裝置上。",
+      "testFailed": "無法傳送測試推播，請再試一次。"
     }
   },
   "PushInvitation": {

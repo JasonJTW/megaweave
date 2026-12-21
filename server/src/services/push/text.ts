@@ -94,3 +94,9 @@ export function messagePushText(
     body: t("message.text", { sender, preview }),
   };
 }
+
+/** A test Push the user sends to their own device from Settings */
+export function testPushText(locale: Locale): { title: string; body: string } {
+  const t = getTranslator(locale, "Push");
+  return { title: t("test.title"), body: t("test.body") };
+}

@@ -133,6 +133,10 @@
       "title": "New Message",
       "text": "{sender}: {preview}",
       "image": "{sender} sent an image"
+    },
+    "test": {
+      "title": "Test notification",
+      "body": "Push is working on this device"
     }
   }
 }

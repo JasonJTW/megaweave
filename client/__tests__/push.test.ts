@@ -16,6 +16,7 @@ import {
   disablePush,
   onPushStateChange,
   changePushPreferences,
+  sendTestPush,
   type LoadUnread,
   type PushPreferences,
 } from "../lib/push";
@@ -100,6 +101,57 @@ describe("bindPushDeviceToUser", () => {
     await bindPushDeviceToUser();
     assert.deepEqual(device.calls, ["PUT /api/push/devices"]);
     assert.equal(device.unsubscribed(), 1);
+  });
+});
+
+describe("sendTestPush", () => {
+  function device(subscription: unknown, status = 200) {
+    stubGlobal("navigator", {
+      serviceWorker: {
+        getRegistration: async () => ({
+          pushManager: { getSubscription: async () => subscription },
+        }),
+      },
+    });
+    const calls: { request: string; body: unknown }[] = [];
+    stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      calls.push({
+        request: `${init.method} ${new URL(url, "https://x").pathname}`,
+        body: JSON.parse(String(init.body)),
+      });
+      return status === 200
+        ? jsonResponse(200, { success: true })
+        : jsonResponse(status, { code: "RATE_LIMITED" });
+    });
+    return calls;
+  }
+
+  it("asks for a test Push to this device's endpoint", async () => {
+    const calls = device(fakeSubscription().subscription);
+    await sendTestPush();
+    assert.deepEqual(calls, [
+      {
+        request: "POST /api/push/devices/test",
+        body: { endpoint: "https://fcm.googleapis.com/fcm/send/device-1" },
+      },
+    ]);
+  });
+
+  it("rejects with the server's error code when it refused", async () => {
+    device(fakeSubscription().subscription, 429);
+    await assert.rejects(
+      sendTestPush(),
+      (error: { body?: { code?: string } }) => {
+        assert.equal(error.body?.code, "RATE_LIMITED");
+        return true;
+      },
+    );
+  });
+
+  it("rejects without calling the server when this device is not subscribed", async () => {
+    const calls = device(null);
+    await assert.rejects(sendTestPush());
+    assert.deepEqual(calls, []);
   });
 });
 

@@ -133,6 +133,10 @@
       "title": "新訊息",
       "text": "{sender}：{preview}",
       "image": "{sender} 傳送了一張圖片"
+    },
+    "test": {
+      "title": "測試通知",
+      "body": "這台裝置的推播運作正常"
     }
   }
 }

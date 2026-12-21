@@ -158,6 +158,20 @@ export async function disablePush(): Promise<PushState> {
 }
 
 /**
+ * Asks the server for a test Push to this device only (by its endpoint); tapping it
+ * opens Settings. Rejects when this device has no subscription or the server refused
+ * (the ApiError carries its code: RATE_LIMITED, PUSH_DEVICE_NOT_FOUND, ...).
+ */
+export async function sendTestPush(): Promise<void> {
+  const subscription = await currentSubscription();
+  if (!subscription) throw new Error("This device has no Push subscription");
+  await api("/api/push/devices/test", {
+    method: "POST",
+    body: { endpoint: subscription.endpoint },
+  });
+}
+
+/**
  * Before logout: this device stops receiving the account's Pushes and drops its badge.
  * The badge then stays clear (unread updates during the logout don't bring it back)
  * until resumeAppBadge, for a logout that failed. Never throws.

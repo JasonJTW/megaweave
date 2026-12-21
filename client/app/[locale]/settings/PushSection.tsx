@@ -11,7 +11,9 @@ import {
   isIOS,
   onPushStateChange,
   readPushState,
+  sendTestPush,
 } from "@/lib/push";
+import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 import type { PushState } from "@/utils/pushState";
 import PushCategories from "./PushCategories";
 
@@ -20,10 +22,13 @@ import PushCategories from "./PushCategories";
 //* - denied：開關停用，附重新允許通知的步驟（iOS 與一般瀏覽器各一種）
 //* - unsupported：瀏覽器不支援推播；unconfigured（server 沒設定推播）整段不顯示
 //* 推播分類屬於帳號，每種狀態都能先設定好
+//* 開啟時可傳一則測試推播到這台裝置（不寫入通知中心、不看推播分類），點開回到設定頁
 export default function PushSection() {
   const t = useTranslations("Settings.push");
   const [state, setState] = useState<PushState | null>(null);
   const [busy, setBusy] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const apiErrorMessage = useApiErrorMessage();
 
   //* 開關每次動作加一；動作進行中或期間開始的重讀，結果都不採用（權限對話框也會觸發 focus）
   const changes = useRef({ running: 0, generation: 0 });
@@ -84,6 +89,17 @@ export default function PushSection() {
       });
   };
 
+  const sendTest = () => {
+    setTesting(true);
+    sendTestPush()
+      .then(() => toast.success(t("testSent")))
+      .catch((error: unknown) => {
+        console.error("Failed to send a test Push:", error);
+        toast.error(apiErrorMessage(error, t("testFailed")));
+      })
+      .finally(() => setTesting(false));
+  };
+
   return (
     <section
       id="push"
@@ -130,6 +146,16 @@ export default function PushSection() {
             </p>
           )}
           <p className="mt-4 text-sm text-gray-500">{t("description")}</p>
+          {state === "enabled" && (
+            <button
+              type="button"
+              onClick={sendTest}
+              disabled={busy || testing}
+              className="mt-4 rounded-full border border-primary px-5 py-2 text-sm font-semibold text-primary transition hover:bg-primary-5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-50"
+            >
+              {t("testAction")}
+            </button>
+          )}
         </>
       )}
       <PushCategories />

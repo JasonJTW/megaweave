@@ -1097,6 +1097,7 @@
     "INVALID_SOCIAL_TOKEN": "We couldn't verify your social account. Please try again.",
     "USE_SOCIAL_SIGNIN": "This email is registered with {providers}. Please sign in with {providers}.",
     "EMAIL_NOT_REGISTERED": "No account is registered with this email. Ask them to sign up first.",
+    "PUSH_DEVICE_NOT_FOUND": "This device no longer receives Push. Turn Push off and on again, then retry.",
     "POST_NOT_FOUND": "This post couldn't be found. It may have been deleted.",
     "USER_NOT_FOUND": "This user couldn't be found.",
     "COMMENT_NOT_FOUND": "This comment couldn't be found. It may have been deleted.",
@@ -1653,7 +1654,10 @@
         "system": "System announcements",
         "systemAlwaysOn": "Always on",
         "saveFailed": "Couldn't save your Push preferences. Please try again."
-      }
+      },
+      "testAction": "Send a test Push",
+      "testSent": "Test Push sent. It should arrive on this device in a few seconds.",
+      "testFailed": "Couldn't send a test Push. Please try again."
     }
   },
   "PushInvitation": {

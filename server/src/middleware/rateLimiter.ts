@@ -188,6 +188,8 @@ export interface RateLimiterOptions {
   bypassInDev?: boolean;
   bypassInTest?: boolean;
   statusCode?: number;
+  /** Who a limit counts for; the client IP when left out */
+  keyGenerator?: (req: Request) => string;
 }
 
 /**
@@ -206,6 +208,7 @@ export function createRateLimiter(
     legacyHeaders: false, // Disables deprecated X-RateLimit-* headers
     store,
     statusCode: options.statusCode || 429,
+    ...(options.keyGenerator ? { keyGenerator: options.keyGenerator } : {}),
     message: {
       code: "RATE_LIMITED" satisfies ErrorCode,
       errorMessage: options.errorMessage,

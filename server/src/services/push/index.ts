@@ -2,7 +2,8 @@
 // Push Devices through the browsers' push services (Web Push, VAPID).
 // Callers know four things: store or remove this device's subscription, read or change
 // the account's Push Categories, and "deliver this source to its recipient" (run from
-// the push-delivery job). A source is a Notification or a human-written private message.
+// the push-delivery job). A source is a Notification, a human-written private message,
+// or a test Push the user asked for from Settings (to one of their own devices).
 import type { RowDataPacket } from "mysql2/promise";
 import { z } from "zod";
 import dbPool from "../../utils/db";
@@ -20,7 +21,12 @@ import {
   type PushSubscriptionKeys,
   type VapidConfig,
 } from "./sender";
-import { messagePushText, notificationPushText, pushUrl } from "./text";
+import {
+  messagePushText,
+  notificationPushText,
+  pushUrl,
+  testPushText,
+} from "./text";
 import { displayNameSql } from "../../utils/displayName";
 import { loadConversationMask, presentMessage } from "../orgConversation";
 
@@ -28,12 +34,15 @@ export { PushSendError };
 export type { PushSender, PushSubscriptionKeys };
 
 /**
- * What a Push is about: a stored Notification, or a human-written private message
- * for one of its recipients (system messages in a conversation are never pushed)
+ * What a Push is about: a stored Notification, a human-written private message for one
+ * of its recipients (system messages in a conversation are never pushed), or a test
+ * Push to one device of the user (by its endpoint), which is no Notification and
+ * ignores Push Categories
  */
 export type PushSource =
   | { kind: "notification"; notificationId: number }
-  | { kind: "message"; messageId: number; recipientId: number };
+  | { kind: "message"; messageId: number; recipientId: number }
+  | { kind: "test"; userId: number; endpoint: string };
 
 /** What the service worker receives (client/public/sw.js) */
 export interface PushPayload {
@@ -133,6 +142,18 @@ export async function removePushDevice(
     "DELETE FROM push_devices WHERE endpoint = ? AND user_id = ?",
     [endpoint, userId],
   );
+}
+
+/** Whether this device (by its endpoint) is one of the user's Push Devices */
+export async function ownsPushDevice(
+  userId: number,
+  endpoint: string,
+): Promise<boolean> {
+  const [rows] = await dbPool.execute<RowDataPacket[]>(
+    "SELECT 1 FROM push_devices WHERE endpoint = ? AND user_id = ?",
+    [endpoint, userId],
+  );
+  return rows.length > 0;
 }
 
 /** Push Categories (GLOSSARY) a user can turn off; system announcements always push */
@@ -238,9 +259,14 @@ interface NotificationRow extends RowDataPacket, PreferenceColumns {
   locale: string | null;
 }
 
-async function notificationPush(
-  notificationId: number,
-): Promise<{ recipientId: number; payload: PushContent } | null> {
+/** Who a Push goes to and what it says; `endpoint` limits it to that one device */
+interface Push {
+  recipientId: number;
+  payload: PushContent;
+  endpoint?: string;
+}
+
+async function notificationPush(notificationId: number): Promise<Push | null> {
   const [rows] = await dbPool.execute<NotificationRow[]>(
     `SELECT n.recipient_id, n.type, n.title, n.content, n.params, n.link, u.locale,
        ${PREFERENCE_COLUMNS}
@@ -275,7 +301,7 @@ interface MessageRow extends RowDataPacket, PreferenceColumns {
 async function messagePush(
   messageId: number,
   recipientId: number,
-): Promise<{ recipientId: number; payload: PushContent } | null> {
+): Promise<Push | null> {
   // Only human-written messages, and only to the other participant of the conversation
   const [rows] = await dbPool.execute<MessageRow[]>(
     `SELECT m.conversation_id, m.sender_id, m.content,
@@ -327,10 +353,36 @@ async function messagePush(
   };
 }
 
-function pushOf(source: PushSource) {
-  return source.kind === "message"
-    ? messagePush(source.messageId, source.recipientId)
-    : notificationPush(source.notificationId);
+interface LocaleRow extends RowDataPacket {
+  locale: string | null;
+}
+
+async function testPush(
+  userId: number,
+  endpoint: string,
+): Promise<Push | null> {
+  const [rows] = await dbPool.execute<LocaleRow[]>(
+    "SELECT locale FROM users WHERE id = ?",
+    [userId],
+  );
+  if (!rows[0]) return null;
+  const locale = resolveLocale(rows[0].locale);
+  return {
+    recipientId: userId,
+    endpoint,
+    payload: { ...testPushText(locale), url: pushUrl("/settings", locale) },
+  };
+}
+
+function pushOf(source: PushSource): Promise<Push | null> {
+  switch (source.kind) {
+    case "message":
+      return messagePush(source.messageId, source.recipientId);
+    case "notification":
+      return notificationPush(source.notificationId);
+    case "test":
+      return testPush(source.userId, source.endpoint);
+  }
 }
 
 interface BadgeRow extends RowDataPacket {
@@ -378,8 +430,9 @@ function senderFromEnv(): PushSender | null {
 }
 
 /**
- * Sends the source to every Push Device of its recipient, unless the recipient turned
- * its Push Category off (system announcements always go). A device whose subscription
+ * Sends the source to every Push Device of its recipient (a test Push: to its one
+ * device, if the user still has it), unless the recipient turned its Push Category off
+ * (system announcements and test Pushes always go). A device whose subscription
  * the push service reports gone (404/410) is removed. Throws when no device accepted
  * it and at least one failed for another reason, so the job retries without sending
  * a duplicate to a device that already has it.
@@ -395,8 +448,12 @@ export async function deliverPush(
   if (!push) return result;
 
   const [devices] = await dbPool.execute<DeviceRow[]>(
-    "SELECT id, endpoint, p256dh, auth FROM push_devices WHERE user_id = ?",
-    [push.recipientId],
+    push.endpoint === undefined
+      ? "SELECT id, endpoint, p256dh, auth FROM push_devices WHERE user_id = ?"
+      : "SELECT id, endpoint, p256dh, auth FROM push_devices WHERE user_id = ? AND endpoint = ?",
+    push.endpoint === undefined
+      ? [push.recipientId]
+      : [push.recipientId, push.endpoint],
   );
   if (devices.length === 0) return result;
   // Counted at delivery time, so a Push queued before the user read something is not stale

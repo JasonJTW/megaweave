@@ -447,14 +447,15 @@ export async function deliverPush(
   const push = await pushOf(source);
   if (!push) return result;
 
+  // A test Push goes to its one device only
+  const onlyDevice = push.endpoint === undefined ? "" : " AND endpoint = ?";
   const [devices] = await dbPool.execute<DeviceRow[]>(
-    push.endpoint === undefined
-      ? "SELECT id, endpoint, p256dh, auth FROM push_devices WHERE user_id = ?"
-      : "SELECT id, endpoint, p256dh, auth FROM push_devices WHERE user_id = ? AND endpoint = ?",
+    `SELECT id, endpoint, p256dh, auth FROM push_devices WHERE user_id = ?${onlyDevice}`,
     push.endpoint === undefined
       ? [push.recipientId]
       : [push.recipientId, push.endpoint],
   );
+
   if (devices.length === 0) return result;
   // Counted at delivery time, so a Push queued before the user read something is not stale
   const payload = JSON.stringify({

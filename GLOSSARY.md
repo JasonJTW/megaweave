@@ -173,7 +173,7 @@ Org Admin 按下升級到 Public 後的 10 分鐘緩衝期，期間可一鍵取�
 _Avoid_: Alert, Message, 訊息
 
 **Push (推播)**:
-送到使用者裝置系統通知列的提醒，App 沒開著也收得到。來源是一筆 Notification 或一則真人寫的私訊（對話裡的系統訊息不推播）；是額外的送達管道，不是另一種紀錄。
+送到使用者裝置系統通知列的提醒，App 沒開著也收得到。來源是一筆 Notification 或一則真人寫的私訊（對話裡的系統訊息不推播）；是額外的送達管道，不是另一種紀錄。例外是使用者在設定頁要求的測試推播：只送到這台 Push Device，不是 Notification，也不看 Push Category。
 _Avoid_: Push Notification, 推送, 手機通知
 
 **Push Device (推播裝置)**:

@@ -23,7 +23,8 @@ const router = Router();
 
 const DeviceSchema = z.object({ endpoint: z.string().min(1).max(1024) });
 
-// A test Push reaches a push service on the user's behalf: a few a minute per account
+// A test Push reaches a push service on the user's behalf: a few a minute per account.
+// Counted by account, so it must come after requireAuth.
 const testPushLimiter = createRateLimiter({
   windowMs: 60 * 1000,
   limit: 3,

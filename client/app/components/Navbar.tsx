@@ -88,6 +88,7 @@ import {
   type LoadUnread,
 } from "@/lib/push";
 import { ApiError } from "@/lib/apiError";
+import type { Conversation } from "@/app/types/schema";
 
 // cleaned up
 const Navbar = () => {
@@ -158,12 +159,22 @@ const Navbar = () => {
   useEffect(() => {
     loadUnread.current = badgeReady
       ? async () => {
-          const [unreadNotifications, fresh] = await Promise.all([
-            refreshNotifications(),
-            mutateConversations(),
+          //* 直接打 API：SWR 的重新驗證失敗時會回傳快取，那會蓋掉 Push 正確的數字。
+          //* 失敗就丟出，reconcileAppBadge 保留 Push 的徽章；成功再更新畫面的快取
+          const [notifications, fresh] = await Promise.all([
+            api<{ notifications: unknown[]; unreadCount: number }>(
+              "/api/notifications",
+            ),
+            api<{ conversations: Conversation[] }>(
+              "/api/messages/conversations",
+            ),
           ]);
-          if (unreadNotifications === undefined || !fresh) return null;
-          return { unreadNotifications, conversations: fresh.conversations };
+          void refreshNotifications();
+          void mutateConversations(fresh, false);
+          return {
+            unreadNotifications: notifications.unreadCount,
+            conversations: fresh.conversations,
+          };
         }
       : null;
   }, [badgeReady, refreshNotifications, mutateConversations]);

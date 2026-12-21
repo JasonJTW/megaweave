@@ -87,11 +87,14 @@ describe("pushState", () => {
     );
   });
 
-  it("is unsupported when the server has no Push configured", () => {
-    assert.equal(pushState({ ...available, configured: false }), "unsupported");
+  it("is unconfigured, not the browser's fault, when the server has no Push configured", () => {
+    assert.equal(
+      pushState({ ...available, configured: false }),
+      "unconfigured",
+    );
     assert.equal(
       pushState({ ...available, configured: false, ios: true }),
-      "unsupported",
+      "unconfigured",
     );
   });
 });

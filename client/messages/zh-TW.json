@@ -1632,6 +1632,15 @@
       "description": "開啟後，下方分類的通知也會以推播送到這台裝置，App 沒開著也收得到。",
       "enableFailed": "無法開啟推播，請稍後再試",
       "disableFailed": "無法關閉推播，請稍後再試",
+      "needsInstall": {
+        "body": "在 iPhone 和 iPad 上，只有加入主畫面的 megaweaving App 能收到推播。請先加入主畫面，再到 App 裡開啟推播。推播內容現在就能先設定好。",
+        "action": "加入主畫面"
+      },
+      "denied": {
+        "generic": "這個網站的通知已被封鎖。請到瀏覽器的網站設定（通常在網址列旁的圖示）允許通知，再重新整理此頁。",
+        "ios": "megaweaving 的通知已關閉。請打開「設定」App，前往「通知」→「megaweaving」，開啟「允許通知」，再重新開啟 App。"
+      },
+      "unsupported": "這個瀏覽器不支援推播。",
       "categories": {
         "title": "推播內容",
         "description": "套用到所有開啟推播的裝置。關閉的分類仍會出現在您的通知中心。",

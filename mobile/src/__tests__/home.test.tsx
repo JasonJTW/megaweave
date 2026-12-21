@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { router } from "expo-router";
-import { Alert } from "react-native";
+import { Alert, FlatList } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { SWRConfig } from "swr";
 
@@ -14,7 +14,17 @@ jest.mock("@/lib/api", () => ({
   apiGet: jest.fn(),
 }));
 jest.mock("@/lib/auth", () => ({ useAuth: jest.fn() }));
-jest.mock("expo-router", () => ({ router: { navigate: jest.fn() } }));
+const tabPressListeners: (() => void)[] = [];
+jest.mock("expo-router", () => ({
+  router: { navigate: jest.fn() },
+  useNavigation: () => ({
+    isFocused: () => true,
+    addListener: (_event: string, listener: () => void) => {
+      tabPressListeners.push(listener);
+      return () => {};
+    },
+  }),
+}));
 
 const post = (id: number, overrides: Partial<FeedPost> = {}): FeedPost => ({
   id,
@@ -152,11 +162,16 @@ it("tells a signed-in user that posting is coming", async () => {
   expect(alert).toHaveBeenCalledWith("發文功能即將推出", expect.any(String));
 });
 
-it("opens the profile tab from the header", async () => {
-  jest.mocked(apiGet).mockResolvedValue(page([]));
+it("scrolls back to the top when the home tab is tapped again", async () => {
+  const scrollToOffset = jest
+    .spyOn(FlatList.prototype, "scrollToOffset")
+    .mockImplementation(() => {});
+  jest.mocked(apiGet).mockResolvedValue(page([post(1)]));
   await renderHome();
+  await screen.findByText("Post 1");
 
-  await fireEvent.press(screen.getByRole("button", { name: "我的" }));
+  tabPressListeners.at(-1)?.();
 
-  expect(router.navigate).toHaveBeenCalledWith("/profile");
+  // At the top the content sits below the header: status bar 47 + header row 64.
+  expect(scrollToOffset).toHaveBeenCalledWith({ offset: -111, animated: true });
 });

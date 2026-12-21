@@ -31,11 +31,13 @@ const SOCIAL = {
     "131624534272-962qm4uqvukjtiv39v7dtua3lp9bkrcd.apps.googleusercontent.com",
   // One iOS OAuth client per bundle id, in the same Google Cloud project as the web one.
   googleIosClientId: {
-    production: "",
-    development: "",
+    production:
+      "131624534272-6h3pl43oebg45pidt1kh5gbpjqtgtr3t.apps.googleusercontent.com",
+    development:
+      "131624534272-53doc5jbjv4lvrvb5esvn31sbe783u61.apps.googleusercontent.com",
   },
   facebookAppId: "579393365235075",
-  facebookClientToken: "",
+  facebookClientToken: "4e95d6e3f1d30c233643ed2aaac77654",
 };
 
 // Native config for Google and Facebook sign-in; a provider without its ids is left out,

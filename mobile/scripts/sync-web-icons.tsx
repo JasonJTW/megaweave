@@ -12,7 +12,7 @@ import { resolve } from "node:path";
 import type { ComponentType } from "react";
 import { createElement } from "../../client/node_modules/react";
 import { renderToStaticMarkup } from "../../client/node_modules/react-dom/server";
-import { Eye, EyeClosed, Flame } from "../../client/node_modules/lucide-react";
+import { Eye, EyeClosed } from "../../client/node_modules/lucide-react";
 import { siFacebook, siGoogle } from "../../client/node_modules/simple-icons";
 
 import ChineseNewYearIcon1 from "../../client/app/components/icons/ChineseNewYearIcon1";
@@ -38,7 +38,6 @@ import SearchIcon from "../../client/app/components/icons/SearchIcon";
 import SeekBadgeExpiredIcon from "../../client/app/components/icons/SeekBadgeExpiredIcon";
 import ShareBadgeExpiredIcon from "../../client/app/components/icons/ShareBadgeExpiredIcon";
 import ShareBadgeIcon from "../../client/app/components/icons/ShareBadgeIcon";
-import UserIcon from "../../client/app/components/icons/UserIcon";
 import WeavingIcon from "../../client/app/components/icons/WeavingIcon";
 import WishBadgeIcon from "../../client/app/components/icons/WishBadgeIcon";
 
@@ -64,7 +63,6 @@ const components: Record<string, ComponentType<{ className?: string }>> = {
   eye: Eye,
   eyeClosed: EyeClosed,
   eyes: EyesIcon,
-  flame: Flame,
   location: LocationIcon,
   menu: MenuIcon,
   reuse: ReuseIcon,
@@ -72,7 +70,6 @@ const components: Record<string, ComponentType<{ className?: string }>> = {
   seekBadgeExpired: SeekBadgeExpiredIcon,
   shareBadge: ShareBadgeIcon,
   shareBadgeExpired: ShareBadgeExpiredIcon,
-  user: UserIcon,
   weaving: WeavingIcon,
   wishBadge: WishBadgeIcon,
 };

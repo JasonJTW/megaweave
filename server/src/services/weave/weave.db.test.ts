@@ -408,6 +408,97 @@ describe("requestWeave", () => {
     publicId: user.publicId,
   });
 
+  it.each([-1, 0.5, 0, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])(
+    "rejects quantity %p on a personal Share without inserting anything",
+    async (quantity) => {
+      const author = await createUser("author");
+      const initiator = await createUser("initiator");
+      const post = await createPost(author, {
+        items: [{ title: "Lamp", quantity: 2 }],
+      });
+      const error: unknown = await requestWeave(
+        {
+          postId: post.id,
+          items: [{ itemId: post.itemIds[0], quantity }],
+          initiator: initiatorOf(initiator),
+        },
+        io,
+      ).catch((err: unknown) => err);
+      expect(error).toBeInstanceOf(WeaveError);
+      expect(error).toMatchObject({ httpStatus: 400, code: "INVALID_REQUEST" });
+      const [rows] = await dbPool.execute<RowDataPacket[]>(
+        "SELECT id FROM weaves WHERE post_id = ?",
+        [post.id],
+      );
+      expect(rows).toHaveLength(0);
+      const [itemRows] = await dbPool.execute<RowDataPacket[]>(
+        "SELECT weave_id FROM weave_items WHERE item_id = ?",
+        [post.itemIds[0]],
+      );
+      expect(itemRows).toHaveLength(0);
+      expect(await stock(post.itemIds[0])).toEqual({
+        quantity: 2,
+        reserved: 0,
+      });
+    },
+  );
+
+  it.each([
+    ["wish", -1],
+    ["wish", 0.5],
+    ["org", -1],
+    ["org", 0.5],
+  ] as const)(
+    "on a %s post rejects quantity %p too",
+    async (kind, quantity) => {
+      const author = await createUser("author");
+      const initiator = await createUser("initiator");
+      const org = kind === "org" ? await createOrg("Office") : null;
+      const unitId = org ? await createUnit(org, "Ops") : null;
+      const post = await createPost(author, {
+        type: kind === "wish" ? "wish" : "share",
+        ...(org && unitId ? { org: { orgId: org.id, unitId } } : {}),
+      });
+      await expect(
+        requestWeave(
+          {
+            postId: post.id,
+            items: [{ itemId: post.itemIds[0], quantity }],
+            initiator: initiatorOf(initiator),
+          },
+          io,
+        ),
+      ).rejects.toMatchObject({ httpStatus: 400, code: "INVALID_REQUEST" });
+    },
+  );
+
+  it.each([
+    { items: [{ itemId: -1, quantity: 1 }] },
+    { items: [{ itemId: 0, quantity: 1 }] },
+    { items: [{ itemId: 0.5, quantity: 1 }] },
+    {
+      items: Array.from({ length: 21 }, () => ({ itemId: null, quantity: 1 })),
+    },
+  ])(
+    "rejects invalid requested items %p before writing a Weave",
+    async ({ items }) => {
+      const author = await createUser("author");
+      const initiator = await createUser("initiator");
+      const post = await createPost(author);
+      await expect(
+        requestWeave(
+          { postId: post.id, items, initiator: initiatorOf(initiator) },
+          io,
+        ),
+      ).rejects.toMatchObject({ httpStatus: 400, code: "INVALID_REQUEST" });
+      const [rows] = await dbPool.execute<RowDataPacket[]>(
+        "SELECT id FROM weaves WHERE post_id = ?",
+        [post.id],
+      );
+      expect(rows).toHaveLength(0);
+    },
+  );
+
   it.each([
     ["share", "receiver"],
     ["wish", "giver"],

@@ -3,9 +3,11 @@ import { Worker } from "bullmq";
 import { initPostReconcileCron } from "./queues";
 import { processPostReconciliation } from "./jobs/postReconcile";
 import { reportFailure } from "../utils/failureReporter";
+import { deliverPush } from "../services/push";
 
 jest.mock("../utils/failureReporter");
 jest.mock("./jobs/postReconcile");
+jest.mock("../services/push", () => ({ deliverPush: jest.fn() }));
 
 jest.mock("bullmq", () => {
   const original = jest.requireActual("bullmq");
@@ -45,11 +47,11 @@ describe("Worker Lifecycle & Graceful Shutdown (Slice 2)", () => {
     jest.restoreAllMocks();
   });
 
-  it("should start all 12 workers and track them in getActiveWorkers", async () => {
+  it("should start all 13 workers and track them in getActiveWorkers", async () => {
     await startWorkers();
     const workers = getActiveWorkers() as unknown as MockBullMQWorker[];
 
-    expect(workers.length).toBe(12);
+    expect(workers.length).toBe(13);
     const workerNames = workers.map((w) => w.name);
     expect(workerNames).toContain("post-image");
     expect(workerNames).toContain("post-reconcile");
@@ -64,6 +66,23 @@ describe("Worker Lifecycle & Graceful Shutdown (Slice 2)", () => {
     expect(workerNames).toContain("delivery-dispatch-check");
     expect(workerNames).toContain("org-auto-release");
     expect(workerNames).toContain("org-pending-public");
+    expect(workerNames).toContain("push-delivery");
+  });
+
+  it("delivers a Push for each push-delivery job", async () => {
+    await startWorkers();
+    const [, processor] = jest
+      .mocked(Worker)
+      .mock.calls.find(([queue]) => queue === "push-delivery")!;
+    const process = processor as (job: {
+      name: string;
+      data: unknown;
+    }) => Promise<unknown>;
+    const data = { kind: "notification", notificationId: 7 };
+
+    await process({ name: "deliver-push", data });
+
+    expect(deliverPush).toHaveBeenCalledWith(data);
   });
 
   it("runs post reconciliation through a worker with concurrency one", async () => {
@@ -90,7 +109,7 @@ describe("Worker Lifecycle & Graceful Shutdown (Slice 2)", () => {
   it("should gracefully close all workers on stopWorkers() and empty active workers", async () => {
     await startWorkers();
     const workers = getActiveWorkers() as unknown as MockBullMQWorker[];
-    expect(workers.length).toBe(12);
+    expect(workers.length).toBe(13);
 
     const closeMocks = workers.map((w) => w.close);
 
@@ -121,6 +140,7 @@ describe("Worker Lifecycle & Graceful Shutdown (Slice 2)", () => {
     "delivery-dispatch-check",
     "org-auto-release",
     "org-pending-public",
+    "push-delivery",
   ])(
     "reports exhausted jobs from %s, but keeps intermediate failures local",
     async (queue) => {

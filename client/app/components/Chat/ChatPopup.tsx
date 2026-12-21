@@ -19,6 +19,7 @@ import { useUser } from "@/app/contexts/UserContext";
 import { ChatWindow } from "./ChatWindow";
 import PostInfoCard, { SelectedWeaveItem } from "./PostInfoCard";
 import { invalidateWeave, requestWeave } from "@/lib/weave";
+import { invitePush } from "@/lib/pushInvitation";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 import toast from "react-hot-toast";
 import { useSWRConfig } from "swr";
@@ -83,6 +84,7 @@ export const ChatPopup = () => {
       void invalidateWeave(globalMutate, weaveId);
 
       toast.success(t("requestSent"));
+      void invitePush("weaveRequest");
     } catch (err: unknown) {
       console.error("Weaving submit error:", err);
       toast.error(apiErrorMessage(err, t("unexpectedError")));

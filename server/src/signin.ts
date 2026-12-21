@@ -14,7 +14,10 @@ import { userRoles } from "./schema";
 import { randomUUID } from "crypto";
 import { authRateLimiter } from "./middleware/rateLimiter";
 import { HttpError } from "./utils/httpError";
-import { verifyFacebookToken } from "./services/facebookAuth";
+import {
+  verifyFacebookLimitedToken,
+  verifyFacebookToken,
+} from "./services/facebookAuth";
 import { z } from "zod";
 dotenv.config();
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID;
@@ -397,7 +400,18 @@ router.post(
 );
 
 // Facebook sign in
-const facebookSigninSchema = z.object({ accessToken: z.string().min(1) });
+//* The web SDK and a classic iOS login send a Graph `accessToken`; an iOS Limited Login
+// sends its OIDC `authenticationToken`. Exactly one of them, as in the OpenAPI `oneOf`.
+const facebookSigninSchema = z.union([
+  z.object({
+    accessToken: z.string().min(1),
+    authenticationToken: z.never().optional(),
+  }),
+  z.object({
+    authenticationToken: z.string().min(1),
+    accessToken: z.never().optional(),
+  }),
+]);
 
 router.post(
   "/facebook",
@@ -410,7 +424,10 @@ router.post(
       );
     }
 
-    const verification = await verifyFacebookToken(payload.data.accessToken);
+    const verification =
+      payload.data.accessToken !== undefined
+        ? await verifyFacebookToken(payload.data.accessToken)
+        : await verifyFacebookLimitedToken(payload.data.authenticationToken);
     if (!verification.ok && verification.reason === "unavailable") {
       return next(
         new HttpError(

@@ -1625,6 +1625,45 @@
     "language": "Language",
     "currentLanguage": "Current language: {language}",
     "notificationLanguageNote": "Notifications, emails and Pushes use your selected language.",
-    "loading": "Loading settings..."
+    "loading": "Loading settings...",
+    "push": {
+      "title": "Push",
+      "deviceSwitch": "Receive Pushes on this device",
+      "description": "When on, notifications in the categories below also arrive on this device as Pushes, even when the app is closed.",
+      "enableFailed": "Couldn't turn on Push. Please try again.",
+      "disableFailed": "Couldn't turn off Push. Please try again.",
+      "needsInstall": {
+        "body": "On iPhone and iPad, Push works only in the megaweaving app on your home screen. Add it to your home screen, then turn Push on there. You can choose what to push now.",
+        "action": "Add to home screen"
+      },
+      "denied": {
+        "generic": "Notifications are blocked for this site. Allow them in your browser's site settings (usually the icon next to the address bar), then reload this page.",
+        "ios": "Notifications are turned off for megaweaving. Open the Settings app, go to Notifications → megaweaving, turn on Allow Notifications, then reopen the app."
+      },
+      "unsupported": "Push isn't supported on this browser.",
+      "categories": {
+        "title": "What to push",
+        "description": "Applies to every device where Push is on. Turned-off categories still appear in your notifications.",
+        "messages": "Messages",
+        "weaves": "Weaves",
+        "comments": "Comments and replies",
+        "likes": "Likes",
+        "orders": "Delivery & orders",
+        "organisation": "Organisation",
+        "system": "System announcements",
+        "systemAlwaysOn": "Always on",
+        "saveFailed": "Couldn't save your Push preferences. Please try again."
+      }
+    }
+  },
+  "PushInvitation": {
+    "title": "Know as soon as they reply",
+    "enableBody": "Turn on Push on this device and you'll be notified the moment they answer, even when Megaweaving is closed.",
+    "installBody": "On iPhone and iPad, Push works once Megaweaving is added to your Home Screen.",
+    "enable": "Turn on Push",
+    "install": "How to add it",
+    "later": "Later",
+    "enabled": "Push is on for this device.",
+    "enableFailed": "Couldn't turn on Push. Please try again."
   }
 }

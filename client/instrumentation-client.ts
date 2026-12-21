@@ -5,6 +5,11 @@
 import * as Sentry from "@sentry/nextjs";
 
 Sentry.init({
+  // Off in the E2E build (e2e.env): Replay schedules its flush with a sandbox
+  // iframe's setTimeout but cancels it with window.clearTimeout, so it can
+  // cancel an unrelated app timer that shares the id. Under Playwright's fake
+  // clock both frames number timers from the same base, so it happens often.
+  enabled: process.env.NEXT_PUBLIC_SENTRY_ENABLED !== "false",
   dsn: "https://122bcde77d92be9db2aee0725f045ed1@o4510516559872000.ingest.us.sentry.io/4510525763026944",
 
   // Add optional integrations for additional features

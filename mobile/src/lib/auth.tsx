@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 
+import { socialSignIn, type SocialProvider } from "@/lib/social-sign-in";
 import {
   ApiError,
   apiGet,
@@ -36,6 +37,9 @@ type AuthState =
 
 type AuthContextValue = AuthState & {
   signIn: (email: string, password: string) => Promise<void>;
+  signUp: (username: string, email: string, password: string) => Promise<void>;
+  /** Resolves false when the user cancels the provider's sign-in sheet. */
+  signInWith: (provider: SocialProvider) => Promise<boolean>;
   signOut: () => Promise<void>;
 };
 
@@ -116,18 +120,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => setUnauthorizedHandler(null);
   }, [forgetSession]);
 
-  const signIn = useCallback(
-    async (email: string, password: string) => {
+  // Every way in (password, sign-up, Google, Facebook) ends the same: the server answers
+  // a sign-in request with a session id, which goes to the keychain and the API client.
+  const startSession = useCallback(
+    async (path: string, body: unknown) => {
       const op = begin();
       // Drop a token kept from a failed restore: the sign-in request must not carry it,
       // or a wrong password (401) would look like that session expiring.
       setAuthToken(null);
       // The header asks the server for the session id in the body instead of cookies.
-      const { token } = await apiPost<{ token?: string }>(
-        "/api/signin",
-        { email, password },
-        { "X-Session-Transport": "bearer" },
-      );
+      const { token } = await apiPost<{ token?: string }>(path, body, {
+        "X-Session-Transport": "bearer",
+      });
       if (!token) throw new Error("Server did not return a session token");
       if (isStale(op)) return;
 
@@ -138,6 +142,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!isStale(op)) setState({ status: "signedIn", user });
     },
     [persist],
+  );
+
+  const signIn = useCallback(
+    (email: string, password: string) =>
+      startSession("/api/signin", { email, password }),
+    [startSession],
+  );
+
+  const signUp = useCallback(
+    (username: string, email: string, password: string) =>
+      startSession("/api/signup", { username, email, password }),
+    [startSession],
+  );
+
+  const signInWith = useCallback(
+    async (provider: SocialProvider) => {
+      const credential = await socialSignIn(provider);
+      if (!credential) return false;
+      await startSession(credential.path, credential.body);
+      return true;
+    },
+    [startSession],
   );
 
   const signOut = useCallback(async () => {
@@ -154,8 +180,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [forgetSession]);
 
   const value = useMemo(
-    () => ({ ...state, signIn, signOut }),
-    [state, signIn, signOut],
+    () => ({ ...state, signIn, signUp, signInWith, signOut }),
+    [state, signIn, signUp, signInWith, signOut],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

@@ -39,6 +39,17 @@ Set `EXPO_PUBLIC_API_URL` to point either app elsewhere (`.env.example`).
 
 The app signs in with `X-Session-Transport: bearer`, stores the returned session id in the OS keychain (`expo-secure-store`) and sends it as `Authorization: Bearer <id>` (`src/lib/auth.tsx`). The web client keeps using the httpOnly cookie.
 
+Email, sign-up, Google and Facebook all end in the same bearer session. Google and Facebook use the native SDKs (`src/lib/social-sign-in.ts`); their public ids live in `SOCIAL` in `app.config.ts`:
+
+- **Google**: one iOS OAuth client per bundle id (`com.megaweaving.app`, `com.megaweaving.app.dev`), in the same Google Cloud project as the web client. The id token's audience is the web client id, which the server verifies.
+- **Facebook**: the iOS platform with both bundle ids in the Meta app, plus its client token. iOS uses Limited Login, so no App Tracking prompt; the server verifies the OIDC token.
+
+A provider with an empty id is left out of the native build, and its button says it is not set up. Rebuild (`npm run ios`) after changing them.
+
+## Design
+
+Home and sign-in follow the web's mobile layout. Colours and fonts come from `src/constants/brand.ts` (the web's Tailwind palette, D-DIN PRO in `assets/fonts`). Icons are the web's own SVG components rendered to markup by `npm run sync-web-icons` (needs `client/node_modules`); rerun it when an icon changes in `client/app/components/icons/`. The holiday decoration follows `EXPO_PUBLIC_HOLIDAY_THEME` (`.env.example`).
+
 ## Checks
 
 ```bash

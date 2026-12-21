@@ -3,7 +3,9 @@ import {
   apiGet,
   apiPost,
   PRODUCTION_API_URL,
+  PRODUCTION_CDN_URL,
   resolveBaseUrl,
+  resolveCdnUrl,
   setAuthToken,
   setUnauthorizedHandler,
 } from "@/lib/api";
@@ -149,5 +151,40 @@ describe("resolveBaseUrl", () => {
     expect(() =>
       resolveBaseUrl({ appVariant: "development", isDev: false }),
     ).toThrow("EXPO_PUBLIC_API_URL is not set");
+  });
+});
+
+describe("resolveCdnUrl", () => {
+  it("prefers EXPO_PUBLIC_CDN_URL", () => {
+    expect(
+      resolveCdnUrl({
+        configured: "https://cdn.example.com/",
+        appVariant: "production",
+        isDev: false,
+      }),
+    ).toBe("https://cdn.example.com");
+  });
+
+  it("loads production images from the production CDN", () => {
+    expect(resolveCdnUrl({ appVariant: "production", isDev: false })).toBe(
+      PRODUCTION_CDN_URL,
+    );
+    expect(PRODUCTION_CDN_URL).toBe("https://assets.megaweaving.net");
+  });
+
+  it("points a dev build at the dev S3 bucket on the Mac running Metro", () => {
+    expect(
+      resolveCdnUrl({
+        appVariant: "development",
+        metroHostUri: "192.168.3.117:8081",
+        isDev: true,
+      }),
+    ).toBe("http://192.168.3.117:9000/megaweave-dev");
+  });
+
+  it("fails loudly when a non-production build has no image host", () => {
+    expect(() =>
+      resolveCdnUrl({ appVariant: "development", isDev: false }),
+    ).toThrow("EXPO_PUBLIC_CDN_URL is not set");
   });
 });

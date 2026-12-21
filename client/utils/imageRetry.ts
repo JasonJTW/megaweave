@@ -83,12 +83,25 @@ export function imageRetryReducer(
   event: ImageRetryEvent,
 ): ImageRetryState {
   switch (event.type) {
-    case "reset":
+    case "reset": {
+      // The hook also resets on mount, possibly after a fast 404 already
+      // failed the first load; resetting then would drop the pending retry
+      // while the <img> never errors again.
+      const policy = event.policy ?? DEFAULT_POLICY;
+      if (
+        event.primarySrc === state.primarySrc &&
+        event.fallbackSrc === state.fallbackSrc &&
+        policy.maxRetries === state.policy.maxRetries &&
+        policy.maxDelayMs === state.policy.maxDelayMs
+      ) {
+        return state;
+      }
       return initialImageRetry(
         event.primarySrc,
         event.fallbackSrc,
         event.policy,
       );
+    }
     case "error":
       if (state.onFallback) return { ...state, status: "failed" };
       if (state.retries < state.policy.maxRetries) {

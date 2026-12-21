@@ -134,28 +134,20 @@ test.describe("chat popup", () => {
       await image.locator("..").click();
       const fullImage = recipientPage.getByAltText(zhTW.Chat.fullSizeImageAlt);
       await expect(fullImage).toBeVisible();
+      // The fake clock only fires timers that exist when it jumps: wait until
+      // the failed load has armed the next retry (not just img.complete).
+      const retryArmed = () =>
+        expect(fullImage).toHaveAttribute("data-retry-status", "retrying");
       // Keep storage unavailable past the original 30-second retry budget.
       for (let attempt = 1; attempt <= 5; attempt++) {
-        await expect
-          .poll(() =>
-            fullImage.evaluate(
-              (img: HTMLImageElement) => img.complete && img.naturalWidth === 0,
-            ),
-          )
-          .toBe(true);
+        await retryArmed();
         await recipientPage.clock.fastForward(2000 * 2 ** (attempt - 1) + 200);
         await expect(fullImage).toHaveAttribute(
           "src",
           new RegExp(`[?&]retry=${attempt}$`),
         );
       }
-      await expect
-        .poll(() =>
-          fullImage.evaluate(
-            (img: HTMLImageElement) => img.complete && img.naturalWidth === 0,
-          ),
-        )
-        .toBe(true);
+      await retryArmed();
       const storedImageUrl = new URL((await fullImage.getAttribute("src"))!);
       storedImageUrl.search = "";
       await expect

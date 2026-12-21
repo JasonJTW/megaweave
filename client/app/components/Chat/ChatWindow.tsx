@@ -88,6 +88,7 @@ function ChatImage({
       unoptimized
       onError={image.onError}
       onLoad={image.onLoad}
+      data-retry-status={image.status}
       {...imageProps}
     />
   );

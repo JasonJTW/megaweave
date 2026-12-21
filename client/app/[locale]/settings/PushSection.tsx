@@ -4,11 +4,16 @@ import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import toast from "react-hot-toast";
 import { Switch } from "@/components/ui/switch";
-import { disablePush, enablePush, readPushState } from "@/lib/push";
+import { Link } from "@/i18n/navigation";
+import { disablePush, enablePush, isIOS, readPushState } from "@/lib/push";
 import type { PushState } from "@/utils/pushState";
 import PushCategories from "./PushCategories";
 
-//* 這台裝置的推播開關與帳號的推播分類。目前只處理可開啟（available）與已開啟（enabled），其他狀態先不顯示
+//* 這台裝置的推播開關與帳號的推播分類。不能直接開啟的裝置看到對應的說明：
+//* - needs-install：iPhone/iPad 的 Safari 分頁，改成加入主畫面的說明卡
+//* - denied：開關停用，附重新允許通知的步驟（iOS 與一般瀏覽器各一種）
+//* - unsupported：瀏覽器不支援推播
+//* 推播分類屬於帳號，每種狀態都能先設定好
 export default function PushSection() {
   const t = useTranslations("Settings.push");
   const [state, setState] = useState<PushState | null>(null);
@@ -24,7 +29,7 @@ export default function PushSection() {
     };
   }, []);
 
-  if (state !== "available" && state !== "enabled") return null;
+  if (!state) return null;
 
   //* 不能在 enablePush 之前 await 任何東西：iOS 只接受點擊當下發出的權限請求
   const toggle = (on: boolean) => {
@@ -51,18 +56,42 @@ export default function PushSection() {
       >
         {t("title")}
       </h2>
-      <div className="flex items-center justify-between gap-4">
-        <label htmlFor="push-device" className="font-semibold text-gray-800">
-          {t("deviceSwitch")}
-        </label>
-        <Switch
-          id="push-device"
-          checked={state === "enabled"}
-          disabled={busy}
-          onCheckedChange={toggle}
-        />
-      </div>
-      <p className="mt-4 text-sm text-gray-500">{t("description")}</p>
+      {state === "needs-install" ? (
+        <div className="rounded-2xl bg-primary-5 p-4">
+          <p className="text-gray-800">{t("needsInstall.body")}</p>
+          <Link
+            href="/install"
+            className="mt-3 inline-block rounded-full bg-primary px-5 py-2.5 font-semibold text-white transition hover:bg-primary/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          >
+            {t("needsInstall.action")}
+          </Link>
+        </div>
+      ) : state === "unsupported" ? (
+        <p className="text-gray-700">{t("unsupported")}</p>
+      ) : (
+        <>
+          <div className="flex items-center justify-between gap-4">
+            <label
+              htmlFor="push-device"
+              className="font-semibold text-gray-800"
+            >
+              {t("deviceSwitch")}
+            </label>
+            <Switch
+              id="push-device"
+              checked={state === "enabled"}
+              disabled={busy || state === "denied"}
+              onCheckedChange={toggle}
+            />
+          </div>
+          {state === "denied" && (
+            <p className="mt-4 text-sm text-gray-800">
+              {t(isIOS() ? "denied.ios" : "denied.generic")}
+            </p>
+          )}
+          <p className="mt-4 text-sm text-gray-500">{t("description")}</p>
+        </>
+      )}
       <PushCategories />
     </section>
   );

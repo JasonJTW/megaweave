@@ -793,6 +793,21 @@ CREATE TABLE `push_devices` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `push_preferences` (
+  `user_id` bigint unsigned NOT NULL,
+  `messages` tinyint(1) NOT NULL DEFAULT '1',
+  `weaves` tinyint(1) NOT NULL DEFAULT '1',
+  `comments` tinyint(1) NOT NULL DEFAULT '1',
+  `likes` tinyint(1) NOT NULL DEFAULT '0',
+  `orders` tinyint(1) NOT NULL DEFAULT '1' COMMENT 'Delivery & orders',
+  `organisation` tinyint(1) NOT NULL DEFAULT '1',
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`user_id`),
+  CONSTRAINT `fk_push_preferences_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `user_profiles` (
   `user_id` int NOT NULL,
   `bio` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci,

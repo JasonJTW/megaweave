@@ -6,8 +6,9 @@ import toast from "react-hot-toast";
 import { Switch } from "@/components/ui/switch";
 import { disablePush, enablePush, readPushState } from "@/lib/push";
 import type { PushState } from "@/utils/pushState";
+import PushCategories from "./PushCategories";
 
-//* 這台裝置的推播開關。目前只處理可開啟（available）與已開啟（enabled），其他狀態先不顯示
+//* 這台裝置的推播開關與帳號的推播分類。目前只處理可開啟（available）與已開啟（enabled），其他狀態先不顯示
 export default function PushSection() {
   const t = useTranslations("Settings.push");
   const [state, setState] = useState<PushState | null>(null);
@@ -62,6 +63,7 @@ export default function PushSection() {
         />
       </div>
       <p className="mt-4 text-sm text-gray-500">{t("description")}</p>
+      <PushCategories />
     </section>
   );
 }

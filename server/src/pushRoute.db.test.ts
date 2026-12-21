@@ -263,3 +263,77 @@ describe("DELETE /api/push/devices", () => {
     expect(res.body.code).toBe("INVALID_REQUEST");
   });
 });
+
+describe("/api/push/preferences", () => {
+  const defaults = {
+    messages: true,
+    weaves: true,
+    comments: true,
+    likes: false,
+    orders: true,
+    organisation: true,
+  };
+
+  it("requires sign-in", async () => {
+    expect((await request(app()).get("/api/push/preferences")).status).toBe(
+      401,
+    );
+    const res = await request(app())
+      .patch("/api/push/preferences")
+      .send({ likes: true });
+    expect(res.status).toBe(401);
+  });
+
+  it("returns the defaults when nothing is stored, even with Push not configured", async () => {
+    for (const key of Object.keys(VAPID)) delete process.env[key];
+    signIn(await createUser("alice"));
+
+    const res = await request(app()).get("/api/push/preferences");
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(defaults);
+  });
+
+  it("changes only the categories sent, for the signed-in account", async () => {
+    const alice = await createUser("alice");
+    const bob = await createUser("bob");
+    signIn(alice);
+
+    const res = await request(app())
+      .patch("/api/push/preferences")
+      .send({ likes: true, weaves: false });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ ...defaults, likes: true, weaves: false });
+    await request(app())
+      .patch("/api/push/preferences")
+      .send({ comments: false });
+    expect((await request(app()).get("/api/push/preferences")).body).toEqual({
+      ...defaults,
+      likes: true,
+      weaves: false,
+      comments: false,
+    });
+    signIn(bob);
+    expect((await request(app()).get("/api/push/preferences")).body).toEqual(
+      defaults,
+    );
+  });
+
+  it.each([
+    ["an empty change", {}],
+    ["system announcements", { system: false }],
+    ["an unknown category", { likes: true, sms: true }],
+    ["a non-boolean", { likes: "yes" }],
+  ])("refuses %s with INVALID_REQUEST", async (_case, body) => {
+    signIn(await createUser("alice"));
+
+    const res = await request(app()).patch("/api/push/preferences").send(body);
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("INVALID_REQUEST");
+    expect((await request(app()).get("/api/push/preferences")).body).toEqual(
+      defaults,
+    );
+  });
+});

@@ -1689,6 +1689,49 @@ paths:
         "200": { $ref: "#/components/responses/Success" }
         "4XX": { $ref: "#/components/responses/ClientError" }
         "5XX": { $ref: "#/components/responses/ServerError" }
+  /api/push/preferences:
+    get:
+      tags: [push]
+      operationId: getPushPreferences
+      summary: The user's Push Categories
+      description: >-
+        Per account, so they apply on every Push Device. When the user never changed any,
+        the defaults: every category on except `likes`. System announcements are always
+        pushed and have no switch. A category only decides whether to Push; the
+        Notification is recorded either way.
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
+      responses:
+        "200":
+          description: Every Push Category
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PushPreferences" }
+        "4XX": { $ref: "#/components/responses/ClientError" }
+        "5XX": { $ref: "#/components/responses/ServerError" }
+    patch:
+      tags: [push]
+      operationId: updatePushPreferences
+      summary: Turn some Push Categories on or off
+      description: >-
+        Categories left out keep their value. An empty body, an unknown category or a
+        non-boolean value is `INVALID_REQUEST`.
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/PushPreferenceValues"
+                - minProperties: 1
+      responses:
+        "200":
+          description: Every Push Category after the change
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PushPreferences" }
+        "4XX": { $ref: "#/components/responses/ClientError" }
+        "5XX": { $ref: "#/components/responses/ServerError" }
   /api/send:
     post:
       tags: [admin]
@@ -4224,6 +4267,22 @@ components:
             auth:
               type: string
               description: Auth secret (16 bytes), base64url
+    PushPreferences:
+      description: Every Push Category (GLOSSARY) and whether the user receives it; system announcements always push
+      allOf:
+        - $ref: "#/components/schemas/PushPreferenceValues"
+        - required: [messages, weaves, comments, likes, orders, organisation]
+    PushPreferenceValues:
+      type: object
+      description: Push Categories by name; a category left out is not part of it
+      additionalProperties: false
+      properties:
+        messages: { type: boolean, description: Private messages }
+        weaves: { type: boolean, description: "WEAVE_* Notifications" }
+        comments: { type: boolean, description: COMMENT and COMMENT_REPLY }
+        likes: { type: boolean, description: "LIKE; off by default" }
+        orders: { type: boolean, description: "ORDER_UPDATE" }
+        organisation: { type: boolean, description: ORG_HANDOVER }
     Notification:
       type: object
       properties:

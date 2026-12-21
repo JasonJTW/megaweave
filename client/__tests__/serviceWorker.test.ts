@@ -15,6 +15,8 @@ interface FakeWindow {
   url: string;
   focused: boolean;
   controlled: boolean;
+  messages: unknown[];
+  postMessage(message: unknown): void;
   focus(): Promise<FakeWindow>;
   navigate(url: string): Promise<FakeWindow>;
 }
@@ -108,6 +110,10 @@ function fakeWindow(url: string, controlled = true): FakeWindow {
     url,
     focused: false,
     controlled,
+    messages: [],
+    postMessage: (message: unknown) => {
+      win.messages.push(message);
+    },
     focus: async () => {
       win.focused = true;
       return win;
@@ -213,6 +219,30 @@ describe("service worker", () => {
 
     assert.deepEqual(badge.set, [3]);
     assert.equal(worker.shown.length, 1);
+  });
+
+  it("tells open windows it set the badge, so they put back their own count", async () => {
+    // A Push counted before the user read the conversation can arrive after it
+    const badge = fakeBadge();
+    const open = fakeWindow(`${ORIGIN}/messages`);
+    worker = loadWorker([open], badge);
+
+    await worker.dispatch("push", pushEvent({ title: "t", badge: 1 }));
+
+    assert.deepEqual(badge.set, [1]);
+    assert.deepEqual(
+      open.messages.map((m) => (m as { type?: unknown }).type),
+      ["app-badge-set"],
+    );
+  });
+
+  it("tells no window when the Push set no badge", async () => {
+    const open = fakeWindow(`${ORIGIN}/messages`);
+    worker = loadWorker([open], fakeBadge());
+
+    await worker.dispatch("push", pushEvent({ title: "t" }));
+
+    assert.deepEqual(open.messages, []);
   });
 
   it("clears the app badge when nothing is unread", async () => {

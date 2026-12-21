@@ -5,6 +5,7 @@ import {
   bindPushDeviceToUser,
   releasePushDevice,
   showAppBadge,
+  onAppBadgeSet,
   enablePush,
   changePushPreferences,
   type PushPreferences,
@@ -280,6 +281,35 @@ describe("the app icon badge", () => {
 
     badgingNavigator(true);
     await showAppBadge(3);
+  });
+
+  it("reports each badge the service worker set, until unsubscribed", () => {
+    const target = new EventTarget();
+    stubGlobal("navigator", { serviceWorker: target });
+    let calls = 0;
+
+    const unsubscribe = onAppBadgeSet(() => {
+      calls += 1;
+    });
+    target.dispatchEvent(
+      new MessageEvent("message", { data: { type: "app-badge-set" } }),
+    );
+    target.dispatchEvent(
+      new MessageEvent("message", { data: { type: "something-else" } }),
+    );
+    target.dispatchEvent(new MessageEvent("message", { data: null }));
+    unsubscribe();
+    target.dispatchEvent(
+      new MessageEvent("message", { data: { type: "app-badge-set" } }),
+    );
+
+    assert.equal(calls, 1);
+  });
+
+  it("listens to nothing without service workers", () => {
+    stubGlobal("navigator", {});
+    const unsubscribe = onAppBadgeSet(() => assert.fail("never called"));
+    unsubscribe();
   });
 
   it("clears the badge when this device is released at logout", async () => {

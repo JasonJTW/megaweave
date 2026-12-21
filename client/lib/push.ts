@@ -176,6 +176,30 @@ export async function showAppBadge(count: number): Promise<void> {
   }
 }
 
+/** What public/sw.js posts to open windows after it set the badge from a Push */
+const APP_BADGE_SET = "app-badge-set";
+
+/**
+ * Calls the listener each time the service worker set the badge from a Push, whose
+ * count may be older than what this window shows; returns the unsubscribe.
+ */
+export function onAppBadgeSet(listener: () => void): () => void {
+  if (!supportsServiceWorker()) return () => {};
+  const container = navigator.serviceWorker;
+  const handle = (event: MessageEvent) => {
+    const data: unknown = event.data;
+    if (
+      data &&
+      typeof data === "object" &&
+      (data as { type?: unknown }).type === APP_BADGE_SET
+    ) {
+      listener();
+    }
+  };
+  container.addEventListener("message", handle);
+  return () => container.removeEventListener("message", handle);
+}
+
 /**
  * After sign-in: a device that still has a subscription is bound to the signed-in
  * account, so it never keeps receiving a previous account's Pushes (e.g. one whose

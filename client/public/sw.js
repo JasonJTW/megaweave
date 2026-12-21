@@ -37,20 +37,44 @@ function readPayload(event) {
 /**
  * Sets the app icon badge to the Push's unread count (0 clears it). Does nothing where
  * the Badging API is missing or the count is not one; a failure never stops the Push.
+ * Resolves true when it set the badge.
  */
 async function setBadge(count) {
   const nav = self.navigator;
-  if (!nav || typeof nav.setAppBadge !== "function") return;
-  if (!Number.isInteger(count) || count < 0) return;
+  if (!nav || typeof nav.setAppBadge !== "function") return false;
+  if (!Number.isInteger(count) || count < 0) return false;
   try {
     if (count === 0 && typeof nav.clearAppBadge === "function") {
       await nav.clearAppBadge();
     } else {
       await nav.setAppBadge(count);
     }
+    return true;
   } catch {
     // The badge is a hint; the notification is what matters
+    return false;
   }
+}
+
+/**
+ * The Push's count was taken when it was sent: one that arrives after the user read
+ * something in an open window is stale. Open windows put back their own count
+ * (lib/push.ts onAppBadgeSet).
+ */
+async function tellWindowsBadgeSet() {
+  try {
+    const windows = await self.clients.matchAll({
+      type: "window",
+      includeUncontrolled: true,
+    });
+    for (const client of windows) client.postMessage({ type: "app-badge-set" });
+  } catch {
+    // The badge is a hint
+  }
+}
+
+async function updateBadge(count) {
+  if (await setBadge(count)) await tellWindowsBadgeSet();
 }
 
 self.addEventListener("push", (event) => {
@@ -64,7 +88,7 @@ self.addEventListener("push", (event) => {
         icon: "/favicon-192x192.png",
         data: { url: targetUrl(payload.url) },
       }),
-      setBadge(payload.badge),
+      updateBadge(payload.badge),
     ]),
   );
 });

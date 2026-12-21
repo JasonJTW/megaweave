@@ -93,7 +93,15 @@ const jwksSchema = z.object({
     z.looseObject({ kid: z.string().min(1), kty: z.literal("RSA") }),
   ),
 });
+//* Facebook's Limited Login tokens stay valid for 90 days, past google-auth-library's
+// default cap of one day on a token's lifetime, so the cap is raised to cover them.
+const LIMITED_LOGIN_MAX_LIFETIME_SECS = 100 * 24 * 60 * 60;
+//* The app sends the token straight after the login sheet closes. Taking only freshly
+// issued tokens keeps a token that leaks later (a log, a backup) from signing anyone in
+// for the rest of its 90 days.
+const LIMITED_LOGIN_MAX_AGE_SECS = 10 * 60;
 const limitedClaimsSchema = z.object({
+  iat: z.number(),
   sub: z.string().min(1),
   name: z.string().min(1),
   email: z.email().optional(),
@@ -132,9 +140,11 @@ export async function verifyFacebookLimitedToken(
       pems,
       config.appId,
       [LIMITED_LOGIN_ISSUER],
+      LIMITED_LOGIN_MAX_LIFETIME_SECS,
     );
     const claims = limitedClaimsSchema.safeParse(ticket.getPayload());
-    return claims.success
+    return claims.success &&
+      claims.data.iat >= Date.now() / 1000 - LIMITED_LOGIN_MAX_AGE_SECS
       ? {
           ok: true,
           user: {

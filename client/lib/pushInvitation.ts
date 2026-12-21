@@ -43,6 +43,9 @@ function writeRecord(record: InvitationRecord): boolean {
   }
 }
 
+//* 使用者每回應一次卡片（稍後、開啟、去安裝）就加一：回應前開始的檢查，結果不再打開卡片
+let closings = 0;
+
 type Listener = (invitation: PushInvitation) => void;
 const listeners = new Set<Listener>();
 
@@ -65,7 +68,11 @@ export async function invitePush(moment: PushInvitationMoment): Promise<void> {
     if (!record || record.dismissed || record.passed.includes(moment)) return;
     if (!writeRecord({ ...record, passed: [...record.passed, moment] })) return;
 
+    const closingsBefore = closings;
     const state = await readPushState();
+    // The user answered the card, or dismissed it, while the check was running
+    if (closings !== closingsBefore) return;
+    if (readRecord()?.dismissed !== false) return;
     const invitation: PushInvitation | null =
       state === "available"
         ? "enable"
@@ -78,8 +85,14 @@ export async function invitePush(moment: PushInvitationMoment): Promise<void> {
   }
 }
 
+/** The user acted on the card ("Turn on" or the install link): checks still running don't reopen it */
+export function closePushInvitation(): void {
+  closings += 1;
+}
+
 /** "Later": the invitation never appears on this device again */
 export function dismissPushInvitation(): void {
+  closePushInvitation();
   const record = readRecord() ?? { dismissed: false, passed: [] };
   writeRecord({ ...record, dismissed: true });
 }

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  closePushInvitation,
   dismissPushInvitation,
   invitePush,
   onPushInvitation,
@@ -47,6 +48,8 @@ interface Device {
   subscribed?: boolean;
   /** A browser without Web Push (no PushManager) */
   noPush?: boolean;
+  /** Holds the Push state check until it resolves */
+  gate?: Promise<void>;
 }
 
 /** This device as readPushState sees it */
@@ -56,6 +59,7 @@ function device({
   permission = "default",
   subscribed = false,
   noPush = false,
+  gate,
 }: Device = {}) {
   stubGlobal("navigator", {
     userAgent: ios ? "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0)" : "Chrome",
@@ -64,7 +68,10 @@ function device({
     serviceWorker: {
       getRegistration: async () => ({
         pushManager: {
-          getSubscription: async () => (subscribed ? {} : null),
+          getSubscription: async () => {
+            await gate;
+            return subscribed ? {} : null;
+          },
         },
       }),
     },
@@ -151,6 +158,36 @@ describe("invitePush", () => {
     await invitePush("weaveRequest");
     dismissPushInvitation();
     await invitePush("message");
+    assert.deepEqual(shown, ["enable"]);
+  });
+
+  function deferred() {
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    return { gate, open };
+  }
+
+  it("doesn't reopen when the user dismissed while the check was running", async () => {
+    device();
+    await invitePush("weaveRequest");
+    const { gate, open } = deferred();
+    device({ gate });
+    const pending = invitePush("message");
+    dismissPushInvitation();
+    open();
+    await pending;
+    assert.deepEqual(shown, ["enable"]);
+  });
+
+  it("doesn't reopen when the user acted on the card while the check was running", async () => {
+    device();
+    await invitePush("weaveRequest");
+    const { gate, open } = deferred();
+    device({ gate });
+    const pending = invitePush("message");
+    closePushInvitation(); // "Turn on" or the install link
+    open();
+    await pending;
     assert.deepEqual(shown, ["enable"]);
   });
 

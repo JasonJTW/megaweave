@@ -7,6 +7,7 @@ import toast from "react-hot-toast";
 import { Link } from "@/i18n/navigation";
 import { enablePush } from "@/lib/push";
 import {
+  closePushInvitation,
   dismissPushInvitation,
   onPushInvitation,
   type PushInvitation,
@@ -24,6 +25,7 @@ export default function PushInvitationCard() {
 
   //* 不能在 enablePush 之前 await 任何東西：iOS 只接受點擊當下發出的權限請求
   const enable = () => {
+    closePushInvitation();
     setBusy(true);
     enablePush()
       .then((state) => {
@@ -81,7 +83,10 @@ export default function PushInvitationCard() {
         ) : (
           <Link
             href="/install"
-            onClick={() => setInvitation(null)}
+            onClick={() => {
+              closePushInvitation();
+              setInvitation(null);
+            }}
             className="rounded-full bg-primary px-3 py-1.5 font-semibold text-white transition-colors hover:bg-primary/90"
           >
             {t("install")}

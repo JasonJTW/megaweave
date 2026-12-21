@@ -510,15 +510,29 @@ describe("the app icon badge", () => {
     followSession("signed-out");
     await new Promise((resolve) => setImmediate(resolve));
 
-    await reconcileAppBadge(null);
+    await reconcileAppBadge(null, async () => true);
 
     assert.deepEqual(calls, ["clear", "clear"]);
+  });
+
+  it("keeps a Push's badge when a signed-out window finds it is signed in after all", async () => {
+    // A tab left signed out while the user signed in through another window
+    const calls = badgingNavigator();
+    followSession("signed-out");
+    await new Promise((resolve) => setImmediate(resolve));
+
+    await reconcileAppBadge(null, async () => false);
+    await reconcileAppBadge(null, async () => {
+      throw new Error("offline"); // can't tell: leave it
+    });
+
+    assert.deepEqual(calls, ["clear"]);
   });
 
   it("does nothing for a Push while signed in but the counts aren't loaded yet", async () => {
     const calls = badgingNavigator();
     followSession("signed-in");
-    await reconcileAppBadge(null);
+    await reconcileAppBadge(null, async () => assert.fail("not asked"));
     assert.deepEqual(calls, []);
   });
 

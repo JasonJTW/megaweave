@@ -137,6 +137,23 @@ const Navbar = () => {
   }, [badgeCount]);
   //* Push 的數字是寄出時算的：晚到的 Push 可能蓋掉這裡已讀後的數字；
   //* 這裡的快取也可能比 Push 舊（新對話還不在清單裡），所以重新載入再設定
+  //* 這個分頁以為已登出，但可能在別的視窗登入了：問 server，登入了就更新這裡的 session
+  const stillSignedOut = useRef(async () => false);
+  useEffect(() => {
+    stillSignedOut.current = async () => {
+      try {
+        const { user: current } = await api<{ user: unknown }>(
+          "/api/currentUser",
+        );
+        if (!current) return true;
+        void mutate();
+        return false;
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 401) return true;
+        throw error;
+      }
+    };
+  }, [mutate]);
   const loadUnread = useRef<LoadUnread | null>(null);
   useEffect(() => {
     loadUnread.current = badgeReady
@@ -153,7 +170,7 @@ const Navbar = () => {
   useEffect(
     () =>
       onAppBadgeSet(() => {
-        void reconcileAppBadge(loadUnread.current);
+        void reconcileAppBadge(loadUnread.current, stillSignedOut.current);
       }),
     [],
   );

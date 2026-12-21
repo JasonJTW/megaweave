@@ -296,14 +296,28 @@ export type LoadUnread = () => Promise<{
  * conversation isn't in the cached list yet), so they are never put back as they are;
  * when loading fails the Push's badge stays, and a result that arrives after the
  * window showed a newer count (showAppBadge) is dropped. While a logout holds the
- * badge it only clears what the Push set. Never throws.
+ * badge it only clears what the Push set; signed out, it clears it once
+ * stillSignedOut confirms with the server. Never throws.
  */
 export async function reconcileAppBadge(
   load: LoadUnread | null,
+  stillSignedOut: () => Promise<boolean> = async () => false,
 ): Promise<void> {
-  // Logging out or signed out: the Push's badge belongs to no one signed in here
-  if (badgeHeld || signedOut) {
+  // Logging out: the Push's badge belongs to the account being signed out
+  if (badgeHeld) {
     await applyAppBadge(0);
+    return;
+  }
+  // Signed out here, but the badge is shared by every window: another one may have
+  // signed in since, so the server confirms first. Unconfirmed, the badge stays
+  if (signedOut) {
+    let confirmed = false;
+    try {
+      confirmed = await stillSignedOut();
+    } catch {
+      // Can't tell: leave the Push's badge
+    }
+    if (confirmed && signedOut) await applyAppBadge(0);
     return;
   }
   // Signed in, counts not loaded yet: their first load sets the badge

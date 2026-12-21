@@ -160,13 +160,35 @@ export function appBadgeCount(
   );
 }
 
+/**
+ * The badge number, or null until both unread sources have loaded: a failed first
+ * load leaves 0 or an empty list, which is not "nothing unread"
+ */
+export function appBadgeFrom(
+  unreadNotifications: number | undefined,
+  conversations: ReadonlyArray<{ unread_count: number }> | undefined,
+): number | null {
+  if (unreadNotifications === undefined || conversations === undefined) {
+    return null;
+  }
+  return appBadgeCount(unreadNotifications, conversations);
+}
+
 type BadgingNavigator = Navigator & {
   setAppBadge?: (count?: number) => Promise<void>;
   clearAppBadge?: () => Promise<void>;
 };
 
+//* 每次由視窗設定徽章（已讀後重算、登出清除）就加一：在那之前開始的重新載入，結果不再採用
+let badgeVersion = 0;
+
 /** Shows the count on the app icon (0 clears it); does nothing where the Badging API is missing. Never throws */
 export async function showAppBadge(count: number): Promise<void> {
+  badgeVersion += 1;
+  await applyAppBadge(count);
+}
+
+async function applyAppBadge(count: number): Promise<void> {
   if (typeof navigator === "undefined") return;
   const nav = navigator as BadgingNavigator;
   try {
@@ -212,9 +234,11 @@ export type LoadUnread = () => Promise<{
  * After the service worker set the badge from a Push: loads the unread counts again
  * and shows them. The window's cached counts can be older than the Push (a new
  * conversation isn't in the cached list yet), so they are never put back as they are;
- * when loading fails the Push's badge stays. Never throws.
+ * when loading fails the Push's badge stays, and a result that arrives after the
+ * window showed a newer count (showAppBadge) is dropped. Never throws.
  */
 export async function reconcileAppBadge(load: LoadUnread): Promise<void> {
+  const version = badgeVersion;
   let unread: Awaited<ReturnType<LoadUnread>> = null;
   try {
     unread = await load();
@@ -224,8 +248,9 @@ export async function reconcileAppBadge(load: LoadUnread): Promise<void> {
       error,
     );
   }
-  if (unread) {
-    await showAppBadge(
+  // The window showed a newer count meanwhile (a read, the logout): this one is older
+  if (unread && badgeVersion === version) {
+    await applyAppBadge(
       appBadgeCount(unread.unreadNotifications, unread.conversations),
     );
   }

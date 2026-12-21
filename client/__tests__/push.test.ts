@@ -2,6 +2,7 @@ import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   appBadgeCount,
+  appBadgeFrom,
   bindPushDeviceToUser,
   releasePushDevice,
   showAppBadge,
@@ -9,6 +10,7 @@ import {
   reconcileAppBadge,
   enablePush,
   changePushPreferences,
+  type LoadUnread,
   type PushPreferences,
 } from "../lib/push";
 
@@ -317,6 +319,51 @@ describe("the app icon badge", () => {
     }));
 
     assert.deepEqual(calls, ["set 2"]);
+  });
+
+  it("has no badge number until both unread sources loaded", () => {
+    // A failed first load leaves 0 / [] in the hooks: that is not "nothing unread"
+    assert.equal(appBadgeFrom(undefined, [{ unread_count: 1 }]), null);
+    assert.equal(appBadgeFrom(2, undefined), null);
+    assert.equal(appBadgeFrom(2, [{ unread_count: 1 }]), 3);
+    assert.equal(appBadgeFrom(0, []), 0);
+  });
+
+  function deferredLoad() {
+    let resolve!: (value: Awaited<ReturnType<LoadUnread>>) => void;
+    const load: LoadUnread = () =>
+      new Promise((done) => {
+        resolve = done;
+      });
+    return {
+      load,
+      resolve: (v: Awaited<ReturnType<LoadUnread>>) => resolve(v),
+    };
+  }
+
+  it("drops a reload that finishes after the window showed a newer count", async () => {
+    // e.g. a Notification read while the conversations were still loading
+    const calls = badgingNavigator();
+    const { load, resolve } = deferredLoad();
+
+    const pending = reconcileAppBadge(load);
+    await showAppBadge(1);
+    resolve({ unreadNotifications: 1, conversations: [{ unread_count: 1 }] });
+    await pending;
+
+    assert.deepEqual(calls, ["set 1"]);
+  });
+
+  it("drops a reload that finishes after logout cleared the badge", async () => {
+    const calls = badgingNavigator();
+    const { load, resolve } = deferredLoad();
+
+    const pending = reconcileAppBadge(load);
+    await releasePushDevice();
+    resolve({ unreadNotifications: 2, conversations: [] });
+    await pending;
+
+    assert.deepEqual(calls, ["clear"]);
   });
 
   it("leaves the service worker's badge when the unread counts can't be loaded", async () => {

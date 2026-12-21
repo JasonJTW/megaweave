@@ -31,6 +31,8 @@ interface NotificationContextType {
   notifications: NotificationItem[];
   unreadCount: number;
   loading: boolean;
+  /** The Notifications loaded successfully at least once (unreadCount is real, not a default 0) */
+  loaded: boolean;
   markAsRead: (id: number) => Promise<void>;
   markAllAsRead: () => Promise<void>;
   /** Reloads the Notifications; resolves with the fresh unread count (undefined when not loaded) */
@@ -212,6 +214,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
         notifications,
         unreadCount,
         loading,
+        loaded: data !== undefined,
         markAsRead,
         markAllAsRead,
         refreshNotifications,

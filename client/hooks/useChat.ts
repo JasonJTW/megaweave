@@ -16,6 +16,8 @@ export const useConversations = () => {
 
   return {
     conversations: data?.conversations || [],
+    /** The list loaded successfully at least once (not a default empty list) */
+    loaded: data !== undefined,
     isLoading,
     isError: error,
     mutate,

@@ -78,7 +78,7 @@ import WeavingIcon from "./icons/WeavingIcon";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 import { api } from "@/lib/api";
 import {
-  appBadgeCount,
+  appBadgeFrom,
   onAppBadgeSet,
   reconcileAppBadge,
   releasePushDevice,
@@ -98,7 +98,7 @@ const Navbar = () => {
   const apiErrorMessage = useApiErrorMessage();
   const {
     unreadCount,
-    loading: notificationsLoading,
+    loaded: notificationsLoaded,
     refreshNotifications,
   } = useNotification(); // Notifications
 
@@ -107,18 +107,23 @@ const Navbar = () => {
 
   const {
     conversations,
-    isLoading: conversationsLoading,
+    loaded: conversationsLoaded,
     mutate: mutateConversations,
   } = useConversations(); // Chat messages
   const { user, loading, mutate } = useUser(); // Check if user is logged in
 
   //* App 圖示徽章跟著已讀更新（#327）：讀了 Notification（含全部已讀）或對話就重算
-  const badgeCount = appBadgeCount(unreadCount, conversations);
-  const badgeReady =
-    Boolean(user) && !notificationsLoading && !conversationsLoading;
+  //* 兩邊都成功載入過才設定：載入失敗時的 0／空清單不代表沒有未讀
+  const badgeCount = user
+    ? appBadgeFrom(
+        notificationsLoaded ? unreadCount : undefined,
+        conversationsLoaded ? conversations : undefined,
+      )
+    : null;
+  const badgeReady = badgeCount !== null;
   useEffect(() => {
-    if (badgeReady) void showAppBadge(badgeCount);
-  }, [badgeReady, badgeCount]);
+    if (badgeCount !== null) void showAppBadge(badgeCount);
+  }, [badgeCount]);
   //* Push 的數字是寄出時算的：晚到的 Push 可能蓋掉這裡已讀後的數字；
   //* 這裡的快取也可能比 Push 舊（新對話還不在清單裡），所以重新載入再設定
   const loadUnread = useRef<LoadUnread | null>(null);

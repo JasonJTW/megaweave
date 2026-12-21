@@ -5,7 +5,13 @@ import { useTranslations } from "next-intl";
 import toast from "react-hot-toast";
 import { Switch } from "@/components/ui/switch";
 import { Link } from "@/i18n/navigation";
-import { disablePush, enablePush, isIOS, readPushState } from "@/lib/push";
+import {
+  disablePush,
+  enablePush,
+  isIOS,
+  onPushStateChange,
+  readPushState,
+} from "@/lib/push";
 import type { PushState } from "@/utils/pushState";
 import PushCategories from "./PushCategories";
 
@@ -45,6 +51,17 @@ export default function PushSection() {
       window.removeEventListener("focus", refresh);
     };
   }, []);
+
+  //* 別處（開啟推播的邀請卡）開關推播時跟著更新；自己的開關動作中則等它自己的結果
+  useEffect(
+    () =>
+      onPushStateChange((next) => {
+        if (changes.current.running > 0) return;
+        changes.current.generation += 1; // A re-read already running is older
+        setState(next);
+      }),
+    [],
+  );
 
   //* server 沒設定推播（unconfigured）：整段不顯示，不怪罪瀏覽器
   if (!state || state === "unconfigured") return null;

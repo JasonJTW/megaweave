@@ -1655,5 +1655,15 @@
         "saveFailed": "Couldn't save your Push preferences. Please try again."
       }
     }
+  },
+  "PushInvitation": {
+    "title": "Know as soon as they reply",
+    "enableBody": "Turn on Push on this device and you'll be notified the moment they answer, even when Megaweaving is closed.",
+    "installBody": "On iPhone and iPad, Push works once Megaweaving is added to your Home Screen.",
+    "enable": "Turn on Push",
+    "install": "How to add it",
+    "later": "Later",
+    "enabled": "Push is on for this device.",
+    "enableFailed": "Couldn't turn on Push. Please try again."
   }
 }

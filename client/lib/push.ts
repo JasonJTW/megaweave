@@ -211,6 +211,7 @@ let badgeVersion = 0;
 //* 登出中（releasePushDevice 之後）不設徽章；requestedBadge 是視窗最後要的數字，登出失敗時放回
 let badgeHeld = false;
 let requestedBadge: number | null = null;
+let signedOut = false;
 
 /** Shows the count on the app icon (0 clears it); does nothing where the Badging API is missing. Never throws */
 export async function showAppBadge(count: number): Promise<void> {
@@ -229,11 +230,13 @@ export async function clearAppBadge(): Promise<void> {
 
 /**
  * The badge follows the session: cleared once signed out is known (a logout, or the
- * app reopening with an expired session), back to the unread counts when signed in
+ * app reopening with an expired session), back to the unread counts when signed in.
+ * "unknown" (still checking, or the check failed) leaves the badge as it is.
  */
 export function followSession(
-  status: "loading" | "signed-in" | "signed-out",
+  status: "unknown" | "signed-in" | "signed-out",
 ): void {
+  signedOut = status === "signed-out";
   if (status === "signed-out") void clearAppBadge();
   else if (status === "signed-in") resumeAppBadge();
 }
@@ -295,12 +298,16 @@ export type LoadUnread = () => Promise<{
  * window showed a newer count (showAppBadge) is dropped. While a logout holds the
  * badge it only clears what the Push set. Never throws.
  */
-export async function reconcileAppBadge(load: LoadUnread): Promise<void> {
-  // Logging out: the Push's badge belongs to the account being signed out
-  if (badgeHeld) {
+export async function reconcileAppBadge(
+  load: LoadUnread | null,
+): Promise<void> {
+  // Logging out or signed out: the Push's badge belongs to no one signed in here
+  if (badgeHeld || signedOut) {
     await applyAppBadge(0);
     return;
   }
+  // Signed in, counts not loaded yet: their first load sets the badge
+  if (!load) return;
   const version = badgeVersion;
   let unread: Awaited<ReturnType<LoadUnread>> = null;
   try {

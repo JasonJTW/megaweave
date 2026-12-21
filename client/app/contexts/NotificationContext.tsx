@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useEffect } from "react";
+import React, { createContext, useContext, useEffect, useState } from "react";
 import useSWR from "swr";
 import { api } from "@/lib/api";
 import { useSocket } from "@/hooks/useSocket";
@@ -68,6 +68,9 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
   const { socket } = useSocket();
   const t = useTranslations("Notifications");
 
+  //* 真的從 server 載入過才算 loaded：第一次載入前 socket 的通知只會造出不完整的快取
+  const [fetchedFor, setFetchedFor] = useState<typeof userId>(null);
+
   // 3. Use SWR for Notifications
   const {
     data,
@@ -79,6 +82,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
   }>(userId ? "/api/notifications" : null, {
     revalidateOnFocus: true,
     dedupingInterval: 5000,
+    onSuccess: () => setFetchedFor(userId),
   });
 
   const notifications = data?.notifications || [];
@@ -214,7 +218,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
         notifications,
         unreadCount,
         loading,
-        loaded: data !== undefined,
+        loaded: userId !== null && fetchedFor === userId && data !== undefined,
         markAsRead,
         markAllAsRead,
         refreshNotifications,

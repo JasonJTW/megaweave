@@ -112,15 +112,17 @@ const Navbar = () => {
     loaded: conversationsLoaded,
     mutate: mutateConversations,
   } = useConversations(); // Chat messages
-  const { user, loading, mutate } = useUser(); // Check if user is logged in
+  const { user, loading, error: userError, mutate } = useUser(); // Check if user is logged in
 
   //* App 圖示徽章跟著已讀更新（#327）：讀了 Notification（含全部已讀）或對話就重算
   //* 登出後（或 session 過期）清掉徽章；登入就恢復跟著未讀數
-  const session = loading
-    ? "loading"
-    : user?.userId != null
-      ? "signed-in"
-      : "signed-out";
+  //* currentUser 失敗（不是 401）時不知道是否登入：先別動徽章
+  const session =
+    loading || (!user && userError)
+      ? "unknown"
+      : user?.userId != null
+        ? "signed-in"
+        : "signed-out";
   useEffect(() => followSession(session), [session]);
   //* 兩邊都成功載入過才設定：載入失敗時的 0／空清單不代表沒有未讀
   const badgeCount = user
@@ -151,8 +153,7 @@ const Navbar = () => {
   useEffect(
     () =>
       onAppBadgeSet(() => {
-        const load = loadUnread.current;
-        if (load) void reconcileAppBadge(load);
+        void reconcileAppBadge(loadUnread.current);
       }),
     [],
   );

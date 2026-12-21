@@ -307,8 +307,8 @@ describe("changePushPreferences", () => {
 });
 
 describe("the app icon badge", () => {
-  // releasePushDevice holds the badge until a failed logout resumes it
-  afterEach(() => resumeAppBadge());
+  // The badge's module state: back to signed in, nothing held
+  afterEach(() => followSession("signed-in"));
 
   function badgingNavigator(fail = false) {
     const calls: string[] = [];
@@ -484,7 +484,7 @@ describe("the app icon badge", () => {
     // e.g. the app reopens with an expired session: no sign-in ever happens here
     const calls = badgingNavigator();
 
-    followSession("loading");
+    followSession("unknown");
     assert.deepEqual(calls, []);
     followSession("signed-out");
     await new Promise((resolve) => setImmediate(resolve));
@@ -495,6 +495,31 @@ describe("the app icon badge", () => {
     followSession("signed-in");
     await new Promise((resolve) => setImmediate(resolve));
     assert.deepEqual(calls, ["clear", "clear", "set 3"]);
+  });
+
+  it("keeps the badge while the session is unknown (the session check failed)", async () => {
+    const calls = badgingNavigator();
+    followSession("unknown");
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(calls, []);
+  });
+
+  it("clears a Push's badge while signed out, with nothing to reload", async () => {
+    // An expired session can leave the subscription receiving Pushes
+    const calls = badgingNavigator();
+    followSession("signed-out");
+    await new Promise((resolve) => setImmediate(resolve));
+
+    await reconcileAppBadge(null);
+
+    assert.deepEqual(calls, ["clear", "clear"]);
+  });
+
+  it("does nothing for a Push while signed in but the counts aren't loaded yet", async () => {
+    const calls = badgingNavigator();
+    followSession("signed-in");
+    await reconcileAppBadge(null);
+    assert.deepEqual(calls, []);
   });
 
   it("a failed logout shows the latest count again", async () => {

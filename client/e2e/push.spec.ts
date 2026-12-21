@@ -26,10 +26,34 @@ function isPushDevices(method: string) {
     response.request().method() === method;
 }
 
-/** Replaces PushManager subscribe/getSubscription with an in-page fake subscription */
+/**
+ * Replaces PushManager subscribe/getSubscription with a fake subscription, kept in
+ * sessionStorage so it survives a full navigation in the tab
+ */
 function stubPushManager() {
+  const KEY = "e2e-push-subscription";
   let current: PushSubscription | null = null;
   let count = 0;
+  const fake = (json: {
+    endpoint: string;
+    expirationTime: null;
+    keys: { p256dh: string; auth: string };
+  }) => {
+    const subscription = {
+      endpoint: json.endpoint,
+      toJSON: () => json,
+      unsubscribe: async () => {
+        if (current === subscription) {
+          current = null;
+          sessionStorage.removeItem(KEY);
+        }
+        return true;
+      },
+    } as unknown as PushSubscription;
+    return subscription;
+  };
+  const stored = sessionStorage.getItem(KEY);
+  if (stored) current = fake(JSON.parse(stored));
   const bytes = (n: number) =>
     btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(n))))
       .replace(/\+/g, "-")
@@ -42,15 +66,9 @@ function stubPushManager() {
       expirationTime: null,
       keys: { p256dh: bytes(65), auth: bytes(16) },
     };
-    const subscription = {
-      endpoint: json.endpoint,
-      toJSON: () => json,
-      unsubscribe: async () => {
-        if (current === subscription) current = null;
-        return true;
-      },
-    } as unknown as PushSubscription;
+    const subscription = fake(json);
     current = subscription;
+    sessionStorage.setItem(KEY, JSON.stringify(json));
     return subscription;
   };
   PushManager.prototype.getSubscription = async () => current;

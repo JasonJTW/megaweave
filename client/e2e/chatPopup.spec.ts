@@ -237,14 +237,15 @@ test.describe("chat popup", () => {
     context,
     browserName,
   }) => {
+    // WebKit runs as an iPhone in a Safari tab: Push needs the home-screen app there,
+    // so the invitation links to /install. The headless Chromium shell has no
+    // notifications, so it never invites; e2e/push.spec.ts turns Push on from the
+    // invitation in a full Chromium
+    test.skip(
+      browserName !== "webkit",
+      "Chromium's headless shell has no Push",
+    );
     await offerPushInvitation(context);
-    // WebKit runs as an iPhone in a Safari tab: Push needs the home-screen app there.
-    // Chromium can turn Push on once notifications are allowed
-    const ios = browserName === "webkit";
-    // (grantPermissions replaces the config's list, so geolocation stays in it)
-    if (!ios) {
-      await context.grantPermissions(["geolocation", "notifications"]);
-    }
 
     const currentUser = page.waitForResponse(
       (res) => res.url().endsWith("/api/currentUser") && res.ok(),
@@ -279,15 +280,9 @@ test.describe("chat popup", () => {
 
     await send("Is it still available?");
     await expect(invitation).toBeVisible({ timeout: 15_000 });
-    if (ios) {
-      await expect(
-        invitation.getByRole("link", { name: zhTW.PushInvitation.install }),
-      ).toHaveAttribute("href", "/install");
-    } else {
-      await expect(
-        invitation.getByRole("button", { name: zhTW.PushInvitation.enable }),
-      ).toBeVisible();
-    }
+    await expect(
+      invitation.getByRole("link", { name: zhTW.PushInvitation.install }),
+    ).toHaveAttribute("href", "/install");
     await invitation
       .getByRole("button", { name: zhTW.PushInvitation.later })
       .click();

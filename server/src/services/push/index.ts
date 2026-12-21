@@ -1,13 +1,18 @@
 // Push (GLOSSARY): an extra delivery channel for Notifications, sent to the recipient's
 // Push Devices through the browsers' push services (Web Push, VAPID).
-// Callers know three things: store or remove this device's subscription, and
-// "deliver this source to its recipient" (run from the push-delivery job). A source is a
-// Notification or a human-written private message.
+// Callers know four things: store or remove this device's subscription, read or change
+// the account's Push Categories, and "deliver this source to its recipient" (run from
+// the push-delivery job). A source is a Notification or a human-written private message.
 import type { RowDataPacket } from "mysql2/promise";
 import { z } from "zod";
 import dbPool from "../../utils/db";
 import { resolveLocale } from "../../utils/i18n";
 import { reportFailure } from "../../utils/failureReporter";
+import {
+  PUSH_CATEGORIES as ALL_PUSH_CATEGORIES,
+  pushCategory,
+  type PushCategory as AnyPushCategory,
+} from "./category";
 import {
   createWebPushSender,
   PushSendError,
@@ -126,6 +131,92 @@ export async function removePushDevice(
   );
 }
 
+/** Push Categories (GLOSSARY) a user can turn off; system announcements always push */
+export type PushCategory = Exclude<AnyPushCategory, "system">;
+export const PUSH_CATEGORIES = ALL_PUSH_CATEGORIES.filter(
+  (category): category is PushCategory => category !== "system",
+);
+export type PushPreferences = Record<PushCategory, boolean>;
+
+/** What an account receives until it changes something: everything except likes */
+const DEFAULT_PUSH_PREFERENCES: PushPreferences = {
+  messages: true,
+  weaves: true,
+  comments: true,
+  likes: false,
+  orders: true,
+  organisation: true,
+};
+
+/** A change to some categories; the ones left out keep their value */
+export const PushPreferencesChangeSchema = z
+  .object(
+    Object.fromEntries(
+      PUSH_CATEGORIES.map((category) => [category, z.boolean().optional()]),
+    ) as Record<PushCategory, z.ZodOptional<z.ZodBoolean>>,
+  )
+  .strict()
+  .refine((change) => Object.values(change).some((v) => v !== undefined));
+
+export type PushPreferencesChange = Partial<PushPreferences>;
+
+/** Whether the recipient lets a Push of this category through */
+function allows(preferences: PushPreferences, category: AnyPushCategory) {
+  return category === "system" || preferences[category];
+}
+
+// The pool casts TINYINT(1) to boolean, a NULL included (false), so a missing row is
+// told apart by its key, not by the columns
+type PreferenceColumns = Record<PushCategory, boolean> & {
+  preferences_user_id: number | null;
+};
+
+const PREFERENCE_COLUMNS = [
+  "p.user_id AS preferences_user_id",
+  ...PUSH_CATEGORIES.map((c) => `p.${c}`),
+].join(", ");
+
+// No stored row means the defaults
+function preferencesFrom(row: PreferenceColumns | undefined): PushPreferences {
+  if (!row || row.preferences_user_id === null) {
+    return { ...DEFAULT_PUSH_PREFERENCES };
+  }
+  return Object.fromEntries(
+    PUSH_CATEGORIES.map((category) => [category, Boolean(row[category])]),
+  ) as PushPreferences;
+}
+
+/** The account's Push Categories */
+export async function pushPreferences(
+  userId: number,
+): Promise<PushPreferences> {
+  const [rows] = await dbPool.execute<(RowDataPacket & PreferenceColumns)[]>(
+    `SELECT ${PREFERENCE_COLUMNS} FROM push_preferences p WHERE p.user_id = ?`,
+    [userId],
+  );
+  return preferencesFrom(rows[0]);
+}
+
+/** Changes some of the account's Push Categories and returns all of them */
+export async function updatePushPreferences(
+  userId: number,
+  change: PushPreferencesChange,
+): Promise<PushPreferences> {
+  const categories = PUSH_CATEGORIES.filter((c) => change[c] !== undefined);
+  if (categories.length > 0) {
+    // A new row starts from the defaults (the column defaults), then takes the change
+    await dbPool.execute(
+      `INSERT INTO push_preferences (user_id, ${categories.join(", ")})
+       VALUES (?, ${categories.map(() => "?").join(", ")})
+       ON DUPLICATE KEY UPDATE ${categories
+         .map((c) => `${c} = VALUES(${c})`)
+         .join(", ")}`,
+      [userId, ...categories.map((c) => change[c] === true)],
+    );
+  }
+  return pushPreferences(userId);
+}
+
 interface DeviceRow extends RowDataPacket {
   id: number;
   endpoint: string;
@@ -133,7 +224,7 @@ interface DeviceRow extends RowDataPacket {
   auth: string;
 }
 
-interface NotificationRow extends RowDataPacket {
+interface NotificationRow extends RowDataPacket, PreferenceColumns {
   recipient_id: number;
   type: string;
   title: string;
@@ -147,14 +238,19 @@ async function notificationPush(
   notificationId: number,
 ): Promise<{ recipientId: number; payload: PushPayload } | null> {
   const [rows] = await dbPool.execute<NotificationRow[]>(
-    `SELECT n.recipient_id, n.type, n.title, n.content, n.params, n.link, u.locale
+    `SELECT n.recipient_id, n.type, n.title, n.content, n.params, n.link, u.locale,
+       ${PREFERENCE_COLUMNS}
      FROM notifications n
      JOIN users u ON u.id = n.recipient_id
+     LEFT JOIN push_preferences p ON p.user_id = n.recipient_id
      WHERE n.id = ?`,
     [notificationId],
   );
   const row = rows[0];
   if (!row) return null;
+  // An unknown type is pushed like a system announcement rather than dropped
+  const category = pushCategory({ kind: "notification", type: row.type });
+  if (!allows(preferencesFrom(row), category)) return null;
   const locale = resolveLocale(row.locale);
   const { title, body } = notificationPushText(row, locale);
   return {
@@ -163,7 +259,7 @@ async function notificationPush(
   };
 }
 
-interface MessageRow extends RowDataPacket {
+interface MessageRow extends RowDataPacket, PreferenceColumns {
   conversation_id: number;
   sender_id: number;
   sender_name: string;
@@ -181,18 +277,23 @@ async function messagePush(
     `SELECT m.conversation_id, m.sender_id, m.content,
             ${displayNameSql("s", "sp")} AS sender_name, r.locale,
             (SELECT COUNT(*) FROM message_attachments a
-             WHERE a.message_id = m.id AND a.file_type = 'image') AS image_count
+             WHERE a.message_id = m.id AND a.file_type = 'image') AS image_count,
+            ${PREFERENCE_COLUMNS}
      FROM messages m
      JOIN conversation_users cu
        ON cu.conversation_id = m.conversation_id AND cu.user_id = ?
      JOIN users r ON r.id = cu.user_id
      JOIN users s ON s.id = m.sender_id
      LEFT JOIN user_profiles sp ON sp.user_id = s.id
+     LEFT JOIN push_preferences p ON p.user_id = cu.user_id
      WHERE m.id = ? AND m.message_type = 'text' AND m.sender_id <> cu.user_id`,
     [recipientId, messageId],
   );
   const row = rows[0];
   if (!row) return null;
+  if (!allows(preferencesFrom(row), pushCategory({ kind: "message" }))) {
+    return null;
+  }
   // The sender as the recipient sees it in the conversation, masked like `new_message` (#140)
   const mask = await loadConversationMask(
     dbPool,
@@ -247,7 +348,8 @@ function senderFromEnv(): PushSender | null {
 }
 
 /**
- * Sends the source to every Push Device of its recipient. A device whose subscription
+ * Sends the source to every Push Device of its recipient, unless the recipient turned
+ * its Push Category off (system announcements always go). A device whose subscription
  * the push service reports gone (404/410) is removed. Throws when no device accepted
  * it and at least one failed for another reason, so the job retries without sending
  * a duplicate to a device that already has it.

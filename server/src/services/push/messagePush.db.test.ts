@@ -15,6 +15,7 @@ import {
 import {
   deliverPush,
   registerPushDevice,
+  updatePushPreferences,
   type PushSender,
   type PushSubscriptionKeys,
 } from ".";
@@ -291,5 +292,25 @@ describe("deliverPush for a private message", () => {
         "visitor：請問還有嗎",
       );
     });
+  });
+});
+
+describe("deliverPush for a private message and Push Categories", () => {
+  it("sends nothing when the recipient turned messages off", async () => {
+    const alice = await user("alice");
+    const bob = await user("bob");
+    await updatePushPreferences(bob.id, { messages: false });
+    const { messageId } = await send(alice, bob, "還在嗎？");
+
+    expect(await pushOf(messageId, bob)).toEqual([]);
+  });
+
+  it("follows the recipient's choice, not the sender's", async () => {
+    const alice = await user("alice");
+    const bob = await user("bob");
+    await updatePushPreferences(alice.id, { messages: false });
+    const { messageId } = await send(alice, bob, "還在嗎？");
+
+    expect(await pushOf(messageId, bob)).toHaveLength(1);
   });
 });

@@ -8,8 +8,10 @@ import { closeDatabase, resetDb } from "../../testUtils/db/reset";
 import { createUser, type TestUser } from "../../testUtils/db/fixtures";
 import {
   deliverPush,
+  pushPreferences,
   PushSendError,
   registerPushDevice,
+  updatePushPreferences,
   removePushDevice,
   type PushSender,
   type PushSubscriptionKeys,
@@ -223,6 +225,7 @@ describe("deliverPush", () => {
       const bob = await createUser("bob");
       await setLocale(bob, locale);
       await registerPushDevice(bob.id, subscription(), null);
+      await updatePushPreferences(bob.id, { likes: true }); // Off by default
       const id = await notify(bob, { type, params: { ...params } });
       const { sender, sent } = recordingSender();
 
@@ -261,6 +264,7 @@ describe("deliverPush", () => {
       const bob = await createUser("bob");
       await setLocale(bob, "en");
       await registerPushDevice(bob.id, subscription(), null);
+      await updatePushPreferences(bob.id, { likes: true }); // Off by default
       const id = await notify(bob, {
         type,
         params: params ? { ...params } : null,
@@ -504,5 +508,117 @@ describe("Push Devices", () => {
 
     await removePushDevice(alice.id, phone.endpoint);
     expect(await deviceEndpoints(alice)).toEqual([laptop.endpoint]);
+  });
+});
+
+describe("Push Categories", () => {
+  async function pushesFor(user: TestUser, type: string) {
+    const id = await notify(user, { type, params: weaveParams });
+    const { sender, sent } = recordingSender();
+    await deliverPush({ kind: "notification", notificationId: id }, { sender });
+    return sent.length;
+  }
+
+  async function notificationCount(user: TestUser): Promise<number> {
+    const [rows] = await dbPool.execute<RowDataPacket[]>(
+      "SELECT COUNT(*) AS n FROM notifications WHERE recipient_id = ?",
+      [user.id],
+    );
+    return Number(rows[0].n);
+  }
+
+  it("defaults to every category on except likes", async () => {
+    const bob = await createUser("bob");
+
+    expect(await pushPreferences(bob.id)).toEqual({
+      messages: true,
+      weaves: true,
+      comments: true,
+      likes: false,
+      orders: true,
+      organisation: true,
+    });
+  });
+
+  it("sends no Push for likes by default and every other type", async () => {
+    const bob = await createUser("bob");
+    await registerPushDevice(bob.id, subscription(), null);
+
+    expect(await pushesFor(bob, "LIKE")).toBe(0);
+    for (const type of [
+      "COMMENT",
+      "COMMENT_REPLY",
+      "WEAVE_REQUESTED",
+      "WEAVE_COMPLETED",
+      "ORDER_UPDATE",
+      "ORG_HANDOVER",
+      "SYSTEM",
+    ]) {
+      expect(await pushesFor(bob, type)).toBe(1);
+    }
+  });
+
+  it("sends no Push for a category the user turned off, but keeps the Notification", async () => {
+    const bob = await createUser("bob");
+    await registerPushDevice(bob.id, subscription(), null);
+
+    await updatePushPreferences(bob.id, {
+      weaves: false,
+      comments: false,
+      orders: false,
+      organisation: false,
+      likes: true,
+    });
+
+    for (const type of [
+      "WEAVE_REQUESTED",
+      "WEAVE_DECLINED",
+      "COMMENT",
+      "COMMENT_REPLY",
+      "ORDER_UPDATE",
+      "ORG_HANDOVER",
+    ]) {
+      expect(await pushesFor(bob, type)).toBe(0);
+    }
+    expect(await pushesFor(bob, "LIKE")).toBe(1);
+    expect(await notificationCount(bob)).toBe(7);
+  });
+
+  it("always sends system announcements", async () => {
+    const bob = await createUser("bob");
+    await registerPushDevice(bob.id, subscription(), null);
+    await updatePushPreferences(bob.id, {
+      messages: false,
+      weaves: false,
+      comments: false,
+      likes: false,
+      orders: false,
+      organisation: false,
+    });
+
+    expect(await pushesFor(bob, "SYSTEM")).toBe(1);
+  });
+
+  it("keeps the categories a change leaves out, per account", async () => {
+    const alice = await createUser("alice");
+    const bob = await createUser("bob");
+
+    await updatePushPreferences(bob.id, { likes: true });
+    expect(await updatePushPreferences(bob.id, { weaves: false })).toEqual({
+      messages: true,
+      weaves: false,
+      comments: true,
+      likes: true,
+      orders: true,
+      organisation: true,
+    });
+    expect(await pushPreferences(bob.id)).toMatchObject({
+      likes: true,
+      weaves: false,
+    });
+    expect(await pushPreferences(alice.id)).toMatchObject({
+      likes: false,
+      weaves: true,
+    });
   });
 });

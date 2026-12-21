@@ -49,6 +49,21 @@ export async function prepareContext(context: BrowserContext): Promise<void> {
   }, PUSH_INVITATION_KEY);
 }
 
+/**
+ * Starts the context without the Push invitation dismissed (prepareContext dismisses
+ * it), once per tab, so a reload keeps what the page stored since. Call after
+ * prepareContext.
+ */
+export async function offerPushInvitation(
+  context: BrowserContext,
+): Promise<void> {
+  await context.addInitScript((key) => {
+    if (sessionStorage.getItem("e2e-push-invitation")) return;
+    sessionStorage.setItem("e2e-push-invitation", "1");
+    localStorage.setItem(key, JSON.stringify({ dismissed: false, passed: [] }));
+  }, PUSH_INVITATION_KEY);
+}
+
 /** `test` for every spec: blocks third parties and skips first-visit overlays. */
 export const test = base.extend({
   context: async ({ context }, provide) => {

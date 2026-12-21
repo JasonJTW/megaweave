@@ -1,6 +1,14 @@
+import { randomUUID } from "crypto";
 import type { BrowserContext, CDPSession, Page } from "@playwright/test";
-import { test, expect, prepareContext } from "./fixtures/base";
+import { request as playwrightRequest } from "@playwright/test";
+import {
+  test,
+  expect,
+  offerPushInvitation,
+  prepareContext,
+} from "./fixtures/base";
 import { API_URL, hasTestUser, testUser } from "./fixtures/auth";
+import zhTW from "../messages/zh-TW.json";
 
 // Push (#323) on Chromium only: WebKit has no CDP to deliver a push with.
 // The headless shell Playwright uses by default has no notifications, and Chromium
@@ -72,13 +80,10 @@ function shownNotifications(page: Page) {
   });
 }
 
-async function turnOn(page: Page): Promise<string> {
-  const pushSwitch = page.getByRole("switch", { name: SWITCH_NAME });
-  await expect(pushSwitch).toHaveAttribute("aria-checked", "false");
-  const stored = page.waitForResponse(isPushDevices("PUT"));
-  await pushSwitch.click();
-  const response = await stored;
-  // The real API responds only after storing the Push Device
+/** The Push Device the PUT stored; the real API responds only after storing it */
+async function storedEndpoint(
+  response: Awaited<ReturnType<Page["waitForResponse"]>>,
+): Promise<string> {
   expect(response.ok(), await response.text()).toBeTruthy();
   const { endpoint, keys } = response.request().postDataJSON();
   expect(endpoint).toMatch(/^https:\/\//);
@@ -86,11 +91,60 @@ async function turnOn(page: Page): Promise<string> {
     p256dh: expect.any(String),
     auth: expect.any(String),
   });
+  return endpoint;
+}
+
+async function turnOn(page: Page): Promise<string> {
+  const pushSwitch = page.getByRole("switch", { name: SWITCH_NAME });
+  await expect(pushSwitch).toHaveAttribute("aria-checked", "false");
+  const stored = page.waitForResponse(isPushDevices("PUT"));
+  await pushSwitch.click();
+  const endpoint = await storedEndpoint(await stored);
   await expect(pushSwitch).toHaveAttribute("aria-checked", "true");
   return endpoint;
 }
 
-test("Push: turn on in Settings, show a delivered push, turn off, and release on logout", async ({
+/** A post by a freshly signed-up author, so the test user can message about it */
+async function postByAnotherUser(): Promise<string> {
+  const unique = randomUUID().slice(0, 8);
+  const username = `e2e-push-author-${unique}`;
+  const author = await playwrightRequest.newContext({
+    ignoreHTTPSErrors: true,
+  });
+  try {
+    const signup = await author.post(`${API_URL}/api/signup`, {
+      data: {
+        username,
+        email: `${username}@megaweave.test`,
+        password: "e2e-password-123",
+      },
+    });
+    expect(signup.ok(), await signup.text()).toBeTruthy();
+    const res = await author.post(`${API_URL}/api/posts`, {
+      data: {
+        title: `E2E Push ${unique}`,
+        content: "Created by Playwright",
+        type: "share",
+        categoryId: 1,
+        conditionLevel: 2,
+        expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+        // Parallel workers inserting the same place_id race on the locations table
+        place_id: `e2e-taipei-101-${unique}`,
+        location_name: "Taipei 101",
+        full_address: "台北市信義區信義路五段7號",
+        city: "台北市",
+        lat: 25.0339,
+        lng: 121.5645,
+      },
+    });
+    expect(res.ok(), await res.text()).toBeTruthy();
+    return (await res.json()).post.public_id;
+  } finally {
+    await author.dispose();
+  }
+}
+
+test("Push: turn on from the invitation, show a delivered push, turn off in Settings, and release on logout", async ({
   browserName,
   playwright,
   baseURL,
@@ -127,6 +181,7 @@ test("Push: turn on in Settings, show a delivered push, turn off, and release on
       },
     );
     await prepareContext(context);
+    await offerPushInvitation(context);
     await context.addInitScript(stubPushManager);
     await context.grantPermissions(["notifications"], { origin: baseURL });
     // A session of its own: logging out below must not end the session other specs share
@@ -136,11 +191,50 @@ test("Push: turn on in Settings, show a delivered push, turn off, and release on
     expect(signIn.ok(), await signIn.text()).toBeTruthy();
 
     const page = context.pages()[0] ?? (await context.newPage());
+
+    // The first private message invites to turn Push on, from the tap
+    const publicId = await postByAnotherUser();
+    // Clicking before the session is loaded redirects to /signin
+    const currentUser = page.waitForResponse(
+      (res) => res.url().endsWith("/api/currentUser") && res.ok(),
+    );
+    await page.goto(`/item/${publicId}`, { timeout: 30_000 });
+    await currentUser;
+    await page
+      .getByRole("button", { name: zhTW.Comments.messageAboutItem })
+      .filter({ visible: true })
+      .first()
+      .click();
+    const composer = page.locator("form").filter({
+      has: page.getByPlaceholder(zhTW.Chat.popupPlaceholder),
+    });
+    await composer
+      .getByPlaceholder(zhTW.Chat.popupPlaceholder)
+      .fill("Is it still available?");
+    const sent = page.waitForResponse(
+      (res) =>
+        new URL(res.url()).pathname === "/api/messages" &&
+        res.request().method() === "POST",
+    );
+    await composer.locator('button[type="submit"]').click();
+    expect((await sent).status()).toBe(201);
+    const invitation = page.getByRole("complementary", {
+      name: zhTW.PushInvitation.title,
+    });
+    const stored = page.waitForResponse(isPushDevices("PUT"));
+    await invitation
+      .getByRole("button", { name: zhTW.PushInvitation.enable })
+      .click({ timeout: 15_000 });
+    const endpoint = await storedEndpoint(await stored);
+    await expect(invitation).toBeHidden();
+
     await page.goto("/settings");
     await expect(
       page.getByRole("heading", { name: "推播", level: 2 }),
     ).toBeVisible();
-    const endpoint = await turnOn(page);
+    await expect(
+      page.getByRole("switch", { name: SWITCH_NAME }),
+    ).toHaveAttribute("aria-checked", "true");
 
     // A push straight to the service worker, as a push service would deliver it
     const cdp = await context.newCDPSession(page);

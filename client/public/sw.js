@@ -1,4 +1,5 @@
-// Push service worker (#321): shows each Push and opens its page when tapped.
+// Push service worker (#321): shows each Push, sets the app icon badge from it (#327)
+// and opens its page when tapped.
 // Hand-written and deliberately thin: no fetch handler, no caching, no offline support.
 // Every push must show a notification: iOS revokes the subscription of a site that
 // receives a push without showing one.
@@ -33,16 +34,38 @@ function readPayload(event) {
   }
 }
 
+/**
+ * Sets the app icon badge to the Push's unread count (0 clears it). Does nothing where
+ * the Badging API is missing or the count is not one; a failure never stops the Push.
+ */
+async function setBadge(count) {
+  const nav = self.navigator;
+  if (!nav || typeof nav.setAppBadge !== "function") return;
+  if (!Number.isInteger(count) || count < 0) return;
+  try {
+    if (count === 0 && typeof nav.clearAppBadge === "function") {
+      await nav.clearAppBadge();
+    } else {
+      await nav.setAppBadge(count);
+    }
+  } catch {
+    // The badge is a hint; the notification is what matters
+  }
+}
+
 self.addEventListener("push", (event) => {
   const payload = readPayload(event);
   const title =
     typeof payload.title === "string" && payload.title ? payload.title : FALLBACK_TITLE;
   event.waitUntil(
-    self.registration.showNotification(title, {
-      body: typeof payload.body === "string" ? payload.body : "",
-      icon: "/favicon-192x192.png",
-      data: { url: targetUrl(payload.url) },
-    }),
+    Promise.all([
+      self.registration.showNotification(title, {
+        body: typeof payload.body === "string" ? payload.body : "",
+        icon: "/favicon-192x192.png",
+        data: { url: targetUrl(payload.url) },
+      }),
+      setBadge(payload.badge),
+    ]),
   );
 });
 

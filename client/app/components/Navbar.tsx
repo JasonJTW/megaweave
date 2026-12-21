@@ -3,7 +3,7 @@
 import { Link, usePathname } from "@/i18n/navigation";
 import { localizePath } from "@/i18n/routing";
 import { useLocale, useTranslations } from "next-intl";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useNavbar } from "../contexts/NavBarContext";
 import { useConversations, useChatSocket } from "@/hooks/useChat";
 import UserIcon from "./icons/UserIcon";
@@ -77,7 +77,7 @@ import { useNotification } from "../contexts/NotificationContext";
 import WeavingIcon from "./icons/WeavingIcon";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 import { api } from "@/lib/api";
-import { releasePushDevice } from "@/lib/push";
+import { appBadgeCount, releasePushDevice, showAppBadge } from "@/lib/push";
 import { ApiError } from "@/lib/apiError";
 
 // cleaned up
@@ -89,13 +89,21 @@ const Navbar = () => {
   const locale = useLocale();
   const t = useTranslations("Navbar");
   const apiErrorMessage = useApiErrorMessage();
-  const { unreadCount } = useNotification(); // Notifications
+  const { unreadCount, loading: notificationsLoading } = useNotification(); // Notifications
 
   // Listen for new messages globally
   useChatSocket(null);
 
-  const { conversations } = useConversations(); // Chat messages
+  const { conversations, isLoading: conversationsLoading } = useConversations(); // Chat messages
   const { user, loading, mutate } = useUser(); // Check if user is logged in
+
+  //* App 圖示徽章跟著已讀更新（#327）：讀了 Notification（含全部已讀）或對話就重算
+  const badgeCount = appBadgeCount(unreadCount, conversations);
+  const badgeReady =
+    Boolean(user) && !notificationsLoading && !conversationsLoading;
+  useEffect(() => {
+    if (badgeReady) void showAppBadge(badgeCount);
+  }, [badgeReady, badgeCount]);
   const { isMember, isOrgAdmin } = useOrgNav(Boolean(user));
   const isPlatformAdmin = user?.role === "admin";
   //* 組織入口（ADR 0003）：能管組織 → 組織後台；只是成員 → 組織頁；

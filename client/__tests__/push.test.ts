@@ -1,7 +1,10 @@
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  appBadgeCount,
   bindPushDeviceToUser,
+  releasePushDevice,
+  showAppBadge,
   enablePush,
   changePushPreferences,
   type PushPreferences,
@@ -231,5 +234,63 @@ describe("changePushPreferences", () => {
     assert.deepEqual(page.shown(), api.state());
     assert.equal(page.shown().likes, false);
     assert.equal(page.shown().weaves, false);
+  });
+});
+
+describe("the app icon badge", () => {
+  function badgingNavigator(fail = false) {
+    const calls: string[] = [];
+    stubGlobal("navigator", {
+      setAppBadge: async (count: number) => {
+        if (fail) throw new Error("refused");
+        calls.push(`set ${count}`);
+      },
+      clearAppBadge: async () => {
+        if (fail) throw new Error("refused");
+        calls.push("clear");
+      },
+    });
+    return calls;
+  }
+
+  it("counts unread Notifications plus conversations with unread messages", () => {
+    assert.equal(
+      appBadgeCount(2, [
+        { unread_count: 5 },
+        { unread_count: 0 },
+        { unread_count: 1 },
+      ]),
+      4,
+    );
+    assert.equal(appBadgeCount(0, []), 0);
+  });
+
+  it("shows the count, and clears the badge when nothing is unread", async () => {
+    const calls = badgingNavigator();
+
+    await showAppBadge(4);
+    await showAppBadge(0);
+
+    assert.deepEqual(calls, ["set 4", "clear"]);
+  });
+
+  it("does nothing where the Badging API is missing or fails", async () => {
+    stubGlobal("navigator", {});
+    await showAppBadge(3);
+
+    badgingNavigator(true);
+    await showAppBadge(3);
+  });
+
+  it("clears the badge when this device is released at logout", async () => {
+    const calls: string[] = [];
+    stubGlobal("navigator", {
+      clearAppBadge: async () => calls.push("clear"),
+      setAppBadge: async () => calls.push("set"),
+    });
+
+    await releasePushDevice();
+
+    assert.deepEqual(calls, ["clear"]);
   });
 });

@@ -31,6 +31,7 @@ interface Payload {
   title: string;
   body: string;
   url: string;
+  badge: number;
 }
 
 function recordingSender() {
@@ -130,6 +131,7 @@ describe("deliverPush for a private message", () => {
         title: "新訊息",
         body: "alice：還在嗎？",
         url: `/messages/${conversationId}`,
+        badge: 1,
       },
     ]);
   });
@@ -148,6 +150,7 @@ describe("deliverPush for a private message", () => {
         title: "New Message",
         body: "alice: Still there?",
         url: `/en/messages/${conversationId}`,
+        badge: 1,
       },
     ]);
   });

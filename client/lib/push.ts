@@ -135,13 +135,44 @@ export async function disablePush(): Promise<PushState> {
   return readPushState();
 }
 
-/** Before logout: this device stops receiving the account's Pushes. Never throws */
+/** Before logout: this device stops receiving the account's Pushes and drops its badge. Never throws */
 export async function releasePushDevice(): Promise<void> {
+  await showAppBadge(0);
   try {
     const subscription = await currentSubscription();
     if (subscription) await removeDevice(subscription);
   } catch (error) {
     console.warn("Failed to remove this device's Push subscription:", error);
+  }
+}
+
+//* App 圖示上的未讀徽章（#327）：未讀 Notification 數＋有未讀訊息的對話數。
+//* 每則 Push 帶著 server 算的數字（public/sw.js 設定），App 開著時由這裡跟著已讀更新
+
+/** The badge number: unread Notifications plus conversations with an unread message */
+export function appBadgeCount(
+  unreadNotifications: number,
+  conversations: ReadonlyArray<{ unread_count: number }>,
+): number {
+  return (
+    unreadNotifications + conversations.filter((c) => c.unread_count > 0).length
+  );
+}
+
+type BadgingNavigator = Navigator & {
+  setAppBadge?: (count?: number) => Promise<void>;
+  clearAppBadge?: () => Promise<void>;
+};
+
+/** Shows the count on the app icon (0 clears it); does nothing where the Badging API is missing. Never throws */
+export async function showAppBadge(count: number): Promise<void> {
+  if (typeof navigator === "undefined") return;
+  const nav = navigator as BadgingNavigator;
+  try {
+    if (count > 0) await nav.setAppBadge?.(count);
+    else await nav.clearAppBadge?.();
+  } catch {
+    // The badge is a hint: a browser that refuses it (no permission, say) changes nothing else
   }
 }
 

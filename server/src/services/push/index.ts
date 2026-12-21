@@ -40,7 +40,11 @@ export interface PushPayload {
   title: string;
   body: string;
   url: string;
+  /** The app icon badge: the recipient's unread Notifications plus unread conversations */
+  badge: number;
 }
+
+type PushContent = Omit<PushPayload, "badge">;
 
 // Push services the browsers use. The worker POSTs to a stored endpoint, so an endpoint
 // anywhere else (an internal address, say) is refused when it is stored.
@@ -236,7 +240,7 @@ interface NotificationRow extends RowDataPacket, PreferenceColumns {
 
 async function notificationPush(
   notificationId: number,
-): Promise<{ recipientId: number; payload: PushPayload } | null> {
+): Promise<{ recipientId: number; payload: PushContent } | null> {
   const [rows] = await dbPool.execute<NotificationRow[]>(
     `SELECT n.recipient_id, n.type, n.title, n.content, n.params, n.link, u.locale,
        ${PREFERENCE_COLUMNS}
@@ -271,7 +275,7 @@ interface MessageRow extends RowDataPacket, PreferenceColumns {
 async function messagePush(
   messageId: number,
   recipientId: number,
-): Promise<{ recipientId: number; payload: PushPayload } | null> {
+): Promise<{ recipientId: number; payload: PushContent } | null> {
   // Only human-written messages, and only to the other participant of the conversation
   const [rows] = await dbPool.execute<MessageRow[]>(
     `SELECT m.conversation_id, m.sender_id, m.content,
@@ -329,6 +333,32 @@ function pushOf(source: PushSource) {
     : notificationPush(source.notificationId);
 }
 
+interface BadgeRow extends RowDataPacket {
+  badge: number | string;
+}
+
+// The same counts the app shows: unread Notifications, and conversations with a message
+// from someone else after the user's last read one (messageService.getUserConversations)
+async function badgeCount(userId: number): Promise<number> {
+  const [rows] = await dbPool.execute<BadgeRow[]>(
+    `SELECT
+       (SELECT COUNT(*) FROM notifications
+        WHERE recipient_id = ? AND is_read = 0)
+       +
+       (SELECT COUNT(*) FROM conversation_users cu
+        WHERE cu.user_id = ?
+          AND EXISTS (
+            SELECT 1 FROM messages m
+            WHERE m.conversation_id = cu.conversation_id
+              AND m.sender_id <> cu.user_id
+              AND (cu.last_read_message_id IS NULL
+                   OR m.id > cu.last_read_message_id)
+          )) AS badge`,
+    [userId, userId],
+  );
+  return Number(rows[0]?.badge ?? 0);
+}
+
 export interface PushDeliveryResult {
   sent: number;
   removed: number;
@@ -368,7 +398,12 @@ export async function deliverPush(
     "SELECT id, endpoint, p256dh, auth FROM push_devices WHERE user_id = ?",
     [push.recipientId],
   );
-  const payload = JSON.stringify(push.payload);
+  if (devices.length === 0) return result;
+  // Counted at delivery time, so a Push queued before the user read something is not stale
+  const payload = JSON.stringify({
+    ...push.payload,
+    badge: await badgeCount(push.recipientId),
+  } satisfies PushPayload);
 
   // Bookkeeping after a send must not fail the job: a retry would resend to devices that have it
   const bookkeeping = (deviceId: number, write: () => Promise<unknown>) =>

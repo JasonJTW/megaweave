@@ -245,6 +245,11 @@ test("Push: turn on from the invitation, show a delivered push, turn off in Sett
       .click({ timeout: 15_000 });
     const endpoint = await storedEndpoint(await stored);
     await expect(invitation).toBeHidden();
+    // The chat popup survives navigation and would cover the Settings switches
+    await page.getByRole("button", { name: zhTW.Chat.close }).click();
+    await expect(
+      page.getByRole("button", { name: zhTW.Chat.close }),
+    ).toBeHidden();
 
     await page.goto("/settings");
     await expect(

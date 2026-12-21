@@ -164,3 +164,39 @@ export async function bindPushDeviceToUser(): Promise<void> {
     await subscription?.unsubscribe().catch(() => false);
   }
 }
+
+/** The account's Push Categories (server: services/push); system announcements always push */
+export const PUSH_CATEGORIES = [
+  "messages",
+  "weaves",
+  "comments",
+  "likes",
+  "orders",
+  "organisation",
+] as const;
+export type PushCategory = (typeof PUSH_CATEGORIES)[number];
+export type PushPreferences = Record<PushCategory, boolean>;
+
+export const PUSH_PREFERENCES_KEY = "/api/push/preferences";
+
+let lastSave: Promise<unknown> = Promise.resolve();
+
+/**
+ * Changes some Push Categories and resolves with all of them. Each change waits for the
+ * previous one, so they reach the server in click order: a quick off-then-on can't be
+ * applied reversed and leave the stored value behind what the switch shows.
+ */
+export function savePushPreferences(
+  change: Partial<PushPreferences>,
+): Promise<PushPreferences> {
+  const save = lastSave
+    .catch(() => {})
+    .then(() =>
+      api<PushPreferences>(PUSH_PREFERENCES_KEY, {
+        method: "PATCH",
+        body: change,
+      }),
+    );
+  lastSave = save;
+  return save;
+}

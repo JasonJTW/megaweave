@@ -1,6 +1,10 @@
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { bindPushDeviceToUser, enablePush } from "../lib/push";
+import {
+  bindPushDeviceToUser,
+  enablePush,
+  savePushPreferences,
+} from "../lib/push";
 
 // lib/push.ts against stand-in browser APIs: navigator.serviceWorker, Notification
 // and fetch (lib/api) are replaced per test.
@@ -110,5 +114,50 @@ describe("enablePush", () => {
     } finally {
       console.warn = warn;
     }
+  });
+});
+
+describe("savePushPreferences", () => {
+  it("sends a change only after the previous one finished, so the last click wins", async () => {
+    // The server applies whatever arrives last: a quick off-then-on must not reach it reversed
+    const started: string[] = [];
+    const finishers: Array<() => void> = [];
+    stubGlobal("fetch", (_url: string, init: RequestInit) => {
+      started.push(String(init.body));
+      return new Promise<Response>((resolve) => {
+        finishers.push(() =>
+          resolve(jsonResponse(200, JSON.parse(String(init.body)))),
+        );
+      });
+    });
+
+    const off = savePushPreferences({ likes: false });
+    const on = savePushPreferences({ likes: true });
+    await new Promise((r) => setTimeout(r, 0));
+    assert.deepEqual(started, ['{"likes":false}']);
+
+    finishers[0]();
+    assert.deepEqual(await off, { likes: false });
+    await new Promise((r) => setTimeout(r, 0));
+    assert.deepEqual(started, ['{"likes":false}', '{"likes":true}']);
+
+    finishers[1]();
+    assert.deepEqual(await on, { likes: true });
+  });
+
+  it("still sends the next change when the previous one failed", async () => {
+    const started: string[] = [];
+    stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      started.push(String(init.body));
+      return started.length === 1
+        ? jsonResponse(500, { code: "INTERNAL_ERROR" })
+        : jsonResponse(200, JSON.parse(String(init.body)));
+    });
+
+    const failed = savePushPreferences({ likes: false });
+    const next = savePushPreferences({ likes: true });
+    await assert.rejects(failed);
+    assert.deepEqual(await next, { likes: true });
+    assert.equal(started.length, 2);
   });
 });

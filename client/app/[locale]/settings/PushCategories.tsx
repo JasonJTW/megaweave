@@ -4,43 +4,32 @@ import useSWR from "swr";
 import { useTranslations } from "next-intl";
 import toast from "react-hot-toast";
 import { Switch } from "@/components/ui/switch";
-import { api } from "@/lib/api";
+import {
+  PUSH_CATEGORIES,
+  PUSH_PREFERENCES_KEY,
+  savePushPreferences,
+  type PushCategory,
+  type PushPreferences,
+} from "@/lib/push";
 
 //* 推播分類（Push Category）開關：屬於帳號，所有裝置共用。系統公告一律推播，只顯示不能關
-const CATEGORIES = [
-  "messages",
-  "weaves",
-  "comments",
-  "likes",
-  "orders",
-  "organisation",
-] as const;
-
-type PushCategory = (typeof CATEGORIES)[number];
-type PushPreferences = Record<PushCategory, boolean>;
-
-const KEY = "/api/push/preferences";
 
 export default function PushCategories() {
   const t = useTranslations("Settings.push.categories");
-  const { data, mutate } = useSWR<PushPreferences>(KEY, {
+  const { data, mutate } = useSWR<PushPreferences>(PUSH_PREFERENCES_KEY, {
     revalidateOnFocus: false,
   });
 
   const toggle = (category: PushCategory, on: boolean) => {
-    mutate(
-      api<PushPreferences>(KEY, {
-        method: "PATCH",
-        body: { [category]: on },
-      }),
-      {
-        optimisticData: (current) =>
-          ({ ...current, [category]: on }) as PushPreferences,
-        rollbackOnError: true,
-        populateCache: true,
-        revalidate: false,
-      },
-    ).catch((error: unknown) => {
+    // Saves go out one after another (savePushPreferences); SWR keeps only the newest
+    // one's answer, which is the server's state after every earlier change too
+    mutate(savePushPreferences({ [category]: on }), {
+      optimisticData: (current) =>
+        ({ ...current, [category]: on }) as PushPreferences,
+      rollbackOnError: true,
+      populateCache: true,
+      revalidate: false,
+    }).catch((error: unknown) => {
       console.error("Failed to change Push Category:", error);
       toast.error(t("saveFailed"));
     });
@@ -51,7 +40,7 @@ export default function PushCategories() {
       <legend className="mb-1 font-semibold text-gray-800">{t("title")}</legend>
       <p className="mb-4 text-sm text-gray-500">{t("description")}</p>
       <ul className="space-y-4">
-        {CATEGORIES.map((category) => (
+        {PUSH_CATEGORIES.map((category) => (
           <li
             key={category}
             className="flex items-center justify-between gap-4"

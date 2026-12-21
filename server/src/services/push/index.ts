@@ -2,13 +2,17 @@
 // Push Devices through the browsers' push services (Web Push, VAPID).
 // Callers know four things: store or remove this device's subscription, read or change
 // the account's Push Categories, and "deliver this source to its recipient" (run from
-// the push-delivery job).
+// the push-delivery job). A source is a Notification or a human-written private message.
 import type { RowDataPacket } from "mysql2/promise";
 import { z } from "zod";
 import dbPool from "../../utils/db";
 import { resolveLocale } from "../../utils/i18n";
 import { reportFailure } from "../../utils/failureReporter";
-import type { NOTIFICATION_TYPES } from "../../utils/notificationTypes";
+import {
+  PUSH_CATEGORIES as ALL_PUSH_CATEGORIES,
+  pushCategory,
+  type PushCategory as AnyPushCategory,
+} from "./category";
 import {
   createWebPushSender,
   PushSendError,
@@ -16,13 +20,20 @@ import {
   type PushSubscriptionKeys,
   type VapidConfig,
 } from "./sender";
-import { notificationPushText, notificationPushUrl } from "./text";
+import { messagePushText, notificationPushText, pushUrl } from "./text";
+import { displayNameSql } from "../../utils/displayName";
+import { loadConversationMask, presentMessage } from "../orgConversation";
 
 export { PushSendError };
 export type { PushSender, PushSubscriptionKeys };
 
-/** What a Push is about. Only Notifications for now; private messages come later (#321) */
-export type PushSource = { kind: "notification"; notificationId: number };
+/**
+ * What a Push is about: a stored Notification, or a human-written private message
+ * for one of its recipients (system messages in a conversation are never pushed)
+ */
+export type PushSource =
+  | { kind: "notification"; notificationId: number }
+  | { kind: "message"; messageId: number; recipientId: number };
 
 /** What the service worker receives (client/public/sw.js) */
 export interface PushPayload {
@@ -121,16 +132,10 @@ export async function removePushDevice(
 }
 
 /** Push Categories (GLOSSARY) a user can turn off; system announcements always push */
-export const PUSH_CATEGORIES = [
-  "messages",
-  "weaves",
-  "comments",
-  "likes",
-  "orders",
-  "organisation",
-] as const;
-
-export type PushCategory = (typeof PUSH_CATEGORIES)[number];
+export type PushCategory = Exclude<AnyPushCategory, "system">;
+export const PUSH_CATEGORIES = ALL_PUSH_CATEGORIES.filter(
+  (category): category is PushCategory => category !== "system",
+);
 export type PushPreferences = Record<PushCategory, boolean>;
 
 /** What an account receives until it changes something: everything except likes */
@@ -155,25 +160,10 @@ export const PushPreferencesChangeSchema = z
 
 export type PushPreferencesChange = Partial<PushPreferences>;
 
-// null: a system announcement, always pushed
-const NOTIFICATION_CATEGORY: Record<
-  (typeof NOTIFICATION_TYPES)[number],
-  PushCategory | null
-> = {
-  LIKE: "likes",
-  COMMENT: "comments",
-  COMMENT_REPLY: "comments",
-  WEAVE_REQUESTED: "weaves",
-  WEAVE_APPROVED: "weaves",
-  WEAVE_DECLINED: "weaves",
-  WEAVE_WITHDRAWN: "weaves",
-  WEAVE_CANCELLED: "weaves",
-  WEAVE_CONFIRMED: "weaves",
-  WEAVE_COMPLETED: "weaves",
-  ORDER_UPDATE: "orders",
-  ORG_HANDOVER: "organisation",
-  SYSTEM: null,
-};
+/** Whether the recipient lets a Push of this category through */
+function allows(preferences: PushPreferences, category: AnyPushCategory) {
+  return category === "system" || preferences[category];
+}
 
 // The pool casts TINYINT(1) to boolean, a NULL included (false), so a missing row is
 // told apart by its key, not by the columns
@@ -258,16 +248,85 @@ async function notificationPush(
   );
   const row = rows[0];
   if (!row) return null;
-  const category =
-    NOTIFICATION_CATEGORY[row.type as keyof typeof NOTIFICATION_CATEGORY];
   // An unknown type is pushed like a system announcement rather than dropped
-  if (category && !preferencesFrom(row)[category]) return null;
+  const category = pushCategory({ kind: "notification", type: row.type });
+  if (!allows(preferencesFrom(row), category)) return null;
   const locale = resolveLocale(row.locale);
   const { title, body } = notificationPushText(row, locale);
   return {
     recipientId: row.recipient_id,
-    payload: { title, body, url: notificationPushUrl(row.link, locale) },
+    payload: { title, body, url: pushUrl(row.link, locale) },
   };
+}
+
+interface MessageRow extends RowDataPacket, PreferenceColumns {
+  conversation_id: number;
+  sender_id: number;
+  sender_name: string;
+  content: string;
+  image_count: number;
+  locale: string | null;
+}
+
+async function messagePush(
+  messageId: number,
+  recipientId: number,
+): Promise<{ recipientId: number; payload: PushPayload } | null> {
+  // Only human-written messages, and only to the other participant of the conversation
+  const [rows] = await dbPool.execute<MessageRow[]>(
+    `SELECT m.conversation_id, m.sender_id, m.content,
+            ${displayNameSql("s", "sp")} AS sender_name, r.locale,
+            (SELECT COUNT(*) FROM message_attachments a
+             WHERE a.message_id = m.id AND a.file_type = 'image') AS image_count,
+            ${PREFERENCE_COLUMNS}
+     FROM messages m
+     JOIN conversation_users cu
+       ON cu.conversation_id = m.conversation_id AND cu.user_id = ?
+     JOIN users r ON r.id = cu.user_id
+     JOIN users s ON s.id = m.sender_id
+     LEFT JOIN user_profiles sp ON sp.user_id = s.id
+     LEFT JOIN push_preferences p ON p.user_id = cu.user_id
+     WHERE m.id = ? AND m.message_type = 'text' AND m.sender_id <> cu.user_id`,
+    [recipientId, messageId],
+  );
+  const row = rows[0];
+  if (!row) return null;
+  if (!allows(preferencesFrom(row), pushCategory({ kind: "message" }))) {
+    return null;
+  }
+  // The sender as the recipient sees it in the conversation, masked like `new_message` (#140)
+  const mask = await loadConversationMask(
+    dbPool,
+    recipientId,
+    row.conversation_id,
+  );
+  const shown = presentMessage(
+    { sender_id: row.sender_id, sender_name: row.sender_name },
+    mask,
+  );
+  const locale = resolveLocale(row.locale);
+  const { title, body } = messagePushText(
+    {
+      senderName: shown.sender_name ?? row.sender_name,
+      content: row.content,
+      hasImage: Number(row.image_count) > 0,
+    },
+    locale,
+  );
+  return {
+    recipientId,
+    payload: {
+      title,
+      body,
+      url: pushUrl(`/messages/${row.conversation_id}`, locale),
+    },
+  };
+}
+
+function pushOf(source: PushSource) {
+  return source.kind === "message"
+    ? messagePush(source.messageId, source.recipientId)
+    : notificationPush(source.notificationId);
 }
 
 export interface PushDeliveryResult {
@@ -302,7 +361,7 @@ export async function deliverPush(
   const result: PushDeliveryResult = { sent: 0, removed: 0, failed: 0 };
   if (!sender) return result;
 
-  const push = await notificationPush(source.notificationId);
+  const push = await pushOf(source);
   if (!push) return result;
 
   const [devices] = await dbPool.execute<DeviceRow[]>(

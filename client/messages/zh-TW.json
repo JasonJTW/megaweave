@@ -1646,5 +1646,15 @@
         "saveFailed": "無法儲存推播設定，請稍後再試"
       }
     }
+  },
+  "PushInvitation": {
+    "title": "對方一回覆就通知您",
+    "enableBody": "在這台裝置開啟推播，對方一回覆您就會收到，即使沒開著 Megaweaving 也一樣。",
+    "installBody": "iPhone 與 iPad 需要先把 Megaweaving 加到主畫面，才能收到推播。",
+    "enable": "開啟推播",
+    "install": "查看加入方式",
+    "later": "稍後再說",
+    "enabled": "已在這台裝置開啟推播。",
+    "enableFailed": "無法開啟推播，請再試一次。"
   }
 }

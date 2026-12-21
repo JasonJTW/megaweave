@@ -4,6 +4,7 @@ import { randomUUID } from "crypto";
 import { request as playwrightRequest } from "@playwright/test";
 import { API_URL, test, expect } from "./fixtures/auth";
 import zhTW from "../messages/zh-TW.json";
+import { PUSH_INVITATION_KEY } from "./fixtures/base";
 
 test.describe("chat popup", () => {
   let publicId: string;
@@ -229,5 +230,84 @@ test.describe("chat popup", () => {
         .first(),
     ).toBeAttached({ timeout: 15_000 });
     await expect(header).toBeHidden();
+  });
+
+  test("invites to turn on Push after the first message, once", async ({
+    page,
+    context,
+    browserName,
+  }) => {
+    // Every other spec starts with the invitation dismissed (fixtures/base): this one
+    // starts fresh, once per tab, so a reload keeps what the page stored
+    await context.addInitScript((key) => {
+      if (sessionStorage.getItem("e2e-push-invitation")) return;
+      sessionStorage.setItem("e2e-push-invitation", "1");
+      localStorage.setItem(
+        key,
+        JSON.stringify({ dismissed: false, passed: [] }),
+      );
+    }, PUSH_INVITATION_KEY);
+    // WebKit runs as an iPhone in a Safari tab: Push needs the home-screen app there.
+    // Chromium can turn Push on once notifications are allowed
+    const ios = browserName === "webkit";
+    if (!ios) await context.grantPermissions(["notifications"]);
+
+    const currentUser = page.waitForResponse(
+      (res) => res.url().endsWith("/api/currentUser") && res.ok(),
+    );
+    await page.goto(`/item/${publicId}`, { timeout: 30_000 });
+    await currentUser;
+    await page
+      .getByRole("button", { name: zhTW.Comments.messageAboutItem })
+      .filter({ visible: true })
+      .first()
+      .click();
+    await expect(
+      page.getByRole("heading", { level: 2, name: authorName }),
+    ).toBeVisible({ timeout: 15_000 });
+
+    const composer = page.locator("form").filter({
+      has: page.getByPlaceholder(zhTW.Chat.popupPlaceholder),
+    });
+    const send = async (text: string) => {
+      const sent = page.waitForResponse(
+        (res) =>
+          new URL(res.url()).pathname === "/api/messages" &&
+          res.request().method() === "POST",
+      );
+      await composer.getByPlaceholder(zhTW.Chat.popupPlaceholder).fill(text);
+      await composer.locator('button[type="submit"]').click();
+      expect((await sent).status()).toBe(201);
+    };
+    const invitation = page.getByRole("complementary", {
+      name: zhTW.PushInvitation.title,
+    });
+
+    await send("Is it still available?");
+    await expect(invitation).toBeVisible({ timeout: 15_000 });
+    if (ios) {
+      await expect(
+        invitation.getByRole("link", { name: zhTW.PushInvitation.install }),
+      ).toHaveAttribute("href", "/install");
+    } else {
+      await expect(
+        invitation.getByRole("button", { name: zhTW.PushInvitation.enable }),
+      ).toBeVisible();
+    }
+    await invitation
+      .getByRole("button", { name: zhTW.PushInvitation.later })
+      .click();
+    await expect(invitation).toBeHidden();
+    await expect
+      .poll(() =>
+        page.evaluate(
+          (key) => JSON.parse(localStorage.getItem(key) ?? "{}").dismissed,
+          PUSH_INVITATION_KEY,
+        ),
+      )
+      .toBe(true);
+
+    await send("Thanks!");
+    await expect(invitation).toBeHidden();
   });
 });

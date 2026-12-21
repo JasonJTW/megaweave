@@ -31,7 +31,7 @@ On `resume`, first `git merge origin/main` (the orchestrator fetched it).
 
 Work test-first, following `AGENTS.md` and `<clone>/.agents/skills/tdd/SKILL.md`: each acceptance criterion becomes a test that goes red, then green. Verify with `make test`: in a worktree its DB tests use a database of their own (`server/src/testUtils/db/connection.ts`), so they do not collide with the other implementers'. When a criterion needs a Playwright test, write it; the orchestrator runs it on push.
 
-- **Schema changes** follow `docs/agents/contributing.md` (Migrations): `schema.sql` plus a new dbmate file `server/db/migrations/$(date -u +%Y%m%d%H%M%S)_<slug>.sql` (`-- migrate:up` ... empty `-- migrate:down`), additive only; `PR_LABELS='["needs-migration"]' node scripts/check-db-migrations.mjs`.
+- **Schema changes** follow `docs/agents/contributing.md` (Migrations): `schema.sql` plus a new dbmate file `server/db/migrations/$(date -u +%Y%m%d%H%M%S)_<slug>.sql` (`-- migrate:up` ... empty `-- migrate:down`), additive only; `PR_LABELS='["schema-changed"]' node scripts/check-db-migrations.mjs`.
 - **Commits** are Conventional Commits in English, committed whenever the tests are green (the pre-commit hook runs typecheck and tests), so a run cut off by quota loses little. End every commit message with this trailer block, `<id>` being the run's model:
 
   ```

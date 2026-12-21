@@ -11,7 +11,10 @@ import { request } from "./testUtils/testApi";
 import messagesRouter from "./messages";
 import { messageService } from "./utils/messageService";
 import { defaultImageStorage } from "./storage/ImageStorage";
-import { enqueueMessageUploadImages } from "./queue/queues";
+import {
+  enqueueMessageUploadImages,
+  enqueuePushDelivery,
+} from "./queue/queues";
 import { errorMiddleware } from "./utils/errorHandler";
 import {
   FakeMembership,
@@ -77,6 +80,7 @@ jest.mock("./storage/ImageStorage", () => ({
 
 jest.mock("./queue/queues", () => ({
   enqueueMessageUploadImages: jest.fn().mockResolvedValue(undefined),
+  enqueuePushDelivery: jest.fn().mockResolvedValue(undefined),
 }));
 
 function makeApp() {
@@ -201,6 +205,68 @@ describe("POST /api/messages with post info", () => {
 
     expect(res.status).toBeLessThan(300);
     expect(messageService.createMessage).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("POST /api/messages Push", () => {
+  it("enqueues a Push of the message for the recipient only", async () => {
+    jest.mocked(messageService.createMessage).mockResolvedValueOnce({
+      id: 42,
+    } as never);
+
+    const res = await send({});
+
+    expect(res.status).toBe(201);
+    expect(enqueuePushDelivery).toHaveBeenCalledTimes(1);
+    expect(enqueuePushDelivery).toHaveBeenCalledWith({
+      kind: "message",
+      messageId: 42,
+      recipientId: RECIPIENT_ID,
+    });
+  });
+
+  it("does not push the system message written before the first message about an item", async () => {
+    jest
+      .mocked(messageService.createMessage)
+      .mockResolvedValueOnce({ id: 7 } as never)
+      .mockResolvedValueOnce({ id: 8 } as never);
+
+    const res = await send({ item_id: "9", item_title: "Projector" });
+
+    expect(res.status).toBe(201);
+    expect(messageService.createMessage).toHaveBeenNthCalledWith(
+      1,
+      1,
+      SENDER.userId,
+      "Start Weaving",
+      undefined,
+      "system_start_weaving",
+      expect.anything(),
+    );
+    expect(enqueuePushDelivery).toHaveBeenCalledTimes(1);
+    expect(enqueuePushDelivery).toHaveBeenCalledWith({
+      kind: "message",
+      messageId: 8,
+      recipientId: RECIPIENT_ID,
+    });
+  });
+
+  it("keeps the message sent when the Push cannot be enqueued", async () => {
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    jest
+      .mocked(enqueuePushDelivery)
+      .mockRejectedValueOnce(new Error("queue offline"));
+
+    const res = await send({});
+
+    expect(res.status).toBe(201);
+  });
+
+  it("enqueues no Push when the message is not sent", async () => {
+    const res = await send({ content: "" });
+
+    expect(res.status).toBe(400);
+    expect(enqueuePushDelivery).not.toHaveBeenCalled();
   });
 });
 

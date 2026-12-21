@@ -32,9 +32,12 @@ export const RefractiveButton = dynamic(
   { ssr: false },
 );
 
+// Only the Navbar uses this. The placeholder keeps its 80px (h-20) row in the
+// server HTML; without it the page jumps down when the chunk loads, and a
+// click in that moment lands on whatever was under the pointer before.
 export const RefractiveNav = dynamic(
   () => import("./Refractive").then((mod) => mod.RefractiveNav),
-  { ssr: false },
+  { ssr: false, loading: () => <div aria-hidden className="h-20" /> },
 );
 
 export { isChromiumSupported } from "@/utils/browserDetection";

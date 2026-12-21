@@ -3,8 +3,12 @@ import Constants from "expo-constants";
 // The dev server's plain-HTTP listener for phones on the LAN (DEV_HTTP_PORT in
 // server/.env.development): a phone does not trust the Mac's mkcert HTTPS certificate.
 const DEV_API_PORT = 8450;
+// The dev S3 mock's bucket (docker-compose.dev.yml). It listens on 127.0.0.1 only, so a
+// phone gets no images from it and the cards show their placeholder.
+const DEV_CDN_PATH = ":9000/megaweave-dev";
 
 export const PRODUCTION_API_URL = "https://api.megaweaving.net";
+export const PRODUCTION_CDN_URL = "https://assets.megaweaving.net";
 
 type BaseUrlInputs = {
   configured?: string;
@@ -20,26 +24,42 @@ type BaseUrlInputs = {
 // 3. In dev, the Mac running Metro: the phone can't reach it as "localhost" (that is the
 //    phone itself), so the host comes from the Metro address the app connected to,
 //    e.g. "192.168.3.117:8081".
-export function resolveBaseUrl({
-  configured,
-  appVariant,
-  metroHostUri,
-  isDev,
-}: BaseUrlInputs): string {
-  if (configured) return configured.replace(/\/$/, "");
-  if (appVariant === "production") return PRODUCTION_API_URL;
-
-  const metroHost = metroHostUri?.split(":")[0];
-  if (isDev && metroHost) return `http://${metroHost}:${DEV_API_PORT}`;
-
-  throw new Error("EXPO_PUBLIC_API_URL is not set");
+export function resolveBaseUrl(inputs: BaseUrlInputs): string {
+  return resolveUrl(inputs, PRODUCTION_API_URL, `:${DEV_API_PORT}`, "API");
 }
 
-export const API_BASE_URL = resolveBaseUrl({
-  configured: process.env.EXPO_PUBLIC_API_URL,
+// Where post images come from (the server's CLOUDFRONT_URL), resolved like the API.
+export function resolveCdnUrl(inputs: BaseUrlInputs): string {
+  return resolveUrl(inputs, PRODUCTION_CDN_URL, DEV_CDN_PATH, "CDN");
+}
+
+function resolveUrl(
+  { configured, appVariant, metroHostUri, isDev }: BaseUrlInputs,
+  production: string,
+  devSuffix: string,
+  name: string,
+): string {
+  if (configured) return configured.replace(/\/$/, "");
+  if (appVariant === "production") return production;
+
+  const metroHost = metroHostUri?.split(":")[0];
+  if (isDev && metroHost) return `http://${metroHost}${devSuffix}`;
+
+  throw new Error(`EXPO_PUBLIC_${name}_URL is not set`);
+}
+
+const environment = {
   appVariant: Constants.expoConfig?.extra?.appVariant,
   metroHostUri: Constants.expoConfig?.hostUri,
   isDev: __DEV__,
+};
+export const API_BASE_URL = resolveBaseUrl({
+  ...environment,
+  configured: process.env.EXPO_PUBLIC_API_URL,
+});
+export const CDN_BASE_URL = resolveCdnUrl({
+  ...environment,
+  configured: process.env.EXPO_PUBLIC_CDN_URL,
 });
 
 export class ApiError extends Error {

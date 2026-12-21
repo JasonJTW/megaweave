@@ -50,6 +50,10 @@ export default defineConfig({
     // view with the page's scroll-behavior, and a smooth scroll still moving when the
     // click fires can land it beside the button: the sign-in form then never submits.
     reducedMotion: "reduce",
+    // Every page registers the Push service worker (public/sw.js). A registered worker
+    // hides requests from page.route and keeps WebKit from reaching networkidle, so
+    // specs run without one; e2e/push.spec.ts launches its own context with it.
+    serviceWorkers: "block",
     trace: "on-first-retry",
     screenshot: "only-on-failure",
     video: "on-first-retry",

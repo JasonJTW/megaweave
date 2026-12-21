@@ -14,6 +14,7 @@ import { UserVectorJobData } from "./jobs/userVector";
 import type { DeliveryRefundJobData } from "./jobs/deliveryRefund";
 
 import type { SendEmailJobData } from "./jobs/email";
+import type { PushDeliveryJobData } from "./jobs/pushDelivery";
 import { getCacheRedisClient } from "../utils/redis";
 
 export const postImageQueue = new Queue<
@@ -86,6 +87,34 @@ export async function enqueueSendEmail(data: SendEmailJobData): Promise<void> {
   console.log(
     `📧 Enqueued ${data.template} email job for user #${data.recipientId}`,
   );
+}
+
+//* ─── Push Delivery Queue ─────────────────────────────────────────────────────
+
+export const pushDeliveryQueue = new Queue<PushDeliveryJobData>(
+  "push-delivery",
+  {
+    connection: bullmqConnection,
+    defaultJobOptions: {
+      // deliverPush throws only when no device accepted the Push, so a retry never duplicates one
+      attempts: 3,
+      backoff: { type: "exponential", delay: 5000 },
+      removeOnComplete: { count: 1000 },
+      removeOnFail: { age: 7 * 24 * 60 * 60 },
+    },
+  },
+);
+
+/** Push this source to its recipient's devices (services/push) */
+export async function enqueuePushDelivery(
+  data: PushDeliveryJobData,
+): Promise<void> {
+  await pushDeliveryQueue.add("deliver-push", data, {
+    jobId:
+      data.kind === "message"
+        ? `push-message-${data.messageId}-${data.recipientId}`
+        : `push-notification-${data.notificationId}`,
+  });
 }
 
 //* ─── Embedding Queue ─────────────────────────────────────────────────────────
@@ -463,6 +492,7 @@ export async function closeQueues(): Promise<void> {
     [
       postImageQueue,
       emailQueue,
+      pushDeliveryQueue,
       embeddingQueue,
       userVectorQueue,
       userVectorFlushQueue,

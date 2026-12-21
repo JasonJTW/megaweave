@@ -1,8 +1,9 @@
 "use client";
 
-import React, { createContext, useContext, useEffect } from "react";
+import React, { createContext, useContext, useEffect, useState } from "react";
 import useSWR from "swr";
 import { api } from "@/lib/api";
+import { trackUnreadChange } from "@/lib/push";
 import { useSocket } from "@/hooks/useSocket";
 import toast from "react-hot-toast";
 import { useTranslations } from "next-intl";
@@ -31,6 +32,8 @@ interface NotificationContextType {
   notifications: NotificationItem[];
   unreadCount: number;
   loading: boolean;
+  /** The Notifications loaded successfully at least once (unreadCount is real, not a default 0) */
+  loaded: boolean;
   markAsRead: (id: number) => Promise<void>;
   markAllAsRead: () => Promise<void>;
   refreshNotifications: () => Promise<void>;
@@ -65,6 +68,9 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
   const { socket } = useSocket();
   const t = useTranslations("Notifications");
 
+  //* 真的從 server 載入過才算 loaded：第一次載入前 socket 的通知只會造出不完整的快取
+  const [fetchedFor, setFetchedFor] = useState<typeof userId>(null);
+
   // 3. Use SWR for Notifications
   const {
     data,
@@ -76,6 +82,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
   }>(userId ? "/api/notifications" : null, {
     revalidateOnFocus: true,
     dedupingInterval: 5000,
+    onSuccess: () => setFetchedFor(userId),
   });
 
   const notifications = data?.notifications || [];
@@ -158,9 +165,9 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
     );
 
     try {
-      await api(`/api/notifications/${id}/read`, {
-        method: "PATCH",
-      });
+      await trackUnreadChange(
+        api(`/api/notifications/${id}/read`, { method: "PATCH" }),
+      );
       // Optionally revalidate here to ensure sync
       mutateNotifications();
     } catch (error) {
@@ -192,9 +199,9 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
     );
 
     try {
-      await api("/api/notifications/read-all", {
-        method: "PUT",
-      });
+      await trackUnreadChange(
+        api("/api/notifications/read-all", { method: "PUT" }),
+      );
       toast.success(t("markedAllRead"));
       mutateNotifications();
     } catch (error) {
@@ -210,6 +217,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
         notifications,
         unreadCount,
         loading,
+        loaded: userId !== null && fetchedFor === userId && data !== undefined,
         markAsRead,
         markAllAsRead,
         refreshNotifications,

@@ -3,7 +3,7 @@
 import { Link, usePathname } from "@/i18n/navigation";
 import { localizePath } from "@/i18n/routing";
 import { useLocale, useTranslations } from "next-intl";
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useNavbar } from "../contexts/NavBarContext";
 import { useConversations, useChatSocket } from "@/hooks/useChat";
 import UserIcon from "./icons/UserIcon";
@@ -77,7 +77,19 @@ import { useNotification } from "../contexts/NotificationContext";
 import WeavingIcon from "./icons/WeavingIcon";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 import { api } from "@/lib/api";
+import {
+  appBadgeFrom,
+  followSession,
+  onAppBadgeSet,
+  reconcileAppBadge,
+  releasePushDevice,
+  resumeAppBadge,
+  showAppBadge,
+  type LoadUnread,
+  unreadSettled,
+} from "@/lib/push";
 import { ApiError } from "@/lib/apiError";
+import type { Conversation } from "@/app/types/schema";
 
 // cleaned up
 const Navbar = () => {
@@ -88,13 +100,104 @@ const Navbar = () => {
   const locale = useLocale();
   const t = useTranslations("Navbar");
   const apiErrorMessage = useApiErrorMessage();
-  const { unreadCount } = useNotification(); // Notifications
+  const {
+    unreadCount,
+    loaded: notificationsLoaded,
+    refreshNotifications,
+  } = useNotification(); // Notifications
 
   // Listen for new messages globally
   useChatSocket(null);
 
-  const { conversations } = useConversations(); // Chat messages
-  const { user, loading, mutate } = useUser(); // Check if user is logged in
+  const {
+    conversations,
+    loaded: conversationsLoaded,
+    mutate: mutateConversations,
+  } = useConversations(); // Chat messages
+  const { user, loading, error: userError, mutate } = useUser(); // Check if user is logged in
+
+  //* App 圖示徽章跟著已讀更新（#327）：讀了 Notification（含全部已讀）或對話就重算
+  //* 登出後（或 session 過期）清掉徽章；登入就恢復跟著未讀數
+  //* currentUser 失敗（不是 401）時不知道是否登入：先別動徽章
+  const session =
+    loading || (!user && userError)
+      ? "unknown"
+      : user?.userId != null
+        ? "signed-in"
+        : "signed-out";
+  useEffect(() => followSession(session), [session]);
+  //* 兩邊都成功載入過才設定：載入失敗時的 0／空清單不代表沒有未讀
+  const badgeCount = user
+    ? appBadgeFrom(
+        notificationsLoaded ? unreadCount : undefined,
+        conversationsLoaded ? conversations : undefined,
+      )
+    : null;
+  const badgeReady = badgeCount !== null;
+  useEffect(() => {
+    if (badgeCount !== null) void showAppBadge(badgeCount);
+  }, [badgeCount]);
+  //* Push 的數字是寄出時算的：晚到的 Push 可能蓋掉這裡已讀後的數字；
+  //* 這裡的快取也可能比 Push 舊（新對話還不在清單裡），所以重新載入再設定
+  //* 這個分頁以為已登出，但可能在別的視窗登入了：問 server，登入了就更新這裡的 session
+  const stillSignedOut = useRef(async () => false);
+  useEffect(() => {
+    stillSignedOut.current = async () => {
+      try {
+        const { user: current } = await api<{ user: unknown }>(
+          "/api/currentUser",
+        );
+        if (!current) return true;
+        void mutate();
+        return false;
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 401) return true;
+        throw error;
+      }
+    };
+  }, [mutate]);
+  const revalidateUnread = useRef(async () => {});
+  useEffect(() => {
+    revalidateUnread.current = async () => {
+      await unreadSettled();
+      await Promise.all([refreshNotifications(), mutateConversations()]);
+    };
+  }, [refreshNotifications, mutateConversations]);
+  const loadUnread = useRef<LoadUnread | null>(null);
+  useEffect(() => {
+    loadUnread.current = badgeReady
+      ? async () => {
+          //* 直接打 API：SWR 的重新驗證失敗時會回傳快取，那會蓋掉 Push 正確的數字。
+          //* 失敗就丟出，reconcileAppBadge 保留 Push 的徽章。不動畫面的快取：
+          //* 載入期間讀過的對話會被舊的回應蓋回未讀（快取由 socket 與 SWR 自己更新）
+          const [notifications, fresh] = await Promise.all([
+            api<{ notifications: unknown[]; unreadCount: number }>(
+              "/api/notifications",
+            ),
+            api<{ conversations: Conversation[] }>(
+              "/api/messages/conversations",
+            ),
+          ]);
+          return {
+            unreadNotifications: notifications.unreadCount,
+            conversations: fresh.conversations,
+          };
+        }
+      : null;
+  }, [badgeReady]);
+  useEffect(
+    () =>
+      onAppBadgeSet(() => {
+        void reconcileAppBadge(loadUnread.current, stillSignedOut.current).then(
+          () => {
+            //* 讓畫面的快取也拿到 Push 帶來的新對話（socket 不會加入清單裡沒有的對話）；
+            //* 等進行中的已讀送到 server 再重新驗證，回應才不會把它們變回未讀
+            void revalidateUnread.current();
+          },
+        );
+      }),
+    [],
+  );
   const { isMember, isOrgAdmin } = useOrgNav(Boolean(user));
   const isPlatformAdmin = user?.role === "admin";
   //* 組織入口（ADR 0003）：能管組織 → 組織後台；只是成員 → 組織頁；
@@ -108,6 +211,9 @@ const Navbar = () => {
       } catch (googleError) {
         console.warn("Error during Google logout:", googleError);
       }
+
+      //* This device stops receiving the account's Pushes; needs the session, so before signout
+      await releasePushDevice();
 
       try {
         await api("/api/signout", { method: "POST" });
@@ -125,6 +231,7 @@ const Navbar = () => {
     } catch (error) {
       console.error("Error signing out:", error);
       toast.error(apiErrorMessage(error, t("unexpectedError")));
+      resumeAppBadge(); // Still signed in: the badge follows the unread counts again
     }
   };
   const messageUnreadCount = conversations.reduce(

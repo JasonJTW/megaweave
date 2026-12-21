@@ -1,14 +1,21 @@
 // signin.test.ts
+import path from "path";
+import SwaggerParser from "@apidevtools/swagger-parser";
+import Ajv from "ajv";
 import express, { NextFunction, Request, Response } from "express";
 import { request } from "./testUtils/testApi";
 import dbPool from "./utils/db";
 import { createUserSession } from "./session";
 import { generateSalt, hashPassword } from "./passwordHasher";
 import { errorMiddleware } from "./utils/errorHandler";
-import { verifyFacebookToken } from "./services/facebookAuth";
+import {
+  verifyFacebookLimitedToken,
+  verifyFacebookToken,
+} from "./services/facebookAuth";
 
 jest.mock("./services/facebookAuth", () => ({
   verifyFacebookToken: jest.fn(),
+  verifyFacebookLimitedToken: jest.fn(),
 }));
 
 jest.mock("./utils/db", () => ({
@@ -229,6 +236,81 @@ describe("POST /signin/facebook", () => {
     },
   );
 
+  it("verifies a Limited Login authenticationToken with the OIDC verifier", async () => {
+    jest.mocked(verifyFacebookLimitedToken).mockResolvedValue({
+      ok: true,
+      user: { id: "facebook-id", name: "Facebook User", email: EMAIL },
+    });
+    mockUserRow({ providers: JSON.stringify(["facebook"]) });
+    (dbPool.execute as jest.Mock)
+      .mockResolvedValueOnce([[{ id: 1 }], []])
+      .mockResolvedValueOnce([{}, []]);
+    mockUserRow({ providers: JSON.stringify(["facebook"]) });
+
+    const res = await request(app)
+      .post("/signin/facebook")
+      .send({ authenticationToken: "limited-token" });
+
+    expect(res.status).toBe(200);
+    expect(verifyFacebookLimitedToken).toHaveBeenCalledWith("limited-token");
+    expect(verifyFacebookToken).not.toHaveBeenCalled();
+    expect(createUserSession).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: 1, provider: "facebook" }),
+      expect.anything(),
+      expect.anything(),
+    );
+  });
+
+  let facebookBodySchema: object;
+  beforeAll(async () => {
+    const spec = await SwaggerParser.dereference(
+      path.join(__dirname, "..", "openapi.yaml"),
+    );
+    const operation = spec.paths?.["/api/signin/facebook"]?.post as unknown as {
+      requestBody: { content: { "application/json": { schema: object } } };
+    };
+    facebookBodySchema =
+      operation.requestBody.content["application/json"].schema;
+  });
+
+  //* openapi.yaml and the Zod schema must accept the same bodies: a contract-valid body
+  // reaches a verifier (401 here), any other body is a 400.
+  it.each([
+    [{ accessToken: "x" }, true],
+    [{ authenticationToken: "x" }, true],
+    [{ accessToken: "x", extra: "ignored" }, true],
+    [{}, false],
+    [{ accessToken: "" }, false],
+    [{ authenticationToken: 123 }, false],
+    [{ accessToken: "x", authenticationToken: "y" }, false],
+    [{ accessToken: "x", authenticationToken: 123 }, false],
+    [{ accessToken: 123, authenticationToken: "y" }, false],
+  ])("agrees with openapi.yaml on body %j", async (body, contractValid) => {
+    expect(new Ajv({ strict: false }).validate(facebookBodySchema, body)).toBe(
+      contractValid,
+    );
+
+    const rejected = { ok: false, reason: "invalid" } as const;
+    jest.mocked(verifyFacebookToken).mockResolvedValue(rejected);
+    jest.mocked(verifyFacebookLimitedToken).mockResolvedValue(rejected);
+    const res = await request(app).post("/signin/facebook").send(body);
+    expect(res.status).toBe(contractValid ? 401 : 400);
+  });
+
+  it("maps a rejected Limited Login token to 401", async () => {
+    jest
+      .mocked(verifyFacebookLimitedToken)
+      .mockResolvedValue({ ok: false, reason: "invalid" });
+
+    const res = await request(app)
+      .post("/signin/facebook")
+      .send({ authenticationToken: "limited-token" });
+
+    expect(res.status).toBe(401);
+    expect(res.body.code).toBe("INVALID_SOCIAL_TOKEN");
+    expect(createUserSession).not.toHaveBeenCalled();
+  });
+
   it.each([
     [{ ok: false, reason: "invalid" }, 401, "INVALID_SOCIAL_TOKEN"],
     [{ ok: false, reason: "unavailable" }, 503, "SERVICE_UNAVAILABLE"],
@@ -258,12 +340,16 @@ describe("POST /signin/facebook", () => {
     { accessToken: "" },
     { accessToken: 123 },
     { accessToken: ["user-token"] },
+    { authenticationToken: "" },
+    { authenticationToken: 123 },
+    { accessToken: "user-token", authenticationToken: "limited-token" },
   ])("rejects a missing or malformed access token (%j)", async (body) => {
     const res = await request(app).post("/signin/facebook").send(body);
 
     expect(res.status).toBe(400);
     expect(res.body.code).toBe("INVALID_REQUEST");
     expect(verifyFacebookToken).not.toHaveBeenCalled();
+    expect(verifyFacebookLimitedToken).not.toHaveBeenCalled();
     expect(createUserSession).not.toHaveBeenCalled();
   });
 });

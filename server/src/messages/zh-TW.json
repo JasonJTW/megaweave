@@ -80,5 +80,59 @@
       "title": "退款處理中",
       "content": "外送訂單（{tradeNo}）的 NT${amount} 退款暫時未能自動完成，我們已通知客服人員處理，將盡快與您聯繫。"
     }
+  },
+  "Push": {
+    "event": {
+      "LIKE": {
+        "title": "新的按讚",
+        "content": "{actorName} 對您的貼文「{postTitle}」按讚"
+      },
+      "COMMENT": {
+        "title": "新的留言",
+        "content": "{actorName} 在您的貼文「{postTitle}」留言"
+      },
+      "COMMENT_REPLY": {
+        "title": "新的回覆",
+        "content": "{actorName} 回覆了您的留言"
+      },
+      "WEAVE_REQUESTED": {
+        "title": "新的交織請求",
+        "content": "{actorName} 對「{postTitle}」送出交織請求"
+      },
+      "WEAVE_APPROVED": {
+        "title": "交織請求已同意",
+        "content": "{actorName} 同意了您對「{postTitle}」的交織請求"
+      },
+      "WEAVE_DECLINED": {
+        "title": "交織請求已婉拒",
+        "content": "{actorName} 婉拒了您對「{postTitle}」的交織請求"
+      },
+      "WEAVE_WITHDRAWN": {
+        "title": "交織請求已撤回",
+        "content": "{actorName} 撤回了對「{postTitle}」的交織請求"
+      },
+      "WEAVE_CANCELLED": {
+        "title": "交織已取消",
+        "content": "{actorName} 取消了「{postTitle}」的交織"
+      },
+      "WEAVE_CONFIRMED": {
+        "title": "對方已確認交織",
+        "content": "{actorName} 已確認「{postTitle}」的交織，等待您確認。"
+      },
+      "WEAVE_COMPLETED": {
+        "title": "交織成功",
+        "content": "「{postTitle}」的交織成功了！"
+      },
+      "ORG_HANDOVER": {
+        "title": "您接手了交接的物品",
+        "content": "您已接手「{unitName}」的 {itemCount} 件物品與 {weaveCount} 筆進行中的申請"
+      }
+    },
+    "anonymousActor": "匿名",
+    "message": {
+      "title": "新訊息",
+      "text": "{sender}：{preview}",
+      "image": "{sender} 傳送了一張圖片"
+    }
   }
 }

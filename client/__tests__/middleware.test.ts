@@ -498,6 +498,8 @@ describe("middleware matcher", () => {
       "/favicon2.ico",
       "/favicon-32x32.png",
       "/manifest.json",
+      // The Push service worker: a locale rewrite would 404 it and no Push would arrive
+      "/sw.js",
       "/robots.txt",
       "/sitemap.xml",
       "/sitemap/0.xml",

@@ -311,6 +311,116 @@ describe("deliverPush", () => {
     ]);
   });
 
+  it.each([
+    ["404 Not Found", 404],
+    ["410 Gone", 410],
+  ])(
+    "deletes the device the push service answers %s for and still delivers to the others",
+    async (_answer, status) => {
+      const bob = await createUser("bob");
+      const expired = subscription();
+      const healthy = subscription();
+      await registerPushDevice(bob.id, expired, null);
+      await registerPushDevice(bob.id, healthy, null);
+      const id = await notify(bob, { type: "SYSTEM" });
+      const { sender, sent } = recordingSender({ [expired.endpoint]: status });
+
+      const result = await deliverPush(
+        { kind: "notification", notificationId: id },
+        { sender },
+      );
+
+      expect(result).toEqual({ sent: 1, removed: 1, failed: 0 });
+      expect(sent.map((s) => s.endpoint)).toEqual([healthy.endpoint]);
+      expect(await deviceEndpoints(bob)).toEqual([healthy.endpoint]);
+    },
+  );
+
+  it.each([
+    ["400 Bad Request", 400],
+    ["413 Payload Too Large", 413],
+    ["429 Too Many Requests", 429],
+    ["500 Internal Server Error", 500],
+    ["503 Service Unavailable", 503],
+    ["a timeout or network error", null],
+  ])(
+    "keeps the device the push service failed with %s for, delivers to the others and sends to it next time",
+    async (_answer, status) => {
+      const bob = await createUser("bob");
+      const flaky = subscription();
+      const healthy = subscription();
+      await registerPushDevice(bob.id, flaky, null);
+      await registerPushDevice(bob.id, healthy, null);
+      const first = await notify(bob, { type: "SYSTEM" });
+      const failing = recordingSender({ [flaky.endpoint]: status });
+
+      const result = await deliverPush(
+        { kind: "notification", notificationId: first },
+        { sender: failing.sender },
+      );
+
+      expect(result).toEqual({ sent: 1, removed: 0, failed: 1 });
+      expect(failing.sent.map((s) => s.endpoint)).toEqual([healthy.endpoint]);
+      expect(await deviceEndpoints(bob)).toEqual([
+        flaky.endpoint,
+        healthy.endpoint,
+      ]);
+
+      const next = await notify(bob, { type: "SYSTEM" });
+      const recovered = recordingSender();
+      await deliverPush(
+        { kind: "notification", notificationId: next },
+        { sender: recovered.sender },
+      );
+      expect(recovered.sent.map((s) => s.endpoint).sort()).toEqual(
+        [flaky.endpoint, healthy.endpoint].sort(),
+      );
+    },
+  );
+
+  it("keeps a device when the sender fails with an unexpected error", async () => {
+    const bob = await createUser("bob");
+    const broken = subscription();
+    const healthy = subscription();
+    await registerPushDevice(bob.id, broken, null);
+    await registerPushDevice(bob.id, healthy, null);
+    const id = await notify(bob, { type: "SYSTEM" });
+    const sent: string[] = [];
+    const sender: PushSender = {
+      async send(subscription) {
+        if (subscription.endpoint === broken.endpoint) {
+          throw new TypeError("unexpected");
+        }
+        sent.push(subscription.endpoint);
+      },
+    };
+
+    const result = await deliverPush(
+      { kind: "notification", notificationId: id },
+      { sender },
+    );
+
+    expect(result).toEqual({ sent: 1, removed: 0, failed: 1 });
+    expect(sent).toEqual([healthy.endpoint]);
+    expect(await deviceEndpoints(bob)).toEqual([
+      broken.endpoint,
+      healthy.endpoint,
+    ]);
+  });
+
+  it("does not retry the job when every device was gone", async () => {
+    const bob = await createUser("bob");
+    const expired = subscription();
+    await registerPushDevice(bob.id, expired, null);
+    const id = await notify(bob, { type: "SYSTEM" });
+    const { sender } = recordingSender({ [expired.endpoint]: 410 });
+
+    await expect(
+      deliverPush({ kind: "notification", notificationId: id }, { sender }),
+    ).resolves.toEqual({ sent: 0, removed: 1, failed: 0 });
+    expect(await deviceEndpoints(bob)).toEqual([]);
+  });
+
   it("throws so the job retries when no device accepted the Push", async () => {
     const bob = await createUser("bob");
     const down = subscription();

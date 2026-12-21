@@ -168,6 +168,7 @@ interface MessageRow extends RowDataPacket {
   sender_id: number;
   sender_name: string;
   content: string;
+  image_count: number;
   locale: string | null;
 }
 
@@ -178,7 +179,9 @@ async function messagePush(
   // Only human-written messages, and only to the other participant of the conversation
   const [rows] = await dbPool.execute<MessageRow[]>(
     `SELECT m.conversation_id, m.sender_id, m.content,
-            ${displayNameSql("s", "sp")} AS sender_name, r.locale
+            ${displayNameSql("s", "sp")} AS sender_name, r.locale,
+            (SELECT COUNT(*) FROM message_attachments a
+             WHERE a.message_id = m.id AND a.file_type = 'image') AS image_count
      FROM messages m
      JOIN conversation_users cu
        ON cu.conversation_id = m.conversation_id AND cu.user_id = ?
@@ -202,7 +205,11 @@ async function messagePush(
   );
   const locale = resolveLocale(row.locale);
   const { title, body } = messagePushText(
-    { senderName: shown.sender_name ?? row.sender_name, content: row.content },
+    {
+      senderName: shown.sender_name ?? row.sender_name,
+      content: row.content,
+      hasImage: Number(row.image_count) > 0,
+    },
     locale,
   );
   return {

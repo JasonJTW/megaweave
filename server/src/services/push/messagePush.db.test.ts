@@ -195,6 +195,14 @@ describe("deliverPush for a private message", () => {
     },
   );
 
+  it("does not call a blank message without images an image", async () => {
+    const alice = await user("alice", "en");
+    const bob = await user("bob", "en");
+    const { messageId } = await send(alice, bob, "   ");
+
+    expect((await pushOf(messageId, bob))[0].body).toBe("alice: ");
+  });
+
   it("sends nothing for a system message", async () => {
     const alice = await user("alice");
     const bob = await user("bob");

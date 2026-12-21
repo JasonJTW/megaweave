@@ -66,10 +66,14 @@ export const MESSAGE_PREVIEW_LENGTH = 100;
 
 /**
  * A private message's Push: who sent it (the name the recipient sees in the conversation)
- * and the start of the message, or "sent an image" when it has no text.
+ * and the start of the message, or "sent an image" when it has images and no text.
  */
 export function messagePushText(
-  { senderName, content }: { senderName: string; content: string },
+  {
+    senderName,
+    content,
+    hasImage,
+  }: { senderName: string; content: string; hasImage: boolean },
   locale: Locale,
 ): { title: string; body: string } {
   const t = getTranslator(locale, "Push");
@@ -77,7 +81,7 @@ export function messagePushText(
   const sender =
     senderName === ANONYMOUS_PUBLISHER_NAME ? t("anonymousActor") : senderName;
   const text = content.trim();
-  if (text === "") {
+  if (text === "" && hasImage) {
     return { title: t("message.title"), body: t("message.image", { sender }) };
   }
   const chars = Array.from(text);

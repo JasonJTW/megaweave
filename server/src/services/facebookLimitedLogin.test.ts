@@ -92,6 +92,17 @@ describe("verifyFacebookLimitedToken", () => {
     });
   });
 
+  it("accepts a token that lives 90 days, as Facebook's do", async () => {
+    const days90 = 90 * 24 * 60 * 60;
+    expect(
+      await verifyFacebookLimitedToken(
+        sign({ ...claims, iat: now(), exp: now() + days90 }),
+        { appId },
+        jwksFetch(),
+      ),
+    ).toMatchObject({ ok: true });
+  });
+
   it.each([
     ["another app's token", sign({ ...claims, aud: "other-app" })],
     ["another issuer", sign({ ...claims, iss: "https://evil.example" })],
@@ -102,6 +113,10 @@ describe("verifyFacebookLimitedToken", () => {
     [
       "a token signed by another key",
       sign(claims, { key: otherKey.privateKey }),
+    ],
+    [
+      "a still valid token issued long before the sign-in",
+      sign({ ...claims, iat: now() - 3600, exp: now() + 3600 }),
     ],
     ["an unknown key id", sign(claims, { kid: "rotated-away" })],
     ["a token without a subject", sign({ ...claims, sub: undefined })],

@@ -6,6 +6,7 @@ import {
   releasePushDevice,
   showAppBadge,
   onAppBadgeSet,
+  reconcileAppBadge,
   enablePush,
   changePushPreferences,
   type PushPreferences,
@@ -304,6 +305,34 @@ describe("the app icon badge", () => {
     );
 
     assert.equal(calls, 1);
+  });
+
+  it("puts back the freshly loaded count after the service worker set the badge", async () => {
+    // e.g. the Push's conversation is new, so the cached list doesn't have it yet
+    const calls = badgingNavigator();
+
+    await reconcileAppBadge(async () => ({
+      unreadNotifications: 1,
+      conversations: [{ unread_count: 1 }],
+    }));
+
+    assert.deepEqual(calls, ["set 2"]);
+  });
+
+  it("leaves the service worker's badge when the unread counts can't be loaded", async () => {
+    const calls = badgingNavigator();
+
+    await reconcileAppBadge(async () => null);
+    await reconcileAppBadge(async () => {
+      throw new Error("offline");
+    });
+
+    assert.deepEqual(calls, []);
+  });
+
+  it("listens to nothing where the service worker container can't post messages", () => {
+    stubGlobal("navigator", { serviceWorker: {} });
+    onAppBadgeSet(() => assert.fail("never called"))();
   });
 
   it("listens to nothing without service workers", () => {

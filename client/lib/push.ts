@@ -187,6 +187,7 @@ const APP_BADGE_SET = "app-badge-set";
 export function onAppBadgeSet(listener: () => void): () => void {
   if (!supportsServiceWorker()) return () => {};
   const container = navigator.serviceWorker;
+  if (typeof container?.addEventListener !== "function") return () => {};
   const handle = (event: MessageEvent) => {
     const data: unknown = event.data;
     if (
@@ -199,6 +200,35 @@ export function onAppBadgeSet(listener: () => void): () => void {
   };
   container.addEventListener("message", handle);
   return () => container.removeEventListener("message", handle);
+}
+
+/** Fresh unread counts for the badge; null when they couldn't be loaded */
+export type LoadUnread = () => Promise<{
+  unreadNotifications: number;
+  conversations: ReadonlyArray<{ unread_count: number }>;
+} | null>;
+
+/**
+ * After the service worker set the badge from a Push: loads the unread counts again
+ * and shows them. The window's cached counts can be older than the Push (a new
+ * conversation isn't in the cached list yet), so they are never put back as they are;
+ * when loading fails the Push's badge stays. Never throws.
+ */
+export async function reconcileAppBadge(load: LoadUnread): Promise<void> {
+  let unread: Awaited<ReturnType<LoadUnread>> = null;
+  try {
+    unread = await load();
+  } catch (error) {
+    console.warn(
+      "Failed to reload the unread counts for the app badge:",
+      error,
+    );
+  }
+  if (unread) {
+    await showAppBadge(
+      appBadgeCount(unread.unreadNotifications, unread.conversations),
+    );
+  }
 }
 
 /**

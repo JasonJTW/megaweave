@@ -33,7 +33,8 @@ interface NotificationContextType {
   loading: boolean;
   markAsRead: (id: number) => Promise<void>;
   markAllAsRead: () => Promise<void>;
-  refreshNotifications: () => Promise<void>;
+  /** Reloads the Notifications; resolves with the fresh unread count (undefined when not loaded) */
+  refreshNotifications: () => Promise<number | undefined>;
 }
 
 const NotificationContext = createContext<NotificationContextType | undefined>(
@@ -88,7 +89,8 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
 
   // Wrapper for refresh to match context interface
   const refreshNotifications = async () => {
-    await mutateNotifications();
+    const fresh = await mutateNotifications();
+    return fresh?.unreadCount;
   };
 
   // 4. Socket Listener

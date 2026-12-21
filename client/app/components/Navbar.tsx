@@ -80,8 +80,10 @@ import { api } from "@/lib/api";
 import {
   appBadgeCount,
   onAppBadgeSet,
+  reconcileAppBadge,
   releasePushDevice,
   showAppBadge,
+  type LoadUnread,
 } from "@/lib/push";
 import { ApiError } from "@/lib/apiError";
 
@@ -94,29 +96,49 @@ const Navbar = () => {
   const locale = useLocale();
   const t = useTranslations("Navbar");
   const apiErrorMessage = useApiErrorMessage();
-  const { unreadCount, loading: notificationsLoading } = useNotification(); // Notifications
+  const {
+    unreadCount,
+    loading: notificationsLoading,
+    refreshNotifications,
+  } = useNotification(); // Notifications
 
   // Listen for new messages globally
   useChatSocket(null);
 
-  const { conversations, isLoading: conversationsLoading } = useConversations(); // Chat messages
+  const {
+    conversations,
+    isLoading: conversationsLoading,
+    mutate: mutateConversations,
+  } = useConversations(); // Chat messages
   const { user, loading, mutate } = useUser(); // Check if user is logged in
 
   //* App 圖示徽章跟著已讀更新（#327）：讀了 Notification（含全部已讀）或對話就重算
   const badgeCount = appBadgeCount(unreadCount, conversations);
   const badgeReady =
     Boolean(user) && !notificationsLoading && !conversationsLoading;
-  const latestBadge = useRef({ ready: false, count: 0 });
   useEffect(() => {
-    latestBadge.current = { ready: badgeReady, count: badgeCount };
     if (badgeReady) void showAppBadge(badgeCount);
   }, [badgeReady, badgeCount]);
-  //* Push 的數字是寄出時算的：晚到的 Push 可能蓋掉這裡已讀後的數字，所以收到就放回自己的數字
+  //* Push 的數字是寄出時算的：晚到的 Push 可能蓋掉這裡已讀後的數字；
+  //* 這裡的快取也可能比 Push 舊（新對話還不在清單裡），所以重新載入再設定
+  const loadUnread = useRef<LoadUnread | null>(null);
+  useEffect(() => {
+    loadUnread.current = badgeReady
+      ? async () => {
+          const [unreadNotifications, fresh] = await Promise.all([
+            refreshNotifications(),
+            mutateConversations(),
+          ]);
+          if (unreadNotifications === undefined || !fresh) return null;
+          return { unreadNotifications, conversations: fresh.conversations };
+        }
+      : null;
+  }, [badgeReady, refreshNotifications, mutateConversations]);
   useEffect(
     () =>
       onAppBadgeSet(() => {
-        const { ready, count } = latestBadge.current;
-        if (ready) void showAppBadge(count);
+        const load = loadUnread.current;
+        if (load) void reconcileAppBadge(load);
       }),
     [],
   );

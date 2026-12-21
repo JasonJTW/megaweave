@@ -227,6 +227,17 @@ export async function clearAppBadge(): Promise<void> {
   await applyAppBadge(0);
 }
 
+/**
+ * The badge follows the session: cleared once signed out is known (a logout, or the
+ * app reopening with an expired session), back to the unread counts when signed in
+ */
+export function followSession(
+  status: "loading" | "signed-in" | "signed-out",
+): void {
+  if (status === "signed-out") void clearAppBadge();
+  else if (status === "signed-in") resumeAppBadge();
+}
+
 /** After a logout that failed (still signed in): shows the latest count again */
 export function resumeAppBadge(): void {
   if (!badgeHeld) return;
@@ -281,9 +292,15 @@ export type LoadUnread = () => Promise<{
  * and shows them. The window's cached counts can be older than the Push (a new
  * conversation isn't in the cached list yet), so they are never put back as they are;
  * when loading fails the Push's badge stays, and a result that arrives after the
- * window showed a newer count (showAppBadge) is dropped. Never throws.
+ * window showed a newer count (showAppBadge) is dropped. While a logout holds the
+ * badge it only clears what the Push set. Never throws.
  */
 export async function reconcileAppBadge(load: LoadUnread): Promise<void> {
+  // Logging out: the Push's badge belongs to the account being signed out
+  if (badgeHeld) {
+    await applyAppBadge(0);
+    return;
+  }
   const version = badgeVersion;
   let unread: Awaited<ReturnType<LoadUnread>> = null;
   try {

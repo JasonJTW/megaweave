@@ -4,6 +4,7 @@ import {
   appBadgeCount,
   appBadgeFrom,
   clearAppBadge,
+  followSession,
   resumeAppBadge,
   bindPushDeviceToUser,
   releasePushDevice,
@@ -450,6 +451,50 @@ describe("the app icon badge", () => {
     await logout;
 
     assert.deepEqual(calls, ["clear"]);
+  });
+
+  it("a Push during logout has its badge cleared, never reconciled", async () => {
+    const calls = badgingNavigator();
+    await releasePushDevice();
+    let loads = 0;
+
+    await reconcileAppBadge(async () => {
+      loads += 1;
+      return { unreadNotifications: 2, conversations: [] };
+    });
+
+    assert.equal(loads, 0);
+    assert.deepEqual(calls, ["clear", "clear"]);
+  });
+
+  it("a reload still running when logout starts doesn't set the badge", async () => {
+    const calls = badgingNavigator();
+    const { load, resolve } = deferredLoad();
+
+    const pending = reconcileAppBadge(load);
+    await releasePushDevice();
+    // Logout failed and resumed with nothing requested: the old reload stays dropped
+    resolve({ unreadNotifications: 2, conversations: [] });
+    await pending;
+
+    assert.deepEqual(calls, ["clear"]);
+  });
+
+  it("follows the session: clears once signed out is known, resumes when signed in", async () => {
+    // e.g. the app reopens with an expired session: no sign-in ever happens here
+    const calls = badgingNavigator();
+
+    followSession("loading");
+    assert.deepEqual(calls, []);
+    followSession("signed-out");
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(calls, ["clear"]);
+
+    await releasePushDevice();
+    await showAppBadge(3);
+    followSession("signed-in");
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(calls, ["clear", "clear", "set 3"]);
   });
 
   it("a failed logout shows the latest count again", async () => {

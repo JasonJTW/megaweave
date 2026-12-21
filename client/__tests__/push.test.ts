@@ -614,6 +614,64 @@ describe("the app icon badge", () => {
     assert.deepEqual(calls, []);
   });
 
+  it("doesn't set the badge when logout started while it waited for a read", async () => {
+    const calls = badgingNavigator();
+    let finishRead!: () => void;
+    trackUnreadChange(new Promise<void>((resolve) => (finishRead = resolve)));
+    let loaded = false;
+
+    const pending = reconcileAppBadge(async () => {
+      loaded = true;
+      return { unreadNotifications: 2, conversations: [] };
+    });
+    await releasePushDevice();
+    finishRead();
+    await pending;
+
+    assert.equal(loaded, false);
+    assert.deepEqual(calls, ["clear"]);
+  });
+
+  it("waits for a read in another window before reloading", async () => {
+    const calls = badgingNavigator();
+    const b = otherWindow();
+    try {
+      onAppBadgeSet(() => {})(); // this window listens, as the Navbar does
+      b.channel.postMessage({ type: "read-start", id: "b-1" });
+      await delivered();
+      let readDone = false;
+
+      const pending = reconcileAppBadge(async () => {
+        assert.equal(readDone, true, "loaded before the other window's read");
+        return { unreadNotifications: 0, conversations: [] };
+      });
+      await delivered();
+      readDone = true;
+      b.channel.postMessage({ type: "read-end", id: "b-1" });
+      await pending;
+
+      assert.deepEqual(calls, ["clear"]);
+    } finally {
+      b.channel.close();
+    }
+  });
+
+  it("tells the other windows when its reads start and end", async () => {
+    badgingNavigator();
+    const b = otherWindow();
+    try {
+      await trackUnreadChange(Promise.resolve());
+      await delivered();
+
+      assert.deepEqual(
+        b.received.map((m) => (m as { type: string }).type),
+        ["read-start", "read-end"],
+      );
+    } finally {
+      b.channel.close();
+    }
+  });
+
   it("drops a reload that finishes after another window wrote the badge", async () => {
     // Window B read the Notification and cleared the badge while A was reloading
     const calls = badgingNavigator();
@@ -621,7 +679,7 @@ describe("the app icon badge", () => {
     try {
       const { load, resolve } = deferredLoad();
       const pending = reconcileAppBadge(load);
-      b.channel.postMessage("written");
+      b.channel.postMessage({ type: "written" });
       await delivered();
       resolve({ unreadNotifications: 1, conversations: [] });
       await pending;

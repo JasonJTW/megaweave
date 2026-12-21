@@ -212,12 +212,40 @@ let badgeVersion = 0;
 const BADGE_CHANNEL = "megaweave-app-badge";
 let badgeChannel: BroadcastChannel | null | undefined;
 
+type BadgeMessage =
+  { type: "written" } | { type: "read-start" | "read-end"; id: string };
+
+//* 別的視窗還在送的已讀：重新載入要等它們；視窗中途關掉也不會永遠等（READ_EXPIRY_MS）
+const READ_EXPIRY_MS = 10_000;
+const remoteReads = new Map<string, ReturnType<typeof setTimeout>>();
+let remoteReadsChanged: Array<() => void> = [];
+
+function remoteReadDone(id: string): void {
+  const expiry = remoteReads.get(id);
+  if (expiry === undefined) return;
+  clearTimeout(expiry);
+  remoteReads.delete(id);
+  const waiters = remoteReadsChanged;
+  remoteReadsChanged = [];
+  waiters.forEach((wake) => wake());
+}
+
 function otherWindows(): BroadcastChannel | null {
   if (badgeChannel !== undefined) return badgeChannel;
   if (typeof BroadcastChannel === "undefined") return (badgeChannel = null);
   const channel = new BroadcastChannel(BADGE_CHANNEL);
-  channel.onmessage = () => {
+  channel.onmessage = (event: MessageEvent) => {
     badgeVersion += 1;
+    const message = event.data as Partial<BadgeMessage> | null;
+    if (!message || typeof message !== "object" || !("id" in message)) return;
+    const id = String(message.id);
+    if (message.type === "read-start" && !remoteReads.has(id)) {
+      const expiry = setTimeout(() => remoteReadDone(id), READ_EXPIRY_MS);
+      (expiry as { unref?: () => void }).unref?.();
+      remoteReads.set(id, expiry);
+    } else if (message.type === "read-end") {
+      remoteReadDone(id);
+    }
   };
   // Never keeps a test process (or a worker) alive by itself
   (channel as BroadcastChannel & { unref?: () => void }).unref?.();
@@ -233,26 +261,47 @@ const pendingReads = new Set<Promise<unknown>>();
  * dropped, since the server may answer from before the read. Returns the request.
  */
 export function trackUnreadChange<T>(request: Promise<T>): Promise<T> {
+  const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   badgeVersion += 1;
   pendingReads.add(request);
+  postToOtherWindows({ type: "read-start", id });
   request
     .finally(() => {
       pendingReads.delete(request);
       badgeVersion += 1;
+      postToOtherWindows({ type: "read-end", id });
     })
     .catch(() => {});
   return request;
 }
 
-/** Resolves once no read tracked by trackUnreadChange is on its way to the server */
+function readsPending(): boolean {
+  return pendingReads.size > 0 || remoteReads.size > 0;
+}
+
+/** Resolves once no read, in this window or another, is on its way to the server */
 export async function unreadSettled(): Promise<void> {
-  while (pendingReads.size > 0) await Promise.allSettled([...pendingReads]);
+  while (readsPending()) {
+    const remoteChange = new Promise<void>((wake) =>
+      remoteReadsChanged.push(wake),
+    );
+    await Promise.race([
+      pendingReads.size > 0
+        ? Promise.allSettled([...pendingReads])
+        : remoteChange,
+      remoteChange,
+    ]);
+  }
+}
+
+function postToOtherWindows(message: BadgeMessage): void {
+  otherWindows()?.postMessage(message);
 }
 
 /** This window writes the badge: reloads started before it, here or in another window, are older */
 function badgeWritten(): void {
   badgeVersion += 1;
-  otherWindows()?.postMessage("written");
+  postToOtherWindows({ type: "written" });
 }
 //* 登出中（releasePushDevice 之後）不設徽章；requestedBadge 是視窗最後要的數字，登出失敗時放回
 let badgeHeld = false;
@@ -313,6 +362,7 @@ const APP_BADGE_SET = "app-badge-set";
  * count may be older than what this window shows; returns the unsubscribe.
  */
 export function onAppBadgeSet(listener: () => void): () => void {
+  otherWindows(); // Hear the other windows' reads and writes from the start
   if (!supportsServiceWorker()) return () => {};
   const container = navigator.serviceWorker;
   if (typeof container?.addEventListener !== "function") return () => {};
@@ -376,8 +426,9 @@ export async function reconcileAppBadge(
   // A newer Push makes the reloads of older ones stale, even if its own reload fails
   const push = ++pushes;
   // A read still on its way to the server would come back unread: wait for it
-  if (pendingReads.size > 0) await unreadSettled();
-  if (push !== pushes) return;
+  if (readsPending()) await unreadSettled();
+  // A newer Push, or a logout or sign-out while it waited
+  if (push !== pushes || badgeHeld || signedOut) return;
   const version = badgeVersion;
   let unread: Awaited<ReturnType<LoadUnread>> = null;
   try {

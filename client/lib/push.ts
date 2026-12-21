@@ -179,24 +179,53 @@ export type PushPreferences = Record<PushCategory, boolean>;
 
 export const PUSH_PREFERENCES_KEY = "/api/push/preferences";
 
-let lastSave: Promise<unknown> = Promise.resolve();
+/** Where the Settings page shows the account's Push Categories (its SWR cache) */
+export interface PushPreferencesView {
+  show(update: (current: PushPreferences | undefined) => PushPreferences): void;
+}
+
+// Every request about the preferences goes through one queue, so they reach the server
+// in click order and their answers come back in that order too
+let queue: Promise<unknown> = Promise.resolve();
+let latest = 0;
+
+function enqueue<T>(request: () => Promise<T>): Promise<T> {
+  const next = queue.catch(() => {}).then(request);
+  queue = next;
+  return next;
+}
 
 /**
- * Changes some Push Categories and resolves with all of them. Each change waits for the
- * previous one, so they reach the server in click order: a quick off-then-on can't be
- * applied reversed and leave the stored value behind what the switch shows.
+ * Changes some Push Categories: shows the change at once, then saves it. The view ends
+ * on what the server stored: the newest save's answer, or, when the newest save fails,
+ * the stored preferences read again (an earlier save may have gone through). Rejects
+ * when this save failed.
  */
-export function savePushPreferences(
+export async function changePushPreferences(
   change: Partial<PushPreferences>,
-): Promise<PushPreferences> {
-  const save = lastSave
-    .catch(() => {})
-    .then(() =>
-      api<PushPreferences>(PUSH_PREFERENCES_KEY, {
-        method: "PATCH",
-        body: change,
-      }),
+  view: PushPreferencesView,
+): Promise<void> {
+  const mine = ++latest;
+  view.show((current) => ({ ...current, ...change }) as PushPreferences);
+  // An answer only counts while no newer change was made; the newer one brings its own
+  const showIfLatest = (stored: PushPreferences) => {
+    if (mine === latest) view.show(() => stored);
+  };
+  try {
+    showIfLatest(
+      await enqueue(() =>
+        api<PushPreferences>(PUSH_PREFERENCES_KEY, {
+          method: "PATCH",
+          body: change,
+        }),
+      ),
     );
-  lastSave = save;
-  return save;
+  } catch (error) {
+    if (mine === latest) {
+      await enqueue(() => api<PushPreferences>(PUSH_PREFERENCES_KEY))
+        .then(showIfLatest)
+        .catch(() => {}); // Offline: the next visit loads them again
+    }
+    throw error;
+  }
 }

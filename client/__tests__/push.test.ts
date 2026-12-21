@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import {
   bindPushDeviceToUser,
   enablePush,
-  savePushPreferences,
+  changePushPreferences,
+  type PushPreferences,
 } from "../lib/push";
 
 // lib/push.ts against stand-in browser APIs: navigator.serviceWorker, Notification
@@ -117,47 +118,118 @@ describe("enablePush", () => {
   });
 });
 
-describe("savePushPreferences", () => {
-  it("sends a change only after the previous one finished, so the last click wins", async () => {
-    // The server applies whatever arrives last: a quick off-then-on must not reach it reversed
-    const started: string[] = [];
-    const finishers: Array<() => void> = [];
-    stubGlobal("fetch", (_url: string, init: RequestInit) => {
-      started.push(String(init.body));
+describe("changePushPreferences", () => {
+  const stored: PushPreferences = {
+    messages: true,
+    weaves: true,
+    comments: true,
+    likes: false,
+    orders: true,
+    organisation: true,
+  };
+
+  // The Settings page's cache, reduced to what it shows
+  function view() {
+    let shown: PushPreferences = { ...stored };
+    return {
+      show: (update: (c: PushPreferences | undefined) => PushPreferences) => {
+        shown = update(shown);
+      },
+      shown: () => shown,
+    };
+  }
+
+  // A server that answers each request when the test says so, applying PATCHes in arrival order
+  function server() {
+    let state = { ...stored };
+    const requests: Array<{
+      method: string;
+      body?: string;
+      answer: (status?: number) => void;
+    }> = [];
+    stubGlobal("fetch", (_url: string, init: RequestInit = {}) => {
+      const method = init.method ?? "GET";
       return new Promise<Response>((resolve) => {
-        finishers.push(() =>
-          resolve(jsonResponse(200, JSON.parse(String(init.body)))),
-        );
+        requests.push({
+          method,
+          body: init.body ? String(init.body) : undefined,
+          answer: (status = 200) => {
+            if (status !== 200) {
+              resolve(jsonResponse(status, { code: "INTERNAL_ERROR" }));
+              return;
+            }
+            if (method === "PATCH") {
+              state = { ...state, ...JSON.parse(String(init.body)) };
+            }
+            resolve(jsonResponse(200, state));
+          },
+        });
       });
     });
+    return { requests, state: () => state };
+  }
 
-    const off = savePushPreferences({ likes: false });
-    const on = savePushPreferences({ likes: true });
-    await new Promise((r) => setTimeout(r, 0));
-    assert.deepEqual(started, ['{"likes":false}']);
+  const tick = () => new Promise((r) => setTimeout(r, 0));
 
-    finishers[0]();
-    assert.deepEqual(await off, { likes: false });
-    await new Promise((r) => setTimeout(r, 0));
-    assert.deepEqual(started, ['{"likes":false}', '{"likes":true}']);
+  it("sends a change only after the previous one was answered, so the last click wins", async () => {
+    const api = server();
+    const page = view();
 
-    finishers[1]();
-    assert.deepEqual(await on, { likes: true });
+    const off = changePushPreferences({ messages: false }, page);
+    const on = changePushPreferences({ messages: true }, page);
+    await tick();
+    assert.deepEqual(
+      api.requests.map((r) => r.body),
+      ['{"messages":false}'],
+    );
+    assert.equal(page.shown().messages, true); // The newest click
+
+    api.requests[0].answer();
+    await off;
+    assert.equal(page.shown().messages, true); // The older answer doesn't flip it back
+    await tick();
+    api.requests[1].answer();
+    await on;
+    assert.equal(api.state().messages, true);
+    assert.equal(page.shown().messages, true);
   });
 
-  it("still sends the next change when the previous one failed", async () => {
-    const started: string[] = [];
-    stubGlobal("fetch", async (_url: string, init: RequestInit) => {
-      started.push(String(init.body));
-      return started.length === 1
-        ? jsonResponse(500, { code: "INTERNAL_ERROR" })
-        : jsonResponse(200, JSON.parse(String(init.body)));
-    });
+  it("shows what the server stored when the earlier save went through and the newest failed", async () => {
+    const api = server();
+    const page = view();
 
-    const failed = savePushPreferences({ likes: false });
-    const next = savePushPreferences({ likes: true });
-    await assert.rejects(failed);
-    assert.deepEqual(await next, { likes: true });
-    assert.equal(started.length, 2);
+    const off = changePushPreferences({ messages: false }, page);
+    const on = changePushPreferences({ messages: true }, page);
+    await tick();
+    api.requests[0].answer();
+    await off;
+    await tick();
+    api.requests[1].answer(500);
+    await tick();
+    assert.equal(api.requests[2].method, "GET");
+    api.requests[2].answer();
+    await assert.rejects(on);
+
+    assert.equal(api.state().messages, false);
+    assert.equal(page.shown().messages, false);
+  });
+
+  it("lets a newer save settle the view when an earlier one failed", async () => {
+    const api = server();
+    const page = view();
+
+    const off = changePushPreferences({ likes: true }, page);
+    const on = changePushPreferences({ weaves: false }, page);
+    await tick();
+    api.requests[0].answer(500);
+    await assert.rejects(off);
+    await tick();
+    assert.equal(api.requests[1].method, "PATCH"); // No re-read: the newer save answers
+    api.requests[1].answer();
+    await on;
+
+    assert.deepEqual(page.shown(), api.state());
+    assert.equal(page.shown().likes, false);
+    assert.equal(page.shown().weaves, false);
   });
 });

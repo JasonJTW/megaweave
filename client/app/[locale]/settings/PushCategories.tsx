@@ -7,7 +7,7 @@ import { Switch } from "@/components/ui/switch";
 import {
   PUSH_CATEGORIES,
   PUSH_PREFERENCES_KEY,
-  savePushPreferences,
+  changePushPreferences,
   type PushCategory,
   type PushPreferences,
 } from "@/lib/push";
@@ -21,15 +21,10 @@ export default function PushCategories() {
   });
 
   const toggle = (category: PushCategory, on: boolean) => {
-    // Saves go out one after another (savePushPreferences); SWR keeps only the newest
-    // one's answer, which is the server's state after every earlier change too
-    mutate(savePushPreferences({ [category]: on }), {
-      optimisticData: (current) =>
-        ({ ...current, [category]: on }) as PushPreferences,
-      rollbackOnError: true,
-      populateCache: true,
-      revalidate: false,
-    }).catch((error: unknown) => {
+    changePushPreferences(
+      { [category]: on },
+      { show: (update) => void mutate(update, { revalidate: false }) },
+    ).catch((error: unknown) => {
       console.error("Failed to change Push Category:", error);
       toast.error(t("saveFailed"));
     });

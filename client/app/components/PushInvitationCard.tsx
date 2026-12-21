@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import { BellRing } from "lucide-react";
 import toast from "react-hot-toast";
 import { Link } from "@/i18n/navigation";
-import { enablePush } from "@/lib/push";
+import { enablePush, onPushStateChange } from "@/lib/push";
 import {
   closePushInvitation,
   dismissPushInvitation,
@@ -20,6 +20,16 @@ export default function PushInvitationCard() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => onPushInvitation(setInvitation), []);
+  //* 在別處（Settings）開了推播或被拒絕：邀請就沒意義了
+  useEffect(
+    () =>
+      onPushStateChange((state) => {
+        if (state === "available" || state === "needs-install") return;
+        closePushInvitation();
+        setInvitation(null);
+      }),
+    [],
+  );
 
   if (!invitation) return null;
 

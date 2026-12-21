@@ -566,6 +566,21 @@ describe("the app icon badge", () => {
   }
   const delivered = () => new Promise((resolve) => setTimeout(resolve, 20));
 
+  it("a newer Push makes an older reload stale, even when the newer reload fails", async () => {
+    // Pushes set 1 then 2; the first reload answers late, the second fails
+    const calls = badgingNavigator();
+    const first = deferredLoad();
+
+    const older = reconcileAppBadge(first.load);
+    await reconcileAppBadge(async () => {
+      throw new Error("offline");
+    });
+    first.resolve({ unreadNotifications: 1, conversations: [] });
+    await older;
+
+    assert.deepEqual(calls, []);
+  });
+
   it("drops a reload that finishes after another window wrote the badge", async () => {
     // Window B read the Notification and cleared the badge while A was reloading
     const calls = badgingNavigator();

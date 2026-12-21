@@ -99,20 +99,12 @@ const Navbar = () => {
   const locale = useLocale();
   const t = useTranslations("Navbar");
   const apiErrorMessage = useApiErrorMessage();
-  const {
-    unreadCount,
-    loaded: notificationsLoaded,
-    refreshNotifications,
-  } = useNotification(); // Notifications
+  const { unreadCount, loaded: notificationsLoaded } = useNotification(); // Notifications
 
   // Listen for new messages globally
   useChatSocket(null);
 
-  const {
-    conversations,
-    loaded: conversationsLoaded,
-    mutate: mutateConversations,
-  } = useConversations(); // Chat messages
+  const { conversations, loaded: conversationsLoaded } = useConversations(); // Chat messages
   const { user, loading, error: userError, mutate } = useUser(); // Check if user is logged in
 
   //* App 圖示徽章跟著已讀更新（#327）：讀了 Notification（含全部已讀）或對話就重算
@@ -160,7 +152,8 @@ const Navbar = () => {
     loadUnread.current = badgeReady
       ? async () => {
           //* 直接打 API：SWR 的重新驗證失敗時會回傳快取，那會蓋掉 Push 正確的數字。
-          //* 失敗就丟出，reconcileAppBadge 保留 Push 的徽章；成功再更新畫面的快取
+          //* 失敗就丟出，reconcileAppBadge 保留 Push 的徽章。不動畫面的快取：
+          //* 載入期間讀過的對話會被舊的回應蓋回未讀（快取由 socket 與 SWR 自己更新）
           const [notifications, fresh] = await Promise.all([
             api<{ notifications: unknown[]; unreadCount: number }>(
               "/api/notifications",
@@ -169,15 +162,13 @@ const Navbar = () => {
               "/api/messages/conversations",
             ),
           ]);
-          void refreshNotifications();
-          void mutateConversations(fresh, false);
           return {
             unreadNotifications: notifications.unreadCount,
             conversations: fresh.conversations,
           };
         }
       : null;
-  }, [badgeReady, refreshNotifications, mutateConversations]);
+  }, [badgeReady]);
   useEffect(
     () =>
       onAppBadgeSet(() => {

@@ -348,6 +348,8 @@ export async function reconcileAppBadge(
   // Signed in, counts not loaded yet: their first load sets the badge
   if (!load) return;
   otherWindows(); // Listen from now on: another window's write makes this reload older
+  // A newer Push makes the reloads of older ones stale, even if its own reload fails
+  badgeVersion += 1;
   const version = badgeVersion;
   let unread: Awaited<ReturnType<LoadUnread>> = null;
   try {

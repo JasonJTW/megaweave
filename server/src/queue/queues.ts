@@ -110,7 +110,10 @@ export async function enqueuePushDelivery(
   data: PushDeliveryJobData,
 ): Promise<void> {
   await pushDeliveryQueue.add("deliver-push", data, {
-    jobId: `push-${data.kind}-${data.notificationId}`,
+    jobId:
+      data.kind === "message"
+        ? `push-message-${data.messageId}-${data.recipientId}`
+        : `push-notification-${data.notificationId}`,
   });
 }
 

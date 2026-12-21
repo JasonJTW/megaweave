@@ -86,6 +86,7 @@ import {
   resumeAppBadge,
   showAppBadge,
   type LoadUnread,
+  unreadSettled,
 } from "@/lib/push";
 import { ApiError } from "@/lib/apiError";
 import type { Conversation } from "@/app/types/schema";
@@ -99,12 +100,20 @@ const Navbar = () => {
   const locale = useLocale();
   const t = useTranslations("Navbar");
   const apiErrorMessage = useApiErrorMessage();
-  const { unreadCount, loaded: notificationsLoaded } = useNotification(); // Notifications
+  const {
+    unreadCount,
+    loaded: notificationsLoaded,
+    refreshNotifications,
+  } = useNotification(); // Notifications
 
   // Listen for new messages globally
   useChatSocket(null);
 
-  const { conversations, loaded: conversationsLoaded } = useConversations(); // Chat messages
+  const {
+    conversations,
+    loaded: conversationsLoaded,
+    mutate: mutateConversations,
+  } = useConversations(); // Chat messages
   const { user, loading, error: userError, mutate } = useUser(); // Check if user is logged in
 
   //* App 圖示徽章跟著已讀更新（#327）：讀了 Notification（含全部已讀）或對話就重算
@@ -147,6 +156,13 @@ const Navbar = () => {
       }
     };
   }, [mutate]);
+  const revalidateUnread = useRef(async () => {});
+  useEffect(() => {
+    revalidateUnread.current = async () => {
+      await unreadSettled();
+      await Promise.all([refreshNotifications(), mutateConversations()]);
+    };
+  }, [refreshNotifications, mutateConversations]);
   const loadUnread = useRef<LoadUnread | null>(null);
   useEffect(() => {
     loadUnread.current = badgeReady
@@ -172,7 +188,13 @@ const Navbar = () => {
   useEffect(
     () =>
       onAppBadgeSet(() => {
-        void reconcileAppBadge(loadUnread.current, stillSignedOut.current);
+        void reconcileAppBadge(loadUnread.current, stillSignedOut.current).then(
+          () => {
+            //* 讓畫面的快取也拿到 Push 帶來的新對話（socket 不會加入清單裡沒有的對話）；
+            //* 等進行中的已讀送到 server 再重新驗證，回應才不會把它們變回未讀
+            void revalidateUnread.current();
+          },
+        );
       }),
     [],
   );

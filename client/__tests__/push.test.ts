@@ -6,6 +6,7 @@ import {
   clearAppBadge,
   followSession,
   resumeAppBadge,
+  trackUnreadChange,
   bindPushDeviceToUser,
   releasePushDevice,
   showAppBadge,
@@ -577,6 +578,38 @@ describe("the app icon badge", () => {
     });
     first.resolve({ unreadNotifications: 1, conversations: [] });
     await older;
+
+    assert.deepEqual(calls, []);
+  });
+
+  it("waits for a read still on its way to the server before reloading", async () => {
+    // The Notification was read (optimistically 0) and its request is pending
+    const calls = badgingNavigator();
+    let finishRead!: () => void;
+    trackUnreadChange(new Promise<void>((resolve) => (finishRead = resolve)));
+    let readDone = false;
+
+    const pending = reconcileAppBadge(async () => {
+      assert.equal(readDone, true, "loaded before the read finished");
+      return { unreadNotifications: 0, conversations: [] };
+    });
+    await delivered();
+    readDone = true;
+    finishRead();
+    await pending;
+
+    assert.deepEqual(calls, ["clear"]);
+  });
+
+  it("drops a reload when a read starts while it loads", async () => {
+    const calls = badgingNavigator();
+    const { load, resolve } = deferredLoad();
+
+    const pending = reconcileAppBadge(load);
+    await delivered();
+    const read = trackUnreadChange(Promise.resolve());
+    resolve({ unreadNotifications: 1, conversations: [] });
+    await Promise.all([pending, read]);
 
     assert.deepEqual(calls, []);
   });

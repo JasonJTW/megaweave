@@ -224,6 +224,31 @@ function otherWindows(): BroadcastChannel | null {
   return (badgeChannel = channel);
 }
 
+let pushes = 0;
+const pendingReads = new Set<Promise<unknown>>();
+
+/**
+ * Call with each request that marks Notifications or conversations read. A reload of
+ * the badge's counts waits for it, and one already loading when it starts or ends is
+ * dropped, since the server may answer from before the read. Returns the request.
+ */
+export function trackUnreadChange<T>(request: Promise<T>): Promise<T> {
+  badgeVersion += 1;
+  pendingReads.add(request);
+  request
+    .finally(() => {
+      pendingReads.delete(request);
+      badgeVersion += 1;
+    })
+    .catch(() => {});
+  return request;
+}
+
+/** Resolves once no read tracked by trackUnreadChange is on its way to the server */
+export async function unreadSettled(): Promise<void> {
+  while (pendingReads.size > 0) await Promise.allSettled([...pendingReads]);
+}
+
 /** This window writes the badge: reloads started before it, here or in another window, are older */
 function badgeWritten(): void {
   badgeVersion += 1;
@@ -349,7 +374,10 @@ export async function reconcileAppBadge(
   if (!load) return;
   otherWindows(); // Listen from now on: another window's write makes this reload older
   // A newer Push makes the reloads of older ones stale, even if its own reload fails
-  badgeVersion += 1;
+  const push = ++pushes;
+  // A read still on its way to the server would come back unread: wait for it
+  if (pendingReads.size > 0) await unreadSettled();
+  if (push !== pushes) return;
   const version = badgeVersion;
   let unread: Awaited<ReturnType<LoadUnread>> = null;
   try {
@@ -361,7 +389,7 @@ export async function reconcileAppBadge(
     );
   }
   // The window showed a newer count meanwhile (a read, the logout): this one is older
-  if (unread && badgeVersion === version) {
+  if (unread && badgeVersion === version && push === pushes) {
     badgeWritten();
     await applyAppBadge(
       appBadgeCount(unread.unreadNotifications, unread.conversations),

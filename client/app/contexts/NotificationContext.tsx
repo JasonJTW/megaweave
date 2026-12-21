@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 import useSWR from "swr";
 import { api } from "@/lib/api";
+import { trackUnreadChange } from "@/lib/push";
 import { useSocket } from "@/hooks/useSocket";
 import toast from "react-hot-toast";
 import { useTranslations } from "next-intl";
@@ -164,9 +165,9 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
     );
 
     try {
-      await api(`/api/notifications/${id}/read`, {
-        method: "PATCH",
-      });
+      await trackUnreadChange(
+        api(`/api/notifications/${id}/read`, { method: "PATCH" }),
+      );
       // Optionally revalidate here to ensure sync
       mutateNotifications();
     } catch (error) {
@@ -198,9 +199,9 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
     );
 
     try {
-      await api("/api/notifications/read-all", {
-        method: "PUT",
-      });
+      await trackUnreadChange(
+        api("/api/notifications/read-all", { method: "PUT" }),
+      );
       toast.success(t("markedAllRead"));
       mutateNotifications();
     } catch (error) {

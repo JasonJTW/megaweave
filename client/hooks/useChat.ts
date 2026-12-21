@@ -5,6 +5,7 @@ import { Conversation, Message } from "@/app/types/schema";
 import { useUser } from "@/app/contexts/UserContext";
 import { splitLocalePrefix } from "@/i18n/routing";
 import { api } from "@/lib/api";
+import { trackUnreadChange } from "@/lib/push";
 
 export const useConversations = () => {
   const { user } = useUser();
@@ -173,11 +174,11 @@ export const useChatSocket = (conversationId: number | null) => {
               if (!isMyOwnMessage) {
                 if (isBeingViewed && isFocused) {
                   shouldIncrement = false;
-                  api(
-                    `/api/messages/conversations/${newMessage.conversation_id}/read`,
-                    {
-                      method: "PATCH",
-                    },
+                  trackUnreadChange(
+                    api(
+                      `/api/messages/conversations/${newMessage.conversation_id}/read`,
+                      { method: "PATCH" },
+                    ),
                   ).catch((err) =>
                     console.error("Failed to mark read on global update", err),
                   );
@@ -329,9 +330,11 @@ export const useChatSocket = (conversationId: number | null) => {
       if (!document.hasFocus()) return;
 
       // 1. Mark as read on server (this will emit messages_read to the sender)
-      api(`/api/messages/conversations/${conversationId}/read`, {
-        method: "PATCH",
-      }).catch((err) => console.error("Failed to mark read on focus", err));
+      trackUnreadChange(
+        api(`/api/messages/conversations/${conversationId}/read`, {
+          method: "PATCH",
+        }),
+      ).catch((err) => console.error("Failed to mark read on focus", err));
 
       // 2. Clear locally for THIS conversation in the global list
       mutateConversations(

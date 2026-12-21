@@ -15,16 +15,45 @@ interface FakeWindow {
   url: string;
   focused: boolean;
   controlled: boolean;
+  messages: unknown[];
+  postMessage(message: unknown): void;
   focus(): Promise<FakeWindow>;
   navigate(url: string): Promise<FakeWindow>;
 }
 
+/** The Badging API on the worker's navigator; null where the browser has none */
+interface FakeBadge {
+  set: Array<number | undefined>;
+  cleared: number;
+  fail?: boolean;
+}
+
+function fakeBadge(fail = false): FakeBadge {
+  return { set: [], cleared: 0, fail };
+}
+
 /** Runs public/sw.js against a fake ServiceWorkerGlobalScope */
-function loadWorker(windows: FakeWindow[] = []) {
+function loadWorker(
+  windows: FakeWindow[] = [],
+  badge: FakeBadge | null = null,
+) {
   const listeners = new Map<string, Listener>();
   const shown: Array<{ title: string; options: Record<string, unknown> }> = [];
   const opened: string[] = [];
+  const navigator = badge
+    ? {
+        setAppBadge: async (count?: number) => {
+          if (badge.fail) throw new Error("badge refused");
+          badge.set.push(count);
+        },
+        clearAppBadge: async () => {
+          if (badge.fail) throw new Error("badge refused");
+          badge.cleared += 1;
+        },
+      }
+    : {};
   const self = {
+    navigator,
     location: { origin: ORIGIN },
     addEventListener: (type: string, listener: Listener) =>
       listeners.set(type, listener),
@@ -45,7 +74,7 @@ function loadWorker(windows: FakeWindow[] = []) {
       },
     },
   };
-  vm.runInNewContext(source, { self, URL });
+  vm.runInNewContext(source, { self, URL, navigator });
 
   async function dispatch(type: string, event: Record<string, unknown>) {
     const pending: Promise<unknown>[] = [];
@@ -81,6 +110,10 @@ function fakeWindow(url: string, controlled = true): FakeWindow {
     url,
     focused: false,
     controlled,
+    messages: [],
+    postMessage: (message: unknown) => {
+      win.messages.push(message);
+    },
     focus: async () => {
       win.focused = true;
       return win;
@@ -176,5 +209,77 @@ describe("service worker", () => {
     });
 
     assert.deepEqual(worker.opened, [`${ORIGIN}/notifications`]);
+  });
+
+  it("sets the app badge to the Push's unread count", async () => {
+    const badge = fakeBadge();
+    worker = loadWorker([], badge);
+
+    await worker.dispatch("push", pushEvent({ title: "t", badge: 3 }));
+
+    assert.deepEqual(badge.set, [3]);
+    assert.equal(worker.shown.length, 1);
+  });
+
+  it("tells open windows it set the badge, so they put back their own count", async () => {
+    // A Push counted before the user read the conversation can arrive after it
+    const badge = fakeBadge();
+    const open = fakeWindow(`${ORIGIN}/messages`);
+    worker = loadWorker([open], badge);
+
+    await worker.dispatch("push", pushEvent({ title: "t", badge: 1 }));
+
+    assert.deepEqual(badge.set, [1]);
+    assert.deepEqual(
+      open.messages.map((m) => (m as { type?: unknown }).type),
+      ["app-badge-set"],
+    );
+  });
+
+  it("tells no window when the Push set no badge", async () => {
+    const open = fakeWindow(`${ORIGIN}/messages`);
+    worker = loadWorker([open], fakeBadge());
+
+    await worker.dispatch("push", pushEvent({ title: "t" }));
+
+    assert.deepEqual(open.messages, []);
+  });
+
+  it("clears the app badge when nothing is unread", async () => {
+    const badge = fakeBadge();
+    worker = loadWorker([], badge);
+
+    await worker.dispatch("push", pushEvent({ title: "t", badge: 0 }));
+
+    assert.deepEqual(badge.set, []);
+    assert.equal(badge.cleared, 1);
+  });
+
+  for (const [name, value] of [
+    ["no badge", undefined],
+    ["a badge that is not a count", "3"],
+    ["a negative badge", -1],
+    ["a fractional badge", 1.5],
+  ] as const) {
+    it(`leaves the app badge alone for a push with ${name}`, async () => {
+      const badge = fakeBadge();
+      worker = loadWorker([], badge);
+
+      await worker.dispatch("push", pushEvent({ title: "t", badge: value }));
+
+      assert.deepEqual(badge.set, []);
+      assert.equal(badge.cleared, 0);
+      assert.equal(worker.shown.length, 1);
+    });
+  }
+
+  it("still shows the Push where the Badging API is missing or fails", async () => {
+    worker = loadWorker([], null);
+    await worker.dispatch("push", pushEvent({ title: "t", badge: 2 }));
+    assert.equal(worker.shown.length, 1);
+
+    worker = loadWorker([], fakeBadge(true));
+    await worker.dispatch("push", pushEvent({ title: "t", badge: 2 }));
+    assert.equal(worker.shown.length, 1);
   });
 });

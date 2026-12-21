@@ -6,6 +6,7 @@ import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import dbPool from "../../utils/db";
 import { closeDatabase, resetDb } from "../../testUtils/db/reset";
 import { createUser, type TestUser } from "../../testUtils/db/fixtures";
+import { messageService } from "../../utils/messageService";
 import {
   deliverPush,
   pushPreferences,
@@ -14,6 +15,7 @@ import {
   updatePushPreferences,
   removePushDevice,
   type PushSender,
+  type PushSource,
   type PushSubscriptionKeys,
 } from ".";
 
@@ -27,7 +29,7 @@ afterAll(closeDatabase);
 interface Sent {
   endpoint: string;
   keys: PushSubscriptionKeys["keys"];
-  payload: { title: string; body: string; url: string };
+  payload: { title: string; body: string; url: string; badge: number };
 }
 
 /** Records what would reach each device; `fail` maps an endpoint to the push service's answer */
@@ -136,6 +138,7 @@ describe("deliverPush", () => {
         title: "新的交織請求",
         body: "Alice 對「舊椅子」送出交織請求",
         url: "/item/abc",
+        badge: 1,
       });
     }
   });
@@ -157,6 +160,7 @@ describe("deliverPush", () => {
       title: "New Comment",
       body: 'Alice commented on your post "舊椅子"',
       url: "/en/item/abc#comment-7",
+      badge: 1,
     });
   });
 
@@ -282,6 +286,7 @@ describe("deliverPush", () => {
         title: "叫車成功",
         body: "司機正在前往取件地點",
         url: "/en/notifications",
+        badge: 1,
       });
     },
   );
@@ -469,6 +474,96 @@ describe("deliverPush", () => {
         { sender: null },
       ),
     ).toEqual({ sent: 0, removed: 0, failed: 0 });
+  });
+});
+
+describe("the app icon badge in a Push", () => {
+  async function message(from: TestUser, to: TestUser, content: string) {
+    const conversationId = await messageService.getConversationId(
+      from.id,
+      to.id,
+    );
+    await messageService.createMessage(conversationId, from.id, content, []);
+    return conversationId;
+  }
+
+  async function badgeOf(source: PushSource): Promise<unknown> {
+    const { sender, sent } = recordingSender();
+    await deliverPush(source, { sender });
+    expect(sent).toHaveLength(1);
+    return sent[0].payload.badge;
+  }
+
+  it("counts the recipient's unread Notifications plus unread conversations", async () => {
+    const alice = await createUser("alice");
+    const bob = await createUser("bob");
+    const carol = await createUser("carol");
+    const dave = await createUser("dave");
+    await registerPushDevice(bob.id, subscription(), null);
+    // Two unread Notifications and one read; carol's own does not count
+    await notify(bob, { type: "SYSTEM" });
+    await notify(bob, { type: "SYSTEM" });
+    const read = await notify(bob, { type: "SYSTEM" });
+    await dbPool.execute("UPDATE notifications SET is_read = 1 WHERE id = ?", [
+      read,
+    ]);
+    await notify(carol, { type: "SYSTEM" });
+    // One unread conversation however many messages it holds
+    await message(alice, bob, "還在嗎？");
+    await message(alice, bob, "我明天可以去拿");
+    // A conversation bob read, and one where only bob wrote
+    const withCarol = await message(carol, bob, "謝謝");
+    await messageService.markConversationRead(withCarol, bob.id);
+    await message(bob, dave, "你好");
+    // The Notification being pushed is unread too
+    const id = await notify(bob, { type: "SYSTEM" });
+
+    expect(await badgeOf({ kind: "notification", notificationId: id })).toBe(
+      3 + 1,
+    );
+  });
+
+  it("is counted when the Push is delivered, after what the user read", async () => {
+    const alice = await createUser("alice");
+    const bob = await createUser("bob");
+    await registerPushDevice(bob.id, subscription(), null);
+    const id = await notify(bob, { type: "SYSTEM" });
+    await notify(bob, { type: "SYSTEM" });
+    const conversationId = await message(alice, bob, "還在嗎？");
+    expect(await badgeOf({ kind: "notification", notificationId: id })).toBe(3);
+
+    await dbPool.execute(
+      "UPDATE notifications SET is_read = 1 WHERE recipient_id = ?",
+      [bob.id],
+    );
+    expect(await badgeOf({ kind: "notification", notificationId: id })).toBe(1);
+
+    await messageService.markConversationRead(conversationId, bob.id);
+    expect(await badgeOf({ kind: "notification", notificationId: id })).toBe(0);
+  });
+
+  it("counts the conversation of a message Push", async () => {
+    const alice = await createUser("alice");
+    const bob = await createUser("bob");
+    await registerPushDevice(bob.id, subscription(), null);
+    const conversationId = await messageService.getConversationId(
+      alice.id,
+      bob.id,
+    );
+    const sent = await messageService.createMessage(
+      conversationId,
+      alice.id,
+      "還在嗎？",
+      [],
+    );
+
+    expect(
+      await badgeOf({
+        kind: "message",
+        messageId: sent.id,
+        recipientId: bob.id,
+      }),
+    ).toBe(1);
   });
 });
 

@@ -157,13 +157,294 @@ export async function disablePush(): Promise<PushState> {
   return announce(readPushState());
 }
 
-/** Before logout: this device stops receiving the account's Pushes. Never throws */
+/**
+ * Before logout: this device stops receiving the account's Pushes and drops its badge.
+ * The badge then stays clear (unread updates during the logout don't bring it back)
+ * until resumeAppBadge, for a logout that failed. Never throws.
+ */
 export async function releasePushDevice(): Promise<void> {
+  badgeHeld = true;
+  badgeWritten();
+  await applyAppBadge(0);
   try {
     const subscription = await currentSubscription();
     if (subscription) await removeDevice(subscription);
   } catch (error) {
     console.warn("Failed to remove this device's Push subscription:", error);
+  }
+}
+
+//* App 圖示上的未讀徽章（#327）：未讀 Notification 數＋有未讀訊息的對話數。
+//* 每則 Push 帶著 server 算的數字（public/sw.js 設定），App 開著時由這裡跟著已讀更新
+
+/** The badge number: unread Notifications plus conversations with an unread message */
+export function appBadgeCount(
+  unreadNotifications: number,
+  conversations: ReadonlyArray<{ unread_count: number }>,
+): number {
+  return (
+    unreadNotifications + conversations.filter((c) => c.unread_count > 0).length
+  );
+}
+
+/**
+ * The badge number, or null until both unread sources have loaded: a failed first
+ * load leaves 0 or an empty list, which is not "nothing unread"
+ */
+export function appBadgeFrom(
+  unreadNotifications: number | undefined,
+  conversations: ReadonlyArray<{ unread_count: number }> | undefined,
+): number | null {
+  if (unreadNotifications === undefined || conversations === undefined) {
+    return null;
+  }
+  return appBadgeCount(unreadNotifications, conversations);
+}
+
+type BadgingNavigator = Navigator & {
+  setAppBadge?: (count?: number) => Promise<void>;
+  clearAppBadge?: () => Promise<void>;
+};
+
+//* 每次設定徽章（已讀後重算、登出清除）就加一：在那之前開始的重新載入，結果不再採用。
+//* 徽章是所有開著的視窗共用的，所以別的視窗寫入時也加一（BroadcastChannel；沒有就只管自己）
+let badgeVersion = 0;
+const BADGE_CHANNEL = "megaweave-app-badge";
+let badgeChannel: BroadcastChannel | null | undefined;
+
+type BadgeMessage =
+  { type: "written" } | { type: "read-start" | "read-end"; id: string };
+
+//* 別的視窗還在送的已讀：重新載入要等它們；視窗中途關掉也不會永遠等（READ_EXPIRY_MS）
+const READ_EXPIRY_MS = 10_000;
+const remoteReads = new Map<string, ReturnType<typeof setTimeout>>();
+let remoteReadsChanged: Array<() => void> = [];
+
+function remoteReadDone(id: string): void {
+  const expiry = remoteReads.get(id);
+  if (expiry === undefined) return;
+  clearTimeout(expiry);
+  remoteReads.delete(id);
+  const waiters = remoteReadsChanged;
+  remoteReadsChanged = [];
+  waiters.forEach((wake) => wake());
+}
+
+function otherWindows(): BroadcastChannel | null {
+  if (badgeChannel !== undefined) return badgeChannel;
+  if (typeof BroadcastChannel === "undefined") return (badgeChannel = null);
+  const channel = new BroadcastChannel(BADGE_CHANNEL);
+  channel.onmessage = (event: MessageEvent) => {
+    badgeVersion += 1;
+    const message = event.data as Partial<BadgeMessage> | null;
+    if (!message || typeof message !== "object" || !("id" in message)) return;
+    const id = String(message.id);
+    if (message.type === "read-start" && !remoteReads.has(id)) {
+      const expiry = setTimeout(() => remoteReadDone(id), READ_EXPIRY_MS);
+      (expiry as { unref?: () => void }).unref?.();
+      remoteReads.set(id, expiry);
+    } else if (message.type === "read-end") {
+      remoteReadDone(id);
+    }
+  };
+  // Never keeps a test process (or a worker) alive by itself
+  (channel as BroadcastChannel & { unref?: () => void }).unref?.();
+  return (badgeChannel = channel);
+}
+
+let pushes = 0;
+const pendingReads = new Set<Promise<unknown>>();
+
+/**
+ * Call with each request that marks Notifications or conversations read. A reload of
+ * the badge's counts waits for it, and one already loading when it starts or ends is
+ * dropped, since the server may answer from before the read. Returns the request.
+ */
+export function trackUnreadChange<T>(request: Promise<T>): Promise<T> {
+  const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  badgeVersion += 1;
+  pendingReads.add(request);
+  postToOtherWindows({ type: "read-start", id });
+  request
+    .finally(() => {
+      pendingReads.delete(request);
+      badgeVersion += 1;
+      postToOtherWindows({ type: "read-end", id });
+    })
+    .catch(() => {});
+  return request;
+}
+
+function readsPending(): boolean {
+  return pendingReads.size > 0 || remoteReads.size > 0;
+}
+
+/** Resolves once no read, in this window or another, is on its way to the server */
+export async function unreadSettled(): Promise<void> {
+  while (readsPending()) {
+    const remoteChange = new Promise<void>((wake) =>
+      remoteReadsChanged.push(wake),
+    );
+    await Promise.race([
+      pendingReads.size > 0
+        ? Promise.allSettled([...pendingReads])
+        : remoteChange,
+      remoteChange,
+    ]);
+  }
+}
+
+function postToOtherWindows(message: BadgeMessage): void {
+  otherWindows()?.postMessage(message);
+}
+
+/** This window writes the badge: reloads started before it, here or in another window, are older */
+function badgeWritten(): void {
+  badgeVersion += 1;
+  postToOtherWindows({ type: "written" });
+}
+//* 登出中（releasePushDevice 之後）不設徽章；requestedBadge 是視窗最後要的數字，登出失敗時放回
+let badgeHeld = false;
+let requestedBadge: number | null = null;
+let signedOut = false;
+
+/** Shows the count on the app icon (0 clears it); does nothing where the Badging API is missing. Never throws */
+export async function showAppBadge(count: number): Promise<void> {
+  badgeWritten();
+  requestedBadge = count;
+  if (badgeHeld) return;
+  await applyAppBadge(count);
+}
+
+/** Once signed out: clears the badge, also while a logout holds it. Never throws */
+export async function clearAppBadge(): Promise<void> {
+  badgeWritten();
+  requestedBadge = null;
+  await applyAppBadge(0);
+}
+
+/**
+ * The badge follows the session: cleared once signed out is known (a logout, or the
+ * app reopening with an expired session), back to the unread counts when signed in.
+ * "unknown" (still checking, or the check failed) leaves the badge as it is.
+ */
+export function followSession(
+  status: "unknown" | "signed-in" | "signed-out",
+): void {
+  signedOut = status === "signed-out";
+  if (status === "signed-out") void clearAppBadge();
+  else if (status === "signed-in") resumeAppBadge();
+}
+
+/** After a logout that failed (still signed in): shows the latest count again */
+export function resumeAppBadge(): void {
+  if (!badgeHeld) return;
+  badgeHeld = false;
+  if (requestedBadge !== null) void showAppBadge(requestedBadge);
+}
+
+async function applyAppBadge(count: number): Promise<void> {
+  if (typeof navigator === "undefined") return;
+  const nav = navigator as BadgingNavigator;
+  try {
+    if (count > 0) await nav.setAppBadge?.(count);
+    else await nav.clearAppBadge?.();
+  } catch {
+    // The badge is a hint: a browser that refuses it (no permission, say) changes nothing else
+  }
+}
+
+/** What public/sw.js posts to open windows after it set the badge from a Push */
+const APP_BADGE_SET = "app-badge-set";
+
+/**
+ * Calls the listener each time the service worker set the badge from a Push, whose
+ * count may be older than what this window shows; returns the unsubscribe.
+ */
+export function onAppBadgeSet(listener: () => void): () => void {
+  otherWindows(); // Hear the other windows' reads and writes from the start
+  if (!supportsServiceWorker()) return () => {};
+  const container = navigator.serviceWorker;
+  if (typeof container?.addEventListener !== "function") return () => {};
+  const handle = (event: MessageEvent) => {
+    const data: unknown = event.data;
+    if (
+      data &&
+      typeof data === "object" &&
+      (data as { type?: unknown }).type === APP_BADGE_SET
+    ) {
+      listener();
+    }
+  };
+  container.addEventListener("message", handle);
+  return () => container.removeEventListener("message", handle);
+}
+
+/** Fresh unread counts for the badge; null when they couldn't be loaded */
+export type LoadUnread = () => Promise<{
+  unreadNotifications: number;
+  conversations: ReadonlyArray<{ unread_count: number }>;
+} | null>;
+
+/**
+ * After the service worker set the badge from a Push: loads the unread counts again
+ * and shows them. The window's cached counts can be older than the Push (a new
+ * conversation isn't in the cached list yet), so they are never put back as they are;
+ * when loading fails the Push's badge stays, and a result that arrives after the
+ * window showed a newer count (showAppBadge) is dropped. While a logout holds the
+ * badge it only clears what the Push set; signed out, it clears it once
+ * stillSignedOut confirms with the server. Never throws.
+ */
+export async function reconcileAppBadge(
+  load: LoadUnread | null,
+  stillSignedOut: () => Promise<boolean> = async () => false,
+): Promise<void> {
+  // Logging out: the Push's badge belongs to the account being signed out
+  if (badgeHeld) {
+    badgeWritten();
+    await applyAppBadge(0);
+    return;
+  }
+  // Signed out here, but the badge is shared by every window: another one may have
+  // signed in since, so the server confirms first. Unconfirmed, the badge stays
+  if (signedOut) {
+    let confirmed = false;
+    try {
+      confirmed = await stillSignedOut();
+    } catch {
+      // Can't tell: leave the Push's badge
+    }
+    if (confirmed && signedOut) {
+      badgeWritten();
+      await applyAppBadge(0);
+    }
+    return;
+  }
+  // Signed in, counts not loaded yet: their first load sets the badge
+  if (!load) return;
+  otherWindows(); // Listen from now on: another window's write makes this reload older
+  // A newer Push makes the reloads of older ones stale, even if its own reload fails
+  const push = ++pushes;
+  // A read still on its way to the server would come back unread: wait for it
+  if (readsPending()) await unreadSettled();
+  // A newer Push, or a logout or sign-out while it waited
+  if (push !== pushes || badgeHeld || signedOut) return;
+  const version = badgeVersion;
+  let unread: Awaited<ReturnType<LoadUnread>> = null;
+  try {
+    unread = await load();
+  } catch (error) {
+    console.warn(
+      "Failed to reload the unread counts for the app badge:",
+      error,
+    );
+  }
+  // The window showed a newer count meanwhile (a read, the logout): this one is older
+  if (unread && badgeVersion === version && push === pushes) {
+    badgeWritten();
+    await applyAppBadge(
+      appBadgeCount(unread.unreadNotifications, unread.conversations),
+    );
   }
 }
 

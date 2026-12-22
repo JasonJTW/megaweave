@@ -1,23 +1,17 @@
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
-  appBadgeCount,
-  appBadgeFrom,
-  clearAppBadge,
   followSession,
-  resumeAppBadge,
-  trackUnreadChange,
+  syncAppBadge,
+  unreadChanged,
+  watchAppBadge,
   bindPushDeviceToUser,
   releasePushDevice,
-  showAppBadge,
-  onAppBadgeSet,
-  reconcileAppBadge,
   enablePush,
   disablePush,
   onPushStateChange,
   changePushPreferences,
   sendTestPush,
-  type LoadUnread,
   type PushPreferences,
 } from "../lib/push";
 
@@ -360,436 +354,247 @@ describe("changePushPreferences", () => {
 });
 
 describe("the app icon badge", () => {
-  // The badge's module state: back to signed in, nothing held
-  afterEach(() => followSession("signed-in"));
+  const tick = () => new Promise((resolve) => setImmediate(resolve));
+  // Another open window's message reaches this one on the next turns of the event loop
+  const delivered = () => new Promise((resolve) => setTimeout(resolve, 20));
 
-  function badgingNavigator(fail = false) {
+  // The badge's module state: back to signed in, with no request left behind
+  afterEach(async () => {
+    stubGlobal("fetch", async () => {
+      throw new Error("offline");
+    });
+    followSession(true);
+    await tick();
+  });
+
+  function badgingNavigator(extra: Record<string, unknown> = {}) {
     const calls: string[] = [];
     stubGlobal("navigator", {
       setAppBadge: async (count: number) => {
-        if (fail) throw new Error("refused");
         calls.push(`set ${count}`);
       },
       clearAppBadge: async () => {
-        if (fail) throw new Error("refused");
         calls.push("clear");
       },
+      ...extra,
     });
     return calls;
   }
 
-  it("counts unread Notifications plus conversations with unread messages", () => {
-    assert.equal(
-      appBadgeCount(2, [
-        { unread_count: 5 },
-        { unread_count: 0 },
-        { unread_count: 1 },
-      ]),
-      4,
-    );
-    assert.equal(appBadgeCount(0, []), 0);
-  });
+  /** GET /api/push/badge, answered by the test: a count, or an error status */
+  function badgeServer() {
+    const requests: Array<{
+      path: string;
+      answer: (badge: number) => Promise<void>;
+      fail: (status: number) => Promise<void>;
+    }> = [];
+    stubGlobal("fetch", (url: string) => {
+      return new Promise<Response>((resolve) => {
+        const settle = async (response: Response) => {
+          resolve(response);
+          await delivered();
+        };
+        requests.push({
+          path: new URL(url, "https://x").pathname,
+          answer: (badge) => settle(jsonResponse(200, { badge })),
+          fail: (status) => settle(jsonResponse(status, { code: "X" })),
+        });
+      });
+    });
+    return requests;
+  }
 
-  it("shows the count, and clears the badge when nothing is unread", async () => {
+  it("shows the server's count, and clears the badge when nothing is unread", async () => {
     const calls = badgingNavigator();
+    const server = badgeServer();
 
-    await showAppBadge(4);
-    await showAppBadge(0);
+    const first = syncAppBadge();
+    await tick();
+    await server[0].answer(4);
+    await first;
+    const second = syncAppBadge();
+    await tick();
+    await server[1].answer(0);
+    await second;
 
+    assert.deepEqual(
+      server.map((r) => r.path),
+      ["/api/push/badge", "/api/push/badge"],
+    );
     assert.deepEqual(calls, ["set 4", "clear"]);
   });
 
-  it("does nothing where the Badging API is missing or fails", async () => {
-    stubGlobal("navigator", {});
-    await showAppBadge(3);
-
-    badgingNavigator(true);
-    await showAppBadge(3);
-  });
-
-  it("reports each badge the service worker set, until unsubscribed", () => {
-    const target = new EventTarget();
-    stubGlobal("navigator", { serviceWorker: target });
-    let calls = 0;
-
-    const unsubscribe = onAppBadgeSet(() => {
-      calls += 1;
-    });
-    target.dispatchEvent(
-      new MessageEvent("message", { data: { type: "app-badge-set" } }),
-    );
-    target.dispatchEvent(
-      new MessageEvent("message", { data: { type: "something-else" } }),
-    );
-    target.dispatchEvent(new MessageEvent("message", { data: null }));
-    unsubscribe();
-    target.dispatchEvent(
-      new MessageEvent("message", { data: { type: "app-badge-set" } }),
-    );
-
-    assert.equal(calls, 1);
-  });
-
-  it("puts back the freshly loaded count after the service worker set the badge", async () => {
-    // e.g. the Push's conversation is new, so the cached list doesn't have it yet
+  it("clears the badge when the server says signed out, and keeps it on other failures", async () => {
     const calls = badgingNavigator();
+    const server = badgeServer();
 
-    await reconcileAppBadge(async () => ({
-      unreadNotifications: 1,
-      conversations: [{ unread_count: 1 }],
-    }));
+    const offline = syncAppBadge();
+    await tick();
+    await server[0].fail(503);
+    await offline;
+    const expired = syncAppBadge();
+    await tick();
+    await server[1].fail(401);
+    await expired;
 
-    assert.deepEqual(calls, ["set 2"]);
+    assert.deepEqual(calls, ["clear"]);
   });
 
-  it("has no badge number until both unread sources loaded", () => {
-    // A failed first load leaves 0 / [] in the hooks: that is not "nothing unread"
-    assert.equal(appBadgeFrom(undefined, [{ unread_count: 1 }]), null);
-    assert.equal(appBadgeFrom(2, undefined), null);
-    assert.equal(appBadgeFrom(2, [{ unread_count: 1 }]), 3);
-    assert.equal(appBadgeFrom(0, []), 0);
-  });
-
-  function deferredLoad() {
-    let resolve!: (value: Awaited<ReturnType<LoadUnread>>) => void;
-    const load: LoadUnread = () =>
-      new Promise((done) => {
-        resolve = done;
-      });
-    return {
-      load,
-      resolve: (v: Awaited<ReturnType<LoadUnread>>) => resolve(v),
-    };
-  }
-
-  it("drops a reload that finishes after the window showed a newer count", async () => {
-    // e.g. a Notification read while the conversations were still loading
+  it("drops an answer that arrives after a newer sync started", async () => {
     const calls = badgingNavigator();
-    const { load, resolve } = deferredLoad();
+    const server = badgeServer();
 
-    const pending = reconcileAppBadge(load);
-    await showAppBadge(1);
-    resolve({ unreadNotifications: 1, conversations: [{ unread_count: 1 }] });
-    await pending;
+    const older = syncAppBadge();
+    const newer = syncAppBadge();
+    await tick();
+    await server[1].answer(1);
+    await server[0].answer(5);
+    await Promise.all([older, newer]);
 
     assert.deepEqual(calls, ["set 1"]);
   });
 
-  it("drops a reload that finishes after logout cleared the badge", async () => {
+  it("syncs after a read succeeded and tells the other windows", async () => {
     const calls = badgingNavigator();
-    const { load, resolve } = deferredLoad();
+    const server = badgeServer();
+    const peer = new BroadcastChannel("megaweave-app-badge");
+    const received: unknown[] = [];
+    peer.onmessage = (event) => received.push(event.data);
+    try {
+      unreadChanged();
+      await tick();
+      await server[0].answer(2);
 
-    const pending = reconcileAppBadge(load);
+      assert.deepEqual(calls, ["set 2"]);
+      assert.deepEqual(received, [{ type: "changed" }]);
+    } finally {
+      peer.close();
+    }
+  });
+
+  it("logout during a sync clears the badge, and nothing brings it back while signed out", async () => {
+    const calls = badgingNavigator();
+    const server = badgeServer();
+
+    const pending = syncAppBadge();
+    await tick();
     await releasePushDevice();
-    resolve({ unreadNotifications: 2, conversations: [] });
+    await server[0].answer(3);
     await pending;
+    await syncAppBadge(); // e.g. focus, or a Push, while signed out
 
-    assert.deepEqual(calls, ["clear"]);
-  });
-
-  it("an unread update during logout doesn't bring the badge back", async () => {
-    const calls = badgingNavigator();
-    let found: (() => void) | undefined;
-    (navigator as unknown as Record<string, unknown>).serviceWorker = {
-      getRegistration: () =>
-        new Promise((resolve) => {
-          found = () => resolve(undefined);
-        }),
-    };
-
-    const logout = releasePushDevice();
-    while (!found) await new Promise((resolve) => setImmediate(resolve));
-    await showAppBadge(3); // a Notification arrives while the device is released
-    found();
-    await logout;
-
-    assert.deepEqual(calls, ["clear"]);
-  });
-
-  it("a Push during logout has its badge cleared, never reconciled", async () => {
-    const calls = badgingNavigator();
-    await releasePushDevice();
-    let loads = 0;
-
-    await reconcileAppBadge(async () => {
-      loads += 1;
-      return { unreadNotifications: 2, conversations: [] };
-    });
-
-    assert.equal(loads, 0);
+    assert.equal(server.length, 1, "no request while signed out");
     assert.deepEqual(calls, ["clear", "clear"]);
   });
 
-  it("a reload still running when logout starts doesn't set the badge", async () => {
+  it("a session known to be signed out clears the badge; signing in (or a failed logout) shows the count again", async () => {
     const calls = badgingNavigator();
-    const { load, resolve } = deferredLoad();
+    const server = badgeServer();
 
-    const pending = reconcileAppBadge(load);
-    await releasePushDevice();
-    // Logout failed and resumed with nothing requested: the old reload stays dropped
-    resolve({ unreadNotifications: 2, conversations: [] });
-    await pending;
+    followSession(false);
+    await tick();
+    followSession(true);
+    await tick();
+    await server[0].answer(2);
 
-    assert.deepEqual(calls, ["clear"]);
-  });
-
-  it("follows the session: clears once signed out is known, resumes when signed in", async () => {
-    // e.g. the app reopens with an expired session: no sign-in ever happens here
-    const calls = badgingNavigator();
-
-    followSession("unknown");
-    assert.deepEqual(calls, []);
-    followSession("signed-out");
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.deepEqual(calls, ["clear"]);
-
-    await releasePushDevice();
-    await showAppBadge(3);
-    followSession("signed-in");
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.deepEqual(calls, ["clear", "clear", "set 3"]);
-  });
-
-  it("keeps the badge while the session is unknown (the session check failed)", async () => {
-    const calls = badgingNavigator();
-    followSession("unknown");
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.deepEqual(calls, []);
-  });
-
-  it("clears a Push's badge while signed out, with nothing to reload", async () => {
-    // An expired session can leave the subscription receiving Pushes
-    const calls = badgingNavigator();
-    followSession("signed-out");
-    await new Promise((resolve) => setImmediate(resolve));
-
-    await reconcileAppBadge(null, async () => true);
-
-    assert.deepEqual(calls, ["clear", "clear"]);
-  });
-
-  it("keeps a Push's badge when a signed-out window finds it is signed in after all", async () => {
-    // A tab left signed out while the user signed in through another window
-    const calls = badgingNavigator();
-    followSession("signed-out");
-    await new Promise((resolve) => setImmediate(resolve));
-
-    await reconcileAppBadge(null, async () => false);
-    await reconcileAppBadge(null, async () => {
-      throw new Error("offline"); // can't tell: leave it
-    });
-
-    assert.deepEqual(calls, ["clear"]);
-  });
-
-  it("does nothing for a Push while signed in but the counts aren't loaded yet", async () => {
-    const calls = badgingNavigator();
-    followSession("signed-in");
-    await reconcileAppBadge(null, async () => assert.fail("not asked"));
-    assert.deepEqual(calls, []);
-  });
-
-  it("a failed logout shows the latest count again", async () => {
-    const calls = badgingNavigator();
-
-    await releasePushDevice();
-    await showAppBadge(2);
-    resumeAppBadge();
-    await new Promise((resolve) => setImmediate(resolve));
-
+    assert.equal(server.length, 1);
     assert.deepEqual(calls, ["clear", "set 2"]);
   });
 
-  it("clears the badge once signed out, even mid-logout", async () => {
+  it("syncs and reloads the window's counts when another window read something", async () => {
     const calls = badgingNavigator();
-
-    await releasePushDevice();
-    await showAppBadge(4);
-    await clearAppBadge();
-
-    assert.deepEqual(calls, ["clear", "clear"]);
-  });
-
-  // Another open window of the app, on the channel lib/push.ts shares the badge on
-  function otherWindow() {
-    const channel = new BroadcastChannel("megaweave-app-badge");
-    const received: unknown[] = [];
-    channel.onmessage = (event) => received.push(event.data);
-    return { channel, received };
-  }
-  const delivered = () => new Promise((resolve) => setTimeout(resolve, 20));
-
-  it("a newer Push makes an older reload stale, even when the newer reload fails", async () => {
-    // Pushes set 1 then 2; the first reload answers late, the second fails
-    const calls = badgingNavigator();
-    const first = deferredLoad();
-
-    const older = reconcileAppBadge(first.load);
-    await reconcileAppBadge(async () => {
-      throw new Error("offline");
-    });
-    first.resolve({ unreadNotifications: 1, conversations: [] });
-    await older;
-
-    assert.deepEqual(calls, []);
-  });
-
-  it("waits for a read still on its way to the server before reloading", async () => {
-    // The Notification was read (optimistically 0) and its request is pending
-    const calls = badgingNavigator();
-    let finishRead!: () => void;
-    trackUnreadChange(new Promise<void>((resolve) => (finishRead = resolve)));
-    let readDone = false;
-
-    const pending = reconcileAppBadge(async () => {
-      assert.equal(readDone, true, "loaded before the read finished");
-      return { unreadNotifications: 0, conversations: [] };
-    });
-    await delivered();
-    readDone = true;
-    finishRead();
-    await pending;
-
-    assert.deepEqual(calls, ["clear"]);
-  });
-
-  it("drops a reload when a read starts while it loads", async () => {
-    const calls = badgingNavigator();
-    const { load, resolve } = deferredLoad();
-
-    const pending = reconcileAppBadge(load);
-    await delivered();
-    const read = trackUnreadChange(Promise.resolve());
-    resolve({ unreadNotifications: 1, conversations: [] });
-    await Promise.all([pending, read]);
-
-    assert.deepEqual(calls, []);
-  });
-
-  it("doesn't set the badge when logout started while it waited for a read", async () => {
-    const calls = badgingNavigator();
-    let finishRead!: () => void;
-    trackUnreadChange(new Promise<void>((resolve) => (finishRead = resolve)));
-    let loaded = false;
-
-    const pending = reconcileAppBadge(async () => {
-      loaded = true;
-      return { unreadNotifications: 2, conversations: [] };
-    });
-    await releasePushDevice();
-    finishRead();
-    await pending;
-
-    assert.equal(loaded, false);
-    assert.deepEqual(calls, ["clear"]);
-  });
-
-  it("waits for a read in another window before reloading", async () => {
-    const calls = badgingNavigator();
-    const b = otherWindow();
+    const server = badgeServer();
+    let reloads = 0;
+    const stop = watchAppBadge(() => (reloads += 1));
+    const peer = new BroadcastChannel("megaweave-app-badge");
     try {
-      onAppBadgeSet(() => {})(); // this window listens, as the Navbar does
-      b.channel.postMessage({ type: "read-start", id: "b-1" });
+      peer.postMessage({ type: "changed" });
+      peer.postMessage({ type: "something-else" });
       await delivered();
-      let readDone = false;
+      await server[0].answer(1);
 
-      const pending = reconcileAppBadge(async () => {
-        assert.equal(readDone, true, "loaded before the other window's read");
-        return { unreadNotifications: 0, conversations: [] };
-      });
+      assert.equal(reloads, 1);
+      assert.deepEqual(calls, ["set 1"]);
+
+      stop();
+      peer.postMessage({ type: "changed" });
       await delivered();
-      readDone = true;
-      b.channel.postMessage({ type: "read-end", id: "b-1" });
-      await pending;
+      assert.equal(reloads, 1, "stopped");
+      assert.equal(server.length, 1);
+    } finally {
+      stop();
+      peer.close();
+    }
+  });
 
+  it("puts back the server's count after the service worker set the badge from a Push", async () => {
+    // The Push's count was taken when it was sent, maybe before a read here
+    const worker = new EventTarget();
+    const calls = badgingNavigator({ serviceWorker: worker });
+    const server = badgeServer();
+    let reloads = 0;
+    const stop = watchAppBadge(() => (reloads += 1));
+    try {
+      worker.dispatchEvent(
+        new MessageEvent("message", { data: { type: "app-badge-set" } }),
+      );
+      worker.dispatchEvent(new MessageEvent("message", { data: null }));
+      await tick();
+      await server[0].answer(0);
+
+      assert.equal(reloads, 1);
+      assert.equal(server.length, 1);
       assert.deepEqual(calls, ["clear"]);
     } finally {
-      b.channel.close();
+      stop();
     }
   });
 
-  it("tells the other windows when its reads start and end", async () => {
-    badgingNavigator();
-    const b = otherWindow();
-    try {
-      await trackUnreadChange(Promise.resolve());
-      await delivered();
-
-      assert.deepEqual(
-        b.received.map((m) => (m as { type: string }).type),
-        ["read-start", "read-end"],
-      );
-    } finally {
-      b.channel.close();
-    }
-  });
-
-  it("drops a reload that finishes after another window wrote the badge", async () => {
-    // Window B read the Notification and cleared the badge while A was reloading
+  it("syncs when the window comes back into view", async () => {
     const calls = badgingNavigator();
-    const b = otherWindow();
+    const server = badgeServer();
+    const page = new EventTarget();
+    const doc = Object.assign(new EventTarget(), { visibilityState: "hidden" });
+    stubGlobal("window", page);
+    stubGlobal("document", doc);
+    const stop = watchAppBadge(() => assert.fail("not a change elsewhere"));
     try {
-      const { load, resolve } = deferredLoad();
-      const pending = reconcileAppBadge(load);
-      b.channel.postMessage({ type: "written" });
-      await delivered();
-      resolve({ unreadNotifications: 1, conversations: [] });
-      await pending;
+      doc.dispatchEvent(new Event("visibilitychange")); // hidden: nothing
+      doc.visibilityState = "visible";
+      page.dispatchEvent(new Event("focus"));
+      await tick();
+      await server[0].answer(3);
 
-      assert.deepEqual(calls, []);
+      assert.equal(server.length, 1);
+      assert.deepEqual(calls, ["set 3"]);
     } finally {
-      b.channel.close();
+      stop();
     }
   });
 
-  it("tells the other windows about each badge it writes", async () => {
-    badgingNavigator();
-    const b = otherWindow();
-    try {
-      await showAppBadge(2);
-      await reconcileAppBadge(async () => ({
-        unreadNotifications: 1,
-        conversations: [],
-      }));
-      await delivered();
-
-      assert.equal(b.received.length, 2);
-    } finally {
-      b.channel.close();
-    }
-  });
-
-  it("leaves the service worker's badge when the unread counts can't be loaded", async () => {
-    const calls = badgingNavigator();
-
-    await reconcileAppBadge(async () => null);
-    await reconcileAppBadge(async () => {
-      throw new Error("offline");
-    });
-
-    assert.deepEqual(calls, []);
-  });
-
-  it("listens to nothing where the service worker container can't post messages", () => {
-    stubGlobal("navigator", { serviceWorker: {} });
-    onAppBadgeSet(() => assert.fail("never called"))();
-  });
-
-  it("listens to nothing without service workers", () => {
+  it("does nothing where the Badging API is missing or fails", async () => {
     stubGlobal("navigator", {});
-    const unsubscribe = onAppBadgeSet(() => assert.fail("never called"));
-    unsubscribe();
+    const server = badgeServer();
+    const missing = syncAppBadge();
+    await tick();
+    await server[0].answer(3);
+    await missing;
+
+    stubGlobal("navigator", {
+      setAppBadge: async () => {
+        throw new Error("refused");
+      },
+    });
+    const refused = syncAppBadge();
+    await tick();
+    await server[1].answer(3);
+    await refused;
   });
 
-  it("clears the badge when this device is released at logout", async () => {
-    const calls: string[] = [];
-    stubGlobal("navigator", {
-      clearAppBadge: async () => calls.push("clear"),
-      setAppBadge: async () => calls.push("set"),
-    });
-
-    await releasePushDevice();
-
-    assert.deepEqual(calls, ["clear"]);
+  it("listens to no service worker where there is none", () => {
+    stubGlobal("navigator", {});
+    watchAppBadge(() => assert.fail("never called"))();
+    stubGlobal("navigator", { serviceWorker: {} });
+    watchAppBadge(() => assert.fail("never called"))();
   });
 });

@@ -438,3 +438,42 @@ describe("POST /api/push/devices/test", () => {
     expect(enqueuePushDelivery).toHaveBeenCalledTimes(4);
   });
 });
+
+describe("GET /api/push/badge", () => {
+  it("requires sign-in", async () => {
+    const res = await request(app()).get("/api/push/badge");
+
+    expect(res.status).toBe(401);
+  });
+
+  it("returns the signed-in user's unread Notifications plus unread conversations", async () => {
+    const alice = await createUser("alice");
+    const bob = await createUser("bob");
+    for (const [recipient, isRead] of [
+      [alice, 0],
+      [alice, 0],
+      [alice, 1],
+      [bob, 0],
+    ] as const) {
+      await dbPool.execute(
+        "INSERT INTO notifications (recipient_id, type, title, content, is_read) VALUES (?, 'SYSTEM', 't', 'c', ?)",
+        [recipient.id, isRead],
+      );
+    }
+    signIn(alice);
+
+    const res = await request(app()).get("/api/push/badge");
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ badge: 2 });
+  });
+
+  it("works when Push is not configured: the badge is the app's, not Push's", async () => {
+    delete process.env.VAPID_PRIVATE_KEY;
+    signIn(await createUser("alice"));
+
+    const res = await request(app()).get("/api/push/badge");
+
+    expect(res.body).toEqual({ badge: 0 });
+  });
+});

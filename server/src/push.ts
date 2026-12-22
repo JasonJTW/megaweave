@@ -1,5 +1,5 @@
-// /api/push: Push Devices and Push Categories (GLOSSARY) of the logged-in user, and the
-// key browsers subscribe with.
+// /api/push: Push Devices and Push Categories (GLOSSARY) of the logged-in user, the
+// key browsers subscribe with, and the app icon badge count.
 // Delivery itself runs in the push-delivery job (services/push).
 import Router, { NextFunction, Request, Response } from "express";
 import { z } from "zod";
@@ -9,6 +9,7 @@ import { HttpError } from "./utils/httpError";
 import { createRateLimiter } from "./middleware/rateLimiter";
 import { enqueuePushDelivery } from "./queue/queues";
 import {
+  appBadgeCount,
   ownsPushDevice,
   pushPreferences,
   PushPreferencesChangeSchema,
@@ -107,6 +108,16 @@ router.post(
     }
     await enqueuePushDelivery({ kind: "test", userId, endpoint });
     res.status(200).json({ success: true });
+  }),
+);
+
+// GET /badge — the app icon badge count (unread Notifications plus unread conversations),
+// the same number every Push carries; the open app shows it after each read
+router.get(
+  "/badge",
+  requireAuth,
+  asyncHandler(async (req: Request, res: Response) => {
+    res.status(200).json({ badge: await appBadgeCount(req.user!.userId) });
   }),
 );
 

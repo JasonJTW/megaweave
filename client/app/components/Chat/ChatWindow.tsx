@@ -54,7 +54,7 @@ import {
 import { User } from "@/app/types/schema";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 import { api } from "@/lib/api";
-import { trackUnreadChange } from "@/lib/push";
+import { unreadChanged } from "@/lib/push";
 import { draftRole } from "@/lib/weave";
 import { invitePush } from "@/lib/pushInvitation";
 import { useDisplayName } from "@/hooks/useDisplayName";
@@ -507,11 +507,10 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
         // But strict "mark conversation read" is idempotent on server, so calling it is safe.
         // Let's call it to be safe whenever messages/focus changes.
 
-        await trackUnreadChange(
-          api(`/api/messages/conversations/${conversationId}/read`, {
-            method: "PATCH",
-          }),
-        );
+        await api(`/api/messages/conversations/${conversationId}/read`, {
+          method: "PATCH",
+        });
+        unreadChanged();
         // Trigger a revalidate of conversations to update unread counts globally
         globalMutate("/api/messages/conversations");
       } catch (error) {

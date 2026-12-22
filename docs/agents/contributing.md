@@ -24,9 +24,11 @@ Rules for agents that contributors run on their own Claude or ChatGPT subscripti
 
 ## Model floor
 
-Claude Opus 5.5 (`claude-opus-5-5`) on Claude Code; GPT-6.1 Sol (`gpt-6.1-sol`) on Codex; reasoning effort high. When the subscription cannot afford the floor model, skip the run; never fall back to a smaller model.
+Claude Opus 5.5 (`claude-opus-5-5`) on Claude Code; GPT-6.3 Astra (`gpt-6.3-astra`, Codex CLI 0.177.0 or newer) on Codex; reasoning effort high. When the subscription cannot afford the floor model, skip the run; never fall back to a smaller model.
 
-State the model as a line `Model: <id>` in the PR body and as a `Model: <id>` trailer on every commit. For a head branch starting with `agent/`, the `Lint, typecheck, test` check fails unless the body has exactly one such line, its id is in `scripts/agent-models.json` (read from the base branch, so a new model is allowed by a PR of its own), and every non-merge commit carries the same id (`scripts/check-agent-pr.mjs`).
+State the model as a line `Model: <id>` in the PR body and as a `Model: <id>` trailer on every commit. For a head branch starting with `agent/`, the `Lint, typecheck, test` check fails unless the body has exactly one such line, its id is in `models` of `scripts/agent-models.json` (read from the base branch, so a new model is allowed by a PR of its own), and every non-merge commit carries the same id or one in `previous` (`scripts/check-agent-pr.mjs`).
+
+To raise the floor, change this section, `SETUP.md` check 15 and `scripts/agent-models.json`, moving the old id from `models` to `previous`: PRs begun on it can then be finished on the new one. Contributors' threads and schedules follow on their next run (`RUN.md`, step 1).
 
 ## Agent run
 

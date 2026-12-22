@@ -11,6 +11,7 @@ import { join } from "node:path";
 const PREPARE = new URL("./prepare.sh", import.meta.url).pathname;
 const WORKTREE = new URL("./worktree.sh", import.meta.url).pathname;
 const SETUP_WORKTREE = new URL("../../../../scripts/setup-worktree.sh", import.meta.url).pathname;
+const DROP_NPM_MODULES = new URL("../../../../scripts/drop-npm-modules.sh", import.meta.url).pathname;
 const ENSURE_DOCKER = new URL("../../../../scripts/ensure-docker.sh", import.meta.url).pathname;
 const SCRIPT = ".agents/skills/contribute/scripts/prepare.sh";
 
@@ -35,10 +36,11 @@ function sandbox({ dockerUp = true } = {}) {
   copyFileSync(ENSURE_DOCKER, join(repo, "scripts/ensure-docker.sh"));
   copyFileSync(WORKTREE, join(repo, ".agents/skills/contribute/scripts/worktree.sh"));
   copyFileSync(SETUP_WORKTREE, join(repo, "scripts/setup-worktree.sh"));
+  copyFileSync(DROP_NPM_MODULES, join(repo, "scripts/drop-npm-modules.sh"));
   for (const lock of ["pnpm-lock.yaml", "client/pnpm-lock.yaml", "server/pnpm-lock.yaml"]) writeFileSync(join(repo, lock), "{}\n");
   writeFileSync(join(repo, "server/db/schema.sql"), "CREATE TABLE a (id INT);\n");
   writeFileSync(join(repo, "README.md"), "x\n");
-  writeFileSync(join(repo, ".gitignore"), ".env*\n");
+  writeFileSync(join(repo, ".gitignore"), ".env*\nnode_modules\n");
   git(repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", sub, "vendor/sub");
   git(repo, "add", ".");
   git(repo, "commit", "-q", "-m", "init");
@@ -106,6 +108,21 @@ describe("prepare.sh", () => {
     assert.equal(s.run().status, 0);
     assert.match(s.called(), /pnpm install --frozen-lockfile/);
     assert.match(s.called(), /make e2e-reset/);
+  });
+
+  it("replaces node_modules that npm installed, even when the lockfiles did not change", () => {
+    const s = sandbox();
+    s.run();
+    s.clearCalls();
+    const npmModules = join(s.repo, "client/node_modules");
+    const pnpmModules = join(s.repo, "server/node_modules");
+    for (const dir of [npmModules, pnpmModules]) mkdirSync(dir);
+    writeFileSync(join(npmModules, ".package-lock.json"), "{}\n");
+    const r = s.run();
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.ok(!existsSync(npmModules));
+    assert.ok(existsSync(pnpmModules));
+    assert.match(s.called(), /pnpm -C client install --frozen-lockfile/);
   });
 
   it("continues with main's copy of itself", () => {
@@ -208,6 +225,26 @@ describe("worktree.sh", () => {
     const path = r.stdout.trim();
     assert.equal(readFileSync(join(path, "half.txt"), "utf8"), "half done\n");
     assert.equal(s.git("stash", "list"), "");
+  });
+
+  it("leaves a branch from before pnpm uninstalled until main is merged into it", () => {
+    const s = sandbox();
+    s.git("switch", "-q", "-c", "agent/ziyi/10-npm");
+    s.git("rm", "-q", "pnpm-lock.yaml", "client/pnpm-lock.yaml", "server/pnpm-lock.yaml");
+    s.git("commit", "-qm", "before pnpm");
+    const old = s.git("rev-parse", "HEAD").trim();
+    s.git("switch", "-q", "--detach", "origin/main");
+
+    const r = s.worktree("agent/ziyi/10-npm");
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stderr, /predates pnpm/);
+    assert.equal(s.called(), "");
+
+    const path = r.stdout.trim();
+    s.gitIn(path, "checkout", "-q", `${old}~1`, "--", ".");
+    const again = s.worktree("agent/ziyi/10-npm");
+    assert.equal(again.stdout.trim(), path);
+    assert.match(s.called(), /pnpm -C server install --frozen-lockfile/);
   });
 
   it("refuses a branch outside agent/", () => {

@@ -27,12 +27,12 @@ The step is done when you can state the acceptance criteria as tests you will wr
 
 ## 3. Work
 
-On `resume`, first `git merge origin/main` (the orchestrator fetched it).
+On `resume`, first `git merge origin/main` (the orchestrator fetched it), then `bash <clone>/.agents/skills/contribute/scripts/worktree.sh <branch>`, which reinstalls the dependencies when the merge changed the lockfiles. When the merge conflicts, resolve it, run that script, and only then commit: the hooks need the new dependencies.
 
 Work test-first, following `AGENTS.md` and `<clone>/.agents/skills/tdd/SKILL.md`: each acceptance criterion becomes a test that goes red, then green. Verify with `make test`: in a worktree its DB tests use a database of their own (`server/src/testUtils/db/connection.ts`), so they do not collide with the other implementers'. When a criterion needs a Playwright test, write it; the orchestrator runs it on push.
 
 - **Schema changes** follow `docs/agents/contributing.md` (Migrations): `schema.sql` plus a new dbmate file `server/db/migrations/$(date -u +%Y%m%d%H%M%S)_<slug>.sql` (`-- migrate:up` ... empty `-- migrate:down`), additive only; `PR_LABELS='["schema-changed"]' node scripts/check-db-migrations.mjs`.
-- **Commits** are Conventional Commits in English, committed whenever the tests are green (the pre-commit hook runs typecheck and tests), so a run cut off by quota loses little. End every commit message with this trailer block, `<id>` being the run's model:
+- **Commits** are Conventional Commits in English, committed whenever the tests are green (the pre-commit hook runs typecheck and tests), so a run cut off by quota loses little. End every commit message with this trailer block, `<id>` being the run's model (a resumed branch keeps the older id on its earlier commits; never rewrite them):
 
   ```
   Model: <id>

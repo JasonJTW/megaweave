@@ -14,7 +14,15 @@ The scheduled prompt has you run `bash .agents/skills/contribute/scripts/prepare
 
 ## 1. Check the model
 
-Your model must be the floor model: listed in `scripts/agent-models.json` and, on a scheduled run, the id after `Model:` in the prompt. Check it against what your harness reports (system prompt, a fallback or usage-limit notice). Otherwise end the run now, writing nothing: the run happens on the floor model or not at all.
+Your model must be the floor model: listed in `scripts/agent-models.json` and, on a scheduled run, the id after `Model:` in the prompt. Check it against what your harness reports (system prompt, a fallback or usage-limit notice). Otherwise do no work on this run, writing nothing to GitHub: the run happens on the floor model or not at all.
+
+When the reason is that main raised the floor since this contributor's setup (the prompt or this thread still names a model that is no longer in `models`), move the setup to the new floor, then end the run; the next scheduled run works on it. Only these steps, in this order:
+
+1. **Codex only**: `codex --version` is at least the version in `docs/agents/contributing.md` (Model floor); otherwise run `codex update`.
+2. `orchestrator_capabilities` with `refresh: true` and `search: "<floor id>"` lists the floor model for this harness. When it does not, change nothing else, print that the contributor must restart T3 Code (a Codex update takes effect then) or, if it is still missing, ask the maintainer because their plan lacks the model, and end the run.
+3. `t3_thread_configure` with `modelSelection`: the same `instanceId`, the floor model, reasoning effort high. Read it back with no arguments.
+4. `list_scheduled_tasks`, then for each "Megaweave contribute" task `schedule_task` with its `scheduledTaskId` and `prompt`: the same prompt with only the id after `Model:` changed. Leave `enabled` and the times alone.
+5. Print the old id, the new id and each task's next run time.
 
 ## 2. Get the work
 
@@ -49,8 +57,9 @@ Each reports `done`, `decision` or `blocked` (IMPLEMENTER.md, Report). Wait for 
 Ship the items one at a time: each push runs the E2E suite in the pre-push hook, and every worktree shares one E2E stack. For each item, in its worktree (`cd <worktree> &&` on every command):
 
 1. `bash .agents/skills/contribute/scripts/prepare.sh --e2e`: it resets the E2E database when this branch's `schema.sql` differs from the one it was built from.
-2. If the branch has commits, `git push -u origin <branch>` and let the hook finish. When it fails, fix the cause yourself in that worktree (the same rules as IMPLEMENTER.md), commit, and push again; when you cannot, treat the item as `blocked`. Never bypass a hook.
-3. Then by the report:
+2. When the item has a PR whose body names another model, change its `Model:` line to this run's id first (`gh pr edit <pr> --body-file <file>`): CI reads the body at the push.
+3. If the branch has commits, `git push -u origin <branch>` and let the hook finish. When it fails, fix the cause yourself in that worktree (the same rules as IMPLEMENTER.md), commit, and push again; when you cannot, treat the item as `blocked`. Never bypass a hook.
+4. Then by the report:
    - **`done`, `pr` null**: check the PR body the implementer wrote (its report gives the path): `HEAD_REF=<branch> PR_BODY="$(cat <file>)" node <clone>/scripts/check-agent-pr.mjs` must pass. `gh pr create --base main --head <branch> --title "<conventional commit title>" --body-file <file>`, adding `--label schema-changed` for a schema change. Then `gh pr merge --auto --merge <pr>` and `watch_pull_request` with the PR's URL and `until: "merged"`.
    - **`done`, with a PR**: mark a draft ready (`gh pr ready <pr>`), enable auto-merge if it is off, and make sure you watch it.
    - **`decision`**: a Decision point (below), with the implementer's questions.
@@ -69,7 +78,7 @@ End the run when every item is shipped. The `agent:claimed` label stays until th
 
 A question about product behaviour, or one an ADR settles, is a Decision point; implementation choices are the implementer's (noted in the PR body). Also a Decision point: the issue can only be verified against a real third-party service (ECPay, Lalamove, Google, AWS), needs secrets you do not have, or needs a change under `.github/` (agents never touch it: `docs/agents/contributing.md`, Environment).
 
-1. Push any useful work first (step 4, items 1 and 2).
+1. Push any useful work first (step 4, items 1 to 3).
 2. Comment on the issue: numbered questions, each with your recommended answer, linking the branch if pushed, ending with `@JasonJTW`.
 3. `A release <issue> needs-info` (a question for the reporter) or `A release <issue> ready-for-human` (a maintainer decision). It also parks your open PR for the issue: a draft with the same label, a review request for the maintainer and a comment pointing to the issue.
 4. If you watch a PR for this issue, `unwatch_pull_request` it.

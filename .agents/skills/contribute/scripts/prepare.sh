@@ -62,8 +62,10 @@ git submodule update --init --quiet || exit 1
 deps="$(cat pnpm-lock.yaml client/pnpm-lock.yaml server/pnpm-lock.yaml | git hash-object --stdin)"
 # Clones set up before the switch from npm have no pnpm, and the hooks need it on PATH too.
 command -v pnpm >/dev/null || { note "installing pnpm"; npm install --global --silent pnpm@12; } || exit 1
-if [ "$(cat "$state/contribute-deps" 2>/dev/null)" != "$deps" ]; then
-  note "lockfiles changed; running pnpm install --frozen-lockfile"
+dropped="$(bash scripts/drop-npm-modules.sh)" || exit 1
+[ -z "$dropped" ] || note "$dropped"
+if [ -n "$dropped" ] || [ "$(cat "$state/contribute-deps" 2>/dev/null)" != "$deps" ]; then
+  note "installing dependencies: running pnpm install --frozen-lockfile"
   { pnpm install --frozen-lockfile --silent && pnpm -C client install --frozen-lockfile --silent && pnpm -C server install --frozen-lockfile --silent; } || exit 1
   echo "$deps" >"$state/contribute-deps"
 fi

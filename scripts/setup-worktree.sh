@@ -18,6 +18,8 @@ link() {
   fi
 }
 
+bash scripts/drop-npm-modules.sh
+
 if [ "$PWD" != "$main" ]; then
   # The main checkout's env files are the single copy every worktree links to.
   for dir in . client server; do

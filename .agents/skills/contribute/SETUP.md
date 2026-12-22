@@ -60,7 +60,7 @@ For each check: run it, and when it fails, explain the fix, run it yourself when
 The rest runs only in T3 Code.
 
 14. **Contribute thread**: ask them to rename this thread "Megaweave contribute", never archive it, and use it only for contribute runs.
-15. **Floor model** (`docs/agents/contributing.md`, Model floor): T3 runs the scheduled runs on this thread's model, so pin it here. `t3_thread_configure` (no arguments) must show the floor model with reasoning effort high: Claude Code `claude-opus-5-5`, Codex `gpt-6.1-sol`. Otherwise set it with `modelSelection` (values from `orchestrator_capabilities`) and read it back. Claude Code: `~/.claude/settings.json` has no `fallbackModel`, and `ANTHROPIC_MODEL` is unset.
+15. **Floor model** (`docs/agents/contributing.md`, Model floor): T3 runs the scheduled runs on this thread's model, so pin it here. `t3_thread_configure` (no arguments) must show the floor model with reasoning effort high: Claude Code `claude-opus-5-5`, Codex `gpt-6.3-astra` (needs Codex CLI 0.177.0 or newer: `codex --version`, `codex update`, then restart T3 Code). Otherwise set it with `modelSelection` (values from `orchestrator_capabilities`) and read it back. Claude Code: `~/.claude/settings.json` has no `fallbackModel`, and `ANTHROPIC_MODEL` is unset.
 
     If the plan cannot run the floor model, stop setup here and tell them to contact the maintainer: no schedule on a smaller model.
 16. **Permission mode**: unattended runs read issue text that anyone with write access can shape, on a machine that holds their own keys and logins, so this thread never runs with full access or bypassed permissions. They pick it in T3 Code's mode menu for this thread: Claude Code **auto** (a classifier approves each action); Codex the mode that auto-reviews escalations inside the workspace sandbox. Confirm the mode with them; you cannot set it yourself.
@@ -76,7 +76,7 @@ The schedule is T3 Code scheduled tasks bound to this thread. Binding them here 
    Scheduled contribute run. First run `bash .agents/skills/contribute/scripts/prepare.sh`; if it exits 3, print its reason and end the run. Then read .agents/skills/contribute/SKILL.md and follow its run mode exactly. Model: <id>
    ```
 
-2. Explain what happens: three runs a day; each works up to three issues at once, one subagent per issue in its own git worktree beside the clone (`<clone>-worktrees/`), opens a PR for each and watches it until it merges; the transcript in this thread is the log.
+2. Explain what happens: three runs a day (when the maintainer raises the floor model, a run updates this thread and these tasks by itself); each works up to three issues at once, one subagent per issue in its own git worktree beside the clone (`<clone>-worktrees/`), opens a PR for each and watches it until it merges; the transcript in this thread is the log.
 3. On their explicit yes, call `schedule_task` once per time: `title` "Megaweave contribute HH:MM", the prompt above, `schedule: {type: "fixed_time", timeOfDay: "HH:MM"}`, `bindToCurrentThread: true`, `freshSession: true`, `enabled: false`.
 4. **Trial run**: ask them to send that prompt, with the model id filled in, as their next message in this thread, and to tell the maintainer when it ends. End your turn.
 

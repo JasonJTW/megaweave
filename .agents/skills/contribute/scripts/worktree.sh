@@ -79,11 +79,18 @@ fi
 
 cd "$path"
 git submodule update --init --quiet
+# A branch from before the switch to pnpm has no lockfile to install from yet.
+if [ ! -f pnpm-lock.yaml ]; then
+  note "$branch predates pnpm: merge origin/main into it, then run this again to install"
+  echo "$path"
+  exit 0
+fi
 # Env links, certificates and node_modules; again whenever the branch's lockfiles change.
 deps="$(cat pnpm-lock.yaml client/pnpm-lock.yaml server/pnpm-lock.yaml | git hash-object --stdin)"
 stamp="$(git rev-parse --git-dir)/contribute-deps"
 if [ "$(cat "$stamp" 2>/dev/null)" != "$deps" ]; then
   note "installing dependencies in $path"
+  rm -f "$stamp" # a failed or cut-off install is retried
   bash scripts/setup-worktree.sh >&2
   echo "$deps" >"$stamp"
 fi

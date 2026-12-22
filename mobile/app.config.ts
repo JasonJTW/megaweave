@@ -80,6 +80,22 @@ function socialPlugins(): { plugins: ExpoConfig["plugins"]; extra: object } {
   };
 }
 
+// Over-the-air updates (EAS Update), Megaweaving only: MegaNightly gets its JavaScript
+// from Metro. The app is built with Xcode rather than EAS Build, so the channel is set here.
+// The fingerprint changes with the native code, so an update that needs a reinstall is
+// never delivered to an app that cannot run it.
+function remoteUpdates(
+  projectId: string,
+): Pick<ExpoConfig, "updates" | "runtimeVersion"> {
+  return {
+    updates: {
+      url: `https://u.expo.dev/${projectId}`,
+      requestHeaders: { "expo-channel-name": "production" },
+    },
+    runtimeVersion: { policy: "fingerprint" },
+  };
+}
+
 export default ({ config }: ConfigContext): ExpoConfig => {
   const social = socialPlugins();
   const base = {
@@ -90,7 +106,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     ],
   };
   const extra = { ...base.extra, ...social.extra, appVariant: APP_VARIANT };
-  if (APP_VARIANT === "production") return { ...base, extra };
+  if (APP_VARIANT === "production") {
+    return { ...base, extra, ...remoteUpdates(base.extra?.eas?.projectId) };
+  }
 
   return {
     ...base,

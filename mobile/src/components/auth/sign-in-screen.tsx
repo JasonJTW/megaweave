@@ -18,6 +18,7 @@ import Animated, {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { WebIcon } from "@/components/icons/web-icon";
+import { UpdateVersion } from "@/components/update-version";
 import { Brand, DDin } from "@/constants/brand";
 import { BottomTabInset } from "@/constants/theme";
 import { ApiError } from "@/lib/api";
@@ -203,6 +204,7 @@ export function SignInScreen() {
               </Text>
             </Pressable>
           </View>
+          <UpdateVersion color={Brand.forestDark} />
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>

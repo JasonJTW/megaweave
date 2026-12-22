@@ -175,12 +175,12 @@ export async function sendTestPush(): Promise<void> {
 /**
  * Before logout: this device stops receiving the account's Pushes and drops its badge.
  * The badge then stays clear, in every open window (they share the session), until
- * cancelLogout, for a logout that failed. Never throws.
+ * the outcome is known: followSession(false) once signed out, cancelLogout when the
+ * logout failed. Never throws.
  */
 export async function releasePushDevice(): Promise<void> {
-  signedOut = true;
-  otherWindows()?.postMessage({ type: SIGNING_OUT });
-  await syncAppBadge();
+  tellOtherWindows({ type: SIGNING_OUT });
+  startLogout();
   try {
     const subscription = await currentSubscription();
     if (subscription) await removeDevice(subscription);
@@ -201,8 +201,10 @@ type BadgingNavigator = Navigator & {
 
 /** The newest sync: the answer to an older one is dropped */
 let syncs = 0;
-/** Logging out or signed out: the badge stays clear and nothing is fetched */
+/** Signed out as far as this window knows: the badge was cleared and nothing syncs */
 let signedOut = false;
+/** A logout is running here or in another window: anything that sets the badge is undone */
+let loggingOut = false;
 
 async function applyAppBadge(count: number): Promise<void> {
   if (typeof navigator === "undefined") return;
@@ -215,15 +217,19 @@ async function applyAppBadge(count: number): Promise<void> {
   }
 }
 
+function syncing(): boolean {
+  return !signedOut && !loggingOut;
+}
+
 /**
- * Sets the app icon badge to the server's count (0 clears it). Signed out, here or per
- * the server (401), it clears the badge. An answer that arrives after a newer sync
- * started, or after signing out, changes nothing; a failed request leaves the badge
- * as it is. Never throws.
+ * Sets the app icon badge to the server's count (0 clears it; so does a 401). Does
+ * nothing while signed out or logging out: the badge was cleared then. An answer that
+ * arrives after a newer sync started, or after either began, changes nothing; a failed
+ * request leaves the badge as it is. Never throws.
  */
 export async function syncAppBadge(): Promise<void> {
   const mine = ++syncs;
-  if (signedOut) return applyAppBadge(0);
+  if (!syncing()) return;
   let badge: number;
   try {
     ({ badge } = await api<{ badge: number }>("/api/push/badge"));
@@ -231,26 +237,18 @@ export async function syncAppBadge(): Promise<void> {
     if (!(error instanceof ApiError && error.status === 401)) return;
     badge = 0;
   }
-  if (mine !== syncs || signedOut) return;
+  if (mine !== syncs || !syncing()) return;
   await applyAppBadge(badge);
 }
 
-/**
- * The session as this window knows it: signed out clears the badge and keeps it clear,
- * signed in (also after a logout that failed) shows the server's count. Never throws.
- */
-export function followSession(signedIn: boolean): void {
-  signedOut = !signedIn;
-  void syncAppBadge();
-}
-
-//* 所有開著的視窗共用一個徽章與 session：讀了東西的視窗廣播 changed，其他視窗重新同步並重載自己的未讀數；
-//* 登出的視窗廣播 signing-out，其他視窗也當作已登出（還在路上的同步不採用、不再同步），
-//* 登出失敗再廣播 logout-cancelled 恢復
+//* 所有開著的視窗共用一個徽章與 session：
+//* - changed：讀了東西，其他視窗重新同步並重載自己的未讀數
+//* - signing-out：開始登出，其他視窗也暫停（還在路上的同步不採用、Push 設的徽章立刻清掉）
+//* - session：server 確認過的登入狀態（登出完成、登出失敗、某個視窗登入），其他視窗跟著
 const BADGE_CHANNEL = "megaweave-app-badge";
 const CHANGED = "changed";
 const SIGNING_OUT = "signing-out";
-const LOGOUT_CANCELLED = "logout-cancelled";
+const SESSION = "session";
 /** What public/sw.js posts to open windows after it set the badge from a Push */
 const APP_BADGE_SET = "app-badge-set";
 let badgeChannel: BroadcastChannel | null | undefined;
@@ -264,11 +262,46 @@ function otherWindows(): BroadcastChannel | null {
   return (badgeChannel = channel);
 }
 
-function messageType(event: MessageEvent): unknown {
+type BadgeMessage =
+  | { type: typeof CHANGED }
+  | { type: typeof SIGNING_OUT }
+  | { type: typeof SESSION; signedIn: boolean };
+
+function tellOtherWindows(message: BadgeMessage): void {
+  otherWindows()?.postMessage(message);
+}
+
+function messageData(event: MessageEvent): {
+  type?: unknown;
+  signedIn?: unknown;
+} {
   const data: unknown = event.data;
-  return data && typeof data === "object"
-    ? (data as { type?: unknown }).type
-    : undefined;
+  return data && typeof data === "object" ? data : {};
+}
+
+// Signed in: the server's count. Signed out: cleared, and it stays so. Either way a
+// logout in progress is over (it finished, or failed and is still signed in)
+function applySession(signedIn: boolean): void {
+  signedOut = !signedIn;
+  loggingOut = false;
+  syncs += 1;
+  if (signedIn) void syncAppBadge();
+  else void applyAppBadge(0);
+}
+
+/**
+ * The session as the server confirmed it (Navbar's currentUser, a logout's outcome).
+ * Every open window shares it, so they all follow. Never throws.
+ */
+export function followSession(signedIn: boolean): void {
+  tellOtherWindows({ type: SESSION, signedIn });
+  applySession(signedIn);
+}
+
+function startLogout(): void {
+  loggingOut = true;
+  syncs += 1;
+  void applyAppBadge(0);
 }
 
 /**
@@ -288,13 +321,12 @@ async function clearIfSignedOut(): Promise<void> {
 
 /** After a logout that failed (still signed in): every window shows the count again. Never throws */
 export function cancelLogout(): void {
-  otherWindows()?.postMessage({ type: LOGOUT_CANCELLED });
   followSession(true);
 }
 
 /** Call once a request that marked Notifications or conversations read succeeded */
 export function unreadChanged(): void {
-  otherWindows()?.postMessage({ type: CHANGED });
+  tellOtherWindows({ type: CHANGED });
   void syncAppBadge();
 }
 
@@ -303,35 +335,37 @@ export function unreadChanged(): void {
  * window comes back into view, when another window read something (unreadChanged),
  * and after the service worker set the badge from a Push, whose count may be older
  * than a read here. The last two also call onChangedElsewhere, for the window to
- * reload its own unread counts. Signed out, a change from elsewhere clears the badge
- * only once the server confirms. Returns the stop.
+ * reload its own unread counts. During a logout a Push's badge is cleared at once;
+ * signed out, only once the server confirms. Follows the other windows' logouts and
+ * sessions. Returns the stop.
  */
 export function watchAppBadge(onChangedElsewhere: () => void): () => void {
   const changedElsewhere = () => {
-    if (signedOut) {
+    if (loggingOut) {
+      void applyAppBadge(0);
+    } else if (signedOut) {
       void clearIfSignedOut();
-      return;
-    }
-    onChangedElsewhere();
-    void syncAppBadge();
-  };
-  const fromWindows = (event: MessageEvent) => {
-    const type = messageType(event);
-    if (type === CHANGED) changedElsewhere();
-    // Its session is this window's too: signed out here as well, and an answer already
-    // on its way is dropped
-    else if (type === SIGNING_OUT) followSession(false);
-    else if (type === LOGOUT_CANCELLED) followSession(true);
-  };
-  const fromWorker = (event: MessageEvent) => {
-    if (messageType(event) === APP_BADGE_SET) changedElsewhere();
-  };
-  // Signed out, the badge was cleared when that was learned; a stale signed-out window
-  // must not clear the count of an account signed in through another window since
-  const backInView = () => {
-    if (!signedOut && document.visibilityState === "visible") {
+    } else {
+      onChangedElsewhere();
       void syncAppBadge();
     }
+  };
+  const fromWindows = (event: MessageEvent) => {
+    const message = messageData(event);
+    if (message.type === CHANGED) changedElsewhere();
+    else if (message.type === SIGNING_OUT) startLogout();
+    else if (
+      message.type === SESSION &&
+      typeof message.signedIn === "boolean"
+    ) {
+      applySession(message.signedIn);
+    }
+  };
+  const fromWorker = (event: MessageEvent) => {
+    if (messageData(event).type === APP_BADGE_SET) changedElsewhere();
+  };
+  const backInView = () => {
+    if (document.visibilityState === "visible") void syncAppBadge();
   };
 
   const channel = otherWindows();

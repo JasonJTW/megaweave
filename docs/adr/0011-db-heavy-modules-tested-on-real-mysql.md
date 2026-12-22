@@ -1,4 +1,4 @@
-# 以 SQL 為核心的 module 用真的 MySQL 測試，不寫比對 SQL 字串的 fake
+# 以 SQL 為核心的 module 用真的 MySQL 測試，不寫比對 SQL 字串的 fake；CI 每次都跑，pre-commit hook 只在 commit 動到 server/ 或測試環境時跑
 
 server 測試原本用 `jest.mock` 取代 `utils/db`，在 `server/src/testUtils/` 裡寫記憶體版的 MySQL。這些 fake 比對正規化後的 SQL 字串，等於把 MySQL 的語意和狀態轉移各重新實作一遍，例如 `fakeOrgWeavesDb` 用 regex 認 `UPDATE weaves SET status = '…'`。結果是：
 
@@ -14,12 +14,12 @@ server 測試原本用 `jest.mock` 取代 `utils/db`，在 `server/src/testUtils
 - 每個測試前清空非參考資料表。
 - 本機連 `docker-compose.dev.yml` 的 `mysql-test`（`127.0.0.1:3308`），由 `scripts/ensure-test-db.sh` 啟動。
 - CI 的必要檢查 `Lint, typecheck, test` 加一個 MySQL service container。
-- `make test`，也就是 pre-commit hook 和 CI，會跑它。連不到 MySQL 時直接失敗並提示啟動服務，不跳過：跳過會讓本機綠、CI 紅變成常態。
+- `make test` 和 CI 每次都跑它；pre-commit hook 只在 commit 動到 `server/` 或測試環境時跑（2026-12 修訂）。會跑的時候，連不到 MySQL 時直接失敗並提示啟動服務，不跳過：跳過會讓本機綠、CI 紅變成常態。
 
-**實作補充（2026-12，維護者核准）**：test:db 在本機一次要 5 到 7 分鐘，CPU 只用 6%，其餘都在等磁碟 fsync，所以：
+**修訂（2026-12，改變決策）**：原本 pre-commit hook 在每個動到 client 或 server 的 commit 都跑 test:db。它在本機一次要 5 到 7 分鐘，CPU 只用 6%，其餘都在等磁碟 fsync，所以：
 - 本機改用專用的 `mysql-test`：同樣是 MySQL 8，資料放記憶體並關掉 durability。
 - 每個測試前只清有資料的表。
-- pre-commit hook 只在 commit 動到 `server/` 或測試環境本身時跑 test:db，因為這些測試不載入 `client/`。這不是上面說的「連不到就跳過」：會跑的時候連不到 MySQL 照樣失敗，CI 在每個 PR 上照樣全跑。
+- pre-commit hook 只在 commit 動到 `server/` 或測試環境本身時跑 test:db（`lefthook.yml` 的 `test-db`），因為這些測試不載入 `client/`。代價是只改 client 的 commit 若真的弄壞 DB 測試，要到 CI 才會發現。
 
 **範圍：以 SQL 為核心的 module**，例如 `services/weave`、`services/delivery`、`me.ts` 的讀取模型。
 - 測試穿過它們的 interface 檢查真的資料列。

@@ -116,12 +116,14 @@ describe("prepare.sh", () => {
     s.clearCalls();
     const npmModules = join(s.repo, "client/node_modules");
     const pnpmModules = join(s.repo, "server/node_modules");
-    for (const dir of [npmModules, pnpmModules]) mkdirSync(dir);
-    writeFileSync(join(npmModules, ".package-lock.json"), "{}\n");
+    const mobileModules = join(s.repo, "mobile/node_modules"); // prepare.sh does not install mobile
+    for (const dir of [npmModules, pnpmModules, mobileModules]) mkdirSync(dir, { recursive: true });
+    for (const dir of [npmModules, mobileModules]) writeFileSync(join(dir, ".package-lock.json"), "{}\n");
     const r = s.run();
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.ok(!existsSync(npmModules));
     assert.ok(existsSync(pnpmModules));
+    assert.ok(existsSync(mobileModules));
     assert.match(s.called(), /pnpm -C client install --frozen-lockfile/);
   });
 

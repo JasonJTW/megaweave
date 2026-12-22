@@ -7,7 +7,7 @@
 //
 // E2E exercises client/ and server/ on the E2E stack. A branch that, compared with where it
 // left main, changes only files the stack never loads (docs, workflows, agent skills, the
-// repo's own scripts) cannot change its result: the app code under test is main's, which
+// mobile app, the repo's own scripts) cannot change its result: the app code under test is main's, which
 // passed E2E when it merged (ADR 0006, amendment 2026-12). So the hook skips the 2-4 minute
 // local run and CI skips the E2E job. Any other path, an unreadable diff or a crash prints
 // "run" or nothing, and E2E runs. E2E_FORCE=1 always runs it.
@@ -25,6 +25,8 @@ const OUTSIDE_E2E = [
   /^\.claude\//,
   /^\.codex\//,
   /^lefthook\.yml$/,
+  // The Expo app: it imports from client/ and server/, never the other way round
+  /^mobile\//,
   // The repo's own tooling scripts; the E2E stack runs only scripts/e2e-lock.sh and
   // scripts/ensure-docker.sh, which stay app paths
   /^scripts\/[^/]+\.(mjs|json)$/,
@@ -51,7 +53,7 @@ export function e2eDecision(stdin, { base = "origin/main", cwd, env = process.en
     const app = touchesE2E(gitFiles(base, sha, cwd));
     if (app.length) return "run";
   }
-  return `skip: the branch changes nothing the E2E stack loads (only docs, workflows, agent or repo scripts) since ${base}`;
+  return `skip: the branch changes nothing the E2E stack loads (only docs, workflows, mobile, agent or repo scripts) since ${base}`;
 }
 
 /** CI: the checked-out PR merge commit against its first parent, the main it merges into. */

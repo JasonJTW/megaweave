@@ -34,9 +34,12 @@ import { pathToFileURL } from "node:url";
 // Bump a workflow's PROMPT_VERSION when its prompt changes, so cached verdicts expire.
 // .agents/ and .claude/ hold skills and settings that contributors' agents run unattended
 // with push access (the contribute skill's scripts, hooks), so both reviews cover them.
-const CODE_PATHS = /^(client|server|services|\.github|scripts|\.agents|\.claude)\//;
+// A PR that matches none of these passes the reviews unread, so a new top-level directory goes
+// here or in the unreviewed list of review-pool.test.mjs, which fails until it is in one.
+const CODE_PATHS = /^(client|server|mobile|services|\.github|scripts|\.agents|\.claude)\//;
+// mobile/: the session token, requests, sign-in and link handling, and the app's native config
 const SECURITY_PATHS =
-  /^(server\/src\/|client\/app\/api\/|client\/middleware\.ts$|client\/next\.config\.ts$|\.github\/|scripts\/|\.agents\/|\.claude\/)/;
+  /^(server\/src\/|client\/app\/api\/|client\/middleware\.ts$|client\/next\.config\.ts$|mobile\/src\/lib\/|mobile\/src\/app\/sign-in\.tsx$|mobile\/app\.(json|config\.ts)$|\.github\/|scripts\/|\.agents\/|\.claude\/)/;
 
 // code-review.md applies the AGENTS.md sections by reference, so AGENTS.md is part of its standard.
 export const KINDS = {

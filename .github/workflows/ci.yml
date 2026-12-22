@@ -1,7 +1,8 @@
 name: CI
 
-# Lint, typecheck and unit tests for client and server on every PR, the same checks
-# the pre-commit hook runs (lefthook.yml). megaweaving-cicd.yaml repeats them before deploy.
+# Lint, typecheck and unit tests for client, server and mobile on every PR, the same checks
+# the pre-commit hook runs (lefthook.yml). megaweaving-cicd.yaml repeats the client and
+# server ones before deploy.
 # No `paths` filter: "Lint, typecheck, test" is a required check, and a required check
 # that never reports blocks the PR.
 # `edited` re-runs the job when a PR body changes, so a corrected `Model:` line
@@ -50,11 +51,13 @@ jobs:
           cache-dependency-path: |
             client/package-lock.json
             server/package-lock.json
+            mobile/package-lock.json
 
       - name: Install dependencies
         run: |
           npm ci --prefix client
           npm ci --prefix server
+          npm ci --prefix mobile
 
       # Fails on high/critical advisories in production dependencies
       - name: Audit dependencies
@@ -74,6 +77,14 @@ jobs:
           TEST_DB_HOST: 127.0.0.1
           TEST_DB_PORT: "3306"
           TEST_DB_PASSWORD: test-root
+
+      # On every PR, not only mobile/ ones: the app imports client/messages/ and a server module,
+      # so a client or server change can break it
+      - name: Mobile lint, typecheck and tests
+        run: |
+          npm run lint --prefix mobile
+          npm run typecheck --prefix mobile
+          npm test --prefix mobile -- --silent
 
       # The contribute skill's issue picking and claiming (docs/agents/contributing.md)
       - name: Contributor agent script tests

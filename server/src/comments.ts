@@ -11,7 +11,11 @@ import { asyncHandler } from "./utils/asyncHandler";
 import { PostIdSchema } from "./utils/idSchemas";
 import { getUserFromRequest } from "./session";
 import { isPostVisibleTo, viewerVisibility } from "./services/postVisibility";
-import { maskOrgComments, orgSideNameFor } from "./services/orgPublisher";
+import {
+  maskOrgComments,
+  orgSideNameFor,
+  orgSideUserIds,
+} from "./services/orgPublisher";
 
 const router = express.Router();
 
@@ -262,15 +266,15 @@ router.post(
           ) {
             const io = req.app.get("io");
             if (io) {
-              //* 經手窗口回覆組織物品下的留言：不是該組織成員的人收到的是組織名義、沒有個人寄件人（#140）
-              const orgName =
-                post.user_id === effectiveUserId
-                  ? await orgSideNameFor(
-                      dbPool,
-                      post_id,
-                      parentComment[0].user_id,
-                    )
-                  : null;
+              //* 組織方回覆留言：非該組織成員收到的是組織名義、沒有個人寄件人（ADR 0004）
+              const orgSide = await orgSideUserIds(dbPool, post_id);
+              const orgName = orgSide.has(effectiveUserId)
+                ? await orgSideNameFor(
+                    dbPool,
+                    post_id,
+                    parentComment[0].user_id,
+                  )
+                : null;
               const commenterName =
                 orgName ?? (newComment.username || "Someone");
               await createNotification(io, {

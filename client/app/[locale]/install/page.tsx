@@ -1,32 +1,13 @@
 // /app/install/page.tsx
 "use client";
-import { useRouter } from "@/i18n/navigation";
 import { useTranslations } from "next-intl";
-import { useEffect } from "react";
 import ShareLinkIcon from "@/app/components/icons/ShareLinkIcon";
 import InstallGroup from "@/app/components/icons/InstallGroup";
 import MoreIcon from "@/app/components/icons/MoreIcon";
 import Image from "next/image";
-declare global {
-  interface Navigator {
-    standalone?: boolean;
-  }
-}
+
 export default function InstallPage() {
   const t = useTranslations("Install");
-  const router = useRouter();
-
-  useEffect(() => {
-    // 偵測是否已經是 standalone 模式 (已安裝)
-    const isStandalone =
-      window.navigator.standalone ||
-      window.matchMedia("(display-mode: standalone)").matches;
-
-    if (isStandalone) {
-      // 如果已經安裝，直接導向首頁，不讓使用者待在安裝頁
-      router.push("/");
-    }
-  }, [router]);
 
   return (
     <>

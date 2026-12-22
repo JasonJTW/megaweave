@@ -253,6 +253,29 @@ test.describe("marketing pages", () => {
     ).toBeVisible();
   });
 
+  test("/install stays open inside the installed app", async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(Navigator.prototype, "standalone", {
+        configurable: true,
+        get: () => true,
+      });
+    });
+    let leftInstall = false;
+    page.on("framenavigated", (frame) => {
+      if (frame === page.mainFrame() && new URL(frame.url()).pathname === "/") {
+        leftInstall = true;
+      }
+    });
+
+    await page.goto("/install");
+    await page.waitForLoadState("networkidle");
+
+    await expect(
+      page.getByRole("heading", { name: "加入主畫面？" }),
+    ).toBeVisible();
+    expect(leftInstall).toBe(false);
+  });
+
   test("/earthday renders in the page language", async ({ page }) => {
     await page.goto("/earthday");
     await expect(

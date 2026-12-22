@@ -14,7 +14,7 @@ const TABS: Record<string, string> = {
 };
 const CONVERSATION = /^\/messages\/[^/]+$/;
 // Pages the app shows over the tabs, under the website's own paths.
-const PAGE = /^\/(?:item\/[^/]+|profile\/[^/]+|history)$/;
+const PAGE = /^\/(?:item\/[^/]+|profile\/[^/]+|history|delivery\/[^/]+)$/;
 const LOCALE_PREFIX = new RegExp(`^/(?:${LOCALES.join("|")})(?=[/?#]|$)`);
 
 export type AppLink = {
@@ -38,8 +38,19 @@ export function resolveAppLink(
   const [, pathname, query, hash] = path.match(/^([^?#]*)(\?[^#]*)?(#.*)?/)!;
   const page = pathname.replace(/\/+$/, "") || "/";
 
-  // expand=1 unfolds the delivery quote, which only the website has.
-  if (PAGE.test(page) && !new URLSearchParams(query).has("expand")) {
+  if (PAGE.test(page)) {
+    const params = new URLSearchParams(query);
+    const tradeNo = params.get("MerchantTradeNo");
+    if (page === "/delivery/payment-result" && tradeNo) {
+      return {
+        target: "page",
+        path: `${page}?MerchantTradeNo=${encodeURIComponent(tradeNo)}`,
+      };
+    }
+    // expand=1 unfolds the delivery quote on the website's post page.
+    if (page.startsWith("/item/") && params.has("expand")) {
+      return { target: "page", path: page.replace("/item/", "/quote/") };
+    }
     const comment = hash?.match(/^#comment-(\d+)$/)?.[1];
     return {
       target: "page",

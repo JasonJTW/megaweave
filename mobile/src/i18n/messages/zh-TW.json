@@ -51,6 +51,10 @@
     },
     "post": {
       "weaveAbout": "交織「{title}」"
+    },
+    "delivery": {
+      "noPlaces": "找不到這個地址，請試試路名加門牌號碼。",
+      "closeSearch": "關閉地址搜尋"
     }
   }
 }

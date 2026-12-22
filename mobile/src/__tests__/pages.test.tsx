@@ -8,7 +8,6 @@ import {
 } from "expo-router/testing-library";
 import { Stack } from "expo-router";
 import * as SecureStore from "expo-secure-store";
-import * as WebBrowser from "expo-web-browser";
 import { Alert, Linking, Share, Text } from "react-native";
 import { SWRConfig } from "swr";
 
@@ -119,6 +118,7 @@ const open = (initialUrl: string) =>
       "chat/[id]": ChatOverTabsScreen,
       "sign-in": SignInPage,
       history: HistoryScreen,
+      "quote/[id]": () => <Text>quote page</Text>,
     },
     { initialUrl },
   );
@@ -225,13 +225,11 @@ describe("a post", () => {
     );
   });
 
-  it("leaves delivery to the website", async () => {
+  it("leads to the delivery quote", async () => {
     post = { ...post, lat: 25.03, lng: 121.5 };
-    await open("/item/post-1");
+    const app = await open("/item/post-1");
     await pressText("Get Quote");
-    expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith(
-      "https://megaweaving.net/en/item/post-1?expand=1",
-    );
+    expect(app.getPathname()).toBe("/quote/post-1");
   });
 
   it("opens its author's profile", async () => {

@@ -9,6 +9,13 @@ import {
 import { z } from "zod";
 import { PaymentService } from "./services/payment/paymentService";
 import { createPaymentService } from "./services/payment/defaultPaymentService";
+import {
+  APP_RETURN_PAGE,
+  appReturnUrl,
+  PAGE_HEADERS,
+  readPaymentPage,
+  savePaymentPage,
+} from "./services/payment/paymentPage";
 import { requireAuth, AuthenticatedRequest } from "./middleware/auth";
 import dbPool from "./utils/db";
 import { RowDataPacket } from "mysql2/promise";
@@ -51,6 +58,8 @@ const CheckoutSchema = z.object({
   recipientName: z.string().min(1).max(100),
   recipientPhone: z.string().min(1).max(50),
   simulatePaid: z.boolean().optional(),
+  // app：付款頁由 App 內的瀏覽器開啟，回應多帶 paymentPagePath
+  channel: z.enum(["web", "app"]).default("web"),
 });
 
 export interface PaymentRouterOptions {
@@ -116,6 +125,7 @@ export function createPaymentRouter(options?: PaymentRouterOptions): Router {
           return next(new HttpError(401, "UNAUTHENTICATED", "Unauthorized"));
         }
 
+        const isApp = parsed.data.channel === "app";
         // 解析取件/送達地點 → 取得 locationId（必要時自動建立）
         const [pickupLocationId, dropoffLocationId] = await Promise.all([
           resolveLocationId(parsed.data.pickup),
@@ -138,14 +148,36 @@ export function createPaymentRouter(options?: PaymentRouterOptions): Router {
           recipientName: parsed.data.recipientName,
           recipientPhone: parsed.data.recipientPhone,
           simulatePaid: parsed.data.simulatePaid,
+          browserReturnUrl: isApp ? appReturnUrl() : undefined,
         });
 
         res.json({
           success: true,
           session,
+          ...(isApp && {
+            paymentPagePath: `/api/payments/pay/${await savePaymentPage(session)}`,
+          }),
         });
       },
     ),
+  );
+
+  /**
+   * GET /api/payments/pay/:token
+   * App 內瀏覽器開啟的付款中繼頁：自動把表單 POST 到綠界。
+   * 不驗登入（瀏覽器沒有 App 的 session）；token 是 256-bit 隨機值、10 分鐘失效，頁面只含付款表單
+   */
+  router.get(
+    "/pay/:token",
+    asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+      const html = await readPaymentPage(req.params.token);
+      if (html === null) {
+        return next(
+          new HttpError(404, "PAYMENT_NOT_FOUND", "Payment page expired"),
+        );
+      }
+      res.set(PAGE_HEADERS).type("html").send(html);
+    }),
   );
 
   /**
@@ -240,6 +272,17 @@ export function createPaymentRouter(options?: PaymentRouterOptions): Router {
       `${clientHost}/delivery/payment-result?RtnCode=${rtnCode}&MerchantTradeNo=${merchantTradeNo}&RtnMsg=${rtnMsg}`,
     );
   });
+
+  /**
+   * /api/payments/ecpay/app-return
+   * App 付款後瀏覽器停留的頁面：付款完成是 Form POST（OrderResultURL），按「返回商店」是 GET（ClientBackURL）。
+   * 不顯示任何帶來的參數；結果由 App 向 /status 查詢
+   */
+  const sendAppReturnPage = (_req: Request, res: Response): void => {
+    res.set(PAGE_HEADERS).type("html").send(APP_RETURN_PAGE);
+  };
+  router.get("/ecpay/app-return", sendAppReturnPage);
+  router.post("/ecpay/app-return", sendAppReturnPage);
 
   /**
    * POST /api/payments/ecpay/callback

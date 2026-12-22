@@ -15,15 +15,16 @@ it.each([
   ["/item/abc", page("/item/abc")],
   ["/item/abc#comment-9", page("/item/abc?comment=9")],
   ["/item/abc?utm_source=x#comments", page("/item/abc")],
-  // The delivery quote is only on the website.
-  ["/item/abc?expand=1", web("/item/abc?expand=1")],
+  // The website unfolds the delivery quote on the post's page.
+  ["/item/abc?expand=1", page("/quote/abc")],
   ["/profile/pub-ann", page("/profile/pub-ann")],
   ["/history", page("/history")],
   ["/org/items", web("/org/items")],
   [
-    "/delivery/payment-result?MerchantTradeNo=A%2F1",
-    web("/delivery/payment-result?MerchantTradeNo=A%2F1"),
+    "/delivery/payment-result?MerchantTradeNo=A%2F1&RtnMsg=x",
+    page("/delivery/payment-result?MerchantTradeNo=A%2F1"),
   ],
+  ["/delivery/55", page("/delivery/55")],
   // Conversations
   ["/messages/12", tab("/messages/12")],
   ["/messages/12?highlightWeaveId=7#x", tab("/messages/12?highlightWeaveId=7")],

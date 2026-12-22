@@ -8,7 +8,6 @@ import {
 } from "expo-router/testing-library";
 import { Slot } from "expo-router";
 import * as SecureStore from "expo-secure-store";
-import * as WebBrowser from "expo-web-browser";
 import { Alert, AppState, Text, type AlertButton } from "react-native";
 import type { ReactNode } from "react";
 import { SWRConfig } from "swr";
@@ -136,6 +135,7 @@ const open = (initialUrl: string, layout = () => <Root />) =>
       "messages/[id]": ChatScreen,
       profile: () => <Text>profile tab</Text>,
       "item/[id]": () => <Text>post page</Text>,
+      "quote/[id]": () => <Text>quote page</Text>,
       "profile/[uuid]": () => <Text>public profile</Text>,
       "sign-in": () => <Text>sign-in page</Text>,
     },
@@ -657,17 +657,15 @@ describe("Weave card", () => {
     expect(await screen.findByText("搬家出清")).toBeOnTheScreen();
   });
 
-  it("opens the delivery quote on the website and the post in the app", async () => {
+  it.each([
+    ["Get Quote", "quote page"],
+    ["View Post Detail →", "post page"],
+  ])("leads from %s to the %s", async (link, page) => {
     jest.mocked(SecureStore.getItem).mockReturnValue("en");
     routes[WEAVE] = () => ({ weave: approved });
     await open("/messages/5");
-
-    await fireEvent.press(await screen.findByText("Get Quote"));
-    expect(WebBrowser.openBrowserAsync).toHaveBeenLastCalledWith(
-      "https://megaweaving.net/en/item/post-1?expand=1",
-    );
-    await fireEvent.press(screen.getByText("View Post Detail →"));
-    expect(screen.getByText("post page")).toBeOnTheScreen();
+    await fireEvent.press(await screen.findByText(link));
+    expect(screen.getByText(page)).toBeOnTheScreen();
   });
 
   it("loads older messages until it finds the highlighted Weave", async () => {

@@ -1,3 +1,4 @@
+import { router } from "expo-router";
 import {
   Pressable,
   StyleSheet,
@@ -9,11 +10,9 @@ import { useLocale, useTranslations } from "use-intl";
 
 import { Brand, DDin } from "@/constants/brand";
 import { openWeb } from "@/lib/open-web";
+import { canSearchPlaces } from "@/lib/places";
 
-/**
- * Where the web quotes and books a Lalamove delivery. The app opens it on the website's
- * post page, where `expand=1` unfolds the quotation.
- */
+/** Leads to the quote of a Lalamove delivery for a post's item. */
 export function DeliveryLink({
   postId,
   style,
@@ -26,7 +25,12 @@ export function DeliveryLink({
   return (
     <Pressable
       accessibilityRole="link"
-      onPress={() => void openWeb(`/item/${postId}?expand=1`, locale)}
+      onPress={() =>
+        canSearchPlaces
+          ? router.push(`/quote/${postId}`)
+          : // On the website's post page, `expand=1` unfolds the quote.
+            void openWeb(`/item/${postId}?expand=1`, locale)
+      }
       style={({ pressed }) => [styles.link, style, pressed && { opacity: 0.6 }]}
     >
       <Text style={styles.title}>{t("headerTitle")}</Text>

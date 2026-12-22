@@ -184,6 +184,18 @@ describe("a post", () => {
     expect(screen.queryByText("Edit")).toBeNull();
   });
 
+  // The server stores whatever link the author's client sent.
+  it.each([
+    ["https://maps.google.com/?cid=1", 1],
+    ["tel:+886900000000", 0],
+    ["otherapp://pay", 0],
+  ])("opens its place only on the web: %s", async (url, times) => {
+    post = { ...post, location_name: "Daan Park", location_url: url };
+    await open("/item/post-1");
+    await pressText("Daan Park");
+    expect(Linking.openURL).toHaveBeenCalledTimes(times);
+  });
+
   it("is in Chinese by default", async () => {
     jest.mocked(SecureStore.getItem).mockReturnValue(null);
     await open("/item/post-1");

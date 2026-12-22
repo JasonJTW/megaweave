@@ -1,4 +1,5 @@
 import * as Updates from "expo-updates";
+import { useTranslations } from "use-intl";
 
 import { ThemedText } from "@/components/themed-text";
 
@@ -7,6 +8,7 @@ import { ThemedText } from "@/components/themed-text";
 // MegaNightly, whose JavaScript comes from Metro. Pass `color` on a screen whose background
 // does not follow the theme.
 export function UpdateVersion({ color }: { color?: string }) {
+  const t = useTranslations("App");
   const { createdAt } = Updates;
   if (!createdAt) return null;
 
@@ -19,7 +21,7 @@ export function UpdateVersion({ color }: { color?: string }) {
       themeColor="textSecondary"
       style={color ? { color } : undefined}
     >
-      {`更新於 ${date} ${time}`}
+      {t("updatedAt", { date: `${date} ${time}` })}
     </ThemedText>
   );
 }

@@ -58,9 +58,23 @@ Email, sign-up, Google and Facebook all end in the same bearer session. Google a
 
 A provider with an empty id is left out of the native build, and its button says it is not set up. Rebuild (`npm run ios`) after changing them.
 
+## Languages
+
+The app is in Traditional Chinese and English, through `use-intl` (the core of the web's `next-intl`, same `useTranslations` / `useFormatter` API). It reads the web's catalogs, `client/messages/*.json`, directly (`metro.config.js` watches that folder); text only the app has goes under `App` in `src/i18n/messages/`, in both files. Traditional Chinese is the default whatever language the phone is set to (ADR 0002); the switch is on the profile tab and the sign-in screen.
+
+## Live updates
+
+`src/lib/socket.tsx` keeps one Socket.IO connection for the signed-in user. The root layout mounts `ChatLive` and `NotificationsLive`, which keep the SWR caches and the tab badges current whichever tab is open.
+
+## Not in the app yet
+
+- Photos (posts, chat, avatar): they need an image picker, a native module, so a reinstall.
+- Picking a location for a post, which needs Google Places.
+- Post, public profile, delivery and history pages: `src/lib/open-web.ts` opens them on the website in an in-app browser, which has its own sign-in.
+
 ## Design
 
-Home and sign-in follow the web's mobile layout. Colours and fonts come from `src/constants/brand.ts` (the web's Tailwind palette, D-DIN PRO in `assets/fonts`). Icons are the web's own SVG components rendered to markup by `npm run sync-web-icons` (needs `client/node_modules`); rerun it when an icon changes in `client/app/components/icons/`. The holiday decoration follows `EXPO_PUBLIC_HOLIDAY_THEME` (`.env.example`).
+Every tab follows the web's mobile layout. Colours and fonts come from `src/constants/brand.ts` (the web's Tailwind palette, D-DIN PRO in `assets/fonts`). Icons are the web's own SVG components rendered to markup by `npm run sync-web-icons` (needs `client/node_modules`); rerun it when an icon changes in `client/app/components/icons/`. The holiday decoration follows `EXPO_PUBLIC_HOLIDAY_THEME` (`.env.example`).
 
 ## Checks
 

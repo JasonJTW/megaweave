@@ -41,3 +41,11 @@ Claude token 池只剩維護者一個 token，額度用完時兩個 Claude revie
 - **有判定就照判定**：blocking 的 Claude 判定仍然擋下 PR，只有「沒有判定」才交給 Codex。延後的結果不寫入判定快取，下一次 push 仍會先試 Claude。
 - **沒有任何 Codex auth 時不延後**：那時 Codex Review 是 `not-configured`、不 review 就通過，延後等於沒人把關。
 - 沒有另外開一個 Codex job 用 Claude 的 prompt 重跑：Codex Review 已涵蓋兩份標準，再跑一次只是重複花貢獻者的 ChatGPT 額度，而且同一個帳號的 concurrency group 只留一個等待中的 run，多出來的 job 會互相擠掉。
+
+## 補充（2026-12-22，維護者核准）：讓 review 會收斂
+
+#358 被 Codex 連續擋了 13 輪，每輪都是上一輪修正帶出的新時序情境，最後由維護者繞過檢查合併。三個 review 的判定方式不變（有 blocking finding 就擋），改的是什麼算 blocking 以及何時停手：
+
+- **正確性問題要有持續的損害才算 blocking**，定義在 `docs/agents/code-review.md`；下一次正常更新就會自行更正的顯示誤差是 advisory。
+- **維護者可以在 issue 上寫「Accepted limits」**，CI 把它交給 reviewer。只認維護者本人寫、沒被別人編輯過的 issue 內文與留言，不認 PR 內文，否則 PR 作者（或其 agent）能替自己豁免。它不適用於 security review。
+- **被擋滿 5 輪就停止修補**，由維護者選擇簡化設計或接受限制。輪數由 `scripts/review-pool.mjs rounds` 計算，不靠 agent 自己記。必要檢查本身沒有次數上限：不會因為輪數夠多就放行。

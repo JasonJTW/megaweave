@@ -63,6 +63,7 @@ The CI review workflows apply `docs/agents/code-review.md` and `docs/agents/secu
 - `server/src/services/`: Core domain business logic (posts, feeds, payments, logistics)
 - `server/src/queue/`: BullMQ queues and worker job definitions
 - `server/src/utils/`: Database pool, Redis client, Socket.IO, S3 storage helpers
+- `mobile/`: Expo (React Native) app with its own commands and rules; read `mobile/AGENTS.md` before changing it. It imports `client/messages/` and `server/src/utils/notificationTypes.ts`
 - `services/image-resizer/`: AWS Lambda handler for automatic S3 image resizing via Sharp
 
 ## Conventions

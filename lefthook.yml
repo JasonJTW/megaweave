@@ -48,15 +48,14 @@ pre-commit:
     test:
       glob: *app
       run: make test
-    # mobile/ isn't in `make typecheck`, `make test` or CI yet; these are its only gates.
+    # mobile/ isn't in `make typecheck` or `make test`; CI runs these on every PR (ci.yml).
+    # The app also imports the web catalogs and the server's notification types.
     typecheck-mobile:
-      root: "mobile/"
-      glob: "*.{ts,tsx}"
-      run: npm run typecheck
+      glob: &mobile "{mobile/**,client/messages/*.json,server/src/utils/notificationTypes.ts}"
+      run: npm run typecheck --prefix mobile
     test-mobile:
-      root: "mobile/"
-      glob: "*.{ts,tsx,json}"
-      run: npm test -- --silent
+      glob: *mobile
+      run: npm test --prefix mobile -- --silent
     # The scripts' own node:test suites, which CI runs in db-migrations.yml and ci.yml
     test-scripts:
       glob: "scripts/**"

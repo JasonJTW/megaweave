@@ -757,7 +757,6 @@ export class PaymentService {
   ): Promise<boolean> {
     let payment: RowDataPacket;
     let targetRefundAmount: number;
-    let alreadyRefunded: number;
     let merchantRefundNo: string;
     let refundRowId: number;
 
@@ -790,7 +789,16 @@ export class PaymentService {
          WHERE payment_id = ?`,
         [paymentId],
       );
-      alreadyRefunded = Number(refundSumRows[0].total_refunded || 0);
+      const alreadyRefunded = Number(refundSumRows[0].total_refunded || 0);
+      // 修復舊流程在 SUCCESS 寫入後、付款狀態更新前中斷的紀錄，不再呼叫金流商。
+      if (alreadyRefunded >= Number(payment.amount)) {
+        await conn.query(
+          "UPDATE payments SET status = 'REFUNDED' WHERE id = ?",
+          [paymentId],
+        );
+        await conn.commit();
+        return true;
+      }
       const alreadyReserved = Number(refundSumRows[0].total_reserved || 0);
       if (alreadyReserved + targetRefundAmount > payment.amount) {
         throw new Error(
@@ -841,24 +849,44 @@ export class PaymentService {
       );
     }
 
-    await this.dbPool.query(
-      "UPDATE payment_refunds SET status = ?, provider_refund_id = ? WHERE id = ?",
-      [
-        isSuccess ? "SUCCESS" : "FAILED",
-        refundResult.refundId || null,
-        refundRowId,
-      ],
-    );
+    // 金流商已回應後，退款結果和付款狀態必須一起提交，避免只留下 SUCCESS。
+    const resultConn = await this.dbPool.getConnection();
+    try {
+      await resultConn.beginTransaction();
+      // 與預留額度時採相同鎖定順序；併發的部分退款必須依最新 SUCCESS 總額更新付款。
+      await resultConn.query(
+        "SELECT id FROM payments WHERE id = ? FOR UPDATE",
+        [paymentId],
+      );
+      await resultConn.query(
+        "UPDATE payment_refunds SET status = ?, provider_refund_id = ? WHERE id = ?",
+        [
+          isSuccess ? "SUCCESS" : "FAILED",
+          refundResult.refundId || null,
+          refundRowId,
+        ],
+      );
 
-    if (isSuccess) {
-      const newStatus =
-        alreadyRefunded + targetRefundAmount >= payment.amount
-          ? "REFUNDED"
-          : "PARTIAL_REFUNDED";
-      await this.dbPool.query("UPDATE payments SET status = ? WHERE id = ?", [
-        newStatus,
-        paymentId,
-      ]);
+      if (isSuccess) {
+        const [refundTotalRows] = await resultConn.query<RowDataPacket[]>(
+          "SELECT COALESCE(SUM(refund_amount), 0) AS total_refunded FROM payment_refunds WHERE payment_id = ? AND status = 'SUCCESS'",
+          [paymentId],
+        );
+        const newStatus =
+          Number(refundTotalRows[0].total_refunded) >= Number(payment.amount)
+            ? "REFUNDED"
+            : "PARTIAL_REFUNDED";
+        await resultConn.query("UPDATE payments SET status = ? WHERE id = ?", [
+          newStatus,
+          paymentId,
+        ]);
+      }
+      await resultConn.commit();
+    } catch (err) {
+      await resultConn.rollback();
+      throw err;
+    } finally {
+      resultConn.release();
     }
 
     return isSuccess;

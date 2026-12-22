@@ -36,6 +36,7 @@ Every worktree shares these containers. `make dev-services` and the DB tests' `s
 | ------- | ------- | ----- |
 | Redis cache / queue / vector | `localhost:6379` / `6380` / `6381` | Redis Insight on `http://localhost:8001` |
 | MySQL 8.0 | `127.0.0.1:3307`, database `megaweave_dev`, user and password `megaweave` | Created from `server/db/schema.sql` and `reference-data.sql` when the volume is new |
+| MySQL 8.0 for the DB tests (`mysql-test`) | `127.0.0.1:3308`, user `root`, password `megaweave-root` | In memory; started by `scripts/ensure-test-db.sh` (`make test`, `make test-db`, the pre-commit hook), not by `make dev-services` |
 | S3 mock (`adobe/s3mock`, as in E2E) | `http://127.0.0.1:9000` (HTTPS, self-signed: `127.0.0.1:9443`) | Buckets `megaweave-dev` and `megaweave-dev-staging`; no auth, anonymous reads |
 
 - **Email**: `EMAIL_TRANSPORT=log` makes the email job print the recipient and subject instead of calling Resend. Leave it unset (or `resend`) to send for real; `log` is refused when `NODE_ENV=production`.
@@ -83,7 +84,9 @@ cd server && npm run sync:vectors
 ## Tests
 
 ```bash
-make test                                      # all server suites
+make test                                      # everything: test-unit + test-db
+make test-unit                                 # server and client tests that need no database
+make test-db                                   # server *.db.test.ts on the in-memory mysql-test
 cd server && npx jest src/services/feedService.test.ts
 ```
 

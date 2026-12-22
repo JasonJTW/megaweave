@@ -33,10 +33,10 @@ function run(env, { dockerUp = true } = {}) {
 }
 
 describe("ensure-test-db.sh", () => {
-  it("starts only the dev mysql service when no TEST_DB_* override is set", () => {
+  it("starts only the mysql-test service when no TEST_DB_* override is set", () => {
     const { status, called } = run({});
     assert.equal(status, 0);
-    assert.deepEqual(called, ["docker info", `docker compose -f ${COMPOSE} up -d --wait --no-recreate mysql`]);
+    assert.deepEqual(called, ["docker info", `docker compose -f ${COMPOSE} up -d --wait --no-recreate mysql-test`]);
   });
 
   it("does nothing when CI points TEST_DB_PORT at its own MySQL", () => {

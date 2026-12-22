@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 //* `npm run test:db`：*.db.test.ts 對真的 MySQL 跑（schema.sql 建庫），一次一個檔案
-//* 連線設定見 src/testUtils/db/connection.ts；`make test` 會先跑 scripts/ensure-test-db.sh 起 dev MySQL；單獨跑時先 `make dev-services`
+//* 連線設定見 src/testUtils/db/connection.ts；`make test` 會先跑 scripts/ensure-test-db.sh 起 mysql-test；單獨跑時先執行它，或用 `make test-db`
 const base = require("./jest.config.js");
 
 /** @type {import("jest").Config} **/

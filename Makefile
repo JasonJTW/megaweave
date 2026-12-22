@@ -3,7 +3,7 @@
 # 使用方式：make <指令>
 # =============================================================================
 
-.PHONY: help dev dev-client dev-server dev-worker build build-dev test e2e lint typecheck install \
+.PHONY: help dev dev-client dev-server dev-worker build build-dev test test-unit test-db e2e lint typecheck install \
         dev-services dev-services-recreate dev-db-reset dev-seed redis redis-stop logs clean \
         benchmark-up benchmark-down benchmark-reset \
         e2e-up e2e-down e2e-reset e2e-seed
@@ -29,7 +29,9 @@ help:
 	@echo "  make benchmark-reset 刪除 benchmark MySQL 資料並重新初始化"
 	@echo "  make build        Production build（client + server）"
 	@echo "  make build-dev    Dev build（client + server）"
-	@echo "  make test         執行所有測試"
+	@echo "  make test         執行所有測試（= test-unit + test-db）"
+	@echo "  make test-unit    只跑不需要資料庫的測試（server、client）"
+	@echo "  make test-db      只跑 server DB 測試（自動啟動測試用 MySQL）"
 	@echo "  make e2e          執行 Playwright E2E 測試（需先 make e2e-up；自動啟動 API、worker、client）"
 	@echo "  make e2e-up       啟動 E2E 隔離環境（MySQL:23306, Redis:26379-26381, S3:29000）"
 	@echo "  make e2e-down     停止 E2E 環境（保留 MySQL 資料）"
@@ -167,15 +169,19 @@ build-dev:
 # -----------------------------------------------------------------------------
 # 測試
 # -----------------------------------------------------------------------------
-test:
+test: test-unit test-db
+	@echo "✅ 測試完成"
+
+test-unit:
 	@echo "🧪 執行 server 測試..."
 	cd server && npm test -- --forceExit
-	@echo "🧪 執行 server DB 測試（自動啟動 dev MySQL；CI 用 TEST_DB_* 指定自己的）..."
-	@sh scripts/ensure-test-db.sh
-	cd server && npm run test:db
 	@echo "🧪 執行 client 單元測試..."
 	cd client && npm test
-	@echo "✅ 測試完成"
+
+test-db:
+	@echo "🧪 執行 server DB 測試（自動啟動測試用 MySQL；CI 用 TEST_DB_* 指定自己的）..."
+	@sh scripts/ensure-test-db.sh
+	cd server && npm run test:db
 
 e2e:
 	@echo "🎭 執行 Playwright E2E 測試..."

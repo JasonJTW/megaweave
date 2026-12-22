@@ -47,7 +47,12 @@ pre-commit:
       run: make typecheck
     test:
       glob: *app
-      run: make test
+      run: make test-unit
+    # The DB tests load only server/ code, so a client-only commit skips them. CI runs them on
+    # every PR.
+    test-db:
+      glob: "{server/**,Makefile,docker-compose.dev.yml,scripts/ensure-*.sh}"
+      run: make test-db
     # mobile/ isn't in `make typecheck` or `make test`; CI runs these on every PR (ci.yml).
     # The app also imports the web catalogs and the server's notification types.
     typecheck-mobile:

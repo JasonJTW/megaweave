@@ -1,9 +1,9 @@
+import { router } from "expo-router";
 import { Pressable } from "react-native";
-import { useLocale, useTranslations } from "use-intl";
+import { useTranslations } from "use-intl";
 
 import { Avatar } from "@/components/avatar";
 import { profilePublicId } from "@/lib/chat-message";
-import { openWeb } from "@/lib/open-web";
 
 /** The other side of a chat, named for display (useDisplayName). */
 export type ChatPartner = {
@@ -23,7 +23,6 @@ export function ProfileAvatar({
   initials: number;
 }) {
   const t = useTranslations("App.chat");
-  const locale = useLocale();
   const profileId = profilePublicId(partner.publicId);
   const avatar = (
     <Avatar
@@ -38,7 +37,7 @@ export function ProfileAvatar({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={t("openProfile", { name: partner.name })}
-      onPress={() => void openWeb(`/profile/${profileId}`, locale)}
+      onPress={() => router.push(`/profile/${profileId}`)}
     >
       {avatar}
     </Pressable>

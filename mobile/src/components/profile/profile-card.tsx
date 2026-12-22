@@ -1,18 +1,16 @@
-import { Image } from "expo-image";
 import { useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useTranslations } from "use-intl";
 
 import { WebIcon } from "@/components/icons/web-icon";
 import { LINE } from "@/components/profile/card";
 import { EditControls } from "@/components/profile/edit-controls";
+import {
+  ProfilePhoto,
+  Role,
+  Stats,
+  type ProfileStats,
+} from "@/components/profile/identity";
 import { useTextEdit } from "@/components/profile/use-text-edit";
 import { useToast } from "@/components/toast";
 import { Brand, DDin } from "@/constants/brand";
@@ -32,14 +30,13 @@ export function ProfileCard({
   onSaveUsername,
 }: {
   user: SessionUser;
-  stats: { postCount: number; weaveCount: number; points: number };
+  stats: ProfileStats;
   onShare: () => void;
   onChangeAvatar: () => void;
   onRemoveAvatar: () => Promise<void>;
   onSaveUsername: (username: string) => Promise<void>;
 }) {
   const t = useTranslations("UserSettings");
-  const tProfile = useTranslations("Profile");
 
   return (
     <View style={styles.card}>
@@ -60,23 +57,8 @@ export function ProfileCard({
       />
       <Username username={user.username} onSave={onSaveUsername} />
       <Text style={styles.email}>{user.email}</Text>
-      <View style={styles.role}>
-        <Text style={styles.roleText}>
-          {tProfile("role", { role: user.role })}
-        </Text>
-      </View>
-      {user.role !== "user" && (
-        <View style={styles.welcome}>
-          <WebIcon name="weaving" color={Brand.blue} width={20} />
-          <Text style={styles.welcomeText}>{t("welcomeContributor")}</Text>
-        </View>
-      )}
-
-      <View style={styles.stats}>
-        <Stat label={tProfile("statPosts")} value={stats.postCount} />
-        <Stat label={tProfile("statWeaved")} value={stats.weaveCount} />
-        <Stat label={tProfile("statPoints")} value={stats.points} />
-      </View>
+      <Role role={user.role} contributorText={t("welcomeContributor")} />
+      <Stats stats={stats} />
     </View>
   );
 }
@@ -91,12 +73,10 @@ function AvatarSection({
   onRemove: () => Promise<void>;
 }) {
   const t = useTranslations("UserSettings");
-  const tProfile = useTranslations("Profile");
   const tApp = useTranslations("App.profile");
   const toast = useToast();
   const apiErrorMessage = useApiErrorMessage();
   const [removing, setRemoving] = useState(false);
-  const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const { username, avatar_url: url } = user;
 
   async function remove() {
@@ -112,28 +92,7 @@ function AvatarSection({
 
   return (
     <>
-      <View
-        accessible
-        accessibilityRole="image"
-        accessibilityLabel={tProfile("avatarAlt", { username })}
-        style={styles.avatar}
-      >
-        {url && url !== failedUrl ? (
-          <Image
-            source={url}
-            style={StyleSheet.absoluteFill}
-            contentFit="cover"
-            onError={() => setFailedUrl(url)}
-          />
-        ) : (
-          <Text style={styles.initial}>{username.charAt(0) || "?"}</Text>
-        )}
-        {removing && (
-          <View style={styles.removing}>
-            <ActivityIndicator color={Brand.white} />
-          </View>
-        )}
-      </View>
+      <ProfilePhoto username={username} url={url} busy={removing} />
       {url ? (
         <Pressable
           accessibilityRole="button"
@@ -210,19 +169,6 @@ function Username({
   );
 }
 
-function Stat({ label, value }: { label: string; value: number }) {
-  return (
-    <View accessible style={styles.stat}>
-      <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit>
-        {String(value).padStart(2, "0")}
-      </Text>
-      <Text style={styles.statLabel} numberOfLines={1} adjustsFontSizeToFit>
-        {label}
-      </Text>
-    </View>
-  );
-}
-
 const INK = "#222222";
 
 const styles = StyleSheet.create({
@@ -240,26 +186,6 @@ const styles = StyleSheet.create({
     right: 24,
     zIndex: 1,
     padding: 6,
-  },
-  avatar: {
-    width: 220,
-    height: 222,
-    borderRadius: 16,
-    overflow: "hidden",
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: Brand.secondary,
-  },
-  initial: {
-    fontFamily: DDin.bold,
-    fontSize: 36,
-    color: Brand.gray800,
-  },
-  removing: {
-    ...StyleSheet.absoluteFill,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "rgba(0,0,0,0.4)",
   },
   remove: {
     marginTop: 12,
@@ -322,68 +248,5 @@ const styles = StyleSheet.create({
     fontSize: 14,
     letterSpacing: 0.28,
     color: "#9CA3AF",
-  },
-  role: {
-    marginTop: 16,
-    borderRadius: 999,
-    borderWidth: 0.5,
-    borderColor: Brand.redLight,
-    backgroundColor: "rgba(192,84,33,0.4)",
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-  },
-  roleText: {
-    fontFamily: DDin.medium,
-    fontSize: 14,
-    color: Brand.white,
-  },
-  welcome: {
-    alignSelf: "stretch",
-    marginTop: 16,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 16,
-    borderRadius: 8,
-    borderWidth: 2,
-    borderColor: "#3B82F6",
-    backgroundColor: "#EEF7F5",
-    padding: 12,
-    boxShadow:
-      "0 0 20px rgba(59,130,246,0.6), 0 0 40px rgba(147,51,234,0.4), 0 0 60px rgba(236,72,153,0.3)",
-  },
-  welcomeText: {
-    flexShrink: 1,
-    fontFamily: DDin.bold,
-    fontSize: 16,
-    letterSpacing: 1.6,
-    color: Brand.blue,
-  },
-  stats: {
-    marginTop: 32,
-    alignSelf: "stretch",
-    flexDirection: "row",
-    gap: 16,
-  },
-  stat: {
-    flex: 1,
-    alignItems: "center",
-    borderRadius: 15,
-    borderWidth: 1,
-    borderColor: LINE,
-    paddingHorizontal: 6,
-    paddingVertical: 14,
-  },
-  statValue: {
-    fontFamily: DDin.bold,
-    fontSize: 28,
-    lineHeight: 42,
-    color: INK,
-  },
-  statLabel: {
-    fontFamily: DDin.semibold,
-    fontSize: 16,
-    letterSpacing: 0.8,
-    color: INK,
   },
 });

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import useSWR, { useSWRConfig, type SWRConfiguration } from "swr";
 
-import { apiPatch } from "@/lib/api";
+import { apiPatch, apiPost } from "@/lib/api";
 
 // Weaves (GLOSSARY.md), ported from the web's lib/weave.ts, hooks/useWeave.ts,
 // utils/weaveViewModel.ts and utils/weaveGuard.ts. The server decides who may do what and
@@ -99,6 +99,40 @@ export type WeaveCommandResult = {
   newStatus: WeaveStatus;
   fullyCompleted: boolean;
 };
+
+export type WeaveRequest = {
+  postId: number;
+  /** A null id asks for the whole post. */
+  items: { itemId: number | null; quantity: number }[];
+  /** Only when useActingUnits offers a choice: the unit's id, or null for "myself". */
+  actingUnitId?: number | null;
+};
+
+/** Asks for (or, on a Wish, offers) items of a post. Rejects with ApiError. */
+export function requestWeave(
+  request: WeaveRequest,
+): Promise<{ weaveId: number }> {
+  return apiPost("/api/weaves", request);
+}
+
+export type ActingUnit = { id: number; name: string };
+
+/**
+ * The units the user may represent when asking for an organisation's item (ADR 0004).
+ * Empty when they have one identity only, and then there is nothing to choose.
+ */
+export function useActingUnits(post: { id: number; org_id?: number | null }) {
+  const key =
+    post.org_id != null ? `/api/weaves/acting-units?postId=${post.id}` : null;
+  const { data, error, mutate } = useSWR<{ units: ActingUnit[] }>(key);
+  return {
+    units: data?.units ?? [],
+    /** Until it is known, the request must not be sent. */
+    isKnown: key === null || data !== undefined,
+    error: data ? undefined : (error as unknown),
+    retry: () => mutate(),
+  };
+}
 
 /**
  * One Weave and what the viewer can do with it. `initial` is the Weave a list already

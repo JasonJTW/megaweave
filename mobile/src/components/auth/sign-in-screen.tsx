@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -35,7 +35,12 @@ type Mode = "login" | "register";
 
 // Sign in or register, laid out like the web's mobile /signin page: the logo, a big
 // title, the login/register switch, Google and Facebook, then the email form.
-export function SignInScreen() {
+export function SignInScreen({
+  header,
+}: {
+  /** The top of the screen, below the status bar, when it is a page of its own. */
+  header?: ReactNode;
+}) {
   const { signIn, signUp, signInWith } = useAuth();
   const t = useTranslations("Auth");
   const errorMessage = useSignInErrorMessage();
@@ -84,7 +89,8 @@ export function SignInScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.screen} edges={["top"]}>
+    <SafeAreaView style={styles.screen} edges={header ? [] : ["top"]}>
+      {header}
       <KeyboardAvoidingView
         style={styles.screen}
         behavior={Platform.OS === "ios" ? "padding" : undefined}

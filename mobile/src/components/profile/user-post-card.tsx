@@ -1,8 +1,8 @@
-import { Image } from "expo-image";
-import { memo, useState } from "react";
+import { memo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useTranslations } from "use-intl";
 
+import { FallbackImage } from "@/components/fallback-image";
 import { WebIcon } from "@/components/icons/web-icon";
 import type { WebIconName } from "@/components/icons/web-icons";
 import { Brand, DDin } from "@/constants/brand";
@@ -18,7 +18,7 @@ export type UserPost = {
   s3_keys?: string[] | string | null;
 };
 
-// One of the user's own posts in the two-column grid (the web's UserPostCard).
+// One of a user's posts in the two-column grid (the web's UserPostCard).
 export const UserPostCard = memo(function UserPostCard({
   post,
   onPress,
@@ -33,6 +33,7 @@ export const UserPostCard = memo(function UserPostCard({
     : false;
   const hidden = post.status === "inactive";
   const note = hidden ? tApp("hidden") : expired ? t("overdue") : null;
+  const [key] = postImageKeys(post);
   const ribbon = ribbonIcon(post.type, expired);
 
   return (
@@ -45,7 +46,12 @@ export const UserPostCard = memo(function UserPostCard({
       style={({ pressed }) => [styles.card, pressed && { opacity: 0.8 }]}
     >
       <View style={styles.frame}>
-        <PostImage post={post} />
+        <FallbackImage
+          sources={[imageUrl(key, "thumb"), imageUrl(key, "original")]}
+          placeholder={<Text style={styles.noImage}>{t("noImage")}</Text>}
+          style={StyleSheet.absoluteFill}
+          contentFit="cover"
+        />
         {note && (
           <View
             style={[
@@ -73,26 +79,6 @@ function ribbonIcon(
   if (type === "share") return expired ? "shareBadgeExpired" : "shareBadge";
   if (type === "wish") return expired ? "seekBadgeExpired" : "wishBadge";
   return null;
-}
-
-// The thumbnail, or the original while the resizer has not made one yet.
-function PostImage({ post }: { post: UserPost }) {
-  const t = useTranslations("Drawer");
-  const [failed, setFailed] = useState<string[]>([]);
-  const [key] = postImageKeys(post);
-  const source = [imageUrl(key, "thumb"), imageUrl(key, "original")].find(
-    (url) => url && !failed.includes(url),
-  );
-
-  if (!source) return <Text style={styles.noImage}>{t("noImage")}</Text>;
-  return (
-    <Image
-      source={source}
-      style={StyleSheet.absoluteFill}
-      contentFit="cover"
-      onError={() => setFailed((urls) => [...urls, source])}
-    />
-  );
 }
 
 const styles = StyleSheet.create({

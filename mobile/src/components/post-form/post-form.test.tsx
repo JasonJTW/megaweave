@@ -104,7 +104,7 @@ it("posts what the web form would, without photos", async () => {
     conditionLevel: 3,
     tags: "wood, chair",
     // The end of 30 December in Taipei.
-    expiresAt: "2026-12-30T15:59:59.999Z",
+    expiresAt: "2026-12-30T15:59:59.000Z",
     items: [{ title: "Chair", quantity: 2 }],
     stagingKeys: [],
   });

@@ -1,13 +1,14 @@
-import { Image } from "expo-image";
 import { Fragment, memo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useFormatter, useTranslations } from "use-intl";
 
 import { Avatar } from "@/components/avatar";
+import { FallbackImage } from "@/components/fallback-image";
 import { WebIcon } from "@/components/icons/web-icon";
 import { Brand, DDin } from "@/constants/brand";
 import { useDisplayName } from "@/i18n/display";
 import { imageUrl, postImageKeys } from "@/lib/images";
+import { locationParts, type LocationPart } from "@/lib/post";
 
 // The feed's post fields the card shows (server/openapi.yaml Post; the feed joins the
 // author and location columns).
@@ -28,11 +29,6 @@ export type FeedPost = {
   route?: string | null;
   location_name?: string | null;
   full_address?: string | null;
-};
-
-export type LocationPart = {
-  field: "province" | "city" | "route" | "location_name";
-  value: string;
 };
 
 type Props = {
@@ -69,8 +65,7 @@ export const PostCard = memo(function PostCard({
     >
       <View style={styles.imageFrame}>
         <PostImage
-          primary={imageUrl(key, "medium")}
-          fallback={imageUrl(key, "original")}
+          sources={[imageUrl(key, "medium"), imageUrl(key, "original")]}
           expired={expired}
         />
         {expired && (
@@ -157,48 +152,26 @@ export const PostCard = memo(function PostCard({
   );
 });
 
-// The medium thumbnail, then the original if the thumbnail isn't there (the resizer may
-// not have run yet), then a plain placeholder.
 function PostImage({
-  primary,
-  fallback,
+  sources,
   expired,
 }: {
-  primary: string | null;
-  fallback: string | null;
+  sources: (string | null)[];
   expired: boolean;
 }) {
-  const [source, setSource] = useState(primary);
   const [aspectRatio, setAspectRatio] = useState(4 / 3);
-
-  if (!source) return <View style={styles.placeholder} />;
   return (
-    <Image
-      source={source}
+    <FallbackImage
+      sources={sources}
+      placeholder={<View style={styles.placeholder} />}
       style={[{ width: "100%", aspectRatio }, expired && { opacity: 0.7 }]}
       contentFit="cover"
       transition={300}
       onLoad={({ source: loaded }) =>
         loaded.width > 0 && setAspectRatio(loaded.width / loaded.height)
       }
-      onError={() => setSource(source === fallback ? null : fallback)}
     />
   );
-}
-
-// Province, city, then the place name (or the street): the web's buildLocationDisplayParts.
-function locationParts(post: FeedPost): LocationPart[] {
-  const parts: LocationPart[] = [];
-  const add = (field: LocationPart["field"]) => {
-    const value = post[field];
-    if (!value || parts.some((part) => part.value === value)) return false;
-    parts.push({ field, value });
-    return true;
-  };
-  add("province");
-  add("city");
-  if (!add("location_name")) add("route");
-  return parts;
 }
 
 const styles = StyleSheet.create({

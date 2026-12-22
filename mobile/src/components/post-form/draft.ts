@@ -1,4 +1,5 @@
-import { endOfDay, type Day } from "@/components/post-form/expiry-day";
+import { dayOf, endOfDay, type Day } from "@/components/post-form/expiry-day";
+import { postTags, type Post } from "@/lib/post";
 
 // Limits of the web form (PostFormModal.tsx) and of the server's CreatePostSchema
 // (server/src/posts.ts).
@@ -12,6 +13,8 @@ export const LIMITS = {
 export type DraftItem = {
   /** Identifies the row while editing; not sent. */
   key: number;
+  /** An item the post already has: Weaves refer to it, so an edit keeps the id. */
+  id?: number;
   title: string;
   /** Digits, or "" while empty. */
   quantity: string;
@@ -36,6 +39,25 @@ export const EMPTY_DRAFT: PostDraft = {
   content: "",
   items: [{ key: 0, title: "", quantity: "" }],
 };
+
+/** An existing post as the form shows it. */
+export function draftOf(post: Post): PostDraft {
+  const items = (post.items ?? []).map(({ id, title, quantity }, key) => ({
+    key,
+    id,
+    title,
+    quantity: String(quantity),
+  }));
+  return {
+    categoryId: post.category_id,
+    conditionLevel: post.condition_level,
+    title: post.title,
+    tags: postTags(post),
+    expiryDay: post.expires_at ? dayOf(new Date(post.expires_at)) : null,
+    content: post.content,
+    items: items.length > 0 ? items : EMPTY_DRAFT.items,
+  };
+}
 
 type Field = Exclude<keyof PostDraft, "tags" | "items">;
 
@@ -95,29 +117,57 @@ export function checkDraft(draft: PostDraft): DraftCheck {
   };
 }
 
-/**
- * The body for POST /api/posts, for a draft that passed `checkDraft`. It has no location:
- * the server saves only a Google place with coordinates, which the app can't look up yet.
- */
-export function toPayload(type: "share" | "wish", draft: PostDraft) {
+function commonPayload(draft: PostDraft) {
   const items = draft.items
     .filter((item) => !isBlank(item))
     .map((item) => ({
+      ...(item.id !== undefined && { id: item.id }),
       title: item.title.trim(),
       quantity: Number(item.quantity),
     }));
   return {
     title: draft.title,
     content: draft.content,
-    type,
     categoryId: draft.categoryId,
     conditionLevel: draft.conditionLevel,
-    tags: draft.tags.join(", ") || undefined,
     expiresAt: draft.expiryDay
       ? endOfDay(draft.expiryDay).toISOString()
       : undefined,
     items: items.length > 0 ? items : undefined,
     // The app has no photo picker yet.
     stagingKeys: [],
+  };
+}
+
+/**
+ * The body for POST /api/posts, for a draft that passed `checkDraft`. It has no location:
+ * the server saves only a Google place with coordinates, which the app can't look up yet.
+ */
+export function toPayload(type: "share" | "wish", draft: PostDraft) {
+  return {
+    ...commonPayload(draft),
+    type,
+    tags: draft.tags.join(", ") || undefined,
+  };
+}
+
+/** The body for PUT /api/posts/:id. What it leaves out, like the location, stays as it is. */
+export function toEditPayload(
+  post: Post,
+  draft: PostDraft,
+  changes: { status: Post["status"]; deleteImageIds: number[] },
+) {
+  return {
+    ...commonPayload(draft),
+    // The day is all the form shows: untouched, the exact moment stays.
+    ...(post.expires_at &&
+      draft.expiryDay === dayOf(new Date(post.expires_at)) && {
+        expiresAt: new Date(post.expires_at).toISOString(),
+      }),
+    // Empty, not left out: the last tag can be removed.
+    tags: draft.tags.join(", "),
+    status: changes.status,
+    deleteImageIds:
+      changes.deleteImageIds.length > 0 ? changes.deleteImageIds : undefined,
   };
 }

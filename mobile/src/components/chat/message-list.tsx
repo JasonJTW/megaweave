@@ -1,4 +1,10 @@
-import { useEffect, useMemo, useRef, type RefObject } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  type ReactElement,
+  type RefObject,
+} from "react";
 import { FlatList, StyleSheet, Text, View } from "react-native";
 import { useTranslations } from "use-intl";
 
@@ -32,6 +38,8 @@ export function MessageList({
   partner,
   highlightWeaveId,
   onOpenImage,
+  onOpenConversation,
+  footer,
 }: {
   listRef: RefObject<FlatList<MessageRow> | null>;
   chat: Pick<
@@ -43,6 +51,9 @@ export function MessageList({
   /** Scrolls to this Weave's card, loading older messages until it is found. */
   highlightWeaveId?: string;
   onOpenImage: (url: string) => void;
+  onOpenConversation: (id: number) => void;
+  /** Shown under the newest message. */
+  footer?: ReactElement;
 }) {
   const t = useTranslations("Chat");
   const { messages, hasMore, isLoadingOlder, loadOlder } = chat;
@@ -80,6 +91,8 @@ export function MessageList({
           listRef.current?.scrollToIndex({ index, viewPosition: 0.5 });
         }, 150);
       }}
+      // The list is upside down: its header is at the bottom.
+      ListHeaderComponent={footer}
       ListFooterComponent={
         isLoadingOlder ? (
           <Text style={styles.loadingOlder}>{t("loadingOlder")}</Text>
@@ -95,6 +108,7 @@ export function MessageList({
             partner={partner}
             highlightWeaveId={highlightWeaveId}
             onOpenImage={onOpenImage}
+            onOpenConversation={onOpenConversation}
           />
         </View>
       )}
@@ -106,6 +120,7 @@ function MessageContent({
   message,
   myPublicId,
   highlightWeaveId,
+  onOpenConversation,
   ...bubble
 }: {
   message: Message;
@@ -114,9 +129,17 @@ function MessageContent({
   isLastRead: boolean;
   partner: ChatPartner | undefined;
   onOpenImage: (url: string) => void;
+  onOpenConversation: (id: number) => void;
 }) {
   const notice = handoverNotice(message, myPublicId);
-  if (notice) return <HandoverMessage notice={notice} />;
+  if (notice) {
+    return (
+      <HandoverMessage
+        notice={notice}
+        onOpenConversation={onOpenConversation}
+      />
+    );
+  }
   const start = weaveStart(message, myPublicId);
   if (start) {
     return (

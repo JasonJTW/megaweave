@@ -4,11 +4,10 @@ import * as SecureStore from "expo-secure-store";
 import { FlatList } from "react-native";
 import { SWRConfig } from "swr";
 
-import HomeScreen from "@/app/index";
+import HomeScreen from "@/app/(tabs)/index";
 import type { FeedPost } from "@/components/home/post-card";
 import { ApiError, apiGet, apiPost } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { openWeb } from "@/lib/open-web";
 import { renderScreen } from "@/test/render";
 
 jest.mock("@/lib/api", () => ({
@@ -20,11 +19,10 @@ jest.mock("@/lib/auth", () => ({
   AuthProvider: ({ children }: { children: unknown }) => children,
   useAuth: jest.fn(),
 }));
-jest.mock("@/lib/open-web", () => ({ openWeb: jest.fn(async () => {}) }));
 jest.mock("expo-secure-store", () => ({ getItem: jest.fn(() => null) }));
 const tabPressListeners: (() => void)[] = [];
 jest.mock("expo-router", () => ({
-  router: { navigate: jest.fn() },
+  router: { navigate: jest.fn(), push: jest.fn() },
   useNavigation: () => ({
     isFocused: () => true,
     addListener: (_event: string, listener: () => void) => {
@@ -101,10 +99,7 @@ beforeEach(() => {
   });
   jest.mocked(apiPost).mockReset().mockResolvedValue({});
   jest.mocked(SecureStore.getItem).mockReset().mockReturnValue(null);
-  jest
-    .mocked(openWeb)
-    .mockReset()
-    .mockResolvedValue(undefined as never);
+  jest.mocked(router.push).mockClear();
   jest
     .mocked(useAuth)
     .mockReset()
@@ -151,15 +146,14 @@ describe("the feed", () => {
     expect(screen.getByLabelText("Open search and filters")).toBeOnTheScreen();
   });
 
-  it("opens a post on the website, in the app's language", async () => {
-    inEnglish();
+  it("opens a post", async () => {
     feed.mockReturnValue(page([post(1)]));
     await renderHome();
 
     await fireEvent.press(await screen.findByText("Post 1"));
 
-    expect(openWeb).toHaveBeenCalledTimes(1);
-    expect(openWeb).toHaveBeenCalledWith("/item/public-1", "en");
+    expect(router.push).toHaveBeenCalledTimes(1);
+    expect(router.push).toHaveBeenCalledWith("/item/public-1");
   });
 
   it("loads the next page at the end of the list, and stops after the last", async () => {
@@ -303,7 +297,7 @@ describe("search and filters", () => {
         city: "中正區",
       }),
     );
-    expect(openWeb).not.toHaveBeenCalled();
+    expect(router.push).not.toHaveBeenCalled();
     expect(screen.getByText("縣市：臺北市")).toBeOnTheScreen();
     expect(screen.getByText("鄉鎮市區：中正區")).toBeOnTheScreen();
 

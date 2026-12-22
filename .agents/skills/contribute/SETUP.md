@@ -37,7 +37,7 @@ For each check: run it, and when it fails, explain the fix, run it yourself when
    cp server/cert/localhost.crt client/certificates/localhost.pem
    ```
 
-10. **Tests and E2E stack**: `make test` passes (the pre-commit hook runs it; its first run starts the dev MySQL from `docker-compose.dev.yml` and imports the schema, so expect a minute). Then `make e2e-up` ends healthy, then `E2E_BUILD=1 make e2e` passes (the pre-push hook runs exactly this; expect 10+ minutes). A failure here would block every push, so fix it before going on.
+10. **Tests and E2E stack**: `make test` passes (the pre-commit hook runs it; its first run starts the in-memory `mysql-test` from `docker-compose.dev.yml`). Then `make e2e-up` ends healthy, then `E2E_BUILD=1 make e2e` passes (the pre-push hook runs exactly this; expect 10+ minutes). A failure here would block every push, so fix it before going on.
 11. **Skills**: Codex reads this repo's `.agents/skills/`, so nothing to install. Claude Code: `claude plugin marketplace add mattpocock/skills && claude plugin install mattpocock-skills@mattpocock` (the interactive engineering skills; scheduled runs read the repo copies directly).
 12. **Review credential**: the CI reviews also run on their subscription (`docs/agents/review-workflows.md`). They store it as a repo secret themselves: `gh secret set` encrypts it on their machine, so it never passes through you, the chat or the maintainer. Never run a command that prints a token, and never ask them to paste one into the chat.
 

@@ -64,6 +64,29 @@ services:
       timeout: 5s
       retries: 60
 
+  # 測試專用 MySQL（npm run test:db）：資料放記憶體、關掉 durability，測試不必等磁碟 fsync。
+  # 由 scripts/ensure-test-db.sh 啟動，make dev-services 不會起它；容器重啟後資料清空，globalSetup 每次都重建。
+  mysql-test:
+    container_name: megaweave-mysql-test
+    image: mysql:8.0
+    command:
+      - --default-time-zone=+00:00
+      - --max_allowed_packet=64M
+      - --skip-log-bin
+      - --innodb-flush-log-at-trx-commit=0
+      - --innodb-doublewrite=0
+    environment:
+      MYSQL_ROOT_PASSWORD: megaweave-root
+    ports:
+      - "127.0.0.1:3308:3306"
+    tmpfs:
+      - /var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-pmegaweave-root"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
   # 5. S3 相容儲存（Adobe S3Mock，與 E2E 相同）：支援 presigned URL 與 CORS，不驗證簽章，物件可匿名讀取。
   # HTTP :9000 為預設（server 不需關閉 TLS 驗證；Chrome / Firefox 允許 https 頁面存取 http loopback）。
   # HTTPS :9443 為自簽憑證，供 Safari 使用（見 docs/development.md）。資料存在 volume，make dev-db-reset 一併清空。

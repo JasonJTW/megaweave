@@ -59,7 +59,7 @@ export default async function globalSetup(): Promise<void> {
   } catch (error) {
     throw new Error(
       `[test:db] Cannot reach MySQL at ${testDb.host}:${testDb.port}. ` +
-        "Start it with `make dev-services`, or point TEST_DB_HOST/TEST_DB_PORT at another MySQL 8. " +
+        "Start it with `sh scripts/ensure-test-db.sh` (repo root), or point TEST_DB_HOST/TEST_DB_PORT at another MySQL 8. " +
         `(${(error as Error).message})`,
     );
   }

@@ -7,6 +7,10 @@ import { getLalamoveOrderDetail } from "../../services/lalamove";
 import { enqueueDeliveryRefund } from "../queues";
 import { processDeliveryReconciliation } from "./deliveryReconcile";
 
+//* 每筆查詢前的 300ms 間隔不真的等
+jest.mock("node:timers/promises", () => ({
+  setTimeout: jest.fn().mockResolvedValue(undefined),
+}));
 jest.mock("../../services/lalamove", () => ({
   getLalamoveOrderDetail: jest.fn(),
 }));

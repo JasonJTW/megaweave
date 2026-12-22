@@ -90,6 +90,7 @@ deps="$(cat pnpm-lock.yaml client/pnpm-lock.yaml server/pnpm-lock.yaml | git has
 stamp="$(git rev-parse --git-dir)/contribute-deps"
 if [ "$(cat "$stamp" 2>/dev/null)" != "$deps" ]; then
   note "installing dependencies in $path"
+  rm -f "$stamp" # a failed or cut-off install is retried
   bash scripts/setup-worktree.sh >&2
   echo "$deps" >"$stamp"
 fi

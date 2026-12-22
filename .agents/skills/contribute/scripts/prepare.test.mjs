@@ -4,7 +4,7 @@ import "../../../../scripts/git-test-env.mjs";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -56,7 +56,9 @@ function sandbox({ dockerUp = true } = {}) {
   };
   fake("docker", `[ "$1" = info ] && exit ${dockerUp ? 0 : 1}; exit 0`);
   fake("open", "exit 1"); // never launch the real Docker Desktop
-  fake("pnpm", `printf '%s\\n' "pnpm $*" >> '${calls}'`);
+  const pnpmDown = join(root, "pnpm-down");
+  fake("pnpm", `printf '%s\\n' "pnpm $*" >> '${calls}'; [ ! -e '${pnpmDown}' ]`);
+  const failPnpm = (fail) => (fail ? writeFileSync(pnpmDown, "") : rmSync(pnpmDown));
   fake("make", `printf '%s\\n' "make $*" >> '${calls}'`);
 
   const runScript = (script, ...args) =>
@@ -79,7 +81,7 @@ function sandbox({ dockerUp = true } = {}) {
     git(other, "commit", "-qam", `change ${path}`);
     git(other, "push", "-q", "origin", "main");
   };
-  return { root, repo, git: (...a) => git(repo, ...a), gitIn: git, run, worktree, called, clearCalls, pushToMain };
+  return { root, repo, git: (...a) => git(repo, ...a), gitIn: git, run, worktree, called, clearCalls, failPnpm, pushToMain };
 }
 
 describe("prepare.sh", () => {
@@ -110,21 +112,36 @@ describe("prepare.sh", () => {
     assert.match(s.called(), /make e2e-reset/);
   });
 
-  it("replaces node_modules that npm installed, even when the lockfiles did not change", () => {
+  it("replaces node_modules that npm installed, once, and only where it reinstalls", () => {
     const s = sandbox();
-    s.run();
-    s.clearCalls();
-    const npmModules = join(s.repo, "client/node_modules");
-    const pnpmModules = join(s.repo, "server/node_modules");
-    const mobileModules = join(s.repo, "mobile/node_modules"); // prepare.sh does not install mobile
-    for (const dir of [npmModules, pnpmModules, mobileModules]) mkdirSync(dir, { recursive: true });
-    for (const dir of [npmModules, mobileModules]) writeFileSync(join(dir, ".package-lock.json"), "{}\n");
+    const modules = (dir, marker) => {
+      const path = join(s.repo, dir, "node_modules");
+      mkdirSync(path, { recursive: true });
+      writeFileSync(join(path, marker), "{}\n");
+      return path;
+    };
+    const npm = modules("client", ".package-lock.json");
+    const pnpm = modules("server", ".modules.yaml");
+    const mobile = modules("mobile", ".package-lock.json"); // prepare.sh does not install mobile
     const r = s.run();
     assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.ok(!existsSync(npmModules));
-    assert.ok(existsSync(pnpmModules));
-    assert.ok(existsSync(mobileModules));
+    assert.ok(!existsSync(npm));
+    assert.ok(existsSync(pnpm));
+    assert.ok(existsSync(mobile));
     assert.match(s.called(), /pnpm -C client install --frozen-lockfile/);
+  });
+
+  it("retries a failed install on the next run, even back on the lockfiles installed before", () => {
+    const s = sandbox();
+    assert.equal(s.run().status, 0);
+    s.pushToMain("server/pnpm-lock.yaml", '{"v":2}\n');
+    s.failPnpm(true);
+    assert.notEqual(s.run().status, 0);
+    s.pushToMain("server/pnpm-lock.yaml", "{}\n");
+    s.failPnpm(false);
+    s.clearCalls();
+    assert.equal(s.run().status, 0);
+    assert.match(s.called(), /pnpm -C server install --frozen-lockfile/);
   });
 
   it("continues with main's copy of itself", () => {
@@ -202,6 +219,21 @@ describe("worktree.sh", () => {
     assert.equal(again.stdout.trim(), path);
     assert.equal(s.called(), "", "same lockfiles, so no reinstall");
     assert.ok(existsSync(join(path, "wip.txt")), "a cut-off run's work stays");
+  });
+
+  it("retries a failed install when the worktree is reused", () => {
+    const s = sandbox();
+    s.run();
+    const branch = "agent/ziyi/11-z";
+    const path = s.worktree(branch).stdout.trim();
+    writeFileSync(join(path, "server/pnpm-lock.yaml"), '{"v":2}\n');
+    s.failPnpm(true);
+    assert.notEqual(s.worktree(branch).status, 0);
+    s.gitIn(path, "checkout", "-q", "--", ".");
+    s.failPnpm(false);
+    s.clearCalls();
+    assert.equal(s.worktree(branch).status, 0);
+    assert.match(s.called(), /pnpm -C server install --frozen-lockfile/);
   });
 
   it("checks out a branch that was already pushed", () => {

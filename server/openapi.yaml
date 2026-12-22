@@ -110,7 +110,7 @@ paths:
               type: object
               required: [username, email, password]
               properties:
-                username: { type: string, minLength: 3 }
+                username: { type: string, minLength: 2 }
                 email: { type: string, format: email }
                 password: { type: string, minLength: 8 }
       responses:
@@ -3939,7 +3939,7 @@ components:
       properties:
         userId: { type: integer }
         role: { $ref: "#/components/schemas/UserRole" }
-        username: { type: string, minLength: 3 }
+        username: { type: string, minLength: 1 }
         email: { type: string, format: email }
         provider: { type: string }
         avatar_url: { type: [string, "null"], format: uri }

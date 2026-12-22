@@ -5,7 +5,9 @@ export type UserRole = (typeof userRoles)[number];
 export const sessionSchema = z.object({
   userId: z.number(),
   role: z.enum(userRoles),
-  username: z.string().min(3),
+  //* The display name (custom_name first), which never went through signup's length rule:
+  //* a stricter minimum here locks an existing user out of signing in
+  username: z.string().min(1),
   email: z.email(),
   provider: z.string().optional(),
   avatar_url: z.url().optional().nullable(),

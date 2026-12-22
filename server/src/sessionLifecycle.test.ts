@@ -119,7 +119,7 @@ function makeApp() {
     "/login",
     asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
       try {
-        const token = await createUserSession(alice, req, res);
+        const token = await createUserSession(signingIn, req, res);
         return token ? res.json({ token }) : res.sendStatus(204);
       } catch (error) {
         return next(error);
@@ -171,7 +171,11 @@ async function send(
   return res;
 }
 
-async function signedInBrowser() {
+//* The user the fake /login signs in
+let signingIn = alice;
+
+async function signedInBrowser(user = alice) {
+  signingIn = user;
   const jar = new CookieJar();
   await send(jar, "post", "/login");
   return jar;
@@ -180,6 +184,7 @@ async function signedInBrowser() {
 beforeEach(() => {
   jest.clearAllMocks();
   now = START;
+  signingIn = alice;
   redis.down = false;
   for (const key of redis.keys("")) void redis.del(key);
 });
@@ -429,6 +434,21 @@ describe("暱稱：MySQL 是正式來源，session 是快取", () => {
     expect(rename.status).toBe(200);
     const me = await send(phone, "get", "/api/currentUser");
     expect(me.body.user.username).toBe("Alice Chen");
+  });
+
+  it("改成兩個字的暱稱後，現有 session 會同步，也能重新登入", async () => {
+    (dbPool.query as jest.Mock).mockResolvedValue([{ affectedRows: 1 }]);
+    const jar = await signedInBrowser();
+
+    await send(jar, "post", "/api/userprofile/custom_name", {
+      custom_name: "語歡",
+    });
+    const me = await send(jar, "get", "/api/currentUser");
+    expect(me.body.user.username).toBe("語歡");
+
+    const again = await signedInBrowser({ ...alice, username: "語歡" });
+    const meAgain = await send(again, "get", "/api/currentUser");
+    expect(meAgain.body.user.username).toBe("語歡");
   });
 
   it("/api/currentUser 只讀 session，不查 MySQL", async () => {

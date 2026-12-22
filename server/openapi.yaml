@@ -2181,6 +2181,9 @@ paths:
       tags: [lalamove]
       operationId: cancelLalamoveOrder
       summary: Cancel a delivery order (creator or admin)
+      description: |
+        Returns 400 ORDER_NOT_CANCELLABLE if the order can no longer be cancelled,
+        including when its status changes before local cancellation is applied.
       security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       responses:
         "200": { $ref: "#/components/responses/DeliveryCancelled" }
@@ -2191,6 +2194,9 @@ paths:
       tags: [lalamove]
       operationId: cancelLalamoveOrderViaPost
       summary: Cancel a delivery order (POST alias of DELETE)
+      description: |
+        Returns 400 ORDER_NOT_CANCELLABLE if the order can no longer be cancelled,
+        including when its status changes before local cancellation is applied.
       security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       parameters:
         - { $ref: "#/components/parameters/DeliveryOrderId" }

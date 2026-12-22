@@ -19,7 +19,7 @@ describe("touchesE2E", () => {
         ".agents/skills/contribute/scripts/agent.mjs",
         "lefthook.yml",
         "mobile/src/app/sign-in.tsx",
-        "mobile/package-lock.json",
+        "mobile/pnpm-lock.yaml",
         "scripts/review-pool.mjs",
         "scripts/main-ruleset.json",
       ]),

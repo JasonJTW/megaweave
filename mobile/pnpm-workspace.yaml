@@ -1,0 +1,4 @@
+# The flat layout npm produced: some React Native libraries still assume it in native builds.
+nodeLinker: hoisted
+allowBuilds:
+  "@parcel/watcher": true

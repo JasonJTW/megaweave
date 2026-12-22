@@ -77,12 +77,12 @@ The flip side: any collaborator can overwrite any secret, the maintainer's inclu
 
 1. Create a fine-grained PAT: resource owner `JasonJTW`, only the `megaweave` repository, permission **Secrets: Read and write**, nothing else; one-year expiry.
 2. `gh secret set CODEX_AUTH_WRITEBACK_TOKEN` and paste it.
-3. `Codex Review` is a required check in `scripts/main-ruleset.json` since #209 delivered Codex's own verdict; after changing that file, run `npm run setup:repo`.
+3. `Codex Review` is a required check in `scripts/main-ruleset.json` since #209 delivered Codex's own verdict; after changing that file, run `pnpm run setup:repo`.
 
 **Reseeding** (persistent 401s, revoked token, a failed write-back): the account's owner reruns the commands above with their secret.
 
 ## Changing a review
 
-- Job names are required checks: renaming one means updating `scripts/main-ruleset.json` and `npm run setup:repo`.
+- Job names are required checks: renaming one means updating `scripts/main-ruleset.json` and `pnpm run setup:repo`.
 - `CODEX_VERSION` and the pinned action SHAs are updated by hand; pick releases at least 14 days old.
 - `claude-code-action` refuses its Claude App token while the running workflow file differs from `main`. A PR that changes a review workflow is therefore reviewed with `GITHUB_TOKEN` (plan step notice `… differs from main`): comments come from `github-actions` and a new summary comment appears per run. That is why the Claude review jobs hold `pull-requests: write`.

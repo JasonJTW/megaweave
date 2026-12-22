@@ -28,7 +28,7 @@ jobs:
     name: Lint, typecheck, test
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # server 的 *.db.test.ts（npm run test:db）用 schema.sql 在這裡建測試庫
+    # server 的 *.db.test.ts（pnpm run test:db）用 schema.sql 在這裡建測試庫
     services:
       mysql:
         image: mysql:8.0
@@ -44,26 +44,31 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      # Reads the version from the root package.json; setup-node's cache needs pnpm on PATH
+      - uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
+        with:
+          install: false
+
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: 22
-          cache: npm
+          cache: pnpm
           cache-dependency-path: |
-            client/package-lock.json
-            server/package-lock.json
-            mobile/package-lock.json
+            client/pnpm-lock.yaml
+            server/pnpm-lock.yaml
+            mobile/pnpm-lock.yaml
 
       - name: Install dependencies
         run: |
-          npm ci --prefix client
-          npm ci --prefix server
-          npm ci --prefix mobile
+          pnpm -C client install --frozen-lockfile
+          pnpm -C server install --frozen-lockfile
+          pnpm -C mobile install --frozen-lockfile
 
       # Fails on high/critical advisories in production dependencies
       - name: Audit dependencies
         run: |
-          npm audit --prefix client --omit=dev --audit-level=high
-          npm audit --prefix server --omit=dev --audit-level=high
+          pnpm -C client audit --prod --audit-level=high
+          pnpm -C server audit --prod --audit-level=high
 
       - name: Lint
         run: make lint
@@ -82,9 +87,9 @@ jobs:
       # so a client or server change can break it
       - name: Mobile lint, typecheck and tests
         run: |
-          npm run lint --prefix mobile
-          npm run typecheck --prefix mobile
-          npm test --prefix mobile -- --silent
+          pnpm -C mobile run lint
+          pnpm -C mobile run typecheck
+          pnpm -C mobile test --silent
 
       # The contribute skill's issue picking and claiming (docs/agents/contributing.md)
       - name: Contributor agent script tests

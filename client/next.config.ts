@@ -12,11 +12,11 @@ const e2eImageOrigin = process.env.E2E_IMAGE_ORIGIN
 const nextConfig: NextConfig = {
   /* config options here */
   output: "standalone",
-  // A separate build dir lets the E2E dev server run alongside `npm run dev`
+  // A separate build dir lets the E2E dev server run alongside `pnpm run dev`
   distDir: process.env.NEXT_DIST_DIR || ".next",
   experimental: {
     // Next stops `next build`/`next start` (exit 1) under a coding agent when an advisory
-    // exists, which fails the pre-push E2E. CI's `npm audit` step gates advisories instead.
+    // exists, which fails the pre-push E2E. CI's `pnpm audit` step gates advisories instead.
     agentUpgrade: false,
   },
   images: {

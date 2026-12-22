@@ -1,5 +1,5 @@
 // server/src/scripts/e2eSeed.ts
-// npm run e2e:seed：重置 E2E 隔離環境並建立測試帳號（需先 make e2e-up）。
+// pnpm run e2e:seed：重置 E2E 隔離環境並建立測試帳號（需先 make e2e-up）。
 
 import { openAppStores } from "../isolation/appStores";
 import { assertIsolatedMysql } from "../isolation/dataStoreGuard";

@@ -25,9 +25,9 @@
 The CI review workflows apply `docs/agents/code-review.md` and `docs/agents/security-review.md`. Read them before reviewing a change; touching routes, auth, webhooks, secrets or workflows also needs the security one.
 
 ## Testing
-- Run tests: `make test` or `cd server && npm test`
-- Single test: `cd server && npx jest path/to/file.test.ts`
-- DB tests: `*.db.test.ts` run against a real MySQL built from `server/db/schema.sql` (`cd server && npm run test:db`, part of `make test`, which starts an in-memory `mysql-test` itself via `scripts/ensure-test-db.sh`; needs Docker). Test SQL-heavy modules there through their interface; don't write fakes that match SQL text (ADR 0011).
+- Run tests: `make test` or `cd server && pnpm test`
+- Single test: `cd server && pnpm exec jest path/to/file.test.ts`
+- DB tests: `*.db.test.ts` run against a real MySQL built from `server/db/schema.sql` (`cd server && pnpm run test:db`, part of `make test`, which starts an in-memory `mysql-test` itself via `scripts/ensure-test-db.sh`; needs Docker). Test SQL-heavy modules there through their interface; don't write fakes that match SQL text (ADR 0011).
 - Test pattern: Unit and integration tests colocated or in `__tests__/` with `*.test.ts` naming.
 - Force exit: `--forceExit` is configured in Jest for async handles/connections.
 
@@ -35,21 +35,21 @@ The CI review workflows apply `docs/agents/code-review.md` and `docs/agents/secu
 - **Dev**:
   - All at once: `make dev` starts the local services, then client, server and worker in one terminal (`concurrently`, prefixed output); Ctrl+C stops all three, the containers keep running (`make redis-stop`)
   - Local services: `make dev-services` (alias `make redis`) starts Redis x3, MySQL (`127.0.0.1:3307`) and the S3 mock (`127.0.0.1:9000`) from `docker-compose.dev.yml`; `make dev-seed` loads the E2E fixtures, `make dev-db-reset` wipes and reinitialises. Dev never uses the production DB, bucket or Resend (`EMAIL_TRANSPORT=log`); see `docs/development.md`
-  - Backend: `make dev-server` (or `cd server && npm run dev`) — runs nodemon with HTTPS/HTTP on port 8443
-  - Frontend: `make dev-client` (or `cd client && npm run dev`) — Next.js dev server on port 3000
+  - Backend: `make dev-server` (or `cd server && pnpm run dev`) — runs nodemon with HTTPS/HTTP on port 8443
+  - Frontend: `make dev-client` (or `cd client && pnpm run dev`) — Next.js dev server on port 3000
 - **Typecheck**: `make typecheck` (runs `tsc --noEmit` across client and server)
 - **Lint**: `make lint` / `make lint-fix` (ESLint on client and server)
 - **Build**: `make build` (production build) or `make build-dev` (development build)
 
 ## Worktrees & Git Hooks
-- `npm run setup:worktree` (repo root): links the main checkout's `.env*` files and localhost certificates into a worktree, then runs `npm ci` in the root, `client/` and `server/`. Run it in any worktree missing them. Every worktree gets its own `node_modules`; never symlink one.
+- `pnpm run setup:worktree` (repo root): links the main checkout's `.env*` files and localhost certificates into a worktree, then runs `pnpm install --frozen-lockfile` in the root, `client/` and `server/`. Run it in any worktree missing them. Every worktree gets its own `node_modules`; never symlink one.
 - T3 Code runs that script on worktree creation once the user imports it from `t3.json` by hand: Settings → Projects → project → Actions → **Import scripts**. Remind them once.
-- `lefthook.yml` (installed by the root `npm ci`) runs lint, typecheck and tests on commit and the production-build E2E on push; its output shows only failing jobs. Typecheck and tests run only when the commit touches `client/` or `server/` (or what `make test` runs on), and the DB tests (`make test-db`) only when it touches `server/` or their setup; the E2E is skipped when the pushed branch changes nothing the E2E stack loads (`scripts/e2e-scope.mjs`; `E2E_FORCE=1 git push` runs it anyway), and CI skips it on the same PRs (ADR 0006). Worktrees share one E2E stack, so `make e2e` and `make e2e-up`/`e2e-down`/`e2e-reset` wait for another worktree's run to finish (`scripts/e2e-lock.sh`). Fix failures; never bypass a hook with `--no-verify`.
+- `lefthook.yml` (installed by the root `pnpm install --frozen-lockfile`) runs lint, typecheck and tests on commit and the production-build E2E on push; its output shows only failing jobs. Typecheck and tests run only when the commit touches `client/` or `server/` (or what `make test` runs on), and the DB tests (`make test-db`) only when it touches `server/` or their setup; the E2E is skipped when the pushed branch changes nothing the E2E stack loads (`scripts/e2e-scope.mjs`; `E2E_FORCE=1 git push` runs it anyway), and CI skips it on the same PRs (ADR 0006). Worktrees share one E2E stack, so `make e2e` and `make e2e-up`/`e2e-down`/`e2e-reset` wait for another worktree's run to finish (`scripts/e2e-lock.sh`). Fix failures; never bypass a hook with `--no-verify`.
 - Don't commit while a push's E2E is running: both compete for the CPU and timing-sensitive tests fail. Send a hook's output to a file (`git push > push.log 2>&1`), not through `tail`, so a failure can be read without rerunning it.
 
 ## Pull Requests
 - Changes reach `main` only through a PR. The required checks are listed in `scripts/main-ruleset.json`. `DB migrations` passes an additive schema change with the `schema-changed` label and no review; a destructive or edited migration takes `needs-migration` and passes only with `migration-approved` (ADR 0009). `ADR decisions` (ADR 0010) passes a change to an accepted ADR's decision only with `adr-approved`. Both approval labels count only when an admin added them; an agent stops and asks instead. A review fails its check when it returns a blocking finding (`docs/agents/*.md` define blocking), and reuses a passing verdict while the PR's own diff is unchanged. Token pool, cache and onboarding: `docs/agents/review-workflows.md` (ADR 0008). Only merge commits are allowed.
-- The ruleset and merge settings live on GitHub, not in git: `npm run setup:repo` applies `scripts/main-ruleset.json` (needs `gh` with admin rights; safe to re-run). If you add or rename a required job, update that file and re-run it.
+- The ruleset and merge settings live on GitHub, not in git: `pnpm run setup:repo` applies `scripts/main-ruleset.json` (needs `gh` with admin rights; safe to re-run). If you add or rename a required job, update that file and re-run it.
 - After opening a PR, enable auto-merge: `gh pr merge --auto --merge <PR>`. GitHub merges it once the required checks pass. Skip this for draft PRs, or when the user says to hold the merge.
 - Then follow the PR until it merges: in T3 Code, `watch_pull_request` with `until: "merged"`; on each wake fix failing checks, blocking review findings and conflicts, push, and end the turn. Before fixing a blocking review finding, run `node scripts/review-pool.mjs rounds <PR>`: on `stop: true` (5 blocked rounds) leave the code as it is and give the maintainer the open findings with a recommendation: a simpler design that removes the mechanism they come from, or an "Accepted limits" section on the issue. Contributor agents do the same from their contribute thread (`.agents/skills/contribute/RUN.md`, Wake).
 - The ruleset requires a PR to be up to date with `main`, so it is verified on the latest `main` before merging. When `main` moves or a PR turns on auto-merge, `update-auto-merge-branches.yml` merges `main` into every auto-merge PR (pushing with the `AUTO_UPDATE_TOKEN` PAT so the checks run again). A PR that conflicts with `main` needs a manual merge.

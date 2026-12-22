@@ -9,7 +9,7 @@
     "build:dev": "dotenv -e .env.development -- tsc -p tsconfig.build.json",
     "start": "dotenv -e .env.production -v APP_ROLE=api -- node ./dist/server.js",
     "start:worker": "dotenv -e .env.production -v APP_ROLE=worker -- node ./dist/worker.js",
-    "dev": "npm run dev:api",
+    "dev": "pnpm run dev:api",
     "dev:api": "dotenv -e .env.development -v APP_ROLE=api -- nodemon ./src/server.ts",
     "dev:worker": "dotenv -e .env.development -v APP_ROLE=worker -- nodemon ./src/worker.ts",
     "dev:inline": "dotenv -e .env.development -v APP_ROLE=api -v RUN_WORKERS_INLINE=true -- nodemon ./src/server.ts",
@@ -19,18 +19,18 @@
     "check:emission-factors": "dotenv -e .env.development -- ts-node src/scripts/checkEmissionFactors.ts",
     "session:sync-role": "dotenv -e .env.development -- ts-node src/scripts/syncSessionRole.ts",
     "benchmark:env-file": "test -f \"${BENCHMARK_ENV_FILE:-benchmark.env}\" || { echo \"Benchmark environment file not found: ${BENCHMARK_ENV_FILE:-benchmark.env}\" >&2; exit 1; }",
-    "benchmark": "npm run --silent benchmark:env-file && dotenv -o -e \"${BENCHMARK_ENV_FILE:-benchmark.env}\" -- ts-node src/scripts/benchmark.ts",
-    "benchmark:api": "npm run --silent benchmark:env-file && dotenv -o -e \"${BENCHMARK_ENV_FILE:-benchmark.env}\" -v APP_ROLE=api -v PORT=18443 -v ENABLE_HTTPS=false -v RATE_LIMIT_DISABLED=true -v BENCHMARK_TARGET_MARKER=megaweave-isolated -- sh -c 'tsc -p tsconfig.build.json && node ./dist/server.js'",
-    "benchmark:worker": "npm run --silent benchmark:env-file && dotenv -o -e \"${BENCHMARK_ENV_FILE:-benchmark.env}\" -v APP_ROLE=worker -- sh -c 'tsc -p tsconfig.build.json && node ./dist/worker.js'",
+    "benchmark": "pnpm --silent run benchmark:env-file && dotenv -o -e \"${BENCHMARK_ENV_FILE:-benchmark.env}\" -- ts-node src/scripts/benchmark.ts",
+    "benchmark:api": "pnpm --silent run benchmark:env-file && dotenv -o -e \"${BENCHMARK_ENV_FILE:-benchmark.env}\" -v APP_ROLE=api -v PORT=18443 -v ENABLE_HTTPS=false -v RATE_LIMIT_DISABLED=true -v BENCHMARK_TARGET_MARKER=megaweave-isolated -- sh -c 'tsc -p tsconfig.build.json && node ./dist/server.js'",
+    "benchmark:worker": "pnpm --silent run benchmark:env-file && dotenv -o -e \"${BENCHMARK_ENV_FILE:-benchmark.env}\" -v APP_ROLE=worker -- sh -c 'tsc -p tsconfig.build.json && node ./dist/worker.js'",
     "e2e:seed": "dotenv -o -e e2e.env -- ts-node --transpile-only src/scripts/e2eSeed.ts",
     "e2e:api": "dotenv -o -e e2e.env -v APP_ROLE=api -- ts-node --transpile-only src/server.ts",
     "e2e:worker": "dotenv -o -e e2e.env -v APP_ROLE=worker -- ts-node --transpile-only src/worker.ts",
     "e2e:mock-openai": "dotenv -o -e e2e.env -- ts-node --transpile-only src/scripts/e2eMockOpenAi.ts",
     "docker:redis": "docker compose -f ../docker-compose.dev.yml up -d",
     "docker:redis:stop": "docker compose -f ../docker-compose.dev.yml down",
-    "lint": "eslint src/ && npm run format:check",
-    "lint:fix": "eslint src/ --fix && npm run format",
-    "typecheck": "npx tsc --noEmit",
+    "lint": "eslint src/ && pnpm run format:check",
+    "lint:fix": "eslint src/ --fix && pnpm run format",
+    "typecheck": "tsc --noEmit",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },
@@ -47,6 +47,7 @@
     "bullmq": "^6.0.5",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
+    "dotenv": "^16.5.0",
     "dotenv-cli": "^8.0.0",
     "express": "^4.21.2",
     "express-rate-limit": "^7.5.1",
@@ -80,6 +81,7 @@
     "@types/multer-s3": "^3.0.3",
     "@types/node": "^22.13.14",
     "@types/react": "^18.3.0",
+    "@types/superagent": "^8.1.11",
     "@types/supertest": "^6.0.2",
     "@types/web-push": "^3.6.4",
     "ajv": "^8.20.0",
@@ -96,7 +98,5 @@
     "typescript": "^5.8.2",
     "typescript-eslint": "^8.27.0"
   },
-  "overrides": {
-    "ws": "^8.23.0"
-  }
+  "packageManager": "pnpm@12.30.1"
 }

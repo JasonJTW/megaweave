@@ -64,7 +64,7 @@ services:
       timeout: 5s
       retries: 60
 
-  # 測試專用 MySQL（npm run test:db）：資料放記憶體、關掉 durability，測試不必等磁碟 fsync。
+  # 測試專用 MySQL（pnpm run test:db）：資料放記憶體、關掉 durability，測試不必等磁碟 fsync。
   # 由 scripts/ensure-test-db.sh 啟動，make dev-services 不會起它；容器重啟後資料清空，globalSetup 每次都重建。
   mysql-test:
     container_name: megaweave-mysql-test

@@ -4,7 +4,7 @@
 // 不得在這裡放沒有出處的估計值（沒有係數的類別一律「不計入」）。
 //
 // 改任何數字都要：更新 FACTOR_TABLE_VERSION、更新方法學文件的係數表、跑單元測試。
-// 環境部係數可用 `npm run check:emission-factors` 對照開放資料 API 是否有更新。
+// 環境部係數可用 `pnpm run check:emission-factors` 對照開放資料 API 是否有更新。
 
 export const FACTOR_TABLE_VERSION = "2026-11-10";
 

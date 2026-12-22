@@ -94,14 +94,14 @@ export default defineConfig({
     : [
         {
           name: "openai-mock",
-          command: "npm run e2e:mock-openai",
+          command: "pnpm run e2e:mock-openai",
           cwd: serverDir,
           port: Number(new URL(e2eEnv.OPENAI_BASE_URL).port),
           reuseExistingServer,
         },
         {
           name: "api",
-          command: "npm run e2e:api",
+          command: "pnpm run e2e:api",
           cwd: serverDir,
           url: `${process.env.E2E_API_URL}/health`,
           ignoreHTTPSErrors: true,
@@ -110,7 +110,7 @@ export default defineConfig({
         },
         {
           name: "worker",
-          command: "npm run e2e:worker",
+          command: "pnpm run e2e:worker",
           cwd: serverDir,
           wait: { stdout: /Worker service is running/ },
           timeout: 120_000,
@@ -119,8 +119,8 @@ export default defineConfig({
           name: "client",
           // The production build is stable; the dev server starts faster for local runs
           command: useBuild
-            ? "npm run build:e2e && npm run start:e2e"
-            : "npm run dev:e2e",
+            ? "pnpm run build:e2e && pnpm run start:e2e"
+            : "pnpm run dev:e2e",
           url: baseURL,
           ignoreHTTPSErrors: true,
           // Never reuse a running dev server when the build is what should be tested

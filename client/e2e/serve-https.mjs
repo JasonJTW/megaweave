@@ -1,4 +1,4 @@
-// Serves the production build over HTTPS for E2E (npm run start:e2e).
+// Serves the production build over HTTPS for E2E (pnpm run start:e2e).
 // `next start` has no HTTPS option, and the session cookies are Secure, so a
 // small proxy terminates TLS on :3100 and forwards to `next start` on :3101.
 import { spawn } from "node:child_process";
@@ -14,8 +14,8 @@ const APP_PORT = 3101;
 const APP_HOST = "localhost";
 
 const next = spawn(
-  "npx",
-  ["next", "start", "--port", String(APP_PORT), "--hostname", APP_HOST],
+  "node_modules/.bin/next",
+  ["start", "--port", String(APP_PORT), "--hostname", APP_HOST],
   { stdio: "inherit" },
 );
 next.on("exit", (code) => process.exit(code ?? 1));

@@ -4,7 +4,7 @@ import dotenv from "dotenv";
 import mysql, { RowDataPacket } from "mysql2/promise";
 
 //* cd server
-//* npx ts-node src/scripts/exportEmbeddings.ts
+//* pnpm exec ts-node src/scripts/exportEmbeddings.ts
 // 載入環境變數（可根據需求調整路徑，例如 .env.development）
 dotenv.config({ path: path.resolve(__dirname, "../../.env.development") });
 

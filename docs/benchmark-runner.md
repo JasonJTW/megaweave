@@ -5,10 +5,10 @@ The benchmark runner is the only entry point for MegaWeaving synthetic benchmark
 ```bash
 make benchmark-up          # start the isolated MySQL + Redis environment
 cd server
-BENCHMARK_ENVIRONMENT=isolated npm run benchmark -- --profile <name> [--target <url>] [--output <dir>]
+BENCHMARK_ENVIRONMENT=isolated pnpm run benchmark --profile <name> [--target <url>] [--output <dir>]
 ```
 
-`npm run benchmark` loads `server/benchmark.env`, which overrides any database or Redis variables already set in the shell so that a run always connects to the benchmark containers. Set `BENCHMARK_ENV_FILE` to measure a different topology — see [Environment files](#environment-files).
+`pnpm run benchmark` loads `server/benchmark.env`, which overrides any database or Redis variables already set in the shell so that a run always connects to the benchmark containers. Set `BENCHMARK_ENV_FILE` to measure a different topology — see [Environment files](#environment-files).
 
 | Argument | Required | Description |
 | --- | --- | --- |
@@ -20,7 +20,7 @@ Unknown arguments, missing values, and unknown profiles are rejected.
 
 ## Environment files
 
-`npm run benchmark`, `npm run benchmark:api`, and `npm run benchmark:worker` all load one environment file. It defaults to `server/benchmark.env` and is selected with `BENCHMARK_ENV_FILE`, a path relative to `server/` or an absolute path:
+`pnpm run benchmark`, `pnpm run benchmark:api`, and `pnpm run benchmark:worker` all load one environment file. It defaults to `server/benchmark.env` and is selected with `BENCHMARK_ENV_FILE`, a path relative to `server/` or an absolute path:
 
 ```bash
 cd server
@@ -29,7 +29,7 @@ export BENCHMARK_ENV_FILE=benchmark.aws.env
 
 The selected file always takes precedence over variables already set in the shell (`dotenv -o`), so a run cannot silently pick up a developer's database or Redis settings. Variables the file does not list keep their shell value; that is how credentials are supplied without committing them.
 
-All three scripts refuse to start when the selected file does not exist, before anything is loaded. `npm run benchmark` checks again inside the runner, before it generates load, writes to a data store, or produces an artifact. Every artifact records the file under `environmentFile` (and `- Environment file:` in the Markdown summary), so a result identifies the topology it measured. An empty `BENCHMARK_ENV_FILE` counts as no selection, the same way the scripts read it; a value of only spaces is not trimmed, so it is refused as a missing file.
+All three scripts refuse to start when the selected file does not exist, before anything is loaded. `pnpm run benchmark` checks again inside the runner, before it generates load, writes to a data store, or produces an artifact. Every artifact records the file under `environmentFile` (and `- Environment file:` in the Markdown summary), so a result identifies the topology it measured. An empty `BENCHMARK_ENV_FILE` counts as no selection, the same way the scripts read it; a value of only spaces is not trimmed, so it is refused as a missing file.
 
 | File | Topology | Committed |
 | --- | --- | --- |
@@ -49,7 +49,7 @@ $EDITOR benchmark.aws.local.env                # replace every REPLACE_WITH_* ho
 export BENCHMARK_ENV_FILE=benchmark.aws.local.env
 export DB_USER=... DB_PASSWORD=...             # never written to a committed file
 export OPENAI_API_KEY=... ACCESS_KEY=... SECRET_ACCESS_KEY=...   # only ever reach the mocks
-BENCHMARK_ENVIRONMENT=isolated npm run benchmark -- --profile environment-check
+BENCHMARK_ENVIRONMENT=isolated pnpm run benchmark --profile environment-check
 ```
 
 `/server/benchmark.*.local.env` is in `.gitignore`, so a filled-in copy is never committed. If the S1 Redis instances require authentication, put the full URLs (`redis://user:password@host:6379`) in that local copy: the file lists `REDIS_*_URL`, and a listed variable always wins over the shell, so an authenticated URL exported in the shell is overwritten.
@@ -172,7 +172,7 @@ BENCHMARK_ENVIRONMENT=isolated \
 BENCHMARK_API_REPLICAS=1 \
 BENCHMARK_WORKER_REPLICAS=1 \
 BENCHMARK_RESOURCE_LIMITS='{"api":"1 vCPU / 2 GB","worker":"1 vCPU / 2 GB"}' \
-npm run benchmark -- --profile environment-check --output /tmp/megaweave-benchmark
+pnpm run benchmark --profile environment-check --output /tmp/megaweave-benchmark
 ```
 
 Future tickets add the recovery profiles to the same registry.
@@ -212,12 +212,12 @@ The `fixture-*` profiles reset the benchmark data stores, load a deterministic d
 
 ### Integration tests
 
-The fixture's unit tests run in `npm test`. Tests that need the benchmark environment are skipped unless enabled:
+The fixture's unit tests run in `pnpm test`. Tests that need the benchmark environment are skipped unless enabled:
 
 ```bash
 make benchmark-up
 cd server
-BENCHMARK_INTEGRATION=1 npx jest src/benchmark/fixture/fixture.integration.test.ts
+BENCHMARK_INTEGRATION=1 pnpm exec jest src/benchmark/fixture/fixture.integration.test.ts
 ```
 
 ## Feed profiles
@@ -231,13 +231,13 @@ Start an API against the benchmark data stores, then run the profile against it:
 ```bash
 make benchmark-up
 cd server
-npm run benchmark:api      # builds, then serves http://localhost:18443 with the selected environment file
+pnpm run benchmark:api      # builds, then serves http://localhost:18443 with the selected environment file
 # in another terminal
 BENCHMARK_ENVIRONMENT=isolated BENCHMARK_API_REPLICAS=1 BENCHMARK_WORKER_REPLICAS=0 \
-  npm run benchmark -- --profile feed-10k --target http://localhost:18443
+  pnpm run benchmark --profile feed-10k --target http://localhost:18443
 ```
 
-`npm run benchmark:api` runs the compiled server (as production does) with the benchmark target marker, rate limiting disabled, and no inline workers. No worker is needed, because the feed path does not enqueue jobs. The profile reloads the fixture itself and clears the API's in-memory caches through the reset endpoint, so the API does not need a restart.
+`pnpm run benchmark:api` runs the compiled server (as production does) with the benchmark target marker, rate limiting disabled, and no inline workers. No worker is needed, because the feed path does not enqueue jobs. The profile reloads the fixture itself and clears the API's in-memory caches through the reset endpoint, so the API does not need a restart.
 
 ### Strategies
 
@@ -301,13 +301,13 @@ The profile needs both an API and a worker connected to the benchmark data store
 ```bash
 make benchmark-up
 cd server
-npm run benchmark:api      # terminal 1: http://localhost:18443
-npm run benchmark:worker   # terminal 2: builds, then runs the standalone worker with the selected environment file
+pnpm run benchmark:api      # terminal 1: http://localhost:18443
+pnpm run benchmark:worker   # terminal 2: builds, then runs the standalone worker with the selected environment file
 # terminal 3
 BENCHMARK_ENVIRONMENT=isolated BENCHMARK_API_REPLICAS=1 BENCHMARK_WORKER_REPLICAS=1 \
 BENCHMARK_WORKER_CONCURRENCY='{"post-image":2,"post-embedding":2,"user-vector":5}' \
 BENCHMARK_RESOURCE_LIMITS='{"api":"1 vCPU / 2 GB","worker":"1 vCPU / 2 GB"}' \
-  npm run benchmark -- --profile queue-burst-500 --target http://localhost:18443
+  pnpm run benchmark --profile queue-burst-500 --target http://localhost:18443
 ```
 
 Start the API first. Both scripts compile to `dist/`, so running them at the same time can fail. The profile fails before loading the fixture if no worker is consuming `post-image`, `post-embedding`, or `user-vector`. Leftover unprocessed jobs from an interrupted run are drained before the fixture is reloaded. The worker needs no restart between runs.

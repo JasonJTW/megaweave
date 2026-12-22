@@ -33,6 +33,8 @@ export interface CreateCheckoutOrderInput {
   recipientName: string;
   recipientPhone: string;
   simulatePaid?: boolean;
+  /** 付款後瀏覽器要回到的網址；不給就用網站的結果頁 */
+  browserReturnUrl?: string;
 }
 
 export interface LalamoveOrderResult {
@@ -279,6 +281,8 @@ export class PaymentService {
         itemDescription: `Lalamove 運費 (${input.serviceType})`,
         tradeDate: new Date(),
         simulatePaid: input.simulatePaid,
+        orderResultUrl: input.browserReturnUrl,
+        clientBackUrl: input.browserReturnUrl,
       });
 
       return session;

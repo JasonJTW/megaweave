@@ -13,6 +13,8 @@ type PostLocation = {
   route?: string | null;
   location_name?: string | null;
   full_address?: string | null;
+  place_id?: string | null;
+  zip_code?: string | null;
 };
 
 export type PostItem = ReservableItem & { quantity: number };

@@ -51,6 +51,10 @@
     },
     "post": {
       "weaveAbout": "Weave: {title}"
+    },
+    "delivery": {
+      "noPlaces": "No address found. Try a street name and number.",
+      "closeSearch": "Close address search"
     }
   }
 }

@@ -1,8 +1,6 @@
-import { router } from "expo-router";
 import { useState } from "react";
 import {
   ActivityIndicator,
-  Linking,
   Pressable,
   StyleSheet,
   Text,
@@ -14,19 +12,16 @@ import { LoadError } from "@/components/chat/load-error";
 import { WebIcon } from "@/components/icons/web-icon";
 import { CommentInput } from "@/components/item/comment-input";
 import { CommentItem } from "@/components/item/comment-item";
+import { useOpenWeave } from "@/components/item/use-open-weave";
 import { LINE } from "@/components/profile/card";
-import { useToast } from "@/components/toast";
 import { Brand, DDin } from "@/constants/brand";
-import { useApiErrorMessage, useDisplayName } from "@/i18n/display";
-import { useAuth } from "@/lib/auth";
-import { startConversation } from "@/lib/chat";
 import {
   useCommentCounts,
   useComments,
   useThreadOf,
   type ThreadKey,
 } from "@/lib/comments";
-import { mirroredSourceUrl, type Post } from "@/lib/post";
+import type { Post } from "@/lib/post";
 
 type Thread = {
   key: ThreadKey;
@@ -93,46 +88,6 @@ export function CommentSection({
       ))}
     </View>
   );
-}
-
-/** Opens the chat with the post's author, with an item picked to ask for. */
-function useOpenWeave(post: Post) {
-  const t = useTranslations("Comments");
-  const auth = useAuth();
-  const toast = useToast();
-  const apiErrorMessage = useApiErrorMessage();
-  const displayName = useDisplayName();
-  const [opening, setOpening] = useState(false);
-
-  async function open(item: ThreadKey) {
-    // A Mirrored Post takes no Weaves: the exchange happens on its Source Post.
-    const source = mirroredSourceUrl(post);
-    if (source) {
-      void Linking.openURL(source);
-      return;
-    }
-    if (auth.status !== "signedIn") {
-      toast(t("signInToMessage"), "error");
-      router.push("/sign-in");
-      return;
-    }
-    if (auth.user.userId === post.user_id) {
-      toast(t("cannotMessageSelf"), "error");
-      return;
-    }
-    setOpening(true);
-    try {
-      const id = await startConversation(post.author_public_id);
-      router.push(`/chat/${id}?post=${post.public_id}&item=${item}`);
-    } catch (error) {
-      const username = displayName(post.username);
-      toast(apiErrorMessage(error, t("messageFailed", { username })), "error");
-    } finally {
-      setOpening(false);
-    }
-  }
-
-  return { open, opening };
 }
 
 function ThreadHeader({

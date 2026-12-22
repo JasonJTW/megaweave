@@ -2439,6 +2439,11 @@ paths:
                 recipientName: { type: string, minLength: 1, maxLength: 100 }
                 recipientPhone: { type: string, minLength: 1, maxLength: 50 }
                 simulatePaid: { type: boolean }
+                channel:
+                  type: string
+                  enum: [web, app]
+                  default: web
+                  description: "`app`: the payment page opens in the app's in-app browser, from `paymentPagePath`"
       responses:
         "200":
           description: Payment session for the browser to post to ECPay
@@ -2461,6 +2466,25 @@ paths:
                         { type: object, additionalProperties: { type: string } }
                       htmlForm: { type: string }
                       token: { type: string }
+                  paymentPagePath:
+                    type: string
+                    description: Only for `channel` `app`; path of the page that posts the form to ECPay, valid for 10 minutes
+        "4XX": { $ref: "#/components/responses/ClientError" }
+        "5XX": { $ref: "#/components/responses/ServerError" }
+  /api/payments/pay/{token}:
+    get:
+      tags: [payments]
+      operationId: getPaymentPage
+      summary: Page that posts an app checkout's form to ECPay
+      description: Opened in the app's in-app browser, which has no session; the random token is the access check.
+      parameters:
+        - { name: token, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Auto-submitting form
+          content:
+            text/html:
+              schema: { type: string }
         "4XX": { $ref: "#/components/responses/ClientError" }
         "5XX": { $ref: "#/components/responses/ServerError" }
   /api/payments/status/{merchantTradeNo}:
@@ -2534,6 +2558,28 @@ paths:
           description: Redirect to `<client>/delivery/payment-result?RtnCode=&MerchantTradeNo=&RtnMsg=`
           headers:
             Location: { schema: { type: string } }
+  /api/payments/ecpay/app-return:
+    get:
+      tags: [payments]
+      operationId: ecpayAppBack
+      summary: ECPay ClientBackURL of an app checkout
+      responses:
+        "200":
+          description: Page asking the user to go back to the app
+          content:
+            text/html:
+              schema: { type: string }
+    post:
+      tags: [payments]
+      operationId: ecpayAppReturn
+      summary: ECPay OrderResultURL of an app checkout (browser form post after payment)
+      description: The posted fields are ignored; the app asks `/api/payments/status/{merchantTradeNo}`.
+      responses:
+        "200":
+          description: Page asking the user to go back to the app
+          content:
+            text/html:
+              schema: { type: string }
   /api/payments/ecpay/callback:
     post:
       tags: [payments]

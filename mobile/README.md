@@ -66,11 +66,19 @@ The app is in Traditional Chinese and English, through `use-intl` (the core of t
 
 `src/lib/socket.tsx` keeps one Socket.IO connection for the signed-in user. The root layout mounts `ChatLive` and `NotificationsLive`, which keep the SWR caches and the tab badges current whichever tab is open.
 
+## Deliveries
+
+`src/app/quote/[id].tsx` quotes and books a Lalamove delivery, `src/app/delivery/` shows the payment's result and the order. Two things differ from the website:
+
+- **Addresses** come from Google's Places API (`src/lib/places.ts`) and need `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` when the bundle is built: in the shell or `.env.local` for MegaNightly, in the EAS `production` environment for `update:ios`. Without it the delivery link opens the website.
+- **Payment**: ECPay takes a form post, and the in-app browser only opens URLs. A checkout with `channel: "app"` answers with `paymentPagePath`, a short-lived page on the API that posts the form. The app polls the payment meanwhile and closes the browser once it is settled. ECPay's callback does not reach a Mac without a tunnel (`ECPAY_RETURN_URL`).
+
 ## Not in the app yet
 
 - Adding photos (posts, chat, avatar): they need an image picker, a native module, so a reinstall. Editing a post can take photos off.
 - Picking a location for a post, which needs Google Places. An edit keeps the one it has.
-- Deliveries (quote, booking, payment, tracking) and the organisation pages: `src/lib/open-web.ts` opens them on the website in an in-app browser, which has its own sign-in.
+- The organisation pages: `src/lib/open-web.ts` opens them on the website in an in-app browser, which has its own sign-in.
+- A map of the driver (a native module) and "use my location" (`expo-location`, native too). Tracking links to Lalamove's own page, which has the map.
 
 ## Design
 

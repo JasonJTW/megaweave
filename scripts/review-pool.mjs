@@ -262,11 +262,16 @@ function limitSections(body) {
 
 /**
  * What the maintainer accepted on the issues a PR closes, as Markdown, or "" for nothing. Only
- * issue text the maintainer wrote counts, and none that someone else edited, so a PR's author
+ * issue text the maintainer wrote counts, and none that someone else ever edited, so a PR's author
  * cannot exempt their own change.
  */
 export function acceptedLimits(issues) {
-  const own = (text) => text.author?.login === MAINTAINER && (!text.editor || text.editor.login === MAINTAINER);
+  // The whole edit history: a later edit by the maintainer does not vouch for someone else's.
+  // A history too long to have been fetched in full does not count either.
+  const own = ({ author, userContentEdits: { totalCount, nodes } }) =>
+    author?.login === MAINTAINER &&
+    nodes.length === totalCount &&
+    nodes.every((edit) => edit.editor?.login === MAINTAINER);
   return issues
     .flatMap((issue) =>
       [issue, ...issue.comments.nodes]
@@ -278,13 +283,18 @@ export function acceptedLimits(issues) {
 }
 
 /**
- * How many times a review blocked the PR: its commits with a failed review check. Commits made
- * by GitHub are "Update branch" merges of main, which repeat the previous round's findings.
+ * How many times a review blocked the PR: its commits with a failed review check. GitHub's
+ * "Update branch" merges of main repeat the previous round's findings, so they don't count;
+ * other commits made on github.com (web edits, applied suggestions) do.
  */
 export function blockedRounds(commits) {
+  const updatesBranch = (commit) =>
+    commit.committer?.name === "GitHub" &&
+    commit.parents.totalCount === 2 &&
+    commit.messageHeadline.startsWith("Merge branch 'main' into ");
   return commits.filter(
     ({ commit }) =>
-      commit.committer?.name !== "GitHub" &&
+      !updatesBranch(commit) &&
       (commit.statusCheckRollup?.contexts.nodes ?? []).some(
         (check) => / Review$/.test(check.name ?? "") && check.conclusion === "FAILURE",
       ),
@@ -334,10 +344,11 @@ function pullRequest(repository, number, fields) {
 function limits() {
   let text = "";
   try {
+    const written = "body author{login} userContentEdits(first:100){totalCount nodes{editor{login}}}";
     const pr = pullRequest(
       env("GITHUB_REPOSITORY"),
       env("PR_NUMBER"),
-      "closingIssuesReferences(first:20){nodes{number body author{login} editor{login} comments(last:100){nodes{body author{login} editor{login}}}}}",
+      `closingIssuesReferences(first:20){nodes{number ${written} comments(last:100){nodes{${written}}}}}`,
     );
     text = acceptedLimits(pr.closingIssuesReferences.nodes);
   } catch (error) {
@@ -358,7 +369,7 @@ function rounds() {
   const { commits } = pullRequest(
     repo.stdout.trim(),
     pr,
-    "commits(last:100){nodes{commit{committer{name} statusCheckRollup{contexts(first:100){nodes{... on CheckRun{name conclusion}}}}}}}",
+    "commits(last:100){nodes{commit{messageHeadline committer{name} parents{totalCount} statusCheckRollup{contexts(first:100){nodes{... on CheckRun{name conclusion}}}}}}}",
   );
   const count = blockedRounds(commits.nodes);
   console.log(JSON.stringify({ pr, rounds: count, limit: MAX_BLOCKED_ROUNDS, stop: count >= MAX_BLOCKED_ROUNDS }));

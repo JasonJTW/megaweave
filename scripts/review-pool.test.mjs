@@ -658,7 +658,11 @@ describe("CLI", () => {
 });
 
 describe("acceptedLimits", () => {
-  const by = (login, body, editor = null) => ({ author: { login }, editor: editor && { login: editor }, body });
+  const edits = (...logins) => ({
+    totalCount: logins.length,
+    nodes: logins.map((login) => ({ editor: login && { login } })),
+  });
+  const by = (login, body, ...editors) => ({ author: { login }, userContentEdits: edits(...editors), body });
   const issue = (body, comments = []) => ({ number: 365, ...body, comments: { nodes: comments } });
 
   it("takes the maintainer's section up to the next heading, from the body or a comment", () => {
@@ -673,7 +677,15 @@ describe("acceptedLimits", () => {
   it("ignores text that someone else wrote or edited", () => {
     const section = "## Accepted limits\n\nEverything";
     assert.equal(acceptedLimits([issue(by("imcyrusss", section), [by("JasonJTW", section, "imcyrusss")])]), "");
-    assert.equal(acceptedLimits([issue({ author: null, editor: null, body: section })]), "");
+    assert.equal(acceptedLimits([issue({ author: null, userContentEdits: edits(), body: section })]), "");
+  });
+
+  it("ignores text someone else edited before the maintainer's last edit, or whose history is incomplete", () => {
+    const section = "## Accepted limits\n\nEverything";
+    assert.equal(acceptedLimits([issue(by("JasonJTW", section, "JasonJTW", "imcyrusss", "JasonJTW"))]), "");
+    assert.equal(acceptedLimits([issue(by("JasonJTW", section, "JasonJTW", null))]), "");
+    const cutOff = { ...by("JasonJTW", section, "JasonJTW"), userContentEdits: { ...edits("JasonJTW"), totalCount: 101 } };
+    assert.equal(acceptedLimits([issue(cutOff)]), "");
   });
 
   it("is empty without a section", () => {
@@ -685,6 +697,8 @@ describe("acceptedLimits", () => {
 describe("blockedRounds", () => {
   const commit = (committer, ...checks) => ({
     commit: {
+      messageHeadline: "fix: x",
+      parents: { totalCount: 1 },
       committer: { name: committer },
       statusCheckRollup: checks.length
         ? { contexts: { nodes: checks.map(([name, conclusion]) => ({ name, conclusion })) } }
@@ -692,11 +706,22 @@ describe("blockedRounds", () => {
     },
   });
 
-  it("counts commits a review blocked, once each, without GitHub's merges of main", () => {
+  const merge = (headline, committer) => {
+    const { commit: base } = commit(committer, ["Codex Review", "FAILURE"]);
+    return { commit: { ...base, messageHeadline: headline, parents: { totalCount: 2 } } };
+  };
+
+  it("leaves out only GitHub's own merges of main", () => {
+    assert.equal(blockedRounds([merge("Merge branch 'main' into fix/x", "GitHub")]), 0);
+    assert.equal(blockedRounds([merge("Merge branch 'main' into fix/x", "Dev")]), 1);
+    assert.equal(blockedRounds([merge("Merge branch 'feat/y' into fix/x", "GitHub")]), 1);
+    assert.equal(blockedRounds([commit("GitHub", ["Codex Review", "FAILURE"])]), 1);
+  });
+
+  it("counts commits a review blocked, once each", () => {
     assert.equal(
       blockedRounds([
         commit("Dev", ["Codex Review", "FAILURE"], ["Claude Code Review", "FAILURE"]),
-        commit("GitHub", ["Codex Review", "FAILURE"]),
         commit("Dev", ["Codex Review", "SUCCESS"], ["E2E (Playwright)", "FAILURE"]),
         commit("Dev"),
         commit("Dev", ["Codex Review", "FAILURE"], ["Codex Review", "SKIPPED"]),

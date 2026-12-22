@@ -12,7 +12,8 @@ import { Keyframe } from "react-native-reanimated";
 
 import RootLayout from "@/app/_layout";
 import HomeScreen from "@/app/index";
-import MessagesScreen from "@/app/messages";
+import MessagesLayout from "@/app/messages/_layout";
+import MessagesScreen from "@/app/messages/index";
 import NotificationsScreen from "@/app/notifications";
 import ProfileScreen from "@/app/profile";
 
@@ -41,7 +42,8 @@ function renderApp() {
   return renderRouter({
     _layout: RootLayout,
     index: HomeScreen,
-    messages: MessagesScreen,
+    "messages/_layout": MessagesLayout,
+    "messages/index": MessagesScreen,
     notifications: NotificationsScreen,
     profile: ProfileScreen,
   });
@@ -88,15 +90,19 @@ test("opens on the home tab", async () => {
 
   expect(app.getPathname()).toBe("/");
   expect(isFocused(homeContent())).toBe(true);
-  expect(isFocused(screen.getByText("這裡會列出你的聊天室"))).toBe(false);
+  expect(isFocused(screen.getByText("登入後就能查看和傳送訊息。"))).toBe(false);
 });
 
 test.each([
-  ["messages", "/messages", () => screen.getByText("這裡會列出你的聊天室")],
+  [
+    "messages",
+    "/messages",
+    () => screen.getByText("登入後就能查看和傳送訊息。"),
+  ],
   [
     "notifications",
     "/notifications",
-    () => screen.getByText("這裡會顯示留言、交織與系統通知"),
+    () => screen.getByText("請先登入以查看通知"),
   ],
   ["profile", "/profile", () => screen.getByPlaceholderText("請輸入您的密碼")],
 ])("tapping the %s tab opens it with a buzz", async (tab, path, content) => {

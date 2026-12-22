@@ -4,9 +4,15 @@ import { useColorScheme } from "react-native";
 import { useTranslations } from "use-intl";
 
 import { Colors } from "@/constants/theme";
+import { useUnreadMessages } from "@/lib/chat";
+import { useUnreadNotifications } from "@/lib/notifications";
+
+const badge = (count: number) => (count > 99 ? "99+" : String(count));
 
 export default function AppTabs() {
   const t = useTranslations("App.tabs");
+  const unreadMessages = useUnreadMessages();
+  const unreadNotifications = useUnreadNotifications();
   const scheme = useColorScheme();
   const colors = Colors[scheme === "dark" ? "dark" : "light"];
 
@@ -23,7 +29,7 @@ export default function AppTabs() {
       }}
       iconColor={{ default: colors.textSecondary, selected: colors.text }}
     >
-      {/* `name` must match a file in src/app/ (index.tsx, messages.tsx, ...). */}
+      {/* `name` must match a file in src/app/ (index.tsx, messages/, ...). */}
       <NativeTabs.Trigger name="index">
         <NativeTabs.Trigger.Label hidden>{t("home")}</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon
@@ -43,6 +49,11 @@ export default function AppTabs() {
           }}
           md="chat"
         />
+        {unreadMessages > 0 && (
+          <NativeTabs.Trigger.Badge>
+            {badge(unreadMessages)}
+          </NativeTabs.Trigger.Badge>
+        )}
       </NativeTabs.Trigger>
 
       <NativeTabs.Trigger name="notifications">
@@ -53,6 +64,11 @@ export default function AppTabs() {
           sf={{ default: "bell", selected: "bell.fill" }}
           md="notifications"
         />
+        {unreadNotifications > 0 && (
+          <NativeTabs.Trigger.Badge>
+            {badge(unreadNotifications)}
+          </NativeTabs.Trigger.Badge>
+        )}
       </NativeTabs.Trigger>
 
       <NativeTabs.Trigger name="profile">

@@ -12,10 +12,36 @@
     "signInRequired": "Please sign in first",
     "updatedAt": "Updated {date}",
     "providerNotSetUp": "This sign-in method isn't set up in this version yet",
-    "home": {},
-    "postForm": {},
-    "chat": {},
-    "notifications": {},
-    "profile": {}
+    "home": {
+      "removeFilter": "Remove filter ({filter})",
+      "closeFilters": "Close search and filters",
+      "clearLocation": "Clear location",
+      "empty": "No matching posts"
+    },
+    "postForm": {
+      "websiteNote": "The app can't upload photos or pick a location yet. After posting, edit the post on the website to add them.",
+      "titleLength": "The title must be {min} to {max} characters",
+      "contentLength": "The description must be at least {min} characters",
+      "clearItem": "Clear the name of item {index}",
+      "removeItem": "Remove item {index}"
+    },
+    "chat": {
+      "back": "Back",
+      "send": "Send",
+      "sent": "sent",
+      "openProfile": "View {name}'s profile",
+      "closeImage": "Close image",
+      "openImageInBrowser": "Open image in browser",
+      "promptNo": "Go back",
+      "promptYes": "Yes",
+      "signInHint": "Sign in to read and send messages.",
+      "unread": "{count, plural, one {# unread message} other {# unread messages}}"
+    },
+    "notifications": { "unread": "Unread" },
+    "profile": {
+      "avatarHint": "Change your photo on the website",
+      "credentialRules": "Some of the information is invalid: a username needs at least 3 characters and a password at least 8.",
+      "hidden": "HIDDEN"
+    }
   }
 }

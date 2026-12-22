@@ -1,4 +1,4 @@
-import { render } from "@testing-library/react-native";
+import { render, screen } from "@testing-library/react-native";
 import type { ReactElement } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
@@ -12,17 +12,22 @@ const METRICS = {
   insets: { top: 47, right: 0, bottom: 34, left: 0 },
 };
 
+const inProviders = (element: ReactElement) => (
+  <SafeAreaProvider initialMetrics={METRICS}>
+    <AuthProvider>
+      <I18nProvider>
+        <ToastProvider>
+          <ApiSWRProvider>{element}</ApiSWRProvider>
+        </ToastProvider>
+      </I18nProvider>
+    </AuthProvider>
+  </SafeAreaProvider>
+);
+
 /** Renders a screen inside the root layout's providers (without the live socket). */
-export function renderScreen(screen: ReactElement) {
-  return render(
-    <SafeAreaProvider initialMetrics={METRICS}>
-      <AuthProvider>
-        <I18nProvider>
-          <ToastProvider>
-            <ApiSWRProvider>{screen}</ApiSWRProvider>
-          </ToastProvider>
-        </I18nProvider>
-      </AuthProvider>
-    </SafeAreaProvider>,
-  );
-}
+export const renderScreen = (element: ReactElement) =>
+  render(inProviders(element));
+
+/** Renders it again in place, keeping its state. */
+export const rerenderScreen = (element: ReactElement) =>
+  screen.rerender(inProviders(element));

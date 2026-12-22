@@ -7,6 +7,8 @@ import AppTabs from "@/components/app-tabs";
 import { ToastProvider } from "@/components/toast";
 import { I18nProvider } from "@/i18n";
 import { AuthProvider } from "@/lib/auth";
+import { ChatLive } from "@/lib/chat";
+import { NotificationsLive } from "@/lib/notifications";
 import { SocketProvider } from "@/lib/socket";
 import { ApiSWRProvider } from "@/lib/swr";
 
@@ -20,6 +22,8 @@ export default function TabLayout() {
         <ToastProvider>
           <ApiSWRProvider>
             <SocketProvider>
+              <ChatLive />
+              <NotificationsLive />
               <ThemeProvider
                 value={colorScheme === "dark" ? DarkTheme : DefaultTheme}
               >

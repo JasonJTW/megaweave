@@ -1,8 +1,7 @@
 import { router, useNavigation } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   type FlatList,
   Platform,
   StyleSheet,
@@ -10,55 +9,51 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import Animated, {
-  useAnimatedScrollHandler,
-  useAnimatedStyle,
-  useSharedValue,
-} from "react-native-reanimated";
+import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import useSWRInfinite from "swr/infinite";
+import { useLocale, useTranslations } from "use-intl";
 
 import { CreatePostBar } from "@/components/home/create-post-bar";
+import { FilterBadges } from "@/components/home/filter-badges";
 import { IconGrid } from "@/components/home/icon-grid";
 import { PostCard, type FeedPost } from "@/components/home/post-card";
 import { SearchButton } from "@/components/home/search-button";
+import { SearchPanel } from "@/components/home/search-panel";
 import { SITE_HEADER_HEIGHT, SiteHeader } from "@/components/home/site-header";
 import { Snowfall } from "@/components/home/snowfall";
+import { useFeed } from "@/components/home/use-feed";
+import {
+  useFeedFilters,
+  type PostType,
+} from "@/components/home/use-feed-filters";
+import { useTuckingBar } from "@/components/home/use-tucking-bar";
+import { PostForm } from "@/components/post-form/post-form";
 import { Brand, DDin } from "@/constants/brand";
 import { activeHolidayTheme } from "@/constants/holiday";
 import { BottomTabInset } from "@/constants/theme";
-import { apiGet } from "@/lib/api";
+import { useApiErrorMessage } from "@/i18n/display";
+import { ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { openWeb } from "@/lib/open-web";
 
-// Shape from server/openapi.yaml (#/components/schemas/PostPage)
-type FeedPage = { posts: FeedPost[]; pagination: { totalPages: number } };
-
-const PAGE_SIZE = 12;
 const SIDE_PADDING = 20;
+const SEARCH_BUTTON_HEIGHT = 60;
 
 type Row =
-  { kind: "grid" } | { kind: "bar" } | { kind: "post"; post: FeedPost };
-
-const comingSoon = (feature: string) =>
-  Alert.alert(`${feature}即將推出`, "App 版還在製作中，可以先到網站使用。");
+  | { kind: "grid" }
+  | { kind: "bar" }
+  | { kind: "switching" }
+  | { kind: "post"; post: FeedPost };
 
 export default function HomeScreen() {
   const auth = useAuth();
+  const locale = useLocale();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  // The feed is personalised for a signed-in user, so it refetches when the user changes.
-  const viewer = auth.status === "signedIn" ? auth.user.userId : null;
-
-  const { data, error, isLoading, size, setSize, mutate } =
-    useSWRInfinite<FeedPage>(
-      (index, previous: FeedPage | null) => {
-        if (previous && index >= previous.pagination.totalPages) return null;
-        return [`/api/posts/feed?page=${index + 1}&limit=${PAGE_SIZE}`, viewer];
-      },
-      ([path]: [string]) => apiGet<FeedPage>(path),
-      // Loading another page must not refetch page 1 too (the web feed does the same).
-      { revalidateFirstPage: false },
-    );
+  const filters = useFeedFilters();
+  const feed = useFeed(filters.query, filters.hideOverdue);
+  const [searching, setSearching] = useState(false);
+  const [creating, setCreating] = useState<PostType | null>(null);
   const [pulling, setPulling] = useState(false);
   const listRef = useRef<FlatList<Row>>(null);
   const navigation = useNavigation();
@@ -67,50 +62,8 @@ export default function HomeScreen() {
   // pull-to-refresh spinner shows below the header; Android pads it instead.
   const headerBottom = insets.top + SITE_HEADER_HEIGHT;
   const topPad = Platform.OS === "ios" ? 0 : headerBottom;
-  // The create-post bar is drawn over the list, not in it, so it can stick under the
-  // header (a sticky list row would stick under the blur, at the very top). It rides
-  // with the content, while a spacer row keeps its place; once it reaches the header
-  // it tucks away as the feed scrolls down and comes back as soon as it scrolls up.
-  const restY = -headerBottom + topPad;
-  const scrollY = useSharedValue(restY);
-  const lastY = useSharedValue(restY);
-  // How far (0 to the bar's height) the pinned bar has tucked away.
-  const tucked = useSharedValue(0);
-  const gridHeight = useSharedValue(0);
-  const barHeight = useSharedValue(0);
-  const [spacerHeight, setSpacerHeight] = useState(0);
-  const onScroll = useAnimatedScrollHandler((event) => {
-    const y = event.contentOffset.y;
-    // Overscroll at either end (bounces, pull-to-refresh) must not move the bar.
-    const maxY =
-      event.contentSize.height - event.layoutMeasurement.height + topPad;
-    if (y <= restY) tucked.value = 0;
-    else if (y < maxY) {
-      tucked.value = Math.min(
-        barHeight.value,
-        Math.max(0, tucked.value + y - lastY.value),
-      );
-    }
-    lastY.value = y;
-    scrollY.value = y;
-  });
-  const barStyle = useAnimatedStyle(() => {
-    const riding = topPad + gridHeight.value - scrollY.value;
-    const y = Math.max(riding, headerBottom - tucked.value);
-    // Fade as it slides under the header; once gone, move it off screen so the
-    // invisible bar can't catch taps meant for the header.
-    const shown = Math.min(
-      1,
-      Math.max(
-        0,
-        (y - headerBottom + barHeight.value) / (barHeight.value || 1),
-      ),
-    );
-    return {
-      opacity: gridHeight.value > 0 ? shown : 0,
-      transform: [{ translateY: shown > 0 ? y : -1000 }],
-    };
-  });
+  const bar = useTuckingBar({ headerBottom, topPad });
+  const { restY, offsetBackToFeedTop } = bar;
 
   // Tapping the home tab while already on it scrolls back to the top, as in iOS apps.
   useEffect(
@@ -123,23 +76,34 @@ export default function HomeScreen() {
     [navigation, restY],
   );
 
-  // A post can move between pages while they load (the feed re-ranks); show it once.
-  const seen = new Set<number>();
-  const posts = (data ?? [])
-    .flatMap((page) => page.posts)
-    .filter((post) => !seen.has(post.id) && seen.add(post.id));
+  // A changed filter shows its result from the first post.
+  const filterKey = `${filters.query}|${filters.hideOverdue}`;
+  const shownFilterKey = useRef(filterKey);
+  useEffect(() => {
+    if (shownFilterKey.current === filterKey) return;
+    shownFilterKey.current = filterKey;
+    const offset = offsetBackToFeedTop();
+    if (offset !== null) {
+      listRef.current?.scrollToOffset({ offset, animated: true });
+    }
+  }, [filterKey, offsetBackToFeedTop]);
+
+  const openPost = useCallback(
+    (post: FeedPost) => {
+      openWeb(`/item/${post.public_id}`, locale).catch((error) =>
+        console.warn("Could not open the post", error),
+      );
+    },
+    [locale],
+  );
+
   const rows: Row[] = [
     { kind: "grid" },
     { kind: "bar" },
-    ...posts.map((post) => ({ kind: "post" as const, post })),
+    ...(feed.switching ? [{ kind: "switching" as const }] : []),
+    ...feed.posts.map((post) => ({ kind: "post" as const, post })),
   ];
-  const lastPage = data?.at(-1);
-  const hasMore = !lastPage || size < lastPage.pagination.totalPages;
-
-  function createPost() {
-    if (auth.status === "signedIn") comingSoon("發文功能");
-    else router.navigate("/profile");
-  }
+  const floatingBottom = BottomTabInset + insets.bottom + 16;
 
   return (
     <View style={styles.screen}>
@@ -150,11 +114,11 @@ export default function HomeScreen() {
         keyExtractor={(row) =>
           row.kind === "post" ? String(row.post.id) : row.kind
         }
-        onScroll={onScroll}
+        onScroll={bar.onScroll}
         scrollEventThrottle={16}
         contentInsetAdjustmentBehavior="never"
         contentInset={{ top: headerBottom - topPad }}
-        contentOffset={{ x: 0, y: -headerBottom + topPad }}
+        contentOffset={{ x: 0, y: restY }}
         scrollIndicatorInsets={{ top: headerBottom - topPad }}
         progressViewOffset={headerBottom}
         contentContainerStyle={{
@@ -162,14 +126,12 @@ export default function HomeScreen() {
           paddingBottom: BottomTabInset + insets.bottom + 96,
         }}
         onEndReachedThreshold={1.5}
-        onEndReached={() => {
-          if (hasMore && !isLoading && !error) void setSize(size + 1);
-        }}
+        onEndReached={feed.loadMore}
         refreshing={pulling}
         onRefresh={async () => {
           setPulling(true);
           try {
-            await mutate();
+            await feed.refresh();
           } finally {
             setPulling(false);
           }
@@ -178,12 +140,7 @@ export default function HomeScreen() {
           switch (item.kind) {
             case "grid":
               return (
-                <View
-                  style={styles.side}
-                  onLayout={(e) => {
-                    gridHeight.set(e.nativeEvent.layout.height);
-                  }}
-                >
+                <View style={styles.side} onLayout={bar.onAboveLayout}>
                   <IconGrid
                     theme={activeHolidayTheme}
                     tileSize={(width - SIDE_PADDING * 2 - 16) / 2}
@@ -191,40 +148,87 @@ export default function HomeScreen() {
                 </View>
               );
             case "bar":
-              return <View style={{ height: spacerHeight }} />;
+              return <View style={{ height: bar.spacerHeight }} />;
+            case "switching":
+              return <Spinner />;
             case "post":
               return (
                 <View style={[styles.side, styles.cardSlot]}>
-                  <PostCard post={item.post} />
+                  <PostCard
+                    post={item.post}
+                    onOpen={openPost}
+                    onPlacePress={filters.pickPlace}
+                  />
                 </View>
               );
           }
         }}
-        ListFooterComponent={
-          error ? (
-            <Text style={styles.status}>連不到 server，下拉重新整理</Text>
-          ) : hasMore ? (
-            <ActivityIndicator style={styles.spinner} color={Brand.primary} />
-          ) : undefined
-        }
+        ListFooterComponent={<FeedFooter feed={feed} />}
       />
       <SiteHeader />
       <Animated.View
-        style={[styles.barOverlay, barStyle]}
-        onLayout={(e) => {
-          barHeight.set(e.nativeEvent.layout.height);
-          setSpacerHeight(e.nativeEvent.layout.height);
-        }}
+        style={[styles.barOverlay, bar.barStyle]}
+        pointerEvents="box-none"
+        onLayout={bar.onBarLayout}
       >
-        <CreatePostBar onPress={createPost} />
+        <CreatePostBar
+          onPress={(type) => {
+            if (auth.status === "signedIn") setCreating(type);
+            else router.navigate("/profile");
+          }}
+        >
+          <FilterBadges filters={filters} />
+        </CreatePostBar>
       </Animated.View>
       {activeHolidayTheme.backgroundEffect === "snow" && <Snowfall />}
       <SearchButton
-        onPress={() => comingSoon("搜尋與篩選")}
-        bottom={BottomTabInset + insets.bottom + 16}
+        onPress={() => setSearching(true)}
+        bottom={floatingBottom}
       />
+      <SearchPanel
+        visible={searching}
+        onClose={() => setSearching(false)}
+        bottom={floatingBottom + SEARCH_BUTTON_HEIGHT + 8}
+        filters={filters}
+      />
+      {creating && (
+        <PostForm
+          type={creating}
+          onClose={() => setCreating(null)}
+          onCreated={() => void feed.refresh()}
+        />
+      )}
     </View>
   );
+}
+
+const Spinner = () => (
+  <ActivityIndicator
+    testID="feed-spinner"
+    style={styles.spinner}
+    color={Brand.primary}
+  />
+);
+
+// What follows the last card: more on the way, why there is nothing, or nothing at all.
+function FeedFooter({ feed }: { feed: ReturnType<typeof useFeed> }) {
+  const t = useTranslations("App");
+  const apiErrorMessage = useApiErrorMessage();
+
+  if (feed.error) {
+    return (
+      <Text style={styles.status}>
+        {feed.error instanceof ApiError
+          ? apiErrorMessage(feed.error)
+          : t("refreshHint")}
+      </Text>
+    );
+  }
+  if (feed.loading) return <Spinner />;
+  if (feed.posts.length === 0 && !feed.switching) {
+    return <Text style={styles.status}>{t("home.empty")}</Text>;
+  }
+  return null;
 }
 
 const styles = StyleSheet.create({

@@ -285,7 +285,9 @@ function GalleryBadges({ post }: { post: Post }) {
   );
 }
 
-function Place({ text, url }: { text: string; url?: string | null }) {
+function Place({ text, url: link }: { text: string; url?: string | null }) {
+  // The post's author sent the link: never let it dial a number or open another app's page.
+  const url = link?.startsWith("https://") ? link : null;
   return (
     <Pressable
       accessibilityRole={url ? "link" : undefined}

@@ -136,17 +136,21 @@ export function useActingUnits(post: { id: number; org_id?: number | null }) {
 
 /**
  * One Weave and what the viewer can do with it. `initial` is the Weave a list already
- * brought, so mounting its card makes no request. `perform` resolves null when the command
+ * brought, so mounting its card makes no request, unless an older copy is cached. `perform` resolves null when the command
  * is not allowed or another is running, and rejects with ApiError.
  */
 export function useWeave(
   weaveId: number | string | undefined,
   initial?: Weave,
 ) {
-  const { mutate } = useSWRConfig();
+  const { cache, mutate } = useSWRConfig();
+  // A cached Weave wins over `initial`, but it may be outdated: `invalidateWeave` refetches
+  // only what is on screen.
+  const isCached =
+    weaveId !== undefined && cache.get(weaveKey(weaveId))?.data !== undefined;
   const options: SWRConfiguration<{ weave: Weave }> = {
     fallbackData: initial ? { weave: initial } : undefined,
-    revalidateOnMount: !initial,
+    revalidateOnMount: !initial || isCached,
   };
   const { data } = useSWR<{ weave: Weave }>(
     weaveId ? weaveKey(weaveId) : null,

@@ -1,6 +1,7 @@
 import express from "express";
 import type { ResultSetHeader, RowDataPacket } from "mysql2";
 import commentsRouter from "./comments";
+import notificationsRouter from "./notifications";
 import dbPool from "./utils/db";
 import { errorMiddleware } from "./utils/errorHandler";
 import { request } from "./testUtils/testApi";
@@ -23,6 +24,7 @@ jest.mock("./middleware/auth", () => ({
 }));
 jest.mock("./queue/queues", () => ({
   enqueueUserVectorUpdate: jest.fn().mockResolvedValue(undefined),
+  enqueuePushDelivery: jest.fn().mockResolvedValue(undefined),
 }));
 jest.mock("./utils/redis");
 
@@ -93,9 +95,115 @@ function makeApp() {
   const app = express();
   app.use(express.json());
   app.use("/api/comments", commentsRouter);
+  app.use("/api/notifications", notificationsRouter);
   app.use(errorMiddleware);
   return app;
 }
+
+it.each([
+  ["Org Admin", "outsider", "org", "Community org", true],
+  ["Unit Contact", "outsider", "org_unit", "Community org · Supplies", true],
+  ["former handler", "outsider", "anonymous", "org-anonymous", true],
+  ["handler", "outsider", "org", "Community org", true],
+  ["Org Admin", "member", "org", "replier", false],
+  ["Unit Contact", "member", "org", "replier", false],
+  ["other unit contact", "outsider", "org", "replier", false],
+  ["org member", "outsider", "org", "replier", false],
+  ["platform admin", "outsider", "org", "replier", false],
+] as const)(
+  "notification from %s to %s follows the %s display setting",
+  async (role, audience, display, actorName, masked) => {
+    const handler = await createUser("handler");
+    const replier =
+      role === "handler"
+        ? handler
+        : await createUser("replier", {
+            avatarUrl: "replier.png",
+            role: role === "platform admin" ? "admin" : "user",
+          });
+    const recipient = await createUser("recipient");
+    const org = await createOrg("Community org");
+    const unitId = await createUnit(org, "Supplies");
+    await dbPool.execute(
+      "UPDATE organizations SET publisher_display = ? WHERE id = ?",
+      [display, org.id],
+    );
+    await addMember(org, handler, { contactOf: [unitId] });
+    if (role === "Org Admin") await addMember(org, replier, { admin: true });
+    if (role === "Unit Contact")
+      await addMember(org, replier, { contactOf: [unitId] });
+    if (role === "org member") await addMember(org, replier);
+    if (role === "other unit contact") {
+      const otherUnitId = await createUnit(org, "Other unit");
+      await addMember(org, replier, { contactOf: [otherUnitId] });
+    }
+    if (audience === "member") await addMember(org, recipient);
+    const post = await createPost(handler, { org: { orgId: org.id, unitId } });
+    if (role === "former handler") {
+      await dbPool.execute(
+        `INSERT INTO org_handover_events
+         (org_id, org_unit_id, post_id, from_user_id, to_user_id, operator_user_id)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [org.id, unitId, post.id, replier.id, handler.id, handler.id],
+      );
+    }
+    const emit = jest.fn();
+    const app = makeApp();
+    app.set("io", { to: () => ({ emit }) });
+    mockSessionUserId = recipient.id;
+    const parentId = await commentOn(app, post.id);
+    mockSessionUserId = replier.id;
+    const replyId = await commentOn(app, post.id, { parentId });
+
+    const senderId = masked ? null : replier.id;
+    const [stored] = await dbPool.query<RowDataPacket[]>(
+      "SELECT sender_id, params FROM notifications WHERE recipient_id = ? AND type = 'COMMENT_REPLY'",
+      [recipient.id],
+    );
+    expect(stored).toEqual([
+      expect.objectContaining({
+        sender_id: senderId,
+        params: { actorName },
+      }),
+    ]);
+    mockSessionUserId = recipient.id;
+    const response = await request(app).get("/api/notifications");
+    expect(response.status).toBe(200);
+    expect(response.body.notifications).toEqual([
+      expect.objectContaining({
+        type: "COMMENT_REPLY",
+        sender_id: senderId,
+        sender_name: masked ? null : "replier",
+        sender_avatar: masked ? null : "replier.png",
+        params: { actorName },
+        content: `${actorName} replied to your comment`,
+        link: `/item/${post.publicId}#comment-${replyId}`,
+      }),
+    ]);
+    expect(emit).toHaveBeenCalledWith(
+      "new_notification",
+      expect.objectContaining({
+        recipient_id: recipient.id,
+        type: "COMMENT_REPLY",
+        sender_id: senderId,
+        params: { actorName },
+      }),
+    );
+    if (masked) {
+      const tree = await request(app).get(`/api/comments?post_id=${post.id}`);
+      expect(tree.status).toBe(200);
+      expect(tree.body.comments.all[0].children).toEqual([
+        expect.objectContaining({
+          id: replyId,
+          username: actorName,
+          avatar_url: null,
+          user_id: null,
+          public_id: `org-post:${post.publicId}`,
+        }),
+      ]);
+    }
+  },
+);
 
 async function commentOn(
   app: ReturnType<typeof makeApp>,

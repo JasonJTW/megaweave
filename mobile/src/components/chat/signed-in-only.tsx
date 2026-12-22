@@ -12,22 +12,35 @@ import { useTranslations } from "use-intl";
 import { Brand, DDin } from "@/constants/brand";
 import { useAuth } from "@/lib/auth";
 
-/** The messages screens, or a prompt to sign in; signed out, `children` never mount. */
-export function SignedInOnly({ children }: { children: ReactNode }) {
+/** A screen, or a prompt to sign in; signed out, `children` never mount. */
+export function SignedInOnly({
+  children,
+  hint,
+  header,
+}: {
+  children: ReactNode;
+  /** Why to sign in; by default, to read messages. */
+  hint?: string;
+  /** Shown above the prompt, on a page that needs its own way back. */
+  header?: ReactNode;
+}) {
   const auth = useAuth();
   if (auth.status === "signedIn") return children;
   return (
     <View style={styles.screen}>
-      {auth.status === "loading" ? (
-        <ActivityIndicator color={Brand.primary} />
-      ) : (
-        <SignInPrompt />
-      )}
+      {header}
+      <View style={styles.prompt}>
+        {auth.status === "loading" ? (
+          <ActivityIndicator color={Brand.primary} />
+        ) : (
+          <SignInPrompt hint={hint} />
+        )}
+      </View>
     </View>
   );
 }
 
-function SignInPrompt() {
+function SignInPrompt({ hint }: { hint?: string }) {
   const t = useTranslations("App");
   const tAuth = useTranslations("Auth");
   return (
@@ -35,10 +48,10 @@ function SignInPrompt() {
       <Text accessibilityRole="header" style={styles.title}>
         {t("signInRequired")}
       </Text>
-      <Text style={styles.hint}>{t("chat.signInHint")}</Text>
+      <Text style={styles.hint}>{hint ?? t("chat.signInHint")}</Text>
       <Pressable
         accessibilityRole="button"
-        onPress={() => router.navigate("/profile")}
+        onPress={() => router.push("/sign-in")}
         style={({ pressed }) => [styles.button, pressed && { opacity: 0.7 }]}
       >
         <Text style={styles.buttonLabel}>{tAuth("signIn")}</Text>
@@ -50,11 +63,14 @@ function SignInPrompt() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
+    backgroundColor: Brand.white,
+  },
+  prompt: {
+    flex: 1,
     alignItems: "center",
     justifyContent: "center",
     padding: 24,
     gap: 12,
-    backgroundColor: Brand.white,
   },
   title: {
     fontFamily: DDin.bold,

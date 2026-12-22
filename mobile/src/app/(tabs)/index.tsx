@@ -11,7 +11,7 @@ import {
 } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useLocale, useTranslations } from "use-intl";
+import { useTranslations } from "use-intl";
 
 import { CreatePostBar } from "@/components/home/create-post-bar";
 import { FilterBadges } from "@/components/home/filter-badges";
@@ -34,7 +34,7 @@ import { BottomTabInset } from "@/constants/theme";
 import { useApiErrorMessage } from "@/i18n/display";
 import { ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { openWeb } from "@/lib/open-web";
+import { useOnPostsChanged } from "@/lib/post";
 
 const SIDE_PADDING = 20;
 const SEARCH_BUTTON_HEIGHT = 60;
@@ -47,11 +47,11 @@ type Row =
 
 export default function HomeScreen() {
   const auth = useAuth();
-  const locale = useLocale();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const filters = useFeedFilters();
   const feed = useFeed(filters.query, filters.hideOverdue);
+  useOnPostsChanged(feed.refresh);
   const [searching, setSearching] = useState(false);
   const [creating, setCreating] = useState<PostType | null>(null);
   const [pulling, setPulling] = useState(false);
@@ -89,12 +89,8 @@ export default function HomeScreen() {
   }, [filterKey, offsetBackToFeedTop]);
 
   const openPost = useCallback(
-    (post: FeedPost) => {
-      openWeb(`/item/${post.public_id}`, locale).catch((error) =>
-        console.warn("Could not open the post", error),
-      );
-    },
-    [locale],
+    (post: FeedPost) => router.push(`/item/${post.public_id}`),
+    [],
   );
 
   const rows: Row[] = [

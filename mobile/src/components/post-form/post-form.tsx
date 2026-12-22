@@ -6,20 +6,24 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useFormatter, useTranslations } from "use-intl";
+import { useFormatter, useLocale, useTranslations } from "use-intl";
 
+import { FallbackImage } from "@/components/fallback-image";
 import { SelectField } from "@/components/fields/select-field";
 import { TextField } from "@/components/fields/text-field";
 import { WebIcon } from "@/components/icons/web-icon";
 import { DateField } from "@/components/post-form/date-field";
 import {
   checkDraft,
+  draftOf,
   EMPTY_DRAFT,
   LIMITS,
+  toEditPayload,
   toPayload,
   type PostDraft,
 } from "@/components/post-form/draft";
@@ -28,22 +32,138 @@ import { TagsField, withPendingTag } from "@/components/post-form/tags-field";
 import { ToastProvider, useToast } from "@/components/toast";
 import { Brand, DDin } from "@/constants/brand";
 import { useApiErrorMessage, useCategoryName } from "@/i18n/display";
-import { apiPost } from "@/lib/api";
+import { apiPost, apiPut } from "@/lib/api";
+import { imageUrl } from "@/lib/images";
+import { openWeb } from "@/lib/open-web";
+import { postKey, type Post } from "@/lib/post";
 import { useCategories, useConditions } from "@/lib/reference-data";
-
-type Props = {
-  type: "share" | "wish";
-  onClose: () => void;
-  /** The post is up; the form has already said so and asked to be closed. */
-  onCreated: () => void;
-};
 
 /**
  * Creates a post in a full-screen form. Mount it to open it with an empty form; it posts,
  * reports the result and calls `onClose`. A failed post keeps what was typed.
  */
-export function PostForm({ type, onClose, onCreated }: Props) {
+export function PostForm({
+  type,
+  onClose,
+  onCreated,
+}: {
+  type: "share" | "wish";
+  onClose: () => void;
+  /** The post is up; the form has already said so and asked to be closed. */
+  onCreated: () => void;
+}) {
   const t = useTranslations("HomeFeed");
+  const tForm = useTranslations("PostForm");
+  const tApp = useTranslations("App.postForm");
+  return (
+    <FormModal
+      initial={EMPTY_DRAFT}
+      heading={tForm(type === "share" ? "titleShare" : "titleWish")}
+      submitLabel={tForm("submit")}
+      note={<Text style={styles.note}>{tApp("websiteNote")}</Text>}
+      save={(draft) => apiPost("/api/posts", toPayload(type, draft))}
+      savedMessage={t("postCreated")}
+      failedMessage={t("postFailed")}
+      onClose={onClose}
+      onSaved={onCreated}
+    />
+  );
+}
+
+/** The same form for one of the user's posts. Photos can only be taken off here. */
+export function EditPostForm({
+  post,
+  onClose,
+  onSaved,
+}: {
+  post: Post;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const t = useTranslations("PostDetail");
+  const tForm = useTranslations("PostForm");
+  const tApp = useTranslations("App.postForm");
+  const locale = useLocale();
+  const [initial] = useState(() => draftOf(post));
+  const [status, setStatus] = useState(post.status);
+  const [removed, setRemoved] = useState<number[]>([]);
+  const images = (post.images ?? []).filter((image) => image.s3_key);
+
+  return (
+    <FormModal
+      initial={initial}
+      heading={tForm("titleEdit")}
+      submitLabel={tForm("submitEdit")}
+      note={
+        <>
+          <PhotosField
+            images={images}
+            removed={removed}
+            onChange={setRemoved}
+          />
+          <Pressable
+            accessibilityRole="link"
+            onPress={() => void openWeb(`/item/${post.public_id}`, locale)}
+            style={({ pressed }) => pressed && { opacity: 0.6 }}
+          >
+            <Text style={[styles.note, styles.noteLink]}>
+              {tApp("editNote")}
+            </Text>
+          </Pressable>
+          <View style={styles.status}>
+            <Text style={styles.statusLabel}>
+              {tForm(status === "active" ? "statusPublic" : "statusHidden")}
+            </Text>
+            <Switch
+              accessibilityLabel={tForm("statusPublic")}
+              value={status === "active"}
+              onValueChange={(on) => setStatus(on ? "active" : "inactive")}
+              trackColor={{ true: Brand.primary }}
+            />
+          </View>
+        </>
+      }
+      // The web keeps at least one photo on a post.
+      isIncomplete={images.length > 0 && removed.length === images.length}
+      save={(draft) =>
+        apiPut(
+          postKey(post.public_id),
+          toEditPayload(post, draft, { status, deleteImageIds: removed }),
+        )
+      }
+      savedMessage={t("updated")}
+      failedMessage={t("updateFailed")}
+      onClose={onClose}
+      onSaved={onSaved}
+    />
+  );
+}
+
+type FormProps = {
+  initial: PostDraft;
+  heading: string;
+  submitLabel: string;
+  /** Above the fields. */
+  note: ReactNode;
+  /** Something in `note` still has to be filled in. */
+  isIncomplete?: boolean;
+  onClose: () => void;
+};
+
+/** Checks the draft, saves it, reports the result and closes. */
+function FormModal({
+  save,
+  savedMessage,
+  failedMessage,
+  onSaved,
+  ...form
+}: FormProps & {
+  save: (draft: PostDraft) => Promise<unknown>;
+  savedMessage: string;
+  failedMessage: string;
+  onSaved: () => void;
+}) {
+  const { onClose } = form;
   const apiErrorMessage = useApiErrorMessage();
   const showOnApp = useToast();
   const closed = useRef(false);
@@ -54,37 +174,39 @@ export function PostForm({ type, onClose, onCreated }: Props) {
     };
   }, []);
 
-  async function post(draft: PostDraft, showOnForm: typeof showOnApp) {
+  async function submit(draft: PostDraft, showOnForm: typeof showOnApp) {
     try {
-      await apiPost("/api/posts", toPayload(type, draft));
+      await save(draft);
     } catch (error) {
       const show = closed.current ? showOnApp : showOnForm;
-      show(apiErrorMessage(error, t("postFailed")), "error");
+      show(apiErrorMessage(error, failedMessage), "error");
       return;
     }
-    // Closed while it was posting: another form may be open by now.
+    // Closed while it was saving: another form may be open by now.
     if (!closed.current) onClose();
-    showOnApp(t("postCreated"));
-    onCreated();
+    showOnApp(savedMessage);
+    onSaved();
   }
 
   return (
     <Modal animationType="slide" onRequestClose={onClose}>
       {/* A Modal covers the app's own toasts. */}
       <ToastProvider>
-        <Form type={type} onClose={onClose} onSubmit={post} />
+        <Form {...form} onSubmit={submit} />
       </ToastProvider>
     </Modal>
   );
 }
 
 function Form({
-  type,
+  initial,
+  heading,
+  submitLabel,
+  note,
+  isIncomplete = false,
   onClose,
   onSubmit,
-}: {
-  type: Props["type"];
-  onClose: () => void;
+}: FormProps & {
   onSubmit: (
     draft: PostDraft,
     toast: ReturnType<typeof useToast>,
@@ -100,7 +222,7 @@ function Form({
   const conditions = useConditions();
   const categoryName = useCategoryName();
 
-  const [draft, setDraft] = useState(EMPTY_DRAFT);
+  const [draft, setDraft] = useState(initial);
   const [tagText, setTagText] = useState("");
   // Fields are marked once the user has tried to post, and unmarked as they are fixed.
   const [tried, setTried] = useState(false);
@@ -116,6 +238,7 @@ function Form({
   async function submit() {
     if (inFlight.current) return;
     setTried(true);
+    if (isIncomplete) return toast(t("missingFields"), "error");
     switch (check.problem) {
       case "titleLength":
         return toast(tForm("titleLength", LIMITS.title), "error");
@@ -142,7 +265,7 @@ function Form({
     >
       <View style={[styles.header, { marginTop: insets.top + 8 }]}>
         <Text style={styles.heading} accessibilityRole="header">
-          {t(type === "share" ? "titleShare" : "titleWish")}
+          {heading}
         </Text>
         <Pressable
           accessibilityRole="button"
@@ -160,7 +283,7 @@ function Form({
           { paddingBottom: insets.bottom + 24 },
         ]}
       >
-        <Text style={styles.note}>{tForm("websiteNote")}</Text>
+        {note}
         <SelectField
           placeholder={t("categoryPlaceholder")}
           value={draft.categoryId}
@@ -253,11 +376,60 @@ function Form({
           ]}
         >
           <Text style={styles.submitLabel}>
-            {submitting ? t("submitting") : t("submit")}
+            {submitting ? t("submitting") : submitLabel}
           </Text>
         </Pressable>
       </ScrollView>
     </KeyboardAvoidingView>
+  );
+}
+
+/** The post's photos, each with a button that takes it off, or puts it back. */
+function PhotosField({
+  images,
+  removed,
+  onChange,
+}: {
+  images: NonNullable<Post["images"]>;
+  removed: number[];
+  onChange: (removed: number[]) => void;
+}) {
+  const t = useTranslations("PostForm");
+  if (images.length === 0) return null;
+  return (
+    <View style={styles.photos}>
+      {images.map(({ id, s3_key: key }) => {
+        const isRemoved = removed.includes(id);
+        return (
+          <View key={id} style={styles.photo}>
+            <FallbackImage
+              sources={[imageUrl(key, "medium"), imageUrl(key, "original")]}
+              style={[StyleSheet.absoluteFill, isRemoved && { opacity: 0.25 }]}
+              contentFit="cover"
+            />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t(isRemoved ? "restoreImage" : "removeImage")}
+              hitSlop={8}
+              onPress={() =>
+                onChange(
+                  isRemoved
+                    ? removed.filter((other) => other !== id)
+                    : [...removed, id],
+                )
+              }
+              style={styles.photoButton}
+            >
+              <WebIcon
+                name={isRemoved ? "plus" : "x"}
+                color={Brand.white}
+                width={14}
+              />
+            </Pressable>
+          </View>
+        );
+      })}
+    </View>
   );
 }
 
@@ -318,6 +490,44 @@ const styles = StyleSheet.create({
     fontSize: 15,
     lineHeight: 21,
     color: Brand.forestDark,
+  },
+  noteLink: {
+    textDecorationLine: "underline",
+  },
+  status: {
+    minHeight: 44,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: 10,
+  },
+  statusLabel: {
+    fontFamily: DDin.medium,
+    fontSize: 16,
+    color: Brand.forestDark,
+  },
+  photos: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
+  },
+  photo: {
+    width: 88,
+    height: 88,
+    borderRadius: 14,
+    overflow: "hidden",
+    backgroundColor: Brand.primary15,
+  },
+  photoButton: {
+    position: "absolute",
+    top: 4,
+    right: 4,
+    width: 26,
+    height: 26,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 13,
+    backgroundColor: "rgba(0,0,0,0.55)",
   },
   iconRow: {
     flexDirection: "row",

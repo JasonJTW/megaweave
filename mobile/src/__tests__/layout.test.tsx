@@ -10,12 +10,13 @@ import * as SplashScreen from "expo-splash-screen";
 import { StyleSheet, useColorScheme } from "react-native";
 import { Keyframe } from "react-native-reanimated";
 
-import RootLayout from "@/app/_layout";
-import HomeScreen from "@/app/index";
-import MessagesLayout from "@/app/messages/_layout";
-import MessagesScreen from "@/app/messages/index";
-import NotificationsScreen from "@/app/notifications";
-import ProfileScreen from "@/app/profile";
+import RootLayout, { unstable_settings } from "@/app/_layout";
+import TabsLayout from "@/app/(tabs)/_layout";
+import HomeScreen from "@/app/(tabs)/index";
+import MessagesLayout from "@/app/(tabs)/messages/_layout";
+import MessagesScreen from "@/app/(tabs)/messages/index";
+import NotificationsScreen from "@/app/(tabs)/notifications";
+import ProfileScreen from "@/app/(tabs)/profile";
 
 jest.mock("expo-secure-store", () => ({
   getItem: jest.fn(() => null),
@@ -40,12 +41,13 @@ globalThis.fetch = jest.fn(async () => ({
 
 function renderApp() {
   return renderRouter({
-    _layout: RootLayout,
-    index: HomeScreen,
-    "messages/_layout": MessagesLayout,
-    "messages/index": MessagesScreen,
-    notifications: NotificationsScreen,
-    profile: ProfileScreen,
+    _layout: { default: RootLayout, unstable_settings },
+    "(tabs)/_layout": TabsLayout,
+    "(tabs)/index": HomeScreen,
+    "(tabs)/messages/_layout": MessagesLayout,
+    "(tabs)/messages/index": MessagesScreen,
+    "(tabs)/notifications": NotificationsScreen,
+    "(tabs)/profile": ProfileScreen,
   });
 }
 

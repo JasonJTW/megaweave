@@ -1,3 +1,4 @@
+import { router } from "expo-router";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import {
   ActivityIndicator,
@@ -261,7 +262,6 @@ function LoadError({
 // What the web keeps in its navigation menu; there even when the page failed to load.
 function AccountActions() {
   const t = useTranslations("UserSettings");
-  const locale = useLocale();
   const { signOut } = useAuth();
   const [signingOut, setSigningOut] = useState(false);
 
@@ -270,7 +270,7 @@ function AccountActions() {
       <ActionButton
         icon="history"
         label={t("history")}
-        onPress={() => void openWeb("/history", locale)}
+        onPress={() => router.push("/history")}
       />
       <ActionButton
         icon="logOut"

@@ -11,7 +11,7 @@ export function webUrl(path: string, locale: Locale): string {
 }
 
 /**
- * Opens a page the app has no screen for yet (a post, a public profile) on the website, in
+ * Opens a page the app has no screen for yet (deliveries, organisations) on the website, in
  * an in-app browser. The browser has its own sign-in.
  */
 export function openWeb(path: string, locale: Locale) {

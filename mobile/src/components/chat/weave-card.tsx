@@ -1,14 +1,15 @@
 import { Image } from "expo-image";
+import { router } from "expo-router";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { useLocale, useTranslations } from "use-intl";
+import { useTranslations } from "use-intl";
 
 import { WeaveActions } from "@/components/chat/weave-actions";
+import { DeliveryLink } from "@/components/delivery-link";
 import { WebIcon } from "@/components/icons/web-icon";
 import { Brand, DDin } from "@/constants/brand";
 import { useDisplayName } from "@/i18n/display";
 import type { WeaveStart } from "@/lib/chat-message";
 import { imageUrl } from "@/lib/images";
-import { openWeb } from "@/lib/open-web";
 import {
   canBookDelivery,
   useWeave,
@@ -46,7 +47,6 @@ export function WeaveCard({
   highlighted: boolean;
 }) {
   const t = useTranslations("WeaveCard");
-  const locale = useLocale();
   const { weave, view, isProcessing, perform } = useWeave(weaveId);
   const statusKey =
     view.statusKey ?? weaveStatusKey("requested", start.isPostAuthor);
@@ -95,7 +95,7 @@ export function WeaveCard({
               <Pressable
                 accessibilityRole="link"
                 hitSlop={8}
-                onPress={() => void openWeb(`/item/${postId}`, locale)}
+                onPress={() => router.push(`/item/${postId}`)}
               >
                 <Text style={styles.viewPost}>{t("viewPost")}</Text>
               </Pressable>
@@ -113,7 +113,9 @@ export function WeaveCard({
           perform={perform}
         />
       </OtherParty>
-      {postId && canBookDelivery(weave) && <DeliveryLink postId={postId} />}
+      {postId && canBookDelivery(weave) && (
+        <DeliveryLink postId={postId} style={styles.delivery} />
+      )}
     </View>
   );
 }
@@ -216,23 +218,6 @@ function hintColor(key: WeaveHintKey): string {
   if (key.startsWith("requested")) return "#D97706";
   if (key.startsWith("approved.waiting")) return "#2563EB";
   return key.includes("Please") ? "#16A34A" : "#F97316";
-}
-
-// The web quotes and books a Lalamove delivery right here; the app opens it on the post's
-// page, where `expand=1` unfolds the quotation.
-function DeliveryLink({ postId }: { postId: string }) {
-  const t = useTranslations("Lalamove.quotation");
-  const locale = useLocale();
-  return (
-    <Pressable
-      accessibilityRole="link"
-      onPress={() => void openWeb(`/item/${postId}?expand=1`, locale)}
-      style={({ pressed }) => [styles.delivery, pressed && { opacity: 0.6 }]}
-    >
-      <Text style={styles.deliveryTitle}>{t("headerTitle")}</Text>
-      <Text style={styles.deliveryAction}>{t("expand")}</Text>
-    </Pressable>
-  );
 }
 
 const styles = StyleSheet.create({
@@ -369,26 +354,6 @@ const styles = StyleSheet.create({
     lineHeight: 16,
   },
   delivery: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 8,
     marginTop: 12,
-    padding: 14,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: "#FFEDD5",
-    backgroundColor: "#FFF7ED",
-  },
-  deliveryTitle: {
-    flexShrink: 1,
-    fontFamily: DDin.semibold,
-    fontSize: 14,
-    color: Brand.gray800,
-  },
-  deliveryAction: {
-    fontFamily: DDin.medium,
-    fontSize: 13,
-    color: "#EA580C",
   },
 });

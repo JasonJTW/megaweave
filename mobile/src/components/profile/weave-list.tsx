@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 import { useTranslations } from "use-intl";
 
-import { WebIcon } from "@/components/icons/web-icon";
-import { LINE } from "@/components/profile/card";
+import {
+  FoldingSection,
+  SectionEmpty,
+} from "@/components/profile/folding-section";
 import { WeaveCard, type ListedWeave } from "@/components/profile/weave-card";
-import { Brand, DDin } from "@/constants/brand";
 
 // Past this many, the list scrolls inside a fixed height, as on the web, so the user's
 // posts below stay within reach.
@@ -44,60 +45,29 @@ export function WeaveList({
   ));
 
   return (
-    <View>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={{ expanded }}
-        onPress={() => setExpanded((open) => !open)}
-        style={styles.header}
-      >
-        <Text style={styles.title}>{t("weaving")}</Text>
-        <View style={expanded && { transform: [{ rotate: "180deg" }] }}>
-          <WebIcon name="chevronDown" color={Brand.forestDark} width={20} />
-        </View>
-      </Pressable>
-      {expanded &&
-        (weaves.length === 0 ? (
-          <Text style={styles.empty}>{t("empty", { kind: "weaving" })}</Text>
-        ) : weaves.length > MAX_VISIBLE ? (
-          <ScrollView
-            nestedScrollEnabled
-            style={{ maxHeight: MAX_HEIGHT }}
-            contentContainerStyle={styles.list}
-          >
-            {cards}
-          </ScrollView>
-        ) : (
-          <View style={styles.list}>{cards}</View>
-        ))}
-    </View>
+    <FoldingSection
+      title={t("weaving")}
+      expanded={expanded}
+      onToggle={() => setExpanded((open) => !open)}
+    >
+      {weaves.length === 0 ? (
+        <SectionEmpty>{t("empty", { kind: "weaving" })}</SectionEmpty>
+      ) : weaves.length > MAX_VISIBLE ? (
+        <ScrollView
+          nestedScrollEnabled
+          style={{ maxHeight: MAX_HEIGHT }}
+          contentContainerStyle={styles.list}
+        >
+          {cards}
+        </ScrollView>
+      ) : (
+        <View style={styles.list}>{cards}</View>
+      )}
+    </FoldingSection>
   );
 }
 
 const styles = StyleSheet.create({
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    borderBottomWidth: 1,
-    borderBottomColor: LINE,
-    marginVertical: 20,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-  },
-  title: {
-    fontFamily: DDin.bold,
-    fontSize: 28,
-    lineHeight: 42,
-    color: Brand.forestDark,
-  },
-  empty: {
-    paddingVertical: 32,
-    textAlign: "center",
-    fontFamily: DDin.regular,
-    fontSize: 16,
-    color: "#6B7280",
-  },
   list: {
     gap: 12,
     paddingBottom: 8,

@@ -48,3 +48,18 @@ export function useCategoryName() {
     [t],
   );
 }
+
+/** A post's condition, by level; the server's name for a level the catalogs don't know. */
+export function useConditionName() {
+  const t = useTranslations("Conditions");
+  return useCallback(
+    (post: {
+      condition_level?: number | null;
+      condition_name?: string | null;
+    }): string => {
+      const key = `${post.condition_level}.name` as "1.name";
+      return t.has(key) ? t(key) : (post.condition_name ?? "");
+    },
+    [t],
+  );
+}

@@ -23,7 +23,8 @@
       "titleLength": "The title must be {min} to {max} characters",
       "contentLength": "The description must be at least {min} characters",
       "clearItem": "Clear the name of item {index}",
-      "removeItem": "Remove item {index}"
+      "removeItem": "Remove item {index}",
+      "editNote": "To add photos or change the location, edit this post on the website."
     },
     "chat": {
       "back": "Back",
@@ -35,13 +36,21 @@
       "promptNo": "Go back",
       "promptYes": "Yes",
       "signInHint": "Sign in to read and send messages.",
-      "unread": "{count, plural, one {# unread message} other {# unread messages}}"
+      "unread": "{count, plural, one {# unread message} other {# unread messages}}",
+      "more": "More of {title}",
+      "fewer": "Fewer of {title}",
+      "quantityOf": "Quantity of {title}"
     },
-    "notifications": { "unread": "Unread" },
+    "notifications": {
+      "unread": "Unread"
+    },
     "profile": {
       "avatarHint": "Change your photo on the website",
       "credentialRules": "Some of the information is invalid: a username needs at least 3 characters and a password at least 8.",
       "hidden": "HIDDEN"
+    },
+    "post": {
+      "weaveAbout": "Weave: {title}"
     }
   }
 }

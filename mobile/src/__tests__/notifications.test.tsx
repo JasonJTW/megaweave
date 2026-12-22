@@ -1,10 +1,9 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react-native";
 import { router } from "expo-router";
 import * as SecureStore from "expo-secure-store";
-import * as WebBrowser from "expo-web-browser";
 import { Text } from "react-native";
 
-import NotificationsScreen from "@/app/notifications";
+import NotificationsScreen from "@/app/(tabs)/notifications";
 import { ApiError, apiGet, apiPatch, apiPut } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import {
@@ -27,7 +26,9 @@ jest.mock("@/lib/auth", () => ({
   AuthProvider: ({ children }: { children: unknown }) => children,
   useAuth: jest.fn(),
 }));
-jest.mock("expo-router", () => ({ router: { navigate: jest.fn() } }));
+jest.mock("expo-router", () => ({
+  router: { navigate: jest.fn(), push: jest.fn() },
+}));
 jest.mock("expo-web-browser", () => ({
   openBrowserAsync: jest.fn().mockResolvedValue({ type: "opened" }),
 }));
@@ -171,14 +172,12 @@ it("knows every type the server leaves to the client to word", () => {
   );
 });
 
-it("marks a tapped notification read and opens its page on the website", async () => {
+it("marks a tapped notification read and opens its page", async () => {
   await renderTab();
   await fireEvent.press(await screen.findByText("新的按讚"));
 
   expect(apiPatch).toHaveBeenCalledWith("/api/notifications/1/read");
-  expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith(
-    "https://megaweaving.net/item/abc",
-  );
+  expect(router.push).toHaveBeenCalledWith("/item/abc");
   await expectBadge(0);
   expect(screen.queryByTestId("unread-dot")).toBeNull();
 });

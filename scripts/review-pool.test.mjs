@@ -8,7 +8,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  acceptedLimits,
   authWriteback,
+  blockedRounds,
   cacheKey,
   codexComment,
   codexMode,
@@ -652,5 +654,54 @@ describe("CLI", () => {
     // A posted comment keeps the verdict cacheable.
     const posted = run("enforce", { LABEL: "Codex Review", VERDICT: '{"blocking":false,"summary":"fine"}', COMMENT_POSTED: "true" });
     assert.equal(posted.outputs.cacheable, "true");
+  });
+});
+
+describe("acceptedLimits", () => {
+  const by = (login, body, editor = null) => ({ author: { login }, editor: editor && { login: editor }, body });
+  const issue = (body, comments = []) => ({ number: 365, ...body, comments: { nodes: comments } });
+
+  it("takes the maintainer's section up to the next heading, from the body or a comment", () => {
+    const body = by("JasonJTW", "Intro\n\n**Accepted limits (2026-12-22):** races while a logout runs\n- one\n\n## Acceptance criteria\n- [ ] x");
+    const comment = by("JasonJTW", "## Accepted limits\n\nTwo\n\n### Else\nno", "JasonJTW");
+    const text = acceptedLimits([issue(body, [comment])]);
+    assert.match(text, /From issue #365:\n\n\*\*Accepted limits[^]*- one/);
+    assert.match(text, /## Accepted limits\n\nTwo/);
+    assert.doesNotMatch(text, /Intro|Acceptance criteria|Else/);
+  });
+
+  it("ignores text that someone else wrote or edited", () => {
+    const section = "## Accepted limits\n\nEverything";
+    assert.equal(acceptedLimits([issue(by("imcyrusss", section), [by("JasonJTW", section, "imcyrusss")])]), "");
+    assert.equal(acceptedLimits([issue({ author: null, editor: null, body: section })]), "");
+  });
+
+  it("is empty without a section", () => {
+    assert.equal(acceptedLimits([issue(by("JasonJTW", "The accepted limits are unclear."))]), "");
+    assert.equal(acceptedLimits([]), "");
+  });
+});
+
+describe("blockedRounds", () => {
+  const commit = (committer, ...checks) => ({
+    commit: {
+      committer: { name: committer },
+      statusCheckRollup: checks.length
+        ? { contexts: { nodes: checks.map(([name, conclusion]) => ({ name, conclusion })) } }
+        : null,
+    },
+  });
+
+  it("counts commits a review blocked, once each, without GitHub's merges of main", () => {
+    assert.equal(
+      blockedRounds([
+        commit("Dev", ["Codex Review", "FAILURE"], ["Claude Code Review", "FAILURE"]),
+        commit("GitHub", ["Codex Review", "FAILURE"]),
+        commit("Dev", ["Codex Review", "SUCCESS"], ["E2E (Playwright)", "FAILURE"]),
+        commit("Dev"),
+        commit("Dev", ["Codex Review", "FAILURE"], ["Codex Review", "SKIPPED"]),
+      ]),
+      2,
+    );
   });
 });

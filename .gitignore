@@ -23,6 +23,8 @@
 /server/dist
 # misc
 .DS_Store
+# Written by the review actions in CI (scripts/review-pool.mjs accepted-limits)
+/.review-limits.md
 *.pem
 
 # debug

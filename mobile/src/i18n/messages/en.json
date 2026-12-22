@@ -46,7 +46,7 @@
     },
     "profile": {
       "avatarHint": "Change your photo on the website",
-      "credentialRules": "Some of the information is invalid: a username needs at least 3 characters and a password at least 8.",
+      "credentialRules": "Some of the information is invalid: a username needs at least 2 characters and a password at least 8.",
       "hidden": "HIDDEN"
     },
     "post": {

@@ -1,6 +1,6 @@
 # Megaweaving mobile
 
-Expo (React Native) app for Megaweaving. Routes live in `src/app` (Expo Router, file-based); the four tabs are declared in `src/components/app-tabs.tsx`.
+Expo (React Native) app for Megaweaving. Routes live in `src/app` (Expo Router, file-based); the four tabs (`src/app/(tabs)`) are declared in `src/components/app-tabs.tsx`. Pages that open from several tabs (a post, a public profile, the viewing history, a chat started from a post, signing in) are screens of the root stack, over the tabs, so going back returns to the tab as it was left.
 
 ## Two apps
 
@@ -68,9 +68,9 @@ The app is in Traditional Chinese and English, through `use-intl` (the core of t
 
 ## Not in the app yet
 
-- Photos (posts, chat, avatar): they need an image picker, a native module, so a reinstall.
-- Picking a location for a post, which needs Google Places.
-- Post, public profile, delivery and history pages: `src/lib/open-web.ts` opens them on the website in an in-app browser, which has its own sign-in.
+- Adding photos (posts, chat, avatar): they need an image picker, a native module, so a reinstall. Editing a post can take photos off.
+- Picking a location for a post, which needs Google Places. An edit keeps the one it has.
+- Deliveries (quote, booking, payment, tracking) and the organisation pages: `src/lib/open-web.ts` opens them on the website in an in-app browser, which has its own sign-in.
 
 ## Design
 

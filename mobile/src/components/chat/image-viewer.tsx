@@ -17,23 +17,21 @@ import { ChatImage } from "@/components/chat/chat-image";
 import { WebIcon } from "@/components/icons/web-icon";
 import { DDin } from "@/constants/brand";
 
-/** All the chat's images full screen, oldest first: swipe between them, pinch to zoom. */
+/** Images full screen: swipe between them, pinch to zoom. */
 export function ImageViewer({
   urls,
-  initialUrl,
+  initialIndex,
   onClose,
 }: {
   urls: string[];
-  initialUrl: string;
+  initialIndex: number;
   onClose: () => void;
 }) {
   const t = useTranslations("Chat");
   const tApp = useTranslations("App.chat");
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
-  const [index, setIndex] = useState(() =>
-    Math.max(0, urls.indexOf(initialUrl)),
-  );
+  const [index, setIndex] = useState(initialIndex);
 
   return (
     <Modal

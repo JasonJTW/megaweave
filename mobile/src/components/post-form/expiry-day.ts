@@ -8,11 +8,17 @@ export type Day = string;
 
 const dayOfUtc = (ms: number): Day => new Date(ms).toISOString().slice(0, 10);
 
-export const today = (now = Date.now()): Day => dayOfUtc(now + TAIPEI_MS);
+/** The day a moment falls on. */
+export const dayOf = (date: Date): Day => dayOfUtc(date.getTime() + TAIPEI_MS);
 
-/** The last moment of the day: the post is up all through its expiry date. */
+export const today = (now = Date.now()): Day => dayOf(new Date(now));
+
+/**
+ * The last second of the day: the post is up all through its expiry date. The database keeps
+ * whole seconds and rounds 23:59:59.999 up, to the next day.
+ */
 export const endOfDay = (day: Day): Date =>
-  new Date(`${day}T23:59:59.999${TAIPEI}`);
+  new Date(`${day}T23:59:59${TAIPEI}`);
 
 /** A moment inside the day, for formatting it in APP_TIME_ZONE. */
 export const noonOf = (day: Day): Date => new Date(`${day}T12:00:00${TAIPEI}`);

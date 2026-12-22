@@ -13,11 +13,13 @@ const TABS: Record<string, string> = {
   "/user": "/profile",
 };
 const CONVERSATION = /^\/messages\/[^/]+$/;
+// Pages the app shows over the tabs, under the website's own paths.
+const PAGE = /^\/(?:item\/[^/]+|profile\/[^/]+|history)$/;
 const LOCALE_PREFIX = new RegExp(`^/(?:${LOCALES.join("|")})(?=[/?#]|$)`);
 
 export type AppLink = {
-  /** `app`: a screen of this app. `web`: a page only the website has. */
-  target: "app" | "web";
+  /** `tab`: a screen in a tab. `page`: one over the tabs. `web`: only the website has it. */
+  target: "tab" | "page" | "web";
   /** Without the locale prefix; the query is kept. */
   path: string;
 };
@@ -33,12 +35,20 @@ export function resolveAppLink(
 
   const rest = link.replace(LOCALE_PREFIX, "");
   const path = rest.startsWith("/") ? rest : `/${rest}`;
-  const [, pathname, query] = path.match(/^([^?#]*)(\?[^#]*)?/)!;
+  const [, pathname, query, hash] = path.match(/^([^?#]*)(\?[^#]*)?(#.*)?/)!;
   const page = pathname.replace(/\/+$/, "") || "/";
 
+  // expand=1 unfolds the delivery quote, which only the website has.
+  if (PAGE.test(page) && !new URLSearchParams(query).has("expand")) {
+    const comment = hash?.match(/^#comment-(\d+)$/)?.[1];
+    return {
+      target: "page",
+      path: comment ? `${page}?comment=${comment}` : page,
+    };
+  }
   const screen = CONVERSATION.test(page) ? page : TABS[page];
   return screen
-    ? { target: "app", path: `${screen}${query ?? ""}` }
+    ? { target: "tab", path: `${screen}${query ?? ""}` }
     : { target: "web", path };
 }
 
@@ -49,7 +59,11 @@ export function useOpenAppLink() {
     (link: string | null | undefined) => {
       const resolved = resolveAppLink(link);
       if (!resolved) return;
-      if (resolved.target === "app") {
+      if (resolved.target === "page") {
+        router.push(resolved.path as Href);
+        return;
+      }
+      if (resolved.target === "tab") {
         // withAnchor: a chat opened from another tab still has the chat list behind it.
         router.navigate(resolved.path as Href, { withAnchor: true });
         return;

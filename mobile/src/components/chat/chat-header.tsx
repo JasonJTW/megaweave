@@ -1,4 +1,3 @@
-import { router } from "expo-router";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslations } from "use-intl";
@@ -10,7 +9,13 @@ import {
 } from "@/components/chat/profile-avatar";
 import { DDin } from "@/constants/brand";
 
-export function ChatHeader({ partner }: { partner: ChatPartner | undefined }) {
+export function ChatHeader({
+  partner,
+  onBack,
+}: {
+  partner: ChatPartner | undefined;
+  onBack: () => void;
+}) {
   const t = useTranslations("Chat");
   const tApp = useTranslations("App.chat");
   const insets = useSafeAreaInsets();
@@ -20,8 +25,7 @@ export function ChatHeader({ partner }: { partner: ChatPartner | undefined }) {
         accessibilityRole="button"
         accessibilityLabel={tApp("back")}
         hitSlop={12}
-        // Always the list, as on the web, also after a chat opened from another chat.
-        onPress={() => router.dismissTo("/messages")}
+        onPress={onBack}
       >
         <WebIcon name="arrowLeft" color="#000000" width={24} />
       </Pressable>

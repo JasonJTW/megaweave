@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 
-import type { LocationPart } from "@/components/home/post-card";
+import type { LocationPart } from "@/lib/post";
 
 export type PostType = "share" | "wish";
 

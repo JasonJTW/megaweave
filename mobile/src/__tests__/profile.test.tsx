@@ -5,11 +5,12 @@ import {
   waitFor,
   within,
 } from "@testing-library/react-native";
+import { router } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { Alert } from "react-native";
 import { SWRConfig } from "swr";
 
-import ProfileScreen from "@/app/profile";
+import ProfileScreen from "@/app/(tabs)/profile";
 import { ProviderNotSetUpError, socialSignIn } from "@/lib/social-sign-in";
 import { renderScreen, rerenderScreen } from "@/test/render";
 
@@ -23,6 +24,7 @@ const mockParams: { highlightWeaveId?: string } = {};
 let mockFocused = true;
 jest.mock("expo-router", () => ({
   ...jest.requireActual("expo-router"),
+  router: { push: jest.fn() },
   useLocalSearchParams: () => mockParams,
   useIsFocused: () => mockFocused,
 }));
@@ -693,15 +695,13 @@ describe("signed in", () => {
     expect(screen.queryByText("掃描 QR code 與我聯繫。")).toBeNull();
   });
 
-  it("opens one of the user's posts on the website", async () => {
+  it("opens one of the user's posts", async () => {
     await renderSignedIn();
     await loaded();
 
     await press("分享, Blue chair");
 
-    expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith(
-      "https://megaweaving.net/item/post-5",
-    );
+    expect(router.push).toHaveBeenCalledWith("/item/post-5");
   });
 
   it("refetches when the user comes back to the tab", async () => {

@@ -87,6 +87,24 @@ export function useUnreadMessages(): number {
   return conversations.reduce((sum, c) => sum + Number(c.unread_count || 0), 0);
 }
 
+/** The id of the conversation with a person or an organisation's contact, new or not. */
+export async function startConversation(
+  recipientPublicId: string,
+): Promise<number> {
+  const { conversationId } = await apiPost<{ conversationId: number }>(
+    "/api/messages/start",
+    { recipient_public_id: recipientPublicId },
+  );
+  return conversationId;
+}
+
+/** The items a message is about: the server puts a "start weaving" message before it. */
+export type WeaveIntent = {
+  post_id: number;
+  item_id: string;
+  item_title: string;
+};
+
 // The chat on screen, so ChatLive does not count its new messages as unread.
 let viewedConversationId: number | null = null;
 const isAppActive = () => AppState.currentState === "active";
@@ -222,7 +240,7 @@ export function useMessages(conversationId: number) {
     }
   };
 
-  const send = async (content: string) => {
+  const send = async (content: string, intent?: WeaveIntent) => {
     if (!me || !conversation) throw new Error("The chat is not loaded");
     const temp: Message = {
       id: `temp-${Date.now()}`,
@@ -244,6 +262,7 @@ export function useMessages(conversationId: number) {
       const { message } = await apiPost<{ message: Message }>("/api/messages", {
         recipient_public_id: conversation.other_public_id,
         content,
+        ...intent,
       });
       updateCached<MessagePage>(key, (current) =>
         // The socket may have brought it first, perhaps already read.
@@ -252,6 +271,8 @@ export function useMessages(conversationId: number) {
           current.messages.some((m) => m.id === message.id) ? [] : [message],
         ),
       );
+      // The "start weaving" message comes over the socket, which may be away.
+      if (intent) await mutate();
     } catch (failure) {
       updateCached<MessagePage>(key, (current) => replaceTemp(current, []));
       throw failure;

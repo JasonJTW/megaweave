@@ -23,7 +23,8 @@
       "titleLength": "標題需要 {min} 到 {max} 個字",
       "contentLength": "描述至少需要 {min} 個字",
       "clearItem": "清除第 {index} 個子項目的名稱",
-      "removeItem": "移除第 {index} 個子項目"
+      "removeItem": "移除第 {index} 個子項目",
+      "editNote": "要新增照片或更改地點，請到網站編輯這則貼文。"
     },
     "chat": {
       "back": "返回",
@@ -35,13 +36,21 @@
       "promptNo": "返回",
       "promptYes": "確定",
       "signInHint": "登入後就能查看和傳送訊息。",
-      "unread": "{count} 則未讀訊息"
+      "unread": "{count} 則未讀訊息",
+      "more": "增加「{title}」",
+      "fewer": "減少「{title}」",
+      "quantityOf": "「{title}」的數量"
     },
-    "notifications": { "unread": "未讀" },
+    "notifications": {
+      "unread": "未讀"
+    },
     "profile": {
       "avatarHint": "要更換大頭貼，請到網站操作",
       "credentialRules": "輸入的資料格式不正確：使用者名稱至少 3 個字，密碼至少 8 個字元。",
       "hidden": "已隱藏"
+    },
+    "post": {
+      "weaveAbout": "交織「{title}」"
     }
   }
 }

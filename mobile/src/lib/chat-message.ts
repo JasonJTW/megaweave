@@ -95,6 +95,17 @@ export type WeaveStart = {
   };
 };
 
+/** How the "Start weaving ..." line words the viewer's side of the exchange. */
+export function bannerRole(
+  postType: string | null,
+  isPostAuthor: boolean,
+): WeaveStart["banner"]["role"] {
+  if (!postType) return "other";
+  if (draftRole(postType, isPostAuthor) === "receiver") return "request";
+  // On a Wish the Giver answers someone's wish, so they offer rather than give.
+  return postType === "wish" ? "offer" : "give";
+}
+
 /** The "Start weaving" message a Weave request leaves in the chat. */
 export function weaveStart(
   message: Pick<Message, "message_type" | "metadata">,
@@ -119,14 +130,7 @@ export function weaveStart(
     isPostAuthor,
     fallbackRole: role,
     banner: {
-      // On a Wish the Giver answers someone's wish, so they offer rather than give.
-      role: !role
-        ? "other"
-        : role === "receiver"
-          ? "request"
-          : postType === "wish"
-            ? "offer"
-            : "give",
+      role: bannerRole(postType, isPostAuthor),
       itemTitle: wholePost ? null : itemTitle,
     },
   };

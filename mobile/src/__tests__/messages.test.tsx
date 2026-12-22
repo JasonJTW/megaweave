@@ -15,9 +15,9 @@ import { SWRConfig } from "swr";
 
 import MessagesLayout, {
   unstable_settings as messagesSettings,
-} from "@/app/messages/_layout";
-import ChatScreen from "@/app/messages/[id]";
-import MessagesScreen from "@/app/messages/index";
+} from "@/app/(tabs)/messages/_layout";
+import ChatScreen from "@/app/(tabs)/messages/[id]";
+import MessagesScreen from "@/app/(tabs)/messages/index";
 import AppTabs from "@/components/app-tabs";
 import { ToastProvider } from "@/components/toast";
 import { I18nProvider } from "@/i18n";
@@ -135,6 +135,9 @@ const open = (initialUrl: string, layout = () => <Root />) =>
       "messages/index": MessagesScreen,
       "messages/[id]": ChatScreen,
       profile: () => <Text>profile tab</Text>,
+      "item/[id]": () => <Text>post page</Text>,
+      "profile/[uuid]": () => <Text>public profile</Text>,
+      "sign-in": () => <Text>sign-in page</Text>,
     },
     { initialUrl },
   );
@@ -248,7 +251,7 @@ describe("conversation list", () => {
 
     await fireEvent.press(screen.getByRole("button", { name: "登入" }));
 
-    expect(app.getPathname()).toBe("/profile");
+    expect(app.getPathname()).toBe("/sign-in");
     expect(requests).toEqual([]);
   });
 
@@ -654,7 +657,7 @@ describe("Weave card", () => {
     expect(await screen.findByText("搬家出清")).toBeOnTheScreen();
   });
 
-  it("opens the post and the delivery quote on the website", async () => {
+  it("opens the delivery quote on the website and the post in the app", async () => {
     jest.mocked(SecureStore.getItem).mockReturnValue("en");
     routes[WEAVE] = () => ({ weave: approved });
     await open("/messages/5");
@@ -664,9 +667,7 @@ describe("Weave card", () => {
       "https://megaweaving.net/en/item/post-1?expand=1",
     );
     await fireEvent.press(screen.getByText("View Post Detail →"));
-    expect(WebBrowser.openBrowserAsync).toHaveBeenLastCalledWith(
-      "https://megaweaving.net/en/item/post-1",
-    );
+    expect(screen.getByText("post page")).toBeOnTheScreen();
   });
 
   it("loads older messages until it finds the highlighted Weave", async () => {

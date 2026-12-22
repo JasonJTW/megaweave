@@ -42,6 +42,16 @@ outputs:
 runs:
   using: composite
   steps:
+    # Read by the reviewer through docs/agents/code-review.md (Accepted limits); Codex itself has
+    # no network access
+    - name: Fetch the maintainer's accepted limits
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        OUT_FILE: ${{ github.workspace }}/.review-limits.md
+      run: node "$GITHUB_WORKSPACE/scripts/review-pool.mjs" accepted-limits
+
     - name: Install Codex
       shell: bash
       env:

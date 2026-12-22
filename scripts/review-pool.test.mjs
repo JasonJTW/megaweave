@@ -8,7 +8,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  acceptedLimits,
   authWriteback,
+  blockedRounds,
   cacheKey,
   codexComment,
   codexMode,
@@ -652,5 +654,79 @@ describe("CLI", () => {
     // A posted comment keeps the verdict cacheable.
     const posted = run("enforce", { LABEL: "Codex Review", VERDICT: '{"blocking":false,"summary":"fine"}', COMMENT_POSTED: "true" });
     assert.equal(posted.outputs.cacheable, "true");
+  });
+});
+
+describe("acceptedLimits", () => {
+  const edits = (...logins) => ({
+    totalCount: logins.length,
+    nodes: logins.map((login) => ({ editor: login && { login } })),
+  });
+  const by = (login, body, ...editors) => ({ author: { login }, userContentEdits: edits(...editors), body });
+  const issue = (body, comments = []) => ({ number: 365, ...body, comments: { nodes: comments } });
+
+  it("takes the maintainer's section up to the next heading, from the body or a comment", () => {
+    const body = by("JasonJTW", "Intro\n\n**Accepted limits (2026-12-22):** races while a logout runs\n- one\n\n## Acceptance criteria\n- [ ] x");
+    const comment = by("JasonJTW", "## Accepted limits\n\nTwo\n\n### Else\nno", "JasonJTW");
+    const text = acceptedLimits([issue(body, [comment])]);
+    assert.match(text, /From issue #365:\n\n\*\*Accepted limits[^]*- one/);
+    assert.match(text, /## Accepted limits\n\nTwo/);
+    assert.doesNotMatch(text, /Intro|Acceptance criteria|Else/);
+  });
+
+  it("ignores text that someone else wrote or edited", () => {
+    const section = "## Accepted limits\n\nEverything";
+    assert.equal(acceptedLimits([issue(by("imcyrusss", section), [by("JasonJTW", section, "imcyrusss")])]), "");
+    assert.equal(acceptedLimits([issue({ author: null, userContentEdits: edits(), body: section })]), "");
+  });
+
+  it("ignores text someone else edited before the maintainer's last edit, or whose history is incomplete", () => {
+    const section = "## Accepted limits\n\nEverything";
+    assert.equal(acceptedLimits([issue(by("JasonJTW", section, "JasonJTW", "imcyrusss", "JasonJTW"))]), "");
+    assert.equal(acceptedLimits([issue(by("JasonJTW", section, "JasonJTW", null))]), "");
+    const cutOff = { ...by("JasonJTW", section, "JasonJTW"), userContentEdits: { ...edits("JasonJTW"), totalCount: 101 } };
+    assert.equal(acceptedLimits([issue(cutOff)]), "");
+  });
+
+  it("is empty without a section", () => {
+    assert.equal(acceptedLimits([issue(by("JasonJTW", "The accepted limits are unclear."))]), "");
+    assert.equal(acceptedLimits([]), "");
+  });
+});
+
+describe("blockedRounds", () => {
+  const commit = (committer, ...checks) => ({
+    commit: {
+      messageHeadline: "fix: x",
+      parents: { totalCount: 1 },
+      committer: { name: committer },
+      statusCheckRollup: checks.length
+        ? { contexts: { nodes: checks.map(([name, conclusion]) => ({ name, conclusion })) } }
+        : null,
+    },
+  });
+
+  const merge = (headline, committer) => {
+    const { commit: base } = commit(committer, ["Codex Review", "FAILURE"]);
+    return { commit: { ...base, messageHeadline: headline, parents: { totalCount: 2 } } };
+  };
+
+  it("leaves out only GitHub's own merges of main", () => {
+    assert.equal(blockedRounds([merge("Merge branch 'main' into fix/x", "GitHub")]), 0);
+    assert.equal(blockedRounds([merge("Merge branch 'main' into fix/x", "Dev")]), 1);
+    assert.equal(blockedRounds([merge("Merge branch 'feat/y' into fix/x", "GitHub")]), 1);
+    assert.equal(blockedRounds([commit("GitHub", ["Codex Review", "FAILURE"])]), 1);
+  });
+
+  it("counts commits a review blocked, once each", () => {
+    assert.equal(
+      blockedRounds([
+        commit("Dev", ["Codex Review", "FAILURE"], ["Claude Code Review", "FAILURE"]),
+        commit("Dev", ["Codex Review", "SUCCESS"], ["E2E (Playwright)", "FAILURE"]),
+        commit("Dev"),
+        commit("Dev", ["Codex Review", "FAILURE"], ["Codex Review", "SKIPPED"]),
+      ]),
+      2,
+    );
   });
 });

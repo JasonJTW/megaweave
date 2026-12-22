@@ -1,6 +1,7 @@
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  cancelLogout,
   followSession,
   syncAppBadge,
   unreadChanged,
@@ -566,9 +567,52 @@ describe("the app icon badge", () => {
       await server[0].answer(3);
       await pending;
 
-      assert.deepEqual(calls, []);
+      assert.deepEqual(calls, ["clear"]); // signed out here too; the 3 never shows
     } finally {
       stop();
+      peer.close();
+    }
+  });
+
+  it("treats itself as signed out while another window logs out, until that logout is cancelled", async () => {
+    const calls = badgingNavigator();
+    const server = badgeServer();
+    const stop = watchAppBadge(() => assert.fail("no reload while signed out"));
+    const peer = new BroadcastChannel("megaweave-app-badge");
+    try {
+      peer.postMessage({ type: "signing-out" });
+      await delivered();
+      // A sync started during the logout: never sets a count
+      await syncAppBadge();
+      peer.postMessage({ type: "changed" });
+      await delivered();
+      await server[0]?.answer(5); // the server-confirm request (still signed in): ignored
+
+      assert.deepEqual(calls, ["clear", "clear"]);
+
+      peer.postMessage({ type: "logout-cancelled" });
+      await delivered();
+      await server[1].answer(2);
+
+      assert.deepEqual(calls, ["clear", "clear", "set 2"]);
+    } finally {
+      stop();
+      peer.close();
+    }
+  });
+
+  it("tells the other windows when a logout is cancelled", async () => {
+    badgingNavigator();
+    badgeServer();
+    const peer = new BroadcastChannel("megaweave-app-badge");
+    const received: unknown[] = [];
+    peer.onmessage = (event) => received.push(event.data);
+    try {
+      cancelLogout();
+      await delivered();
+
+      assert.deepEqual(received, [{ type: "logout-cancelled" }]);
+    } finally {
       peer.close();
     }
   });

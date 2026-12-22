@@ -51,7 +51,7 @@ import { signinUrlForCurrentPage } from "@/lib/returnTo";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 import { ApiError } from "@/lib/apiError";
 import { api } from "@/lib/api";
-import { followSession, releasePushDevice } from "@/lib/push";
+import { cancelLogout, releasePushDevice } from "@/lib/push";
 // 定義表單資料型別（無需 zod）
 type ContactSettingsValues = {
   email?: string; // 可選填的電子郵件
@@ -721,7 +721,7 @@ const UserPage = () => {
     } catch (error) {
       console.error("Error signing out:", error);
       toast.error(apiErrorMessage(error, t("unexpectedError")));
-      followSession(true); // Still signed in: the badge shows the unread count again
+      cancelLogout(); // Still signed in: the badge shows the unread count again
     }
   };
 

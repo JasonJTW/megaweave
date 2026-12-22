@@ -174,8 +174,8 @@ export async function sendTestPush(): Promise<void> {
 
 /**
  * Before logout: this device stops receiving the account's Pushes and drops its badge.
- * The badge then stays clear (syncs during the logout don't bring it back) until
- * followSession(true), for a logout that failed. Never throws.
+ * The badge then stays clear, in every open window (they share the session), until
+ * cancelLogout, for a logout that failed. Never throws.
  */
 export async function releasePushDevice(): Promise<void> {
   signedOut = true;
@@ -244,11 +244,13 @@ export function followSession(signedIn: boolean): void {
   void syncAppBadge();
 }
 
-//* 所有開著的視窗共用一個徽章：讀了東西的視窗廣播 changed，其他視窗重新同步並重載自己的未讀數；
-//* 登出的視窗廣播 signing-out，其他視窗還在路上的同步就不再採用（登出後的下一次同步拿到 401）
+//* 所有開著的視窗共用一個徽章與 session：讀了東西的視窗廣播 changed，其他視窗重新同步並重載自己的未讀數；
+//* 登出的視窗廣播 signing-out，其他視窗也當作已登出（還在路上的同步不採用、不再同步），
+//* 登出失敗再廣播 logout-cancelled 恢復
 const BADGE_CHANNEL = "megaweave-app-badge";
 const CHANGED = "changed";
 const SIGNING_OUT = "signing-out";
+const LOGOUT_CANCELLED = "logout-cancelled";
 /** What public/sw.js posts to open windows after it set the badge from a Push */
 const APP_BADGE_SET = "app-badge-set";
 let badgeChannel: BroadcastChannel | null | undefined;
@@ -284,6 +286,12 @@ async function clearIfSignedOut(): Promise<void> {
   }
 }
 
+/** After a logout that failed (still signed in): every window shows the count again. Never throws */
+export function cancelLogout(): void {
+  otherWindows()?.postMessage({ type: LOGOUT_CANCELLED });
+  followSession(true);
+}
+
 /** Call once a request that marked Notifications or conversations read succeeded */
 export function unreadChanged(): void {
   otherWindows()?.postMessage({ type: CHANGED });
@@ -310,8 +318,10 @@ export function watchAppBadge(onChangedElsewhere: () => void): () => void {
   const fromWindows = (event: MessageEvent) => {
     const type = messageType(event);
     if (type === CHANGED) changedElsewhere();
-    // Its session is this window's too: an answer already on its way may predate the logout
-    else if (type === SIGNING_OUT) syncs += 1;
+    // Its session is this window's too: signed out here as well, and an answer already
+    // on its way is dropped
+    else if (type === SIGNING_OUT) followSession(false);
+    else if (type === LOGOUT_CANCELLED) followSession(true);
   };
   const fromWorker = (event: MessageEvent) => {
     if (messageType(event) === APP_BADGE_SET) changedElsewhere();

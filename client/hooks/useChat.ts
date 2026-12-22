@@ -266,6 +266,8 @@ export const useChatSocket = (conversationId: number | null) => {
         const iReadIt = data.reader_public_id === user?.public_id;
 
         if (iReadIt) {
+          // Read on another device too: the app icon badge follows (#365)
+          void syncAppBadge();
           mutateConversations(
             `/api/messages/conversations`,
             (currentData: { conversations: Conversation[] } | undefined) => {

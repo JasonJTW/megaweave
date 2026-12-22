@@ -77,7 +77,12 @@ import { useNotification } from "../contexts/NotificationContext";
 import WeavingIcon from "./icons/WeavingIcon";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 import { api } from "@/lib/api";
-import { followSession, releasePushDevice, watchAppBadge } from "@/lib/push";
+import {
+  cancelLogout,
+  followSession,
+  releasePushDevice,
+  watchAppBadge,
+} from "@/lib/push";
 import { ApiError } from "@/lib/apiError";
 
 // cleaned up
@@ -148,7 +153,7 @@ const Navbar = () => {
     } catch (error) {
       console.error("Error signing out:", error);
       toast.error(apiErrorMessage(error, t("unexpectedError")));
-      followSession(true); // Still signed in: the badge shows the unread count again
+      cancelLogout(); // Still signed in: the badge shows the unread count again
     }
   };
   const messageUnreadCount = conversations.reduce(

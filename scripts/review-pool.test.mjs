@@ -2,10 +2,11 @@
 import "./git-test-env.mjs";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   authWriteback,
   cacheKey,
@@ -96,10 +97,28 @@ describe("pickCodexAccounts", () => {
 describe("isRelevant", () => {
   it("reviews code in app, infra and script directories", () => {
     assert.equal(isRelevant("code", ["client/app/page.tsx"]), true);
+    assert.equal(isRelevant("code", ["mobile/src/app/sign-in.tsx"]), true);
     assert.equal(isRelevant("code", [".github/workflows/ci.yml"]), true);
     assert.equal(isRelevant("code", ["scripts/setup-repo.sh"]), true);
     assert.equal(isRelevant("code", [".agents/skills/contribute/scripts/agent.mjs"]), true);
     assert.equal(isRelevant("code", ["docs/development.md", "README.md"]), false);
+  });
+
+  it("reviews every top-level directory except the ones listed as unreviewed", () => {
+    const unreviewed = ["docs"];
+    const root = fileURLToPath(new URL("..", import.meta.url));
+    const files = execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8" }).split("\0");
+    const dirs = new Set(files.filter((f) => f.includes("/")).map((f) => f.split("/")[0]));
+    const passUnread = [...dirs].filter((dir) => !isRelevant("code", [`${dir}/file`]));
+    assert.deepEqual(passUnread, unreviewed);
+  });
+
+  it("security-reviews the mobile app's token, request, sign-in and native config code", () => {
+    assert.equal(isRelevant("security", ["mobile/src/lib/auth.tsx"]), true);
+    assert.equal(isRelevant("security", ["mobile/src/app/sign-in.tsx"]), true);
+    assert.equal(isRelevant("security", ["mobile/app.json"]), true);
+    assert.equal(isRelevant("security", ["mobile/app.config.ts"]), true);
+    assert.equal(isRelevant("security", ["mobile/src/components/home/post-card.tsx"]), false);
   });
 
   it("security-reviews server code, workflows, local actions and scripts only", () => {

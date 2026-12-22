@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { ciDecision, e2eDecision, touchesE2E } from "./e2e-scope.mjs";
 
 describe("touchesE2E", () => {
-  it("ignores docs, workflows, agent files and the repo's own scripts", () => {
+  it("ignores docs, workflows, the mobile app, agent files and the repo's own scripts", () => {
     assert.deepEqual(
       touchesE2E([
         "README.md",
@@ -18,6 +18,8 @@ describe("touchesE2E", () => {
         ".github/workflows/ci.yml",
         ".agents/skills/contribute/scripts/agent.mjs",
         "lefthook.yml",
+        "mobile/src/app/sign-in.tsx",
+        "mobile/package-lock.json",
         "scripts/review-pool.mjs",
         "scripts/main-ruleset.json",
       ]),

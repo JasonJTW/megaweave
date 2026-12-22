@@ -31,7 +31,19 @@ Needs Xcode signed in to an Apple ID (a free Personal Team works) and an iPhone 
 
 3. Afterwards `npx expo start` is enough: open MegaNightly and it loads the code from Metro.
 
-To try the app away from the Mac, `npm run ios:release` installs Megaweaving against production. A free Personal Team signs both apps for 7 days; reinstall to renew.
+To try the app away from the Mac, `npm run ios:release` installs Megaweaving against production. A free Personal Team signs both apps for 7 days; reinstall to renew. Xcode reuses a profile until it expires, so for a full 7 days first delete the app's `.mobileprovision` from `~/Library/Developer/Xcode/UserData/Provisioning Profiles/`.
+
+### Update Megaweaving over the air
+
+```bash
+cd mobile && npm run update:ios -- --message "what changed"
+```
+
+publishes the JavaScript and assets of the current checkout to EAS Update (project `@megaweaving/megaweaving`; log in once with `npx eas-cli login`). The phone needs only internet access: it downloads the update when Megaweaving starts and runs it from the next start, so close and reopen the app twice. The bottom of the profile tab shows when the running version was published.
+
+- Only Megaweaving gets updates, and it talks to the production API: deploy server changes first.
+- `runtimeVersion` is a fingerprint of the native project. After a change to native code, a native package or the app config, the published update does not reach the installed app; run `npm run ios:release` again.
+- An update does not extend the 7-day signature.
 
 Set `EXPO_PUBLIC_API_URL` to point either app elsewhere (`.env.example`).
 

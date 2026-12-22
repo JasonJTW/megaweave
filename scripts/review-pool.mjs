@@ -21,13 +21,17 @@
 //   node scripts/review-pool.mjs enforce  LABEL, VERDICT, CACHE_HIT, [VERDICT_DIR, COMMENT_POSTED,
 //                                         DEFER_TO_CODEX] -> cacheable
 //   node scripts/review-pool.mjs auth-writeback  AUTH_FILE, SEED_AUTH_JSON, OUT_FILE -> write
+//   node scripts/review-pool.mjs accepted-limits  PR_NUMBER, GITHUB_REPOSITORY, OUT_FILE
+//                                         (the maintainer's Accepted limits, for the reviewers)
+//   node scripts/review-pool.mjs rounds <pr>  -> JSON {pr, rounds, limit, stop} on stdout; run by
+//                                         the agent that follows the PR, not by CI
 //
 // Tokens and Codex accounts are only ever named here (Claude "maintainer", "ziyi"; Codex
 // "cyrus", "ziyi"); their values stay in the workflows' `with:` inputs.
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -236,6 +240,68 @@ export function codexComment({ verdict, headSha, currentHeadSha }) {
 }
 
 // ---------------------------------------------------------------------------
+// Convergence: accepted limits and the round limit
+// ---------------------------------------------------------------------------
+
+export const MAINTAINER = "JasonJTW";
+export const MAX_BLOCKED_ROUNDS = 5;
+
+const LIMITS_START = /^ {0,3}(?:#{1,6}\s*|\*\*)Accepted limits\b/i;
+
+/** The "Accepted limits" sections of `body`, each up to the next heading. */
+function limitSections(body) {
+  const sections = [];
+  let current = null;
+  for (const line of String(body ?? "").split(/\r?\n/)) {
+    if (LIMITS_START.test(line)) sections.push((current = [line]));
+    else if (/^ {0,3}#{1,6}\s/.test(line)) current = null;
+    else current?.push(line);
+  }
+  return sections.map((lines) => lines.join("\n").trim());
+}
+
+/**
+ * What the maintainer accepted on the issues a PR closes, as Markdown, or "" for nothing. Only
+ * issue text the maintainer wrote counts, and none that someone else ever edited, so a PR's author
+ * cannot exempt their own change.
+ */
+export function acceptedLimits(issues) {
+  // The whole edit history: a later edit by the maintainer does not vouch for someone else's.
+  // A history too long to have been fetched in full does not count either.
+  const own = ({ author, userContentEdits: { totalCount, nodes } }) =>
+    author?.login === MAINTAINER &&
+    nodes.length === totalCount &&
+    nodes.every((edit) => edit.editor?.login === MAINTAINER);
+  return issues
+    .flatMap((issue) =>
+      [issue, ...issue.comments.nodes]
+        .filter(own)
+        .flatMap((text) => limitSections(text.body))
+        .map((section) => `From issue #${issue.number}:\n\n${section}`),
+    )
+    .join("\n\n");
+}
+
+/**
+ * How many times a review blocked the PR: its commits with a failed review check. GitHub's
+ * "Update branch" merges of main repeat the previous round's findings, so they don't count;
+ * other commits made on github.com (web edits, applied suggestions) do.
+ */
+export function blockedRounds(commits) {
+  const updatesBranch = (commit) =>
+    commit.committer?.name === "GitHub" &&
+    commit.parents.totalCount === 2 &&
+    commit.messageHeadline.startsWith("Merge branch 'main' into ");
+  return commits.filter(
+    ({ commit }) =>
+      !updatesBranch(commit) &&
+      (commit.statusCheckRollup?.contexts.nodes ?? []).some(
+        (check) => / Review$/.test(check.name ?? "") && check.conclusion === "FAILURE",
+      ),
+  ).length;
+}
+
+// ---------------------------------------------------------------------------
 // CLI
 // ---------------------------------------------------------------------------
 
@@ -261,6 +327,53 @@ function env(name) {
   const value = process.env[name];
   if (value === undefined || value === "") throw new Error(`${name} is not set`);
   return value;
+}
+
+function pullRequest(repository, number, fields) {
+  const [owner, name] = repository.split("/");
+  const query = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){${fields}}}}`;
+  const result = spawnSync(
+    "gh",
+    ["api", "graphql", "-f", `owner=${owner}`, "-f", `name=${name}`, "-F", `number=${number}`, "-f", `query=${query}`],
+    { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+  );
+  if (result.status !== 0) throw new Error(`gh api graphql failed: ${oneLine(result.stderr || result.error)}`);
+  return JSON.parse(result.stdout).data.repository.pullRequest;
+}
+
+function limits() {
+  let text = "";
+  try {
+    const written = "body author{login} userContentEdits(first:100){totalCount nodes{editor{login}}}";
+    const pr = pullRequest(
+      env("GITHUB_REPOSITORY"),
+      env("PR_NUMBER"),
+      `closingIssuesReferences(first:20){nodes{number ${written} comments(last:100){nodes{${written}}}}}`,
+    );
+    text = acceptedLimits(pr.closingIssuesReferences.nodes);
+  } catch (error) {
+    // The review still runs, only without the exemptions
+    console.log(`::warning::Could not read the accepted limits: ${oneLine(error.message)}`);
+  }
+  // Always written: a file of this name committed by the PR must not reach the reviewer
+  rmSync(env("OUT_FILE"), { force: true, recursive: true });
+  writeFileSync(env("OUT_FILE"), `${text || "None."}\n`);
+  return 0;
+}
+
+function rounds() {
+  const pr = Number(process.argv[3]);
+  if (!Number.isInteger(pr) || pr <= 0) throw new Error("Usage: review-pool.mjs rounds <pr>");
+  const repo = spawnSync("gh", ["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"], { encoding: "utf8" });
+  if (repo.status !== 0) throw new Error(`gh repo view failed: ${oneLine(repo.stderr)}`);
+  const { commits } = pullRequest(
+    repo.stdout.trim(),
+    pr,
+    "commits(last:100){nodes{commit{messageHeadline committer{name} parents{totalCount} statusCheckRollup{contexts(first:100){nodes{... on CheckRun{name conclusion}}}}}}}",
+  );
+  const count = blockedRounds(commits.nodes);
+  console.log(JSON.stringify({ pr, rounds: count, limit: MAX_BLOCKED_ROUNDS, stop: count >= MAX_BLOCKED_ROUNDS }));
+  return 0;
 }
 
 function plan() {
@@ -488,6 +601,8 @@ const COMMANDS = {
   "codex-comment": comment,
   enforce,
   "auth-writeback": writeback,
+  "accepted-limits": limits,
+  rounds,
 };
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {

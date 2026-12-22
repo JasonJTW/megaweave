@@ -1252,6 +1252,7 @@ paths:
       tags: [comments]
       operationId: createComment
       summary: Comment on a post or reply to a comment
+      description: Replies from an org item's handler, unit contacts, Org Admins or former handlers notify nonmembers under the org's publisher name, without a personal sender. Org members still see the replier's personal identity.
       security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       requestBody:
         required: true

@@ -248,6 +248,35 @@ export async function orgSideNameFor(
   );
 }
 
+/** 組織物品的組織方：經手窗口、同單位窗口、Org Admin 與交接前的經手人。 */
+export async function orgSideUserIds(
+  db: PublisherDb,
+  postId: number,
+): Promise<Set<number>> {
+  const posts = await rowsOf(
+    db,
+    "SELECT user_id, org_id, org_unit_id FROM posts WHERE id = ?",
+    [postId],
+  );
+  if (posts.length === 0 || posts[0].org_id == null) return new Set();
+  const post = posts[0];
+  const orgSide = new Set<number>([Number(post.user_id)]);
+  for (const row of await rowsOf(
+    db,
+    `SELECT m.user_id FROM org_memberships m
+     WHERE m.org_id = ?
+       AND (m.org_role = 'admin'
+            OR EXISTS (SELECT 1 FROM org_unit_contacts c
+                       WHERE c.membership_id = m.id AND c.org_unit_id = ?))
+     UNION
+     SELECT e.from_user_id FROM org_handover_events e WHERE e.post_id = ?`,
+    [Number(post.org_id), post.org_unit_id, postId],
+  )) {
+    orgSide.add(Number(row.user_id));
+  }
+  return orgSide;
+}
+
 /**
  * 留言：組織方（目前的經手窗口、物品所屬單位的任一窗口、該組織的 Org Admin，以及交接前經手過這件物品的人）
  * 在組織物品下留言或回覆時，同樣以組織名義顯示（就地修改並回傳同一批列）。
@@ -277,20 +306,7 @@ export async function maskOrgComments<T extends object>(
   if (candidates.length === 0) return comments;
   const orgId = Number(post.org_id);
   const unitId = post.org_unit_id == null ? null : Number(post.org_unit_id);
-  const orgSide = new Set<number>([Number(post.user_id)]);
-  for (const row of await rowsOf(
-    db,
-    `SELECT m.user_id FROM org_memberships m
-     WHERE m.org_id = ?
-       AND (m.org_role = 'admin'
-            OR EXISTS (SELECT 1 FROM org_unit_contacts c
-                       WHERE c.membership_id = m.id AND c.org_unit_id = ?))
-     UNION
-     SELECT e.from_user_id FROM org_handover_events e WHERE e.post_id = ?`,
-    [orgId, unitId, postId],
-  )) {
-    orgSide.add(Number(row.user_id));
-  }
+  const orgSide = await orgSideUserIds(db, postId);
   const masked = candidates.filter((c) => orgSide.has(Number(c.user_id)));
   if (masked.length === 0) return comments;
   const name = (await loadPublisherNames(db, [{ orgId, unitId }])).nameOf(

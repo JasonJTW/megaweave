@@ -46,6 +46,15 @@ outputs:
 runs:
   using: composite
   steps:
+    # Read by the reviewer through docs/agents/code-review.md (Accepted limits)
+    - name: Fetch the maintainer's accepted limits
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        OUT_FILE: ${{ github.workspace }}/.review-limits.md
+      run: node "$GITHUB_WORKSPACE/scripts/review-pool.mjs" accepted-limits
+
     - name: Review (primary token)
       id: primary
       continue-on-error: true

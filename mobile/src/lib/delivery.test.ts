@@ -27,6 +27,12 @@ it("knows Lalamove's names for a stage, and cancels only before the pickup", () 
   });
   expect(deliveryView(" picked_up ").isCancellable).toBe(false);
   expect(deliveryView("CANCELED")).toMatchObject({ step: 0, isFinal: true });
+  // The server stores a rejected order as FAILED.
+  expect(deliveryView("FAILED")).toMatchObject({
+    stage: "rejected",
+    isCancellable: false,
+    isFinal: true,
+  });
   expect(deliveryView("SOMETHING_NEW")).toMatchObject({
     stage: "assigning",
     isCancellable: false,

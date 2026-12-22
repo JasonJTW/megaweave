@@ -51,13 +51,14 @@ export const APP_RETURN_PAGE = page(
 );
 
 /**
- * The app's return URL, next to the website's (ECPAY_ORDER_RESULT_URL). Undefined when that
- * is not set, and then the provider uses its default.
+ * The app's return page, on the public origin of this API: that of ECPay's callback
+ * (ECPAY_RETURN_URL), as the website's result URL may be on the client's host. Undefined
+ * when it is not set, and then the provider uses its default.
  */
 export function appReturnUrl(): string | undefined {
-  const orderResultUrl = process.env.ECPAY_ORDER_RESULT_URL;
-  return orderResultUrl
-    ? new URL("/api/payments/ecpay/app-return", orderResultUrl).toString()
+  const callbackUrl = process.env.ECPAY_RETURN_URL;
+  return callbackUrl
+    ? new URL("/api/payments/ecpay/app-return", callbackUrl).toString()
     : undefined;
 }
 

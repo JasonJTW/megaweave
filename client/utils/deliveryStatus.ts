@@ -31,6 +31,8 @@ const STAGE_BY_STATUS: Record<string, DeliveryStage> = {
   CANCELLED: "cancelled",
   EXPIRED: "expired",
   REJECTED: "rejected",
+  // What the server stores for a rejected order
+  FAILED: "rejected",
 };
 
 const STEP_BY_STAGE: Record<DeliveryStage, number> = {

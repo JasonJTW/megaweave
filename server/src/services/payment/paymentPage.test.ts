@@ -45,15 +45,25 @@ const checkoutBody = {
   recipientPhone: "+886987654321",
 };
 
+const restore = (name: string, value: string | undefined) => {
+  if (value === undefined) delete process.env[name];
+  else process.env[name] = value;
+};
+
 describe("payment page", () => {
-  const previous = process.env.ECPAY_ORDER_RESULT_URL;
+  const previous = {
+    callback: process.env.ECPAY_RETURN_URL,
+    result: process.env.ECPAY_ORDER_RESULT_URL,
+  };
   const createCheckoutOrder = jest.fn(async (_input: unknown) => session);
   let server: Server;
   let base: string;
 
   beforeAll(async () => {
-    process.env.ECPAY_ORDER_RESULT_URL =
-      "https://api.example.com/api/payments/ecpay/order-result";
+    // The website and the API on their own hosts, as in .env.example.
+    process.env.ECPAY_RETURN_URL =
+      "https://api.example.com/api/payments/ecpay/callback";
+    process.env.ECPAY_ORDER_RESULT_URL = "https://www.example.com/delivery";
     const app = express();
     app.use(express.json());
     app.use(
@@ -71,7 +81,8 @@ describe("payment page", () => {
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   });
   afterAll(async () => {
-    process.env.ECPAY_ORDER_RESULT_URL = previous;
+    restore("ECPAY_RETURN_URL", previous.callback);
+    restore("ECPAY_ORDER_RESULT_URL", previous.result);
     await new Promise((resolve) => server.close(resolve));
   });
   beforeEach(() => {
@@ -151,8 +162,8 @@ describe("payment page", () => {
     expect(await back.text()).toBe(APP_RETURN_PAGE);
   });
 
-  it("has no return page of its own while the website's is not configured", () => {
-    delete process.env.ECPAY_ORDER_RESULT_URL;
+  it("has no return page of its own while the API's public URL is not configured", () => {
+    delete process.env.ECPAY_RETURN_URL;
     expect(appReturnUrl()).toBeUndefined();
   });
 });

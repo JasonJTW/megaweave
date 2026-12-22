@@ -135,7 +135,7 @@ Swagger 每個端點只宣告 `language`、`offset`、`limit`、`api_key`，且*
 | 金屬櫃架 | 2.476 → 2.476 | — | — | 不變（other polymers 不指名） |
 | 沙發與軟墊座椅（固定 BOM，9% PUR 泡棉） | 1.553 | 1.843（+18.7%） | 1.661（+7.0%） | 直接變 |
 
-**已採用（`FACTOR_TABLE_VERSION = "2026-11-10"`）**：新增 `polyurethane`、`polyoxymethylene`、`abs`、`pvc` 四種材質，BOM 中指名這四種塑膠的 20 個元件改用它們；PU 取 2025 年 5.211（審查 SOP「優先引用較新者」）。未指名的塑膠、彈性體與未分 LDPE／HDPE 的 PE 仍以 PP 代理。結果：辦公椅 3.441 → 3.594、沙發 1.553 → 1.843，辦公桌與金屬櫃架不變；`npm run check:emission-factors` 13 筆全部與線上 API 一致。
+**已採用（`FACTOR_TABLE_VERSION = "2026-11-10"`）**：新增 `polyurethane`、`polyoxymethylene`、`abs`、`pvc` 四種材質，BOM 中指名這四種塑膠的 20 個元件改用它們；PU 取 2025 年 5.211（審查 SOP「優先引用較新者」）。未指名的塑膠、彈性體與未分 LDPE／HDPE 的 PE 仍以 PP 代理。結果：辦公椅 3.441 → 3.594、沙發 1.553 → 1.843，辦公桌與金屬櫃架不變；`pnpm run check:emission-factors` 13 筆全部與線上 API 一致。
 
 保留的疑慮：「聚氨基甲酸乙酯樹脂」在台灣通常指合成皮用 PU 樹脂，不是軟質泡棉，只是庫內最貼近的名稱。若改用 2015 年 3.17，辦公椅估算值低 3%（模型 §7）。辦公椅仍受 EPD 封頂；沙發是固定 BOM，沒有封頂。
 

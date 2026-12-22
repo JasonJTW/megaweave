@@ -1,0 +1,6 @@
+overrides:
+  ws: ^8.23.0
+# Install scripts run only for the packages allowed here.
+allowBuilds:
+  esbuild: true
+  msgpackr-extract: true

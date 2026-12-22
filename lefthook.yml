@@ -11,39 +11,39 @@ pre-commit:
     format-client:
       root: "client/"
       glob: "*.{js,mjs,cjs,ts,mts,cts,tsx,json,md,css}"
-      run: npx prettier --write --ignore-unknown {staged_files}
+      run: pnpm exec prettier --write --ignore-unknown {staged_files}
       stage_fixed: true
     format-server:
       root: "server/"
       glob: "*.{js,mjs,cjs,ts,mts,cts,jsx,tsx,json,md,css,yml,yaml}"
-      run: npx prettier --write --ignore-unknown {staged_files}
+      run: pnpm exec prettier --write --ignore-unknown {staged_files}
       stage_fixed: true
     lint-client:
       root: "client/"
       glob: "*.{js,mjs,ts,mts,tsx}"
-      run: npx eslint --fix {staged_files}
+      run: pnpm exec eslint --fix {staged_files}
       stage_fixed: true
     format-mobile:
       root: "mobile/"
       glob: "*.{js,mjs,cjs,ts,mts,cts,tsx,json,md,css}"
-      run: npx prettier --write --ignore-unknown {staged_files}
+      run: pnpm exec prettier --write --ignore-unknown {staged_files}
       stage_fixed: true
     lint-mobile:
       root: "mobile/"
       glob: "*.{js,mjs,ts,mts,tsx}"
-      run: npx eslint --fix {staged_files}
+      run: pnpm exec eslint --fix {staged_files}
       stage_fixed: true
     lint-server:
       root: "server/"
       glob: "*.{js,mjs,ts,mts}"
-      run: npx eslint --fix {staged_files}
+      run: pnpm exec eslint --fix {staged_files}
       stage_fixed: true
     # client/ imports server/ code and its tests read server files, so a change under either
     # (or to what `make test` runs on) checks both packages. The avoided-emissions tests also
     # validate the source snapshots in docs/notes/data/. Commits that only touch other docs,
     # workflows or agent files skip them; CI still runs everything on the PR.
     typecheck:
-      glob: &app "{client/**,server/**,docs/notes/data/**,Makefile,package.json,package-lock.json,docker-compose.dev.yml,scripts/ensure-*.sh}"
+      glob: &app "{client/**,server/**,docs/notes/data/**,Makefile,package.json,pnpm-lock.yaml,docker-compose.dev.yml,scripts/ensure-*.sh}"
       run: make typecheck
     test:
       glob: *app
@@ -57,10 +57,10 @@ pre-commit:
     # The app also imports the web catalogs and the server's notification types.
     typecheck-mobile:
       glob: &mobile "{mobile/**,client/messages/*.json,server/src/utils/notificationTypes.ts}"
-      run: npm run typecheck --prefix mobile
+      run: pnpm -C mobile run typecheck
     test-mobile:
       glob: *mobile
-      run: npm test --prefix mobile -- --silent
+      run: pnpm -C mobile test --silent
     # The scripts' own node:test suites, which CI runs in db-migrations.yml and ci.yml
     test-scripts:
       glob: "scripts/**"
@@ -73,7 +73,7 @@ pre-commit:
     test-fb-mirror:
       root: "services/fb-mirror/"
       glob: "*.{ts,js,json}"
-      run: (test -d node_modules || npm ci --silent) && npm test && npm run type-check
+      run: (test -d node_modules || pnpm install --frozen-lockfile --silent) && pnpm test && pnpm run type-check
     test-contribute-scripts:
       glob: ".agents/skills/contribute/scripts/**"
       run: node --test .agents/skills/contribute/scripts/*.test.mjs

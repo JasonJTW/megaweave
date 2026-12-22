@@ -36,7 +36,7 @@ describe("pre-commit DB tests", () => {
     for (const file of [
       "server/src/me.ts",
       "server/db/schema.sql",
-      "server/package-lock.json",
+      "server/pnpm-lock.yaml",
       "server/jest.db.config.js",
       "docker-compose.dev.yml",
       "scripts/ensure-test-db.sh",
@@ -60,8 +60,8 @@ describe("make test", () => {
       encoding: "utf8",
     });
     assert.equal(status, 0, stderr);
-    assert.match(stdout, /cd server && npm test/);
-    assert.match(stdout, /cd client && npm test/);
-    assert.match(stdout, /cd server && npm run test:db/);
+    assert.match(stdout, /cd server && pnpm test/);
+    assert.match(stdout, /cd client && pnpm test/);
+    assert.match(stdout, /cd server && pnpm run test:db/);
   });
 });

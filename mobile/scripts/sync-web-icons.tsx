@@ -2,9 +2,9 @@
 // draw the same artwork from one source (client/app/components/icons/). Run it from
 // mobile/ after an icon changes there; it needs the client's node_modules:
 //
-//   npm run sync-web-icons
+//   pnpm run sync-web-icons
 //
-// The npm script bundles this file with the client's esbuild, then runs the bundle. Every
+// The package script bundles this file with the client's esbuild, then runs the bundle. Every
 // import resolves through the client's node_modules: the icons and react-dom/server must
 // share one React, or the icons that call hooks (ElfIcon) fail to render.
 import { writeFileSync } from "node:fs";

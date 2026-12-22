@@ -1,0 +1,12 @@
+overrides:
+  ws: ^8.23.0
+# Install scripts run only for the packages allowed here.
+allowBuilds:
+  "@parcel/watcher": true
+  "@sentry/cli": true
+  "@swc/core": true
+  esbuild: true
+  unrs-resolver: true
+permissions:
+  "@reduxjs/toolkit":
+    skills: false

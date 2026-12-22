@@ -226,7 +226,7 @@ Megaweave/
 | Tool | Version | Notes |
 |------|---------|-------|
 | Node.js | 20+ | Use `nvm install 20` |
-| npm | bundled with Node | Client uses `package-lock.json` (npm workspaces not used) |
+| pnpm | 12 (`packageManager` in each `package.json`) | Each package has its own `pnpm-lock.yaml` (no shared workspace) |
 | Docker | 24+ | Required for Redis Stack |
 | MySQL 8 | external | Not in Docker Compose — provision separately (RDS, local, or Homebrew) |
 | AWS credentials | — | Required for S3 uploads in dev (or use LocalStack) |
@@ -242,10 +242,10 @@ cd megaweave
 
 ```bash
 # Frontend
-cd client && npm install && cd ..
+cd client && pnpm install && cd ..
 
 # Backend
-cd server && npm install && cd ..
+cd server && pnpm install && cd ..
 ```
 
 ### Step 3 — Start Redis (only infra in Docker for dev)
@@ -331,11 +331,11 @@ cp client/.env.development client/.env   # or create from scratch
 
 ```bash
 # Terminal 1 — Backend
-cd server && npm run dev
+cd server && pnpm run dev
 # → nodemon + ts-node; server on :8443 (HTTP in dev unless ENABLE_HTTPS=true)
 
 # Terminal 2 — Frontend
-cd client && npm run dev
+cd client && pnpm run dev
 # → Next.js Turbopack; app on :3000
 ```
 
@@ -344,9 +344,9 @@ Alternatively, use `make` targets if you have the Makefile available:
 | Task | Command |
 |---|---|
 | **Start Redis Stack (Docker)** | `make redis` *(Redis Insight UI accessible at http://localhost:8001)* |
-| **Start Backend Dev Server** | `make dev-server` *(or `cd server && npm run dev`)* |
-| **Start Frontend Dev Server** | `make dev-client` *(or `cd client && npm run dev`)* |
-| **Run All Tests** | `make test` *(or `cd server && npm test`)* |
+| **Start Backend Dev Server** | `make dev-server` *(or `cd server && pnpm run dev`)* |
+| **Start Frontend Dev Server** | `make dev-client` *(or `cd client && pnpm run dev`)* |
+| **Run All Tests** | `make test` *(or `cd server && pnpm test`)* |
 | **Run TypeScript Typecheck** | `make typecheck` |
 | **Lint & Fix Code** | `make lint` / `make lint-fix` |
 | **Production Build** | `make build` |
@@ -402,26 +402,26 @@ Tracing a post creation request (`POST /api/posts`):
 
 ```bash
 # Backend (Jest + ts-jest)
-cd server && npm test
+cd server && pnpm test
 
 # Specific test file
-cd server && npx jest src/services/feedService.test.ts --verbose
+cd server && pnpm exec jest src/services/feedService.test.ts --verbose
 
 # Frontend (no test runner detected — see setup gaps)
-cd client && npm run typecheck   # TypeScript strict check
-cd client && npm run lint        # ESLint
+cd client && pnpm run typecheck   # TypeScript strict check
+cd client && pnpm run lint        # ESLint
 ```
 
 ### Build for Production
 
 ```bash
 # Backend
-cd server && npm run build          # tsc → dist/
-cd server && npm run build:dev      # dotenv-cli with .env.development
+cd server && pnpm run build          # tsc → dist/
+cd server && pnpm run build:dev      # dotenv-cli with .env.development
 
 # Frontend
-cd client && npm run build          # next build (standalone, .next/standalone)
-cd client && npm run build:dev      # next build with dev env
+cd client && pnpm run build          # next build (standalone, .next/standalone)
+cd client && pnpm run build:dev      # next build with dev env
 ```
 
 ### Deploy (Docker)
@@ -484,7 +484,7 @@ Verify: redis-cli FT.INFO idx:posts_v
 **`ECPay CheckMacValue mismatch`**
 ```
 Cause: ECPAY_HASH_KEY / ECPAY_HASH_IV mismatch, or URL-encoding difference
-Fix:   Run the unit test: cd server && npx jest src/services/payment/ecpay/__tests__/cmv.test.ts
+Fix:   Run the unit test: cd server && pnpm exec jest src/services/payment/ecpay/__tests__/cmv.test.ts
        Compare generated CMV against ECPay test vectors in their integration guide
 ```
 
@@ -498,7 +498,7 @@ Fix:   Add the origin to CORS_ORIGINS (comma-separated) in server/.env and resta
 ```
 Cause: HMAC timestamp drift (Lalamove requires ±60s clock skew)
 Fix:   Verify server clock is NTP-synced; check LALAMOVE_API_KEY / SECRET
-       Run: cd server && npx jest src/lalamoveAuth.test.ts
+       Run: cd server && pnpm exec jest src/lalamoveAuth.test.ts
 ```
 
 **Rate limiter returning 500**
@@ -546,7 +546,7 @@ docker compose logs --tail=50 backend | grep "Connection pool"
 redis-cli KEYS "session:*" | xargs redis-cli DEL
 
 # Run all backend tests
-cd server && npm test -- --forceExit
+cd server && pnpm test --forceExit
 ```
 
 ---

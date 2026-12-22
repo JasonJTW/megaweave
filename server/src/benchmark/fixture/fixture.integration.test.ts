@@ -1,5 +1,5 @@
 // 需要 benchmark 隔離環境：make benchmark-up 後以 BENCHMARK_INTEGRATION=1 執行，否則整組略過。
-//   cd server && BENCHMARK_INTEGRATION=1 npx jest src/benchmark/fixture/fixture.integration.test.ts
+//   cd server && BENCHMARK_INTEGRATION=1 pnpm exec jest src/benchmark/fixture/fixture.integration.test.ts
 
 import { createClient } from "@redis/client";
 import { createPool, Pool, RowDataPacket } from "mysql2/promise";
@@ -20,7 +20,7 @@ import { validateFixture } from "./validateFixture";
 
 const describeIntegration =
   process.env.BENCHMARK_INTEGRATION === "1" ? describe : describe.skip;
-// 與 npm run benchmark 相同：跟著 BENCHMARK_ENV_FILE 選檔，檔案沒列出的帳密沿用 shell
+// 與 pnpm run benchmark 相同：跟著 BENCHMARK_ENV_FILE 選檔，檔案沒列出的帳密沿用 shell
 const benchmarkEnv = loadBenchmarkEnvironment();
 
 // 每次載入需重置並寫入整個資料集，遠超過 Jest 預設的 5 秒

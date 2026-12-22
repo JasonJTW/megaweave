@@ -80,7 +80,7 @@ fi
 cd "$path"
 git submodule update --init --quiet
 # Env links, certificates and node_modules; again whenever the branch's lockfiles change.
-deps="$(cat package-lock.json client/package-lock.json server/package-lock.json | git hash-object --stdin)"
+deps="$(cat pnpm-lock.yaml client/pnpm-lock.yaml server/pnpm-lock.yaml | git hash-object --stdin)"
 stamp="$(git rev-parse --git-dir)/contribute-deps"
 if [ "$(cat "$stamp" 2>/dev/null)" != "$deps" ]; then
   note "installing dependencies in $path"

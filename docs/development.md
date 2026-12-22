@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- Node.js 20+ and npm
+- Node.js 22 and pnpm 12 (`npm install -g pnpm@12`; pnpm then switches to the version each `package.json` pins)
 - Docker (Redis, MySQL 8.0 and an S3 mock run in containers)
 - [mkcert](https://github.com/FiloSottile/mkcert): the dev server runs over HTTPS with gitignored certificates
 
@@ -73,12 +73,12 @@ make dev-server   # API on :8443
 make dev-client   # Next.js on :3000
 ```
 
-The app is at **https://localhost:3000**. `make dev-server` starts the API alone, matching production's split topology — run `cd server && npm run dev:worker` in a second terminal to process jobs, or run `cd server && npm run dev:inline` instead of `make dev-server` for a single-process loop (sets `RUN_WORKERS_INLINE=true`).
+The app is at **https://localhost:3000**. `make dev-server` starts the API alone, matching production's split topology — run `cd server && pnpm run dev:worker` in a second terminal to process jobs, or run `cd server && pnpm run dev:inline` instead of `make dev-server` for a single-process loop (sets `RUN_WORKERS_INLINE=true`).
 
 Once posts exist, populate the vector index:
 
 ```bash
-cd server && npm run sync:vectors
+cd server && pnpm run sync:vectors
 ```
 
 ## Tests
@@ -87,7 +87,7 @@ cd server && npm run sync:vectors
 make test                                      # everything: test-unit + test-db
 make test-unit                                 # server and client tests that need no database
 make test-db                                   # server *.db.test.ts on the in-memory mysql-test
-cd server && npx jest src/services/feedService.test.ts
+cd server && pnpm exec jest src/services/feedService.test.ts
 ```
 
 ## Background jobs
@@ -139,5 +139,5 @@ Load profiles run only against a fully isolated stack. See [`benchmark-runner.md
 
 ```bash
 make benchmark-up
-cd server && BENCHMARK_ENVIRONMENT=isolated npm run benchmark -- --profile <name> --target http://localhost:18443
+cd server && BENCHMARK_ENVIRONMENT=isolated pnpm run benchmark --profile <name> --target http://localhost:18443
 ```

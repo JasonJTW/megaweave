@@ -3,11 +3,11 @@ import type { ConfigContext, ExpoConfig } from "expo/config";
 // Two installs that live side by side on one phone:
 //
 //   APP_VARIANT=production  Megaweaving (com.megaweaving.app): the app.json values, built
-//                           Release against the production API (npm run ios:release).
+//                           Release against the production API (pnpm run ios:release).
 //   anything else           MegaNightly (com.megaweaving.app.dev): the development build
-//                           that loads its JavaScript from Metro (npm run ios, npx expo start).
+//                           that loads its JavaScript from Metro (pnpm run ios, pnpm exec expo start).
 //
-// Development is the default so `npx expo start` and `npx expo run:ios` need no variable.
+// Development is the default so `pnpm exec expo start` and `pnpm exec expo run:ios` need no variable.
 export const APP_VARIANT =
   process.env.APP_VARIANT === "production" ? "production" : "development";
 

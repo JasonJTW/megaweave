@@ -85,5 +85,6 @@
       "/node_modules/react-native-reanimated/plugin/",
       "/node_modules/@react-native/babel-preset/"
     ]
-  }
+  },
+  "packageManager": "pnpm@12.30.1"
 }

@@ -1,0 +1,4 @@
+# client/, server/, mobile/ and services/* are separate packages, each with its own lockfile and
+# pnpm-workspace.yaml, so pnpm run inside one of them never installs from here.
+allowBuilds:
+  lefthook: true

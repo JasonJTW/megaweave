@@ -516,7 +516,7 @@ The status endpoint reads from the local DB by design — this avoids client pol
 #### 🐛 Debug signals
 | Symptom | Likely cause |
 |---------|-------------|
-| `CheckMacValue mismatch` | `ECPAY_HASH_KEY` / `ECPAY_HASH_IV` mismatch, or URL encoding difference. Run: `cd server && npx jest src/services/payment/ecpay/__tests__/cmv.test.ts` |
+| `CheckMacValue mismatch` | `ECPAY_HASH_KEY` / `ECPAY_HASH_IV` mismatch, or URL encoding difference. Run: `cd server && pnpm exec jest src/services/payment/ecpay/__tests__/cmv.test.ts` |
 | Payment shows PENDING forever | ECPay callback webhook not reaching `/api/payments/ecpay/callback`; check ngrok/reverse proxy in dev |
 | Payment PAID but delivery still PAYMENT_PENDING | Callback handler failed to update `delivery_orders`; check server logs at callback time |
 

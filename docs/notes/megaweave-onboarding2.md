@@ -118,9 +118,9 @@ Tracing a post creation request (`POST /api/posts`):
 | Task | Command |
 |---|---|
 | **Start Redis Stack (Docker)** | `make redis` *(Redis Insight UI accessible at http://localhost:8001)* |
-| **Start Backend Dev Server** | `make dev-server` *(or `cd server && npm run dev`)* |
-| **Start Frontend Dev Server** | `make dev-client` *(or `cd client && npm run dev`)* |
-| **Run All Tests** | `make test` *(or `cd server && npm test`)* |
+| **Start Backend Dev Server** | `make dev-server` *(or `cd server && pnpm run dev`)* |
+| **Start Frontend Dev Server** | `make dev-client` *(or `cd client && pnpm run dev`)* |
+| **Run All Tests** | `make test` *(or `cd server && pnpm test`)* |
 | **Run TypeScript Typecheck** | `make typecheck` |
 | **Lint & Fix Code** | `make lint` / `make lint-fix` |
 | **Production Build** | `make build` |

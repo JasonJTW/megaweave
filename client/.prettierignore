@@ -15,5 +15,5 @@ certificates/
 *.key
 
 # configuration & lockfiles
-package-lock.json
+pnpm-lock.yaml
 .env*

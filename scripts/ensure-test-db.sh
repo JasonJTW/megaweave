@@ -1,5 +1,5 @@
 #!/bin/sh
-# Makes sure the MySQL that `npm run test:db` connects to is up before `make test` (and so the
+# Makes sure the MySQL that `pnpm run test:db` connects to is up before `make test` (and so the
 # pre-commit hook) runs the DB tests: the in-memory mysql-test from docker-compose.dev.yml on
 # 127.0.0.1:3308. Only that service starts. The compose file's fixed project name makes every
 # worktree share one container, so a plain `up` from a branch that changed the service would

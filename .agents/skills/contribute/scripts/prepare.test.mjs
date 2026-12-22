@@ -1,5 +1,5 @@
 // node --test .agents/skills/contribute/scripts/*.test.mjs
-// Runs prepare.sh in a throwaway clone with fake `docker`, `npm`, `make` and `open` on PATH.
+// Runs prepare.sh in a throwaway clone with fake `docker`, `pnpm`, `make` and `open` on PATH.
 import "../../../../scripts/git-test-env.mjs";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -35,7 +35,7 @@ function sandbox({ dockerUp = true } = {}) {
   copyFileSync(ENSURE_DOCKER, join(repo, "scripts/ensure-docker.sh"));
   copyFileSync(WORKTREE, join(repo, ".agents/skills/contribute/scripts/worktree.sh"));
   copyFileSync(SETUP_WORKTREE, join(repo, "scripts/setup-worktree.sh"));
-  for (const lock of ["package-lock.json", "client/package-lock.json", "server/package-lock.json"]) writeFileSync(join(repo, lock), "{}\n");
+  for (const lock of ["pnpm-lock.yaml", "client/pnpm-lock.yaml", "server/pnpm-lock.yaml"]) writeFileSync(join(repo, lock), "{}\n");
   writeFileSync(join(repo, "server/db/schema.sql"), "CREATE TABLE a (id INT);\n");
   writeFileSync(join(repo, "README.md"), "x\n");
   writeFileSync(join(repo, ".gitignore"), ".env*\n");
@@ -54,7 +54,7 @@ function sandbox({ dockerUp = true } = {}) {
   };
   fake("docker", `[ "$1" = info ] && exit ${dockerUp ? 0 : 1}; exit 0`);
   fake("open", "exit 1"); // never launch the real Docker Desktop
-  fake("npm", `printf '%s\\n' "npm $*" >> '${calls}'`);
+  fake("pnpm", `printf '%s\\n' "pnpm $*" >> '${calls}'`);
   fake("make", `printf '%s\\n' "make $*" >> '${calls}'`);
 
   const runScript = (script, ...args) =>
@@ -88,23 +88,23 @@ describe("prepare.sh", () => {
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.equal(s.git("branch", "--show-current").trim(), "");
     assert.equal(s.git("rev-parse", "HEAD"), s.git("rev-parse", "origin/main"));
-    assert.match(s.called(), /npm ci --silent\nnpm ci --silent --prefix client\nnpm ci --silent --prefix server\n/);
+    assert.match(s.called(), /pnpm install --frozen-lockfile --silent\npnpm -C client install --frozen-lockfile --silent\npnpm -C server install --frozen-lockfile --silent\n/);
     assert.match(s.called(), /make e2e-reset/);
     assert.match(r.stdout, /\[prepare\] ready/);
 
     s.clearCalls();
     assert.equal(s.run().status, 0);
-    assert.equal(s.called(), "", "nothing changed, so no npm ci and no reset");
+    assert.equal(s.called(), "", "nothing changed, so no pnpm install --frozen-lockfile and no reset");
   });
 
   it("reinstalls when main changes a lockfile and resets E2E when main changes the schema", () => {
     const s = sandbox();
     s.run();
     s.clearCalls();
-    s.pushToMain("server/package-lock.json", '{"v":2}\n');
+    s.pushToMain("server/pnpm-lock.yaml", '{"v":2}\n');
     s.pushToMain("server/db/schema.sql", "CREATE TABLE b (id INT);\n");
     assert.equal(s.run().status, 0);
-    assert.match(s.called(), /npm ci/);
+    assert.match(s.called(), /pnpm install --frozen-lockfile/);
     assert.match(s.called(), /make e2e-reset/);
   });
 
@@ -174,7 +174,7 @@ describe("worktree.sh", () => {
     assert.equal(path, join(realpathSync(s.root), "repo-worktrees", "7-fix-x"));
     assert.equal(s.gitIn(path, "branch", "--show-current").trim(), "agent/ziyi/7-fix-x");
     assert.equal(s.gitIn(path, "rev-parse", "HEAD"), s.git("rev-parse", "origin/main"));
-    assert.match(s.called(), /npm ci\nnpm ci --prefix client\nnpm ci --prefix server\n/);
+    assert.match(s.called(), /pnpm install --frozen-lockfile\npnpm -C client install --frozen-lockfile\npnpm -C server install --frozen-lockfile\n/);
     assert.equal(readFileSync(join(path, "server/.env.development"), "utf8"), "SECRET=local\n");
 
     writeFileSync(join(path, "wip.txt"), "uncommitted\n");

@@ -14,6 +14,7 @@ const REFERENCE_TABLES = new Set(
 );
 
 //* 一次查出哪些資料表有資料：TRUNCATE 是 DDL，每張都要 fsync，全部清一遍佔掉 test:db 大半時間
+//* 空的表不清，AUTO_INCREMENT 也就不會歸零：測試不要假設特定的 id，用 insertId 或 fixture 回傳的 id
 let dirtyTablesSql: string | null = null;
 
 export async function resetDb(): Promise<void> {

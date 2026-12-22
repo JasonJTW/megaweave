@@ -61,7 +61,7 @@
     "start": "expo start",
     "ios": "expo prebuild --platform ios && expo run:ios --device",
     "ios:release": "APP_VARIANT=production expo prebuild --platform ios && APP_VARIANT=production expo run:ios --device --configuration Release",
-    "update:ios": "APP_VARIANT=production pnpm dlx eas-cli@28 update --channel production --environment production --platform ios",
+    "update:ios": "APP_VARIANT=production npx eas-cli@28 update --channel production --environment production --platform ios",
     "android": "expo run:android",
     "web": "expo start --web",
     "lint": "expo lint",

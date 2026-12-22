@@ -42,7 +42,7 @@ cd mobile && pnpm run update:ios --message "what changed"
 publishes the JavaScript and assets of the current checkout to EAS Update (project `@megaweaving/megaweaving`; log in once with `pnpm dlx eas-cli login`). The phone needs only internet access: it downloads the update when Megaweaving starts and runs it from the next start, so close and reopen the app twice. The bottom of the profile tab shows when the running version was published.
 
 - Only Megaweaving gets updates, and it talks to the production API: deploy server changes first.
-- `runtimeVersion` is a fingerprint of the native project. After a change to native code, a native package or the app config, the published update does not reach the installed app; run `pnpm run ios:release` again.
+- `runtimeVersion` is a fingerprint of the native project. After a change to native code, a native package or the app config, the published update does not reach the installed app; run `pnpm run ios:release` again. The `scripts` in `package.json` count too, so editing one also needs a reinstall (which is why `update:ios` still says `npx`).
 - An update does not extend the 7-day signature.
 
 Set `EXPO_PUBLIC_API_URL` to point either app elsewhere (`.env.example`).

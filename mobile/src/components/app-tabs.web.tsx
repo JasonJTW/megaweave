@@ -8,6 +8,7 @@ import {
 } from "expo-router/ui";
 import type { ComponentProps } from "react";
 import { Pressable, View, StyleSheet } from "react-native";
+import { useTranslations } from "use-intl";
 
 import { MaxContentWidth, Spacing } from "@/constants/theme";
 
@@ -15,22 +16,23 @@ import { ThemedText } from "./themed-text";
 import { ThemedView } from "./themed-view";
 
 export default function AppTabs() {
+  const t = useTranslations("App.tabs");
   return (
     <Tabs>
       <TabSlot style={{ height: "100%" }} />
       <TabList asChild>
         <CustomTabList>
           <TabTrigger name="home" href="/" asChild>
-            <TabButton>首頁</TabButton>
+            <TabButton>{t("home")}</TabButton>
           </TabTrigger>
           <TabTrigger name="messages" href="/messages" asChild>
-            <TabButton>訊息</TabButton>
+            <TabButton>{t("messages")}</TabButton>
           </TabTrigger>
           <TabTrigger name="notifications" href="/notifications" asChild>
-            <TabButton>通知</TabButton>
+            <TabButton>{t("notifications")}</TabButton>
           </TabTrigger>
           <TabTrigger name="profile" href="/profile" asChild>
-            <TabButton>我的</TabButton>
+            <TabButton>{t("profile")}</TabButton>
           </TabTrigger>
         </CustomTabList>
       </TabList>

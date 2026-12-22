@@ -316,8 +316,12 @@ export function watchAppBadge(onChangedElsewhere: () => void): () => void {
   const fromWorker = (event: MessageEvent) => {
     if (messageType(event) === APP_BADGE_SET) changedElsewhere();
   };
+  // Signed out, the badge was cleared when that was learned; a stale signed-out window
+  // must not clear the count of an account signed in through another window since
   const backInView = () => {
-    if (document.visibilityState === "visible") void syncAppBadge();
+    if (!signedOut && document.visibilityState === "visible") {
+      void syncAppBadge();
+    }
   };
 
   const channel = otherWindows();

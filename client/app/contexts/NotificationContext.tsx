@@ -3,7 +3,7 @@
 import React, { createContext, useContext, useEffect } from "react";
 import useSWR from "swr";
 import { api } from "@/lib/api";
-import { unreadChanged } from "@/lib/push";
+import { syncAppBadge, unreadChanged } from "@/lib/push";
 import { useSocket } from "@/hooks/useSocket";
 import toast from "react-hot-toast";
 import { useTranslations } from "next-intl";
@@ -122,6 +122,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
         },
         false,
       ); // false = do not revalidate immediately
+      void syncAppBadge(); // The app icon badge counts it too (#365)
 
       // Auto-show navbar and toast
       showNavbar();

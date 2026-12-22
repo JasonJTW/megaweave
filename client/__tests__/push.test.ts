@@ -633,6 +633,30 @@ describe("the app icon badge", () => {
     }
   });
 
+  it("a window that thinks it is signed out leaves the badge alone when it comes back into view", async () => {
+    // Another window may have signed in and set a valid count since
+    const calls = badgingNavigator();
+    followSession(false);
+    await tick();
+    const server = badgeServer();
+    const page = new EventTarget();
+    stubGlobal("window", page);
+    stubGlobal(
+      "document",
+      Object.assign(new EventTarget(), { visibilityState: "visible" }),
+    );
+    const stop = watchAppBadge(() => {});
+    try {
+      page.dispatchEvent(new Event("focus"));
+      await tick();
+
+      assert.equal(server.length, 0);
+      assert.deepEqual(calls, ["clear"]); // only the clear when signed out was learned
+    } finally {
+      stop();
+    }
+  });
+
   it("does nothing where the Badging API is missing or fails", async () => {
     stubGlobal("navigator", {});
     const server = badgeServer();

@@ -5,7 +5,7 @@ import { Conversation, Message } from "@/app/types/schema";
 import { useUser } from "@/app/contexts/UserContext";
 import { splitLocalePrefix } from "@/i18n/routing";
 import { api } from "@/lib/api";
-import { unreadChanged } from "@/lib/push";
+import { syncAppBadge, unreadChanged } from "@/lib/push";
 
 /** Marks the conversation read for the signed-in user; the app badge follows (lib/push.ts) */
 export async function markConversationRead(
@@ -153,6 +153,10 @@ export const useChatSocket = (conversationId: number | null) => {
       // ONLY execute this in the Global Listener (where conversationId is null)
       // This prevents double updates (+2) when multiple hooks are mounted.
       if (conversationId === null) {
+        // The app icon badge counts a conversation with a message from someone else (#365)
+        if (newMessage.sender_public_id !== user?.public_id) {
+          void syncAppBadge();
+        }
         mutateConversations(
           `/api/messages/conversations`,
           (currentData: { conversations: Conversation[] } | undefined) => {

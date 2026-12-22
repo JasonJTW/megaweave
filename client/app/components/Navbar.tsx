@@ -106,15 +106,14 @@ const Navbar = () => {
     if (sessionKnown) followSession(signedIn);
   }, [sessionKnown, signedIn]);
   //* 別的視窗讀了東西，或 Push 帶來新的通知／對話：這個視窗的未讀數也重新載入
+  //* 已登出時不會呼叫（lib/push.ts 擋掉）
   const revalidateUnread = useRef(() => {});
   useEffect(() => {
-    revalidateUnread.current = signedIn
-      ? () => {
-          void refreshNotifications();
-          void mutateConversations();
-        }
-      : () => {};
-  }, [signedIn, refreshNotifications, mutateConversations]);
+    revalidateUnread.current = () => {
+      void refreshNotifications();
+      void mutateConversations();
+    };
+  }, [refreshNotifications, mutateConversations]);
   useEffect(() => watchAppBadge(() => revalidateUnread.current()), []);
   const { isMember, isOrgAdmin } = useOrgNav(Boolean(user));
   const isPlatformAdmin = user?.role === "admin";

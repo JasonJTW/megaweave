@@ -179,6 +179,7 @@ export async function sendTestPush(): Promise<void> {
  */
 export async function releasePushDevice(): Promise<void> {
   signedOut = true;
+  otherWindows()?.postMessage({ type: SIGNING_OUT });
   await syncAppBadge();
   try {
     const subscription = await currentSubscription();
@@ -243,9 +244,11 @@ export function followSession(signedIn: boolean): void {
   void syncAppBadge();
 }
 
-//* 所有開著的視窗共用一個徽章：讀了東西的視窗廣播 changed，其他視窗重新同步並重載自己的未讀數
+//* 所有開著的視窗共用一個徽章：讀了東西的視窗廣播 changed，其他視窗重新同步並重載自己的未讀數；
+//* 登出的視窗廣播 signing-out，其他視窗還在路上的同步就不再採用（登出後的下一次同步拿到 401）
 const BADGE_CHANNEL = "megaweave-app-badge";
 const CHANGED = "changed";
+const SIGNING_OUT = "signing-out";
 /** What public/sw.js posts to open windows after it set the badge from a Push */
 const APP_BADGE_SET = "app-badge-set";
 let badgeChannel: BroadcastChannel | null | undefined;
@@ -266,6 +269,21 @@ function messageType(event: MessageEvent): unknown {
     : undefined;
 }
 
+/**
+ * A change from elsewhere (a Push, another window) while this window thinks it is
+ * signed out: another window may have signed in since, so only the server's 401
+ * clears the badge. Never throws.
+ */
+async function clearIfSignedOut(): Promise<void> {
+  try {
+    await api("/api/push/badge");
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401 && signedOut) {
+      await applyAppBadge(0);
+    }
+  }
+}
+
 /** Call once a request that marked Notifications or conversations read succeeded */
 export function unreadChanged(): void {
   otherWindows()?.postMessage({ type: CHANGED });
@@ -277,15 +295,23 @@ export function unreadChanged(): void {
  * window comes back into view, when another window read something (unreadChanged),
  * and after the service worker set the badge from a Push, whose count may be older
  * than a read here. The last two also call onChangedElsewhere, for the window to
- * reload its own unread counts. Returns the stop.
+ * reload its own unread counts. Signed out, a change from elsewhere clears the badge
+ * only once the server confirms. Returns the stop.
  */
 export function watchAppBadge(onChangedElsewhere: () => void): () => void {
   const changedElsewhere = () => {
+    if (signedOut) {
+      void clearIfSignedOut();
+      return;
+    }
     onChangedElsewhere();
     void syncAppBadge();
   };
   const fromWindows = (event: MessageEvent) => {
-    if (messageType(event) === CHANGED) changedElsewhere();
+    const type = messageType(event);
+    if (type === CHANGED) changedElsewhere();
+    // Its session is this window's too: an answer already on its way may predate the logout
+    else if (type === SIGNING_OUT) syncs += 1;
   };
   const fromWorker = (event: MessageEvent) => {
     if (messageType(event) === APP_BADGE_SET) changedElsewhere();

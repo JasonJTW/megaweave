@@ -527,6 +527,67 @@ describe("the app icon badge", () => {
     }
   });
 
+  it("a window that thinks it is signed out clears a Push's badge only once the server confirms", async () => {
+    // The user may have signed in through another window since this one signed out
+    const worker = new EventTarget();
+    const calls = badgingNavigator({ serviceWorker: worker });
+    followSession(false);
+    await tick();
+    const server = badgeServer();
+    const stop = watchAppBadge(() => assert.fail("no reload while signed out"));
+    const push = () =>
+      worker.dispatchEvent(
+        new MessageEvent("message", { data: { type: "app-badge-set" } }),
+      );
+    try {
+      push();
+      await tick();
+      await server[0].answer(4); // signed in elsewhere: the Push's badge stays
+      push();
+      await tick();
+      await server[1].fail(401); // really signed out: cleared
+
+      assert.deepEqual(calls, ["clear", "clear"]);
+    } finally {
+      stop();
+    }
+  });
+
+  it("drops an answer on its way when another window starts logging out", async () => {
+    const calls = badgingNavigator();
+    const server = badgeServer();
+    const stop = watchAppBadge(() => {});
+    const peer = new BroadcastChannel("megaweave-app-badge");
+    try {
+      const pending = syncAppBadge();
+      await tick();
+      peer.postMessage({ type: "signing-out" });
+      await delivered();
+      await server[0].answer(3);
+      await pending;
+
+      assert.deepEqual(calls, []);
+    } finally {
+      stop();
+      peer.close();
+    }
+  });
+
+  it("tells the other windows when it starts logging out", async () => {
+    badgingNavigator();
+    const peer = new BroadcastChannel("megaweave-app-badge");
+    const received: unknown[] = [];
+    peer.onmessage = (event) => received.push(event.data);
+    try {
+      await releasePushDevice();
+      await delivered();
+
+      assert.deepEqual(received, [{ type: "signing-out" }]);
+    } finally {
+      peer.close();
+    }
+  });
+
   it("puts back the server's count after the service worker set the badge from a Push", async () => {
     // The Push's count was taken when it was sent, maybe before a read here
     const worker = new EventTarget();

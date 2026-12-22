@@ -27,7 +27,7 @@ The CI review workflows apply `docs/agents/code-review.md` and `docs/agents/secu
 ## Testing
 - Run tests: `make test` or `cd server && npm test`
 - Single test: `cd server && npx jest path/to/file.test.ts`
-- DB tests: `*.db.test.ts` run against a real MySQL built from `server/db/schema.sql` (`cd server && npm run test:db`, part of `make test`, which starts the dev MySQL itself via `scripts/ensure-test-db.sh`; needs Docker). Test SQL-heavy modules there through their interface; don't write fakes that match SQL text (ADR 0011).
+- DB tests: `*.db.test.ts` run against a real MySQL built from `server/db/schema.sql` (`cd server && npm run test:db`, part of `make test`, which starts an in-memory `mysql-test` itself via `scripts/ensure-test-db.sh`; needs Docker). Test SQL-heavy modules there through their interface; don't write fakes that match SQL text (ADR 0011).
 - Test pattern: Unit and integration tests colocated or in `__tests__/` with `*.test.ts` naming.
 - Force exit: `--forceExit` is configured in Jest for async handles/connections.
 
@@ -44,7 +44,7 @@ The CI review workflows apply `docs/agents/code-review.md` and `docs/agents/secu
 ## Worktrees & Git Hooks
 - `npm run setup:worktree` (repo root): links the main checkout's `.env*` files and localhost certificates into a worktree, then runs `npm ci` in the root, `client/` and `server/`. Run it in any worktree missing them. Every worktree gets its own `node_modules`; never symlink one.
 - T3 Code runs that script on worktree creation once the user imports it from `t3.json` by hand: Settings → Projects → project → Actions → **Import scripts**. Remind them once.
-- `lefthook.yml` (installed by the root `npm ci`) runs lint, typecheck and tests on commit and the production-build E2E on push; its output shows only failing jobs. Typecheck and tests run only when the commit touches `client/` or `server/` (or what `make test` runs on); the E2E is skipped when the pushed branch changes nothing the E2E stack loads (`scripts/e2e-scope.mjs`; `E2E_FORCE=1 git push` runs it anyway), and CI skips it on the same PRs (ADR 0006). Worktrees share one E2E stack, so `make e2e` and `make e2e-up`/`e2e-down`/`e2e-reset` wait for another worktree's run to finish (`scripts/e2e-lock.sh`). Fix failures; never bypass a hook with `--no-verify`.
+- `lefthook.yml` (installed by the root `npm ci`) runs lint, typecheck and tests on commit and the production-build E2E on push; its output shows only failing jobs. Typecheck and tests run only when the commit touches `client/` or `server/` (or what `make test` runs on), and the DB tests (`make test-db`) only when it touches `server/` or their setup; the E2E is skipped when the pushed branch changes nothing the E2E stack loads (`scripts/e2e-scope.mjs`; `E2E_FORCE=1 git push` runs it anyway), and CI skips it on the same PRs (ADR 0006). Worktrees share one E2E stack, so `make e2e` and `make e2e-up`/`e2e-down`/`e2e-reset` wait for another worktree's run to finish (`scripts/e2e-lock.sh`). Fix failures; never bypass a hook with `--no-verify`.
 - Don't commit while a push's E2E is running: both compete for the CPU and timing-sensitive tests fail. Send a hook's output to a file (`git push > push.log 2>&1`), not through `tail`, so a failure can be read without rerunning it.
 
 ## Pull Requests

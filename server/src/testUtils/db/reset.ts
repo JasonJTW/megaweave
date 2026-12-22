@@ -13,22 +13,30 @@ const REFERENCE_TABLES = new Set(
   ].map((m) => m[1]),
 );
 
-let tables: string[] | null = null;
+//* 一次查出哪些資料表有資料：TRUNCATE 是 DDL，每張都要 fsync，全部清一遍佔掉 test:db 大半時間
+let dirtyTablesSql: string | null = null;
 
 export async function resetDb(): Promise<void> {
-  if (!tables) {
+  if (!dirtyTablesSql) {
     const [rows] = await dbPool.query<RowDataPacket[]>(
       "SELECT table_name AS name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE'",
     );
-    tables = rows
+    dirtyTablesSql = rows
       .map((r) => r.name as string)
-      .filter((name) => !REFERENCE_TABLES.has(name));
+      .filter((name) => !REFERENCE_TABLES.has(name))
+      .map(
+        (name) =>
+          `SELECT '${name}' AS name FROM DUAL WHERE EXISTS (SELECT 1 FROM \`${name}\`)`,
+      )
+      .join(" UNION ALL ");
   }
   const connection = await dbPool.getConnection();
   try {
+    const [dirty] = await connection.query<RowDataPacket[]>(dirtyTablesSql);
+    if (dirty.length === 0) return;
     await connection.query("SET FOREIGN_KEY_CHECKS = 0");
-    for (const table of tables)
-      await connection.query(`TRUNCATE TABLE \`${table}\``);
+    for (const { name } of dirty)
+      await connection.query(`TRUNCATE TABLE \`${name}\``);
     await connection.query("SET FOREIGN_KEY_CHECKS = 1");
   } finally {
     connection.release();

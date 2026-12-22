@@ -12,9 +12,14 @@ server 測試原本用 `jest.mock` 取代 `utils/db`，在 `server/src/testUtils
 - `*.db.test.ts` 由 `npm run test:db`（`server/jest.db.config.js`）對真的 MySQL 8 執行。
 - 每次執行由 `globalSetup` 用 `db/schema.sql` 加 `reference-data.sql` 重建測試庫：`schema.sql` 是唯一完整的 schema（ADR 0009）。
 - 每個測試前清空非參考資料表。
-- 本機連 `make dev-services` 的 dev MySQL。
+- 本機連 `docker-compose.dev.yml` 的 `mysql-test`（`127.0.0.1:3308`），由 `scripts/ensure-test-db.sh` 啟動。
 - CI 的必要檢查 `Lint, typecheck, test` 加一個 MySQL service container。
 - `make test`，也就是 pre-commit hook 和 CI，會跑它。連不到 MySQL 時直接失敗並提示啟動服務，不跳過：跳過會讓本機綠、CI 紅變成常態。
+
+**實作補充（2026-12，維護者核准）**：test:db 在本機一次要 5 到 7 分鐘，CPU 只用 6%，其餘都在等磁碟 fsync，所以：
+- 本機改用專用的 `mysql-test`：同樣是 MySQL 8，資料放記憶體並關掉 durability。
+- 每個測試前只清有資料的表。
+- pre-commit hook 只在 commit 動到 `server/` 或測試環境本身時跑 test:db，因為這些測試不載入 `client/`。這不是上面說的「連不到就跳過」：會跑的時候連不到 MySQL 照樣失敗，CI 在每個 PR 上照樣全跑。
 
 **範圍：以 SQL 為核心的 module**，例如 `services/weave`、`services/delivery`、`me.ts` 的讀取模型。
 - 測試穿過它們的 interface 檢查真的資料列。
@@ -32,4 +37,4 @@ server 測試原本用 `jest.mock` 取代 `utils/db`，在 `server/src/testUtils
 
 - 新寫的 SQL 測試不要再加到 `testUtils/fake*.ts`，寫成 `*.db.test.ts`。
 - 既有的 fake 還被 org route 測試使用，例如 `fakeOrgWeavesDb` 上疊著 tier、handover、public display 的 fake。所以 Weave module 搬家時保留了那些 fake 比對的 SQL 文字。等這些 route 測試改成 `test:db` 後，就刪掉 fake，到時 SQL 文字也不必再凍結。
-- 本機跑 `make test` 和 commit 前要先 `make dev-services`；`make dev` 已經包含它。
+- 本機跑 `make test` 和 commit 時，`scripts/ensure-test-db.sh` 會自己啟動 `mysql-test`，只需要 Docker。

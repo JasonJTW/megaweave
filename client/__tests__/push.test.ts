@@ -1,7 +1,6 @@
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
-  cancelLogout,
   followSession,
   syncAppBadge,
   unreadChanged,
@@ -576,110 +575,28 @@ describe("the app icon badge", () => {
     }
   });
 
-  it("drops an answer on its way when another window starts logging out", async () => {
+  it("tells no other window about its session: another window's logout reaches it through the server", async () => {
+    // Window A logs out; this window B keeps syncing and its next answer is a 401
     const calls = badgingNavigator();
     const server = badgeServer();
     const stop = watchAppBadge(() => {});
-    const peer = new BroadcastChannel("megaweave-app-badge");
-    try {
-      const pending = syncAppBadge();
-      await tick();
-      peer.postMessage({ type: "signing-out" });
-      await delivered();
-      await server[0].answer(3);
-      await pending;
-
-      assert.deepEqual(calls, ["clear"]); // signed out here too; the 3 never shows
-    } finally {
-      stop();
-      peer.close();
-    }
-  });
-
-  it("holds the badge while another window logs out, until that logout is cancelled", async () => {
-    const worker = new EventTarget();
-    const calls = badgingNavigator({ serviceWorker: worker });
-    const server = badgeServer();
-    const stop = watchAppBadge(() =>
-      assert.fail("no reload while logging out"),
-    );
-    const peer = new BroadcastChannel("megaweave-app-badge");
-    try {
-      peer.postMessage({ type: "signing-out" });
-      await delivered();
-      await syncAppBadge(); // started during the logout: does nothing
-      worker.dispatchEvent(
-        new MessageEvent("message", { data: { type: "app-badge-set" } }),
-      );
-      await tick();
-
-      assert.equal(server.length, 0);
-      assert.deepEqual(calls, ["clear", "clear"]);
-
-      peer.postMessage({ type: "session", signedIn: true }); // the logout failed
-      await delivered();
-      await server[0].answer(2);
-
-      assert.deepEqual(calls, ["clear", "clear", "set 2"]);
-    } finally {
-      stop();
-      peer.close();
-    }
-  });
-
-  it("follows another window signing back in after a logout", async () => {
-    // Signed out everywhere, then the user signs in through another tab
-    const calls = badgingNavigator();
-    const server = badgeServer();
-    const stop = watchAppBadge(() => {});
-    const peer = new BroadcastChannel("megaweave-app-badge");
-    try {
-      peer.postMessage({ type: "session", signedIn: false });
-      await delivered();
-      await syncAppBadge(); // e.g. a socket update while signed out: leaves the badge
-      peer.postMessage({ type: "session", signedIn: true });
-      await delivered();
-      await server[0].answer(4);
-
-      assert.equal(server.length, 1);
-      assert.deepEqual(calls, ["clear", "set 4"]);
-    } finally {
-      stop();
-      peer.close();
-    }
-  });
-
-  it("tells the other windows the session it learned, a cancelled logout included", async () => {
-    badgingNavigator();
-    badgeServer();
-    const peer = new BroadcastChannel("megaweave-app-badge");
-    const received: unknown[] = [];
-    peer.onmessage = (event) => received.push(event.data);
-    try {
-      followSession(false);
-      cancelLogout();
-      await delivered();
-
-      assert.deepEqual(received, [
-        { type: "session", signedIn: false },
-        { type: "session", signedIn: true },
-      ]);
-    } finally {
-      peer.close();
-    }
-  });
-
-  it("tells the other windows when it starts logging out", async () => {
-    badgingNavigator();
     const peer = new BroadcastChannel("megaweave-app-badge");
     const received: unknown[] = [];
     peer.onmessage = (event) => received.push(event.data);
     try {
       await releasePushDevice();
+      followSession(false);
+      followSession(true);
       await delivered();
+      assert.deepEqual(received, [], "logout and session stay in this window");
 
-      assert.deepEqual(received, [{ type: "signing-out" }]);
+      peer.postMessage({ type: "signing-out" }); // an older window's message: ignored
+      await delivered();
+      await server[0].fail(401);
+
+      assert.deepEqual(calls, ["clear", "clear", "clear"]);
     } finally {
+      stop();
       peer.close();
     }
   });

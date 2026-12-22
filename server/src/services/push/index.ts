@@ -1,9 +1,10 @@
 // Push (GLOSSARY): an extra delivery channel for Notifications, sent to the recipient's
 // Push Devices through the browsers' push services (Web Push, VAPID).
-// Callers know four things: store or remove this device's subscription, read or change
-// the account's Push Categories, and "deliver this source to its recipient" (run from
-// the push-delivery job). A source is a Notification, a human-written private message,
-// or a test Push the user asked for from Settings (to one of their own devices).
+// Callers know five things: store or remove this device's subscription, read or change
+// the account's Push Categories, read the app icon badge count, and "deliver this source
+// to its recipient" (run from the push-delivery job). A source is a Notification, a
+// human-written private message, or a test Push the user asked for from Settings (to
+// one of their own devices).
 import type { RowDataPacket } from "mysql2/promise";
 import { z } from "zod";
 import dbPool from "../../utils/db";
@@ -389,9 +390,12 @@ interface BadgeRow extends RowDataPacket {
   badge: number | string;
 }
 
-// The same counts the app shows: unread Notifications, and conversations with a message
-// from someone else after the user's last read one (messageService.getUserConversations)
-async function badgeCount(userId: number): Promise<number> {
+/**
+ * The app icon badge: unread Notifications plus conversations with a message from
+ * someone else after the user's last read one (messageService.getUserConversations).
+ * Every Push carries it, and the open app reads it after each read.
+ */
+export async function appBadgeCount(userId: number): Promise<number> {
   const [rows] = await dbPool.execute<BadgeRow[]>(
     `SELECT
        (SELECT COUNT(*) FROM notifications
@@ -460,7 +464,7 @@ export async function deliverPush(
   // Counted at delivery time, so a Push queued before the user read something is not stale
   const payload = JSON.stringify({
     ...push.payload,
-    badge: await badgeCount(push.recipientId),
+    badge: await appBadgeCount(push.recipientId),
   } satisfies PushPayload);
 
   // Bookkeeping after a send must not fail the job: a retry would resend to devices that have it

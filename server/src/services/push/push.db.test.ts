@@ -8,6 +8,7 @@ import { closeDatabase, resetDb } from "../../testUtils/db/reset";
 import { createUser, type TestUser } from "../../testUtils/db/fixtures";
 import { messageService } from "../../utils/messageService";
 import {
+  appBadgeCount,
   deliverPush,
   ownsPushDevice,
   PUSH_CATEGORIES,
@@ -633,6 +634,10 @@ describe("the app icon badge in a Push", () => {
     expect(await badgeOf({ kind: "notification", notificationId: id })).toBe(
       3 + 1,
     );
+    // The open app reads the same number
+    expect(await appBadgeCount(bob.id)).toBe(3 + 1);
+    expect(await appBadgeCount(dave.id)).toBe(1); // bob's message
+    expect(await appBadgeCount(alice.id)).toBe(0); // only alice wrote
   });
 
   it("is counted when the Push is delivered, after what the user read", async () => {

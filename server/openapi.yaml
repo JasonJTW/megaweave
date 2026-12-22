@@ -1717,6 +1717,28 @@ paths:
         "200": { $ref: "#/components/responses/Success" }
         "4XX": { $ref: "#/components/responses/ClientError" }
         "5XX": { $ref: "#/components/responses/ServerError" }
+  /api/push/badge:
+    get:
+      tags: [push]
+      operationId: getAppBadge
+      summary: The app icon badge count
+      description: >-
+        Unread Notifications plus conversations with an unread message from someone
+        else: the same number every Push carries. The open app reads it after each read
+        and sets the badge from it.
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
+      responses:
+        "200":
+          description: The count
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [badge]
+                properties:
+                  badge: { type: integer, minimum: 0 }
+        "4XX": { $ref: "#/components/responses/ClientError" }
+        "5XX": { $ref: "#/components/responses/ServerError" }
   /api/push/preferences:
     get:
       tags: [push]

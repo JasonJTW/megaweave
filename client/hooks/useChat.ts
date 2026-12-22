@@ -5,7 +5,17 @@ import { Conversation, Message } from "@/app/types/schema";
 import { useUser } from "@/app/contexts/UserContext";
 import { splitLocalePrefix } from "@/i18n/routing";
 import { api } from "@/lib/api";
-import { trackUnreadChange } from "@/lib/push";
+import { syncAppBadge, unreadChanged } from "@/lib/push";
+
+/** Marks the conversation read for the signed-in user; the app badge follows (lib/push.ts) */
+export async function markConversationRead(
+  conversationId: number | string,
+): Promise<void> {
+  await api(`/api/messages/conversations/${conversationId}/read`, {
+    method: "PATCH",
+  });
+  unreadChanged();
+}
 
 export const useConversations = () => {
   const { user } = useUser();
@@ -17,8 +27,6 @@ export const useConversations = () => {
 
   return {
     conversations: data?.conversations || [],
-    /** The list loaded successfully at least once (not a default empty list) */
-    loaded: data !== undefined,
     isLoading,
     isError: error,
     mutate,
@@ -145,6 +153,10 @@ export const useChatSocket = (conversationId: number | null) => {
       // ONLY execute this in the Global Listener (where conversationId is null)
       // This prevents double updates (+2) when multiple hooks are mounted.
       if (conversationId === null) {
+        // The app icon badge counts a conversation with a message from someone else (#365)
+        if (newMessage.sender_public_id !== user?.public_id) {
+          void syncAppBadge();
+        }
         mutateConversations(
           `/api/messages/conversations`,
           (currentData: { conversations: Conversation[] } | undefined) => {
@@ -174,13 +186,12 @@ export const useChatSocket = (conversationId: number | null) => {
               if (!isMyOwnMessage) {
                 if (isBeingViewed && isFocused) {
                   shouldIncrement = false;
-                  trackUnreadChange(
-                    api(
-                      `/api/messages/conversations/${newMessage.conversation_id}/read`,
-                      { method: "PATCH" },
-                    ),
-                  ).catch((err) =>
-                    console.error("Failed to mark read on global update", err),
+                  markConversationRead(newMessage.conversation_id).catch(
+                    (err) =>
+                      console.error(
+                        "Failed to mark read on global update",
+                        err,
+                      ),
                   );
                 } else {
                   shouldIncrement = true;
@@ -255,6 +266,8 @@ export const useChatSocket = (conversationId: number | null) => {
         const iReadIt = data.reader_public_id === user?.public_id;
 
         if (iReadIt) {
+          // Read on another device too: the app icon badge follows (#365)
+          void syncAppBadge();
           mutateConversations(
             `/api/messages/conversations`,
             (currentData: { conversations: Conversation[] } | undefined) => {
@@ -330,11 +343,9 @@ export const useChatSocket = (conversationId: number | null) => {
       if (!document.hasFocus()) return;
 
       // 1. Mark as read on server (this will emit messages_read to the sender)
-      trackUnreadChange(
-        api(`/api/messages/conversations/${conversationId}/read`, {
-          method: "PATCH",
-        }),
-      ).catch((err) => console.error("Failed to mark read on focus", err));
+      markConversationRead(conversationId).catch((err) =>
+        console.error("Failed to mark read on focus", err),
+      );
 
       // 2. Clear locally for THIS conversation in the global list
       mutateConversations(

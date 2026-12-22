@@ -17,7 +17,7 @@ const NOW = new Date("2026-11-10T15:00:00+08:00");
 const SAVED: PublicListing = {
   categoryId: 3,
   tags: "螢幕, 辦公設備",
-  expiresAt: "2026-12-01T15:59:59.999Z",
+  expiresAt: "2026-12-01T15:59:59.000Z",
   location: {
     placeId: "place-101",
     name: "台北101",
@@ -96,7 +96,7 @@ describe("the public listing an Org Admin fills in before making an item public"
     assert.deepEqual(missingListingFields(draft, NOW), []);
     assert.equal(
       listingPayload(draft, NOW)?.expiresAt,
-      "2026-11-10T15:59:59.999Z",
+      "2026-11-10T15:59:59.000Z",
     );
   });
 

@@ -82,6 +82,7 @@ A message "Update on pull request #<n> … which T3 Code is watching for you" ab
 2. **Merged** ("was merged into main"): nothing to do; end the run. The next run's `prepare.sh` removes its worktree and `A next` releases the claim if the issue stayed open.
 3. **Closed without merging**: handle it as `closed-pr` (step 2), unwatch it, and end the run.
 4. **Checks passed** with nothing else to do: end the run; auto-merge takes it from here.
-5. Otherwise (failed checks, review comments, conflicts): `W <branch>`, then do IMPLEMENTER.md's steps yourself in that worktree as a `resume` with that PR, then ship it (step 4) and end the run. Do not call `watch_pull_request` again: the watch stays on.
+5. **Blocked by a review for the fifth time**: when a review check failed, run `node scripts/review-pool.mjs rounds <pr>`. On `stop: true`, the open findings are a Decision point: ask the maintainer to choose between a simpler design that removes the mechanism the findings come from (say which) and accepting them as "Accepted limits" on the issue. Once answered, carry out the answer; each later blocked round comes back here.
+6. Otherwise (failed checks, review comments, conflicts): `W <branch>`, then do IMPLEMENTER.md's steps yourself in that worktree as a `resume` with that PR, then ship it (step 4) and end the run. Do not call `watch_pull_request` again: the watch stays on.
 
 A comment that asks for something outside the issue's acceptance criteria is a Decision point, not a task.

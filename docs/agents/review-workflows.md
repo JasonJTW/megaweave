@@ -22,6 +22,11 @@ Draft and fork PRs are skipped (forks get no secrets). The logic lives in `scrip
 - An unset token is skipped with a notice. While `CLAUDE_CODE_OAUTH_TOKEN_ZIYI` is unset, every review runs on the maintainer token.
 - When no token returns a verdict (usually the Claude quota, at 0 tokens used) and a Codex auth secret is set, `Claude Code Review` and `Claude Security Review` pass with `::warning::… deferring to the required Codex Review`: Codex Review checks both standards and fails closed, since its own stand-in is this Claude pool. A blocking Claude verdict never defers. Without a Codex auth the check fails as before, because Codex Review then passes unreviewed. Repeated deferrals mean the Claude quota or token needs checking.
 
+## Convergence
+
+- **Accepted limits**: both review actions run `review-pool.mjs accepted-limits` first. It collects the "Accepted limits" sections from the issues the PR closes, from the issue body and comments that the maintainer wrote and nobody else edited, into `.review-limits.md`, which `code-review.md` tells the reviewer to read. After adding a limit, rerun the failed review; no commit is needed.
+- **Round limit**: `node scripts/review-pool.mjs rounds <pr>` counts the commits a review blocked, leaving out GitHub's own merges of `main`. At 5 (`stop: true`) the agent following the PR stops patching and hands the choice to the maintainer (`AGENTS.md`, Pull Requests).
+
 ## Verdict cache (ADR 0006 amendment)
 
 Before calling a model, each review hashes `git diff <base>...<head>` (the PR's own changes against its merge-base), its standard files and the workflow's `PROMPT_VERSION`, and looks up `review-verdict-<code|security|codex>-<sha256>` in the Actions cache. A hit reuses the earlier verdict (`::notice::… reusing its verdict`) and skips the model. Only non-blocking verdicts are saved, so a blocking finding or a failed run is always re-reviewed. When `update-auto-merge-branches.yml` merges `main` into a PR whose own diff is unchanged, all three reviews hit the cache; E2E still reruns.

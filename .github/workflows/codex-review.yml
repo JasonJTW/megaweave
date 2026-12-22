@@ -109,6 +109,8 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: read
+      pull-requests: read # the issues this PR closes and their accepted limits
+      issues: read
     outputs:
       verdict: ${{ steps.run.outputs.verdict }}
     steps:
@@ -152,6 +154,8 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: read
+      pull-requests: read # the issues this PR closes and their accepted limits
+      issues: read
     outputs:
       verdict: ${{ steps.run.outputs.verdict }}
     steps:

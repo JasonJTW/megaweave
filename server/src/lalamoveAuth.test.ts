@@ -356,6 +356,43 @@ describe("Lalamove Routes Authentication & Ownership Protection", () => {
       );
     });
 
+    it.each([
+      ["delete", "/orders/:orderId"],
+      ["post", "/orders/:orderId/cancel"],
+    ] as const)(
+      "%s %s rejects cancellation when the unpaid order transition was not applied",
+      async (method, path) => {
+        (dbPool.query as jest.Mock).mockResolvedValueOnce([
+          [
+            {
+              id: 1,
+              status: "PAYMENT_PENDING",
+              user_id: 42,
+              lalamove_order_id: null,
+            },
+          ],
+        ]);
+        (transitionDeliveryOrder as jest.Mock).mockResolvedValueOnce({
+          applied: false,
+        });
+        const { req, res } = cancelRequest();
+        req.params.orderId = "1";
+
+        await invokeHandler(
+          getRouteHandlers(path, method)[1],
+          req,
+          res,
+          jest.fn(),
+        );
+
+        expect(res.status).toHaveBeenCalledWith(400);
+        expect(res.json).toHaveBeenCalledWith(
+          expect.objectContaining({ code: "ORDER_NOT_CANCELLABLE" }),
+        );
+        expect(lalamoveService.cancelLalamoveOrder).not.toHaveBeenCalled();
+      },
+    );
+
     it("cancels locally when no Lalamove order was placed yet (still awaiting payment)", async () => {
       (dbPool.query as jest.Mock).mockResolvedValueOnce([
         [
@@ -367,7 +404,11 @@ describe("Lalamove Routes Authentication & Ownership Protection", () => {
           },
         ],
       ]);
+      (transitionDeliveryOrder as jest.Mock).mockResolvedValueOnce({
+        applied: true,
+      });
       const { req, res } = cancelRequest();
+      req.params.orderId = "1";
 
       await invokeHandler(cancelHandler, req, res, jest.fn());
 
@@ -378,9 +419,11 @@ describe("Lalamove Routes Authentication & Ownership Protection", () => {
         "CANCELLED",
         expect.objectContaining({ source: "user" }),
       );
-      expect(res.json).toHaveBeenCalledWith(
-        expect.objectContaining({ success: true }),
-      );
+      expect(res.status).not.toHaveBeenCalled();
+      expect(res.json).toHaveBeenCalledWith({
+        success: true,
+        result: { success: true, orderId: "1" },
+      });
     });
   });
 

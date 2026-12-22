@@ -4,6 +4,10 @@
   "main": "expo-router/entry",
   "dependencies": {
     "@expo/ui": "~58.2.0",
+    "@formatjs/intl-getcanonicallocales": "^4.0.2",
+    "@formatjs/intl-locale": "^5.6.1",
+    "@formatjs/intl-pluralrules": "^8.0.0",
+    "@formatjs/intl-relativetimeformat": "^13.0.7",
     "@react-native-google-signin/google-signin": "^17.0.0",
     "@react-native-masked-view/masked-view": "0.3.2",
     "expo": "~58.1.4",
@@ -36,7 +40,9 @@
     "react-native-svg": "15.16.0",
     "react-native-web": "~0.21.4",
     "react-native-worklets": "0.13.3",
-    "swr": "^2.5.1"
+    "socket.io-client": "^4.8.3",
+    "swr": "^2.5.1",
+    "use-intl": "^4.14.9"
   },
   "devDependencies": {
     "@testing-library/react-native": "^14.1.1",
@@ -72,6 +78,11 @@
     "moduleNameMapper": {
       "^@/assets/(.*)$": "<rootDir>/assets/$1",
       "\\.css$": "<rootDir>/jest.style-stub.js"
-    }
+    },
+    "transformIgnorePatterns": [
+      "/node_modules/(?!(use-intl|intl-messageformat|icu-minify|@formatjs|.pnpm|react-native|@react-native|@react-native-community|expo|@expo|@expo-google-fonts|react-navigation|@react-navigation|@sentry/react-native|native-base|standard-navigation))",
+      "/node_modules/react-native-reanimated/plugin/",
+      "/node_modules/@react-native/babel-preset/"
+    ]
   }
 }

@@ -1,0 +1,21 @@
+{
+  "App": {
+    "tabs": {
+      "home": "Home",
+      "messages": "Messages",
+      "notifications": "Notifications",
+      "profile": "Me"
+    },
+    "networkError": "Can't reach the server. Please try again later.",
+    "retry": "Retry",
+    "refreshHint": "Can't reach the server. Pull down to refresh.",
+    "signInRequired": "Please sign in first",
+    "updatedAt": "Updated {date}",
+    "providerNotSetUp": "This sign-in method isn't set up in this version yet",
+    "home": {},
+    "postForm": {},
+    "chat": {},
+    "notifications": {},
+    "profile": {}
+  }
+}

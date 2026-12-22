@@ -1,0 +1,21 @@
+{
+  "App": {
+    "tabs": {
+      "home": "主頁",
+      "messages": "訊息",
+      "notifications": "通知",
+      "profile": "我的"
+    },
+    "networkError": "連不到伺服器，請稍後再試",
+    "retry": "重試",
+    "refreshHint": "連不到伺服器，下拉重新整理",
+    "signInRequired": "請先登入",
+    "updatedAt": "更新於 {date}",
+    "providerNotSetUp": "這個版本還沒設定好這個登入方式",
+    "home": {},
+    "postForm": {},
+    "chat": {},
+    "notifications": {},
+    "profile": {}
+  }
+}

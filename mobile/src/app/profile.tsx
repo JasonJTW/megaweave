@@ -4,6 +4,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { SignInScreen } from "@/components/auth/sign-in-screen";
 import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
+import { UpdateVersion } from "@/components/update-version";
 import { BottomTabInset, Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 import { useAuth, type SessionUser } from "@/lib/auth";
@@ -30,6 +31,7 @@ function SignedIn({ user }: { user: SessionUser }) {
       <ThemedText type="subtitle">{user.username}</ThemedText>
       <ThemedText themeColor="textSecondary">{user.email}</ThemedText>
       <Button label="登出" onPress={signOut} />
+      <UpdateVersion />
     </>
   );
 }

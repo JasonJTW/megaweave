@@ -64,7 +64,12 @@ type Field = Exclude<keyof PostDraft, "tags" | "items">;
 export type DraftCheck = {
   /** What to tell the user, or null for a draft that can be posted. */
   problem:
-    "duplicateItems" | "missingFields" | "titleLength" | "contentLength" | null;
+    | "duplicateItems"
+    | "lastItemRemoved"
+    | "missingFields"
+    | "titleLength"
+    | "contentLength"
+    | null;
   fields: Partial<Record<Field, boolean>>;
   items: { title: boolean; quantity: boolean }[];
 };
@@ -72,7 +77,8 @@ export type DraftCheck = {
 const normalised = (item: DraftItem) => item.title.trim().toLowerCase();
 const isBlank = (item: DraftItem) => !item.title.trim() && !item.quantity;
 
-export function checkDraft(draft: PostDraft): DraftCheck {
+/** Checks a new post, or an edit of the post that `original` was made from (`draftOf`). */
+export function checkDraft(draft: PostDraft, original?: PostDraft): DraftCheck {
   const title = draft.title.trim();
   const content = draft.content.trim();
   const missing = {
@@ -90,13 +96,18 @@ export function checkDraft(draft: PostDraft): DraftCheck {
     draft.items.some(
       (other) => other !== item && normalised(other) === normalised(item),
     );
+  // An item that has run out may stay at 0.
+  const ranOut = (item: DraftItem) =>
+    item.id !== undefined &&
+    original?.items.find(({ id }) => id === item.id)?.quantity === "0";
   // A blank row is fine; a started one needs both a unique name and a quantity.
   const items = draft.items.map((item) =>
     isBlank(item)
       ? { title: false, quantity: false }
       : {
           title: !item.title.trim() || isDuplicate(item),
-          quantity: !(Number(item.quantity) >= 1),
+          quantity:
+            !item.quantity || (Number(item.quantity) < 1 && !ranOut(item)),
         },
   );
   const itemIncomplete = draft.items.some(
@@ -105,7 +116,12 @@ export function checkDraft(draft: PostDraft): DraftCheck {
 
   let problem: DraftCheck["problem"] = null;
   if (draft.items.some(isDuplicate)) problem = "duplicateItems";
-  else if (Object.values(missing).some(Boolean) || itemIncomplete) {
+  else if (
+    original?.items.some((item) => !isBlank(item)) &&
+    draft.items.every(isBlank)
+  ) {
+    problem = "lastItemRemoved";
+  } else if (Object.values(missing).some(Boolean) || itemIncomplete) {
     problem = "missingFields";
   } else if (titleTooShort) problem = "titleLength";
   else if (contentTooShort) problem = "contentLength";

@@ -20,8 +20,6 @@
     },
     "postForm": {
       "websiteNote": "The app can't upload photos or pick a location yet. After posting, edit the post on the website to add them.",
-      "titleLength": "The title must be {min} to {max} characters",
-      "contentLength": "The description must be at least {min} characters",
       "clearItem": "Clear the name of item {index}",
       "removeItem": "Remove item {index}",
       "editNote": "To add photos or change the location, edit this post on the website."

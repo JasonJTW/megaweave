@@ -881,9 +881,10 @@ export class PostService {
    * Diffs the edited items against the post's items by id, inside the caller's transaction:
    * an item with `id` is updated in place (so a Weave's weave_items.item_id keeps pointing at it),
    * one without is inserted, and an existing item left out is deleted. Throws INVALID_REQUEST for
-   * an id of another post or one sent twice, ITEM_IN_ACTIVE_WEAVE when a left-out item is in a
-   * requested or approved Weave (deleting it would SET NULL that Weave's item_id), and
-   * ITEM_QUANTITY_BELOW_RESERVED when a kept item's quantity drops below what approved Weaves reserved.
+   * an id of another post or one sent twice, VALIDATION_FAILED for quantity 0 on an item
+   * that still has stock, ITEM_IN_ACTIVE_WEAVE when a left-out item is in a requested or approved
+   * Weave (deleting it would SET NULL that Weave's item_id), and ITEM_QUANTITY_BELOW_RESERVED when
+   * a kept item's quantity drops below what approved Weaves reserved.
    */
   private async applyItemEdits(
     connection: PoolConnection,
@@ -893,21 +894,24 @@ export class PostService {
     // 先鎖 items 再檢查引用：新的 weave_items 寫入要對 items 列做外鍵檢查（共享鎖），
     // 拿到這把鎖時，引用這些 items 的 weave_items 都已提交，之後也插不進來
     const [existingRows] = await connection.execute<RowDataPacket[]>(
-      "SELECT id, reserved_quantity FROM items WHERE post_id = ? ORDER BY id FOR UPDATE",
+      "SELECT id, quantity, reserved_quantity FROM items WHERE post_id = ? ORDER BY id FOR UPDATE",
       [postId],
     );
-    const reservedById = new Map(
+    const existingById = new Map(
       existingRows.map((row) => [
         Number(row.id),
-        Number(row.reserved_quantity),
+        {
+          quantity: Number(row.quantity),
+          reserved: Number(row.reserved_quantity),
+        },
       ]),
     );
-    const existingIds = new Set(reservedById.keys());
 
     const sentIds = new Set<number>();
     for (const item of items) {
       if (item.id === undefined) continue;
-      if (!existingIds.has(item.id) || sentIds.has(item.id)) {
+      const existing = existingById.get(item.id);
+      if (!existing || sentIds.has(item.id)) {
         throw new HttpError(
           400,
           "INVALID_REQUEST",
@@ -916,7 +920,7 @@ export class PostService {
       }
       sentIds.add(item.id);
       //* 已核准的 Weave 預留了庫存；數量改到比預留少，完成時會扣掉不存在的庫存
-      const reserved = reservedById.get(item.id) ?? 0;
+      const { reserved } = existing;
       if (item.quantity < reserved) {
         throw new HttpError(
           409,
@@ -925,9 +929,19 @@ export class PostService {
           { title: item.title, reserved },
         );
       }
+      //* 用完的物品可以留在 0；還有庫存的不能改成 0，要拿掉就移除它
+      if (item.quantity === 0 && existing.quantity !== 0) {
+        throw new HttpError(
+          400,
+          "VALIDATION_FAILED",
+          "Only an item that has run out can stay at quantity 0",
+        );
+      }
     }
 
-    const removedIds = [...existingIds].filter((id) => !sentIds.has(id));
+    const removedIds = [...existingById.keys()].filter(
+      (id) => !sentIds.has(id),
+    );
     if (removedIds.length > 0) {
       const ph = removedIds.map(() => "?").join(", ");
       // 不加鎖的讀（READ COMMITTED，讀最新已提交）：weave 只會從進行中變成結束，

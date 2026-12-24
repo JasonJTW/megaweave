@@ -4065,7 +4065,10 @@ components:
             description: "existing item id; omit to add a new item",
           }
         title: { type: string, minLength: 1, maxLength: 20 }
-        quantity: { type: integer, minimum: 1 }
+        quantity:
+          type: integer
+          minimum: 0
+          description: 0 only for an existing item that is already at 0; any other item needs at least 1
     Post:
       type: object
       description: |

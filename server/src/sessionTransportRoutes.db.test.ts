@@ -120,6 +120,7 @@ describe.each(transports)("for $name", ({ headers, token }) => {
         sub: "google-1",
         email: "g@test.local",
         name: "G User",
+        email_verified: true,
       }),
     });
 

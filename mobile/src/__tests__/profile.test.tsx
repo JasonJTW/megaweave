@@ -298,10 +298,9 @@ it("registers from the register tab and signs the new user in", async () => {
 
   await fillIn("alice@example.com", "password1");
   expect(register).toBeDisabled(); // the username is still empty
-  await fireEvent.changeText(
-    screen.getByPlaceholderText("請輸入您的使用者名稱"),
-    " alice ",
-  );
+  const username = screen.getByPlaceholderText("請輸入您的使用者名稱");
+  expect(username).toHaveProp("maxLength", 30);
+  await fireEvent.changeText(username, " alice ");
   await fireEvent.press(register);
 
   expect(await screen.findByText("alice")).toBeOnTheScreen();

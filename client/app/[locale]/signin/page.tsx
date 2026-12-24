@@ -21,6 +21,7 @@ import { useCallback, useRef } from "react";
 import { useUser } from "@/app/contexts/UserContext";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 import { api } from "@/lib/api";
+import { USERNAME_MAX_LENGTH } from "@/lib/username";
 
 function SigninForm() {
   const [username, setUserName] = useState("");
@@ -483,6 +484,7 @@ function SigninForm() {
                       id="username"
                       value={username}
                       onChange={(e) => setUserName(e.target.value)}
+                      maxLength={USERNAME_MAX_LENGTH}
                       required
                       placeholder={t("usernamePlaceholder")}
                       className="bg-secondary text-primary md:h-12 md:rounded-full md:border-none md:bg-gray-100"

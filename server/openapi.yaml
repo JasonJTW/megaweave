@@ -110,7 +110,7 @@ paths:
               type: object
               required: [username, email, password]
               properties:
-                username: { type: string, minLength: 2 }
+                username: { type: string, minLength: 2, maxLength: 30 }
                 email: { type: string, format: email }
                 password: { type: string, minLength: 8 }
       responses:
@@ -170,7 +170,9 @@ paths:
       description: >-
         Rate limited (auth limiter). Sets the session and `user-role` cookies, unless the
         request sends `X-Session-Transport: bearer` (native apps): then no cookies are set and
-        the session id comes back as `token`.
+        the session id comes back as `token`. Finds the account by Google's user id, then by
+        email. Returns 401 INVALID_SOCIAL_TOKEN for an invalid token, an unverified email, or
+        an email whose account is linked to another Google user.
       parameters:
         - $ref: "#/components/parameters/SessionTransport"
       requestBody:
@@ -195,7 +197,8 @@ paths:
         Rate limited (auth limiter). Takes a Graph `accessToken` (web SDK, classic iOS login)
         or the OIDC `authenticationToken` of an iOS Limited Login, and verifies that it was
         issued to this Facebook app before setting the session and `user-role` cookies. Returns 401 INVALID_SOCIAL_TOKEN
-        for an invalid token or missing email, and 503 SERVICE_UNAVAILABLE when server
+        for an invalid token, a missing email, or an email whose account is linked to another
+        Facebook user, and 503 SERVICE_UNAVAILABLE when server
         credentials are missing or Facebook cannot be reached. With `X-Session-Transport:
         bearer` it sets no cookies and returns the session id as `token`.
       parameters:

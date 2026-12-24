@@ -182,13 +182,21 @@ export function oldestMessageId(page: MessagePage): Message["id"] | undefined {
   return oldest && !isTemp(oldest) ? oldest.id : undefined;
 }
 
+/**
+ * Adds the page that was asked for before the message `beforeId`. A refetch may have replaced
+ * the history meanwhile; when that message is no longer the oldest, the page would leave a
+ * hole and is ignored, so the next scroll asks again.
+ */
 export const withOlderMessages =
-  (older: MessagePage) =>
-  (page: MessagePage): MessagePage => ({
-    ...page,
-    messages: sorted([...page.messages, ...older.messages]),
-    hasMore: older.hasMore,
-  });
+  (beforeId: Message["id"], older: MessagePage) =>
+  (page: MessagePage): MessagePage =>
+    oldestMessageId(page) === beforeId
+      ? {
+          ...page,
+          messages: sorted([...page.messages, ...older.messages]),
+          hasMore: older.hasMore,
+        }
+      : page;
 
 /**
  * A refetch brings only the newest page. Keeps the messages being sent, and the older pages

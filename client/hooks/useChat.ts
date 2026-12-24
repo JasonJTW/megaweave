@@ -162,7 +162,7 @@ export const useMessages = (conversationId: number) => {
     if (oldestId === undefined) return;
     try {
       const older = await api<MessagePage>(`${key}?before_id=${oldestId}`);
-      update(key, withOlderMessages(older));
+      update(key, withOlderMessages(oldestId, older));
     } catch (err) {
       console.error("fetchMore error:", err);
     }

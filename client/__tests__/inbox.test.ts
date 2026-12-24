@@ -189,9 +189,10 @@ describe("an open chat", () => {
   });
 
   it("appends older pages", () => {
-    const next = withOlderMessages(page([message(10), message(9)], true))(
-      page([message(11), message(10)], true),
-    );
+    const next = withOlderMessages(
+      10,
+      page([message(9)], true),
+    )(page([message(11), message(10)], true));
     assert.deepEqual(ids(next), [11, 10, 9]);
     assert.equal(next.hasMore, true);
   });
@@ -204,7 +205,7 @@ describe("an open chat", () => {
 
   it("keeps the older pages and messages on their way over a refetch", () => {
     const first = keepOlder(fetched(30, 11, true), undefined);
-    const scrolled = withOlderMessages(fetched(10, 1, false))(first);
+    const scrolled = withOlderMessages(11, fetched(10, 1, false))(first);
     const temp = message("temp-1", ME);
     const live = withMessage(message(31))(withSent(temp.id, temp)(scrolled));
 
@@ -234,6 +235,17 @@ describe("an open chat", () => {
       assert.deepEqual(ids(again), ids(page(range(52, 32))));
       assert.equal(again.hasMore, true);
     }
+  });
+
+  it("ignores an older page that arrives after a refetch replaced the history", () => {
+    // Asked for what comes before 21; meanwhile a reconnect brought 61 to 42
+    const first = keepOlder(fetched(40, 21, true), undefined);
+    const refetched = keepOlder(fetched(61, 42, true), first);
+
+    const next = withOlderMessages(21, fetched(20, 1, false))(refetched);
+
+    assert.deepEqual(ids(next), ids(page(range(61, 42))));
+    assert.equal(next.hasMore, true);
   });
 
   it("handles a chat without messages", () => {

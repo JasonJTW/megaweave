@@ -31,10 +31,11 @@ router.post(
   "/",
   asyncHandler(async (req: Request, res: Response) => {
     const { email, password } = SigninUserSchema.parse(req.body);
-    const user = await signInNative(email, password);
 
     //* token is null for the web client (it got cookies) and omitted from the response
-    const token = await createUserSession(user, req, res);
+    const token = await signInNative(email, password, (user) =>
+      createUserSession(user, req, res),
+    );
     res
       .status(200)
       .json({ message: "Signin successful", ...(token && { token }) });

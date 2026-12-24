@@ -267,7 +267,7 @@ describe.each(Object.entries(social))("with %s", (_name, provider) => {
 
     expect(res.status).toBe(200);
     expect(res.body.passwordRemoved).toBe(true);
-    expect(order).toEqual(["revoke", "revoke", "create"]);
+    expect(order).toEqual(["revoke", "create"]);
     const [account] = await accounts();
     expect(account.password).toBeNull();
     expect(account.providers).toHaveLength(1);

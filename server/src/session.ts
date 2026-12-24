@@ -158,9 +158,9 @@ function requestedTransport(req: Request): SessionTransport {
 const sessionMetaSchema = z.object({
   createdAt: z.number(),
   renewedAt: z.number(),
-  //* Written only when someone signs in. `createdAt` can't tell that: a session from before
-  //* the timestamps gets it on its next request
-  signedInAt: z.number().optional(),
+  //* When Google or Facebook confirmed who is signing in; written only then. The user field
+  //* `provider` can't prove it, because updates may overwrite it
+  providerSignInAt: z.number().optional(),
 });
 type SessionMeta = z.infer<typeof sessionMetaSchema>;
 type StoredSession = UserSession & SessionMeta;
@@ -304,7 +304,9 @@ export async function createUserSession(
       ...sessionSchema.parse(user),
       createdAt: now,
       renewedAt: now,
-      signedInAt: now,
+      ...((user.provider === "google" || user.provider === "facebook") && {
+        providerSignInAt: now,
+      }),
     } satisfies StoredSession);
 
     //* Store session data in Redis with an expiration time
@@ -389,18 +391,9 @@ export async function getUserSessionFromRedis(
       return null;
     }
 
-    const parsedUser = JSON.parse(rawUser);
-    const { success, data: user } = sessionSchema.safeParse(parsedUser);
-
-    if (!success) {
-      console.error("Invalid session data format in Redis");
-      console.error("rawUser: ", rawUser);
-      console.error("parsedUser: ", parsedUser);
-      return null;
-    }
-
-    // console.log("Redis session user:", user);
-    return user;
+    const stored = parseStoredSession(rawUser);
+    if (!stored) console.error("Invalid session data in Redis");
+    return stored?.user ?? null;
   } catch (error) {
     console.error("Error retrieving user session:", error);
 
@@ -414,15 +407,18 @@ export async function getUserSessionFromRedis(
   }
 }
 
-/** When the user signed in to the request's session (epoch ms); null when unknown. */
-export async function signedInAt(req: Request): Promise<number | null> {
+/**
+ * When a Google or Facebook sign-in opened the request's session (epoch ms); null when it was
+ * opened another way or that is unknown.
+ */
+export async function providerSignInAt(req: Request): Promise<number | null> {
   const session = readSessionId(req);
   if (!session) return null;
   await ensureRedisConnection();
   const raw = await redisClient.get(
     `${REDIS_SESSION_KEY}:${session.sessionId}`,
   );
-  return (raw && parseStoredSession(raw)?.meta.signedInAt) || null;
+  return (raw && parseStoredSession(raw)?.meta.providerSignInAt) || null;
 }
 
 //* Read-only lookup (no renewal, no cookie writes) from the cookie or the bearer header
@@ -470,10 +466,7 @@ export async function authenticateRequest(
       return null;
     }
 
-    const { user, meta, legacy } = stored;
-    if (legacy) {
-      await addToUserIndex(user.userId, sessionId);
-    }
+    const { user, meta } = stored;
     const now = Date.now();
     const renew = now - meta.renewedAt >= RENEW_AFTER_MS;
     const expiresAt = Math.min(
@@ -514,20 +507,15 @@ export async function authenticateRequest(
 
 function parseStoredSession(
   raw: string,
-): { user: UserSession; meta: SessionMeta; legacy: boolean } | null {
+): { user: UserSession; meta: SessionMeta } | null {
   try {
     const json = JSON.parse(raw);
     const user = sessionSchema.safeParse(json);
-    const meta = sessionMetaSchema.partial().safeParse(json);
+    //* 沒有時間戳的 session 一律無效：它不在 userId 索引裡，「登出所有裝置」找不到它。
+    //* 那是 2026-11-10 以前的格式，壽命 7 天，早已全部過期
+    const meta = sessionMetaSchema.safeParse(json);
     if (!user.success || !meta.success) return null;
-    //* 部署前建立的舊 session 沒有時間戳：當作現在登入，並讓 renewedAt = 0 立刻觸發續期把時間戳寫回去
-    const legacy = meta.data.createdAt === undefined;
-    const { createdAt = Date.now(), renewedAt = 0, signedInAt } = meta.data;
-    return {
-      user: user.data,
-      meta: { createdAt, renewedAt, signedInAt },
-      legacy,
-    };
+    return { user: user.data, meta: meta.data };
   } catch {
     return null;
   }

@@ -17,6 +17,24 @@ export function deliveryRoom(orderId: string): string {
   return `delivery_${orderId}`;
 }
 
+/** 這條連線的 session 使用者；沒有或已失效時為 null */
+function socketUser(socket: Socket): Promise<UserSession | null> {
+  const { cookies } = socket.request as IncomingMessage & {
+    cookies?: Record<string, string>;
+  };
+  return getUserFromHandshake(cookies, socket.handshake.auth?.token);
+}
+
+/**
+ * 加入個人 room，之後「登出所有裝置」（revokeSessionsForUser）才找得到這條連線。
+ * 若登出剛好發生在 handshake 驗證與加入之間，再查一次 session 就會發現，並斷線。
+ */
+export async function joinUserRoom(socket: Socket): Promise<void> {
+  const user = socket.data.user as UserSession;
+  await socket.join(userRoom(user.userId));
+  if (!(await socketUser(socket))) socket.disconnect(true);
+}
+
 /**
  * Handshake 驗證：從 session cookie（瀏覽器）或 `auth.token`（native app）取得身分，存進 socket.data.user。
  * 身分只認 server 端 Redis session，不信任 client 傳來的任何 userId。
@@ -26,15 +44,7 @@ export async function authenticateSocket(
   next: (err?: Error) => void,
 ): Promise<void> {
   try {
-    const cookies = (
-      socket.request as IncomingMessage & {
-        cookies?: Record<string, string>;
-      }
-    ).cookies;
-    const user = await getUserFromHandshake(
-      cookies,
-      socket.handshake.auth?.token,
-    );
+    const user = await socketUser(socket);
 
     if (!user || !user.userId) {
       next(new Error("Unauthorized"));
@@ -105,10 +115,10 @@ export function registerSocketHandlers(io: Server): void {
   });
 
   io.on("connection", (socket) => {
-    const user = socket.data.user as UserSession;
-
     //* 個人 room 只依 session 身分自動加入，client 無法指定別人的 userId
-    void socket.join(userRoom(user.userId));
+    joinUserRoom(socket).catch((error) =>
+      console.error("Joining the user room failed:", error),
+    );
 
     //* 加入特定訂單的配送即時追蹤 Room（需為該訂單買方、賣方或管理員）
     socket.on("join_delivery", (orderId: unknown, ack?: JoinDeliveryAck) => {

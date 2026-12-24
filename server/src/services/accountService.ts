@@ -157,16 +157,38 @@ function isDuplicateEntry(error: unknown): boolean {
   return (error as { code?: string } | null)?.code === "ER_DUP_ENTRY";
 }
 
+type OpenSession<T> = (user: UserSession) => Promise<T>;
+
+const invalidCredentials = () =>
+  new HttpError(401, "INVALID_CREDENTIALS", "Invalid email or password");
+
+/**
+ * Opens a session for a password that was already checked, with the account locked and only
+ * while that password still stands. A takeover (`signInWithProvider`) locks the account too,
+ * so it either ends this session or keeps it from opening.
+ */
+async function openNativeSession<T>(
+  accountId: number,
+  passwordHash: string,
+  open: OpenSession<T>,
+): Promise<T> {
+  return withTransaction(async (connection) => {
+    const account = await findAccount(connection, "id", accountId, true);
+    if (account?.password !== passwordHash) throw invalidCredentials();
+    return open(toSession(account, "native"));
+  });
+}
+
 //* ACCOUNT_EXISTS when the email is taken
-export async function registerNative(input: {
-  username: string;
-  email: string;
-  password: string;
-}): Promise<UserSession> {
+export async function registerNative<T>(
+  input: { username: string; email: string; password: string },
+  open: OpenSession<T>,
+): Promise<T> {
   const salt = generateSalt();
   const password = await hashPassword(input.password, salt);
+  let account: AccountRow;
   try {
-    const account = await withTransaction((connection) =>
+    account = await withTransaction((connection) =>
       createAccount(connection, {
         username: input.username,
         email: input.email,
@@ -175,32 +197,28 @@ export async function registerNative(input: {
         salt,
       }),
     );
-    return toSession(account, "native");
   } catch (error) {
     if (isDuplicateEntry(error)) {
       throw new HttpError(400, "ACCOUNT_EXISTS", "User already exists");
     }
     throw error;
   }
+  return openNativeSession(account.id, password, open);
 }
 
 //* INVALID_CREDENTIALS, or USE_SOCIAL_SIGNIN when the account has no password
-export async function signInNative(
+export async function signInNative<T>(
   email: string,
   password: string,
-): Promise<UserSession> {
-  const invalid = new HttpError(
-    401,
-    "INVALID_CREDENTIALS",
-    "Invalid email or password",
-  );
+  open: OpenSession<T>,
+): Promise<T> {
   const account = await findAccount(dbPool, "email", email);
-  if (!account) throw invalid;
+  if (!account) throw invalidCredentials();
 
   if (!account.password || !account.salt) {
     const linked = parseProviders(account.providers);
     //* A native account without a password is inconsistent data, not a social account
-    if (linked.includes("native")) throw invalid;
+    if (linked.includes("native")) throw invalidCredentials();
     const providers =
       linked.map((p) => PROVIDER_NAMES[p] ?? p).join(" / ") ||
       "Google / Facebook";
@@ -213,9 +231,9 @@ export async function signInNative(
   }
 
   if (!(await verifyPassword(password, account.salt, account.password))) {
-    throw invalid;
+    throw invalidCredentials();
   }
-  return toSession(account, "native");
+  return openNativeSession(account.id, account.password, open);
 }
 
 /**
@@ -242,8 +260,6 @@ export async function signInWithProvider(
     resolved = await attempt();
   }
   const { account, tookOver } = resolved;
-  //* Again, for a sign-in with the old password that got through before the commit
-  if (tookOver) await revokeSessionsForUser(account.id);
   return { user: toSession(account, identity.provider), tookOver };
 }
 
@@ -308,6 +324,8 @@ async function resolveIdentity(
     providers.some((provider) => provider !== "native");
   const tookOver = !isProven;
   if (tookOver) {
+    //* The lock is held until the commit, so no old password can open a session meanwhile
+    //* (openNativeSession)
     await connection.execute(
       `UPDATE users SET ${idColumn} = ?, providers = ?, password = NULL, salt = NULL
        WHERE id = ?`,

@@ -5,8 +5,8 @@ import cookieParser from "cookie-parser";
 import express, { NextFunction, Request, Response } from "express";
 import { request } from "./testUtils/testApi";
 import { errorMiddleware } from "./utils/errorHandler";
-import { getCacheRedisClient } from "./utils/redis";
 import { setSocketIO } from "./utils/socket";
+import { verifyPassword } from "./passwordHasher";
 import { closeDatabase, resetDb } from "./testUtils/db/reset";
 
 jest.mock("./queue/queues", () => ({}));
@@ -25,6 +25,12 @@ jest.mock("./middleware/rateLimiter", () => {
   const pass = (_req: Request, _res: Response, next: NextFunction) => next();
   return { authRateLimiter: pass };
 });
+const realHasher =
+  jest.requireActual<typeof import("./passwordHasher")>("./passwordHasher");
+jest.mock("./passwordHasher", () => ({
+  ...jest.requireActual("./passwordHasher"),
+  verifyPassword: jest.fn(),
+}));
 jest.mock("google-auth-library", () => ({
   OAuth2Client: jest.fn().mockImplementation(() => ({
     verifyIdToken: async () => ({
@@ -61,6 +67,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   await resetDb();
   now = START;
+  jest.mocked(verifyPassword).mockImplementation(realHasher.verifyPassword);
   jest.spyOn(Date, "now").mockImplementation(() => now);
   jest.spyOn(console, "log").mockImplementation(() => {});
 });
@@ -121,6 +128,23 @@ it("ends every earlier session, cookie and bearer, and its sockets", async () =>
   expect(disconnectSockets).toHaveBeenCalledWith(true);
 });
 
+it("opens no session for an old password that was checked just before", async () => {
+  await signUp();
+  jest.mocked(verifyPassword).mockImplementationOnce(async (...args) => {
+    const isCorrect = await realHasher.verifyPassword(...args);
+    await signInWithGoogle();
+    return isCorrect;
+  });
+
+  const res = await request(app)
+    .post("/api/signin")
+    .send({ email: EMAIL, password: OLD_PASSWORD });
+
+  expect(res.status).toBe(401);
+  expect(res.body.code).toBe("INVALID_CREDENTIALS");
+  expect(res.headers).not.toHaveProperty("set-cookie");
+});
+
 it("lets the owner set a new password, which leaves the next sign-ins alone", async () => {
   await signUp();
   const owner = await signInWithGoogle();
@@ -140,29 +164,24 @@ describe("setting a password is refused", () => {
     expect(res.body.code).toBe("PROVIDER_SIGNIN_REQUIRED");
   });
 
-  it("more than 10 minutes after the provider sign-in", async () => {
-    const owner = await signInWithGoogle();
-    now += 10 * 60 * 1000 + 1;
+  //* POST /api/currentUser/update takes any session field but the role and user id (#257)
+  it("in a password session that calls itself a provider's", async () => {
+    const session = await signUp();
+    const update = await request(app)
+      .post("/api/currentUser/update")
+      .set(session)
+      .send({ updates: { provider: "google", providerSignInAt: START } });
+    expect(update.status).toBe(200);
 
-    const res = await setPassword(owner, NEW_PASSWORD);
+    const res = await setPassword(session, NEW_PASSWORD);
 
     expect(res.status).toBe(403);
     expect(res.body.code).toBe("PROVIDER_SIGNIN_REQUIRED");
   });
 
-  //* Such a session gets its other timestamps on its next request, so it would look new
-  it("in a session from before sessions had timestamps", async () => {
+  it("more than 10 minutes after the provider sign-in", async () => {
     const owner = await signInWithGoogle();
-    const redis = getCacheRedisClient();
-    const key = `session:${owner.Authorization.slice("Bearer ".length)}`;
-    const {
-      createdAt: _createdAt,
-      renewedAt: _renewedAt,
-      signedInAt: _signedInAt,
-      ...legacy
-    } = JSON.parse((await redis.get(key)) as string);
-    await redis.setEx(key, 60 * 60, JSON.stringify(legacy));
-    expect(await whoAmI(owner)).toBe(200);
+    now += 10 * 60 * 1000 + 1;
 
     const res = await setPassword(owner, NEW_PASSWORD);
 

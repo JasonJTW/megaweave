@@ -17,7 +17,7 @@ import {
 import { SetPasswordSchema, UpdateLocaleSchema } from "./validations";
 import { authRateLimiter } from "./middleware/rateLimiter";
 import { setPassword } from "./services/accountService";
-import { signedInAt } from "./session";
+import { providerSignInAt } from "./session";
 import { HttpError } from "./utils/httpError";
 
 const router = Router();
@@ -148,10 +148,9 @@ router.put(
   requireAuth,
   asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     const { password } = SetPasswordSchema.parse(req.body);
-    const { userId, provider } = req.user!;
-    const lastSignIn = await signedInAt(req);
+    const { userId } = req.user!;
+    const lastSignIn = await providerSignInAt(req);
     if (
-      (provider !== "google" && provider !== "facebook") ||
       lastSignIn === null ||
       Date.now() - lastSignIn > PROVIDER_SIGNIN_WINDOW_MS
     ) {

@@ -7,10 +7,12 @@ import type { Pool, PoolConnection } from "mysql2/promise";
 import type { ResultSetHeader, RowDataPacket } from "mysql2";
 import { generateSalt, hashPassword, verifyPassword } from "../passwordHasher";
 import { userRoles, UserSession } from "../schema";
+import { revokeSessionsForUser } from "../session";
 import dbPool from "../utils/db";
 import { displayNameSql } from "../utils/displayName";
 import { HttpError } from "../utils/httpError";
 import { withTransaction } from "../utils/transaction";
+import { removeAllPushDevices } from "./push";
 import { USERNAME_MAX_LENGTH } from "../validations";
 
 type SocialProvider = "google" | "facebook";
@@ -221,38 +223,70 @@ export async function signInNative(
  * and creates one when neither matches. The account keeps its stored email when the
  * provider reports a new one. INVALID_SOCIAL_TOKEN when the email's account is already
  * linked to a different id of the same provider.
+ *
+ * Sign-up does not prove who owns an email, a provider does. So the first provider linked to
+ * an account takes it over: its password, sessions and Push Devices, which may belong to
+ * someone else, are gone, and `tookOver` is true.
  */
 export async function signInWithProvider(
   identity: SocialIdentity,
-): Promise<UserSession> {
+): Promise<{ user: UserSession; tookOver: boolean }> {
   const attempt = () =>
     withTransaction((connection) => resolveIdentity(connection, identity));
-  let account: AccountRow;
+  let resolved: { account: AccountRow; tookOver: boolean };
   try {
-    account = await attempt();
+    resolved = await attempt();
   } catch (error) {
     //* A simultaneous first sign-in created the account; the second attempt finds it
     if (!isDuplicateEntry(error)) throw error;
-    account = await attempt();
+    resolved = await attempt();
   }
-  return toSession(account, identity.provider);
+  const { account, tookOver } = resolved;
+  //* Again, for a sign-in with the old password that got through before the commit
+  if (tookOver) await revokeSessionsForUser(account.id);
+  return { user: toSession(account, identity.provider), tookOver };
+}
+
+/** Sets or replaces the account's password; the caller proves it is the owner asking. */
+export async function setPassword(
+  userId: number,
+  password: string,
+): Promise<void> {
+  const salt = generateSalt();
+  const hashed = await hashPassword(password, salt);
+  await withTransaction(async (connection) => {
+    const account = await findAccount(connection, "id", userId, true);
+    if (!account) throw new HttpError(404, "USER_NOT_FOUND", "User not found");
+    await connection.execute(
+      "UPDATE users SET password = ?, salt = ?, providers = ? WHERE id = ?",
+      [
+        hashed,
+        salt,
+        JSON.stringify([
+          ...new Set([...parseProviders(account.providers), "native"]),
+        ]),
+        userId,
+      ],
+    );
+  });
 }
 
 async function resolveIdentity(
   connection: PoolConnection,
   identity: SocialIdentity,
-): Promise<AccountRow> {
+): Promise<{ account: AccountRow; tookOver: boolean }> {
   const idColumn = PROVIDER_ID_COLUMN[identity.provider];
   const found =
     (await findAccount(connection, idColumn, identity.id)) ??
     (await findAccount(connection, "email", identity.email));
   if (!found) {
-    return createAccount(connection, {
+    const account = await createAccount(connection, {
       username: identity.name?.trim() || identity.email.split("@")[0],
       email: identity.email,
       provider: identity.provider,
       providerId: identity.id,
     });
+    return { account, tookOver: false };
   }
 
   //* Locked by id: a locking lookup that finds nothing takes a gap lock, and two of those
@@ -268,7 +302,24 @@ async function resolveIdentity(
   }
 
   const providers = parseProviders(account.providers);
-  if (account[idColumn] === null || !providers.includes(identity.provider)) {
+  const isProven =
+    account.google_id !== null ||
+    account.facebook_id !== null ||
+    providers.some((provider) => provider !== "native");
+  const tookOver = !isProven;
+  if (tookOver) {
+    await connection.execute(
+      `UPDATE users SET ${idColumn} = ?, providers = ?, password = NULL, salt = NULL
+       WHERE id = ?`,
+      [identity.id, JSON.stringify([identity.provider]), account.id],
+    );
+    await removeAllPushDevices(connection, account.id);
+    //* Before the commit: if this fails nothing is linked, and the next sign-in tries again
+    await revokeSessionsForUser(account.id);
+  } else if (
+    account[idColumn] === null ||
+    !providers.includes(identity.provider)
+  ) {
     await connection.execute(
       `UPDATE users SET ${idColumn} = ?, providers = ? WHERE id = ?`,
       [
@@ -281,5 +332,5 @@ async function resolveIdentity(
   if (!account.has_profile) {
     await insertProfile(connection, account.id, account.username);
   }
-  return account;
+  return { account, tookOver };
 }

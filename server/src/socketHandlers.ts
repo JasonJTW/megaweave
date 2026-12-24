@@ -6,15 +6,12 @@ import { z } from "zod";
 import dbPool from "./utils/db";
 import { getUserFromHandshake } from "./session";
 import { UserSession } from "./schema";
+import { userRoom } from "./utils/socket";
 import { deliveryAccessFor } from "./services/delivery/access";
 
 const orderIdSchema = z.string().trim().min(1).max(64);
 
 type JoinDeliveryAck = (response: { ok: boolean; error?: string }) => void;
-
-export function userRoom(userId: number): string {
-  return `user_${userId}`;
-}
 
 export function deliveryRoom(orderId: string): string {
   return `delivery_${orderId}`;

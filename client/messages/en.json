@@ -1096,6 +1096,7 @@
     "ACCOUNT_EXISTS": "An account with this email already exists.",
     "INVALID_SOCIAL_TOKEN": "We couldn't verify your social account. Please try again.",
     "USE_SOCIAL_SIGNIN": "This email is registered with {providers}. Please sign in with {providers}.",
+    "PROVIDER_SIGNIN_REQUIRED": "Sign in with Google or Facebook again, then set the password within 10 minutes.",
     "EMAIL_NOT_REGISTERED": "No account is registered with this email. Ask them to sign up first.",
     "PUSH_DEVICE_NOT_FOUND": "This device no longer receives Push. Turn Push off and on again, then retry.",
     "POST_NOT_FOUND": "This post couldn't be found. It may have been deleted.",
@@ -1622,6 +1623,16 @@
     }
   },
   "Settings": {
+    "password": {
+      "title": "Password",
+      "removed": "To protect your account, your old password no longer works and your other devices are signed out. You can set a new password here, or keep signing in with {provider}.",
+      "hint": "With a password you can also sign in with your email. For your security, set it within 10 minutes of signing in with {provider}.",
+      "label": "New password",
+      "placeholder": "At least 8 characters",
+      "save": "Save password",
+      "saved": "Password saved",
+      "failed": "The password could not be saved"
+    },
     "title": "Settings",
     "language": "Language",
     "currentLanguage": "Current language: {language}",

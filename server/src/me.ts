@@ -4,7 +4,7 @@ import { asyncHandler } from "./utils/asyncHandler";
 // Replaces: /api/userprofile/bio, /custom_name, /contact_email, /contact_phone,
 //           /api/user/stats, /api/posts/user, /api/weaves
 
-import Router, { Request, Response } from "express";
+import Router, { NextFunction, Request, Response } from "express";
 import { RowDataPacket } from "mysql2";
 import dbPool from "./utils/db";
 import { POST_COLUMNS_SQL } from "./services/postService";
@@ -14,7 +14,11 @@ import {
   type WeaveOutput,
   processWeaveRows,
 } from "./services/weave";
-import { UpdateLocaleSchema } from "./validations";
+import { SetPasswordSchema, UpdateLocaleSchema } from "./validations";
+import { authRateLimiter } from "./middleware/rateLimiter";
+import { setPassword } from "./services/accountService";
+import { sessionStartedAt } from "./session";
+import { HttpError } from "./utils/httpError";
 
 const router = Router();
 
@@ -128,6 +132,39 @@ router.put(
       req.user!.userId,
     ]);
     return res.status(200).json({ locale });
+  }),
+);
+
+// ─── PUT /api/me/password ─────────────────────────────────────────────────────
+// There is no email verification and no "forgot password", so the proof that the owner is
+// asking is a Google or Facebook sign-in moments ago. An older session is not enough: whoever
+// holds a device that was left signed in could otherwise lock the owner in with a password.
+
+const PROVIDER_SIGNIN_WINDOW_MS = 10 * 60 * 1000;
+
+router.put(
+  "/password",
+  authRateLimiter,
+  requireAuth,
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const { password } = SetPasswordSchema.parse(req.body);
+    const { userId, provider } = req.user!;
+    const startedAt = await sessionStartedAt(req);
+    if (
+      (provider !== "google" && provider !== "facebook") ||
+      startedAt === null ||
+      Date.now() - startedAt > PROVIDER_SIGNIN_WINDOW_MS
+    ) {
+      return next(
+        new HttpError(
+          403,
+          "PROVIDER_SIGNIN_REQUIRED",
+          "Sign in with Google or Facebook again to set a password",
+        ),
+      );
+    }
+    await setPassword(userId, password);
+    return res.status(200).json({ message: "Password saved" });
   }),
 );
 

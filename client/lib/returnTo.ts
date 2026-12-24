@@ -77,3 +77,12 @@ export function signinUrlForCurrentPage(): string {
   const { pathname, search } = window.location;
   return `/signin?returnTo=${encodeURIComponent(pathname + search)}`;
 }
+
+/** What POST /api/signin/google and /facebook answer. */
+export interface ProviderSignIn {
+  /** The account's old password stopped working (#392): offer to set a new one. */
+  passwordRemoved?: true;
+}
+
+/** Where a user whose old password was just removed goes first (settings/PasswordSection). */
+export const PASSWORD_REMOVED_PATH = "/settings?passwordRemoved=1";

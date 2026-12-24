@@ -9,6 +9,7 @@ import {
 import { CookieOptions, Request, Response } from "express";
 import { sessionSchema } from "./schema";
 import { COMPARE_AND_SET_SCRIPT } from "./utils/sessionScripts";
+import { getSocketIO, userRoom } from "./utils/socket";
 import dotenv from "dotenv";
 dotenv.config();
 
@@ -216,6 +217,20 @@ export async function updateSessionsForUser(
   return updated;
 }
 
+/**
+ * Signs a user out everywhere: every session, cookie or bearer, and the sockets opened with
+ * them, which are only checked when they connect.
+ */
+export async function revokeSessionsForUser(userId: number): Promise<void> {
+  await ensureRedisConnection();
+  const indexKey = userSessionsKey(userId);
+  for (const sessionId of await redisClient.sMembers(indexKey)) {
+    await redisClient.del(`${REDIS_SESSION_KEY}:${sessionId}`);
+    await redisClient.sRem(indexKey, sessionId);
+  }
+  getSocketIO()?.in(userRoom(userId)).disconnectSockets(true);
+}
+
 const MAX_UPDATE_ATTEMPTS = 5;
 
 //* 讀 → 合併 → compare-and-set，到期時間不變；寫回前被別的請求改過就重讀再合併。
@@ -393,6 +408,17 @@ export async function getUserSessionFromRedis(
 
     return null;
   }
+}
+
+/** When the request's session was opened (epoch ms); null without a valid session. */
+export async function sessionStartedAt(req: Request): Promise<number | null> {
+  const session = readSessionId(req);
+  if (!session) return null;
+  await ensureRedisConnection();
+  const raw = await redisClient.get(
+    `${REDIS_SESSION_KEY}:${session.sessionId}`,
+  );
+  return (raw && parseStoredSession(raw)?.meta.createdAt) || null;
 }
 
 //* Read-only lookup (no renewal, no cookie writes) from the cookie or the bearer header

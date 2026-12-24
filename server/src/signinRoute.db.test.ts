@@ -5,7 +5,7 @@ import express, { NextFunction, Request, Response } from "express";
 import { ResultSetHeader, RowDataPacket } from "mysql2";
 import { request } from "./testUtils/testApi";
 import dbPool from "./utils/db";
-import { createUserSession } from "./session";
+import { createUserSession, revokeSessionsForUser } from "./session";
 import { generateSalt, hashPassword } from "./passwordHasher";
 import {
   verifyFacebookLimitedToken,
@@ -14,7 +14,10 @@ import {
 import { errorMiddleware } from "./utils/errorHandler";
 import { closeDatabase, resetDb } from "./testUtils/db/reset";
 
-jest.mock("./session", () => ({ createUserSession: jest.fn() }));
+jest.mock("./session", () => ({
+  createUserSession: jest.fn(),
+  revokeSessionsForUser: jest.fn(),
+}));
 jest.mock("./services/facebookAuth", () => ({
   verifyFacebookToken: jest.fn(),
   verifyFacebookLimitedToken: jest.fn(),
@@ -49,6 +52,8 @@ beforeAll(async () => {
 beforeEach(async () => {
   await resetDb();
   jest.clearAllMocks();
+  jest.mocked(createUserSession).mockResolvedValue(null);
+  jest.mocked(revokeSessionsForUser).mockResolvedValue();
   jest.spyOn(console, "log").mockImplementation(() => {});
 });
 afterAll(closeDatabase);
@@ -128,7 +133,8 @@ async function createUser(
 
 async function accounts() {
   const [rows] = await dbPool.execute<RowDataPacket[]>(
-    `SELECT u.id, u.email, u.google_id, u.facebook_id, u.providers,
+    `SELECT u.id, u.email, u.password, u.google_id, u.facebook_id, u.providers,
+            (SELECT COUNT(*) FROM push_devices d WHERE d.user_id = u.id) AS devices,
             up.custom_name, up.contact_email
      FROM users u LEFT JOIN user_profiles up ON up.user_id = u.id ORDER BY u.id`,
   );
@@ -237,7 +243,68 @@ describe.each(Object.entries(social))("with %s", (_name, provider) => {
     const [account, ...others] = await accounts();
     expect(others).toEqual([]);
     expect(account[idColumn]).toBe("p-1");
-    expect(account.providers).toHaveLength(2);
+  });
+
+  //* Sign-up proves nothing about who owns the email, so whoever made the account loses it
+  it("takes over an account whose email nobody had proven", async () => {
+    const userId = await createUser();
+    await dbPool.execute(
+      `INSERT INTO push_devices (user_id, endpoint, p256dh, auth)
+       VALUES (?, 'https://push.test/1', 'key', 'secret')`,
+      [userId],
+    );
+    const order: string[] = [];
+    jest.mocked(revokeSessionsForUser).mockImplementation(async (id) => {
+      expect(id).toBe(userId);
+      order.push("revoke");
+    });
+    jest.mocked(createUserSession).mockImplementation(async () => {
+      order.push("create");
+      return null;
+    });
+
+    const res = await signIn({ id: "p-1", email: EMAIL });
+
+    expect(res.status).toBe(200);
+    expect(res.body.passwordRemoved).toBe(true);
+    expect(order).toEqual(["revoke", "revoke", "create"]);
+    const [account] = await accounts();
+    expect(account.password).toBeNull();
+    expect(account.providers).toHaveLength(1);
+    expect(Number(account.devices)).toBe(0);
+    const old = await request(app)
+      .post("/api/signin")
+      .send({ email: EMAIL, password: PASSWORD });
+    expect(old.status).toBe(400);
+    expect(old.body.code).toBe("USE_SOCIAL_SIGNIN");
+  });
+
+  it("links nothing when the old sessions cannot be ended", async () => {
+    await createUser();
+    const before = await accounts();
+    jest
+      .mocked(revokeSessionsForUser)
+      .mockRejectedValueOnce(new Error("Redis is down"));
+
+    expect((await signIn({ id: "p-1", email: EMAIL })).status).toBe(500);
+
+    expect(await accounts()).toEqual(before);
+    expect(createUserSession).not.toHaveBeenCalled();
+  });
+
+  it("takes nothing over from an account it is already linked to", async () => {
+    await signIn({ id: "p-1", email: EMAIL });
+    const salt = generateSalt();
+    await dbPool.execute("UPDATE users SET password = ?, salt = ?", [
+      await hashPassword(PASSWORD, salt),
+      salt,
+    ]);
+
+    const res = await signIn({ id: "p-1", email: EMAIL });
+
+    expect(res.body).not.toHaveProperty("passwordRemoved");
+    expect((await accounts())[0].password).not.toBeNull();
+    expect(revokeSessionsForUser).not.toHaveBeenCalled();
   });
 
   it("adds a missing profile, with the name cut and no contact email", async () => {
@@ -286,6 +353,25 @@ describe.each(Object.entries(social))("with %s", (_name, provider) => {
     expect(createUserSession).not.toHaveBeenCalled();
     expect(await accounts()).toEqual(before);
   });
+});
+
+it("a second provider takes nothing over", async () => {
+  await social.Facebook.signIn({ id: "f-1", email: EMAIL });
+  await dbPool.execute("UPDATE users SET password = 'hash', salt = 'salt'");
+
+  const res = await social.Google.signIn({ id: "g-1", email: EMAIL });
+
+  expect(res.status).toBe(200);
+  expect(res.body).not.toHaveProperty("passwordRemoved");
+  expect(revokeSessionsForUser).not.toHaveBeenCalled();
+  expect(await accounts()).toEqual([
+    expect.objectContaining({
+      password: "hash",
+      google_id: "g-1",
+      facebook_id: "f-1",
+      providers: ["facebook", "google"],
+    }),
+  ]);
 });
 
 it.each([false, undefined, "true"])(

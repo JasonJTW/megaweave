@@ -158,6 +158,9 @@ function requestedTransport(req: Request): SessionTransport {
 const sessionMetaSchema = z.object({
   createdAt: z.number(),
   renewedAt: z.number(),
+  //* Written only when someone signs in. `createdAt` can't tell that: a session from before
+  //* the timestamps gets it on its next request
+  signedInAt: z.number().optional(),
 });
 type SessionMeta = z.infer<typeof sessionMetaSchema>;
 type StoredSession = UserSession & SessionMeta;
@@ -301,6 +304,7 @@ export async function createUserSession(
       ...sessionSchema.parse(user),
       createdAt: now,
       renewedAt: now,
+      signedInAt: now,
     } satisfies StoredSession);
 
     //* Store session data in Redis with an expiration time
@@ -410,15 +414,15 @@ export async function getUserSessionFromRedis(
   }
 }
 
-/** When the request's session was opened (epoch ms); null without a valid session. */
-export async function sessionStartedAt(req: Request): Promise<number | null> {
+/** When the user signed in to the request's session (epoch ms); null when unknown. */
+export async function signedInAt(req: Request): Promise<number | null> {
   const session = readSessionId(req);
   if (!session) return null;
   await ensureRedisConnection();
   const raw = await redisClient.get(
     `${REDIS_SESSION_KEY}:${session.sessionId}`,
   );
-  return (raw && parseStoredSession(raw)?.meta.createdAt) || null;
+  return (raw && parseStoredSession(raw)?.meta.signedInAt) || null;
 }
 
 //* Read-only lookup (no renewal, no cookie writes) from the cookie or the bearer header
@@ -518,8 +522,12 @@ function parseStoredSession(
     if (!user.success || !meta.success) return null;
     //* 部署前建立的舊 session 沒有時間戳：當作現在登入，並讓 renewedAt = 0 立刻觸發續期把時間戳寫回去
     const legacy = meta.data.createdAt === undefined;
-    const { createdAt = Date.now(), renewedAt = 0 } = meta.data;
-    return { user: user.data, meta: { createdAt, renewedAt }, legacy };
+    const { createdAt = Date.now(), renewedAt = 0, signedInAt } = meta.data;
+    return {
+      user: user.data,
+      meta: { createdAt, renewedAt, signedInAt },
+      legacy,
+    };
   } catch {
     return null;
   }

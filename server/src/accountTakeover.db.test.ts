@@ -5,6 +5,7 @@ import cookieParser from "cookie-parser";
 import express, { NextFunction, Request, Response } from "express";
 import { request } from "./testUtils/testApi";
 import { errorMiddleware } from "./utils/errorHandler";
+import { getCacheRedisClient } from "./utils/redis";
 import { setSocketIO } from "./utils/socket";
 import { closeDatabase, resetDb } from "./testUtils/db/reset";
 
@@ -142,6 +143,26 @@ describe("setting a password is refused", () => {
   it("more than 10 minutes after the provider sign-in", async () => {
     const owner = await signInWithGoogle();
     now += 10 * 60 * 1000 + 1;
+
+    const res = await setPassword(owner, NEW_PASSWORD);
+
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe("PROVIDER_SIGNIN_REQUIRED");
+  });
+
+  //* Such a session gets its other timestamps on its next request, so it would look new
+  it("in a session from before sessions had timestamps", async () => {
+    const owner = await signInWithGoogle();
+    const redis = getCacheRedisClient();
+    const key = `session:${owner.Authorization.slice("Bearer ".length)}`;
+    const {
+      createdAt: _createdAt,
+      renewedAt: _renewedAt,
+      signedInAt: _signedInAt,
+      ...legacy
+    } = JSON.parse((await redis.get(key)) as string);
+    await redis.setEx(key, 60 * 60, JSON.stringify(legacy));
+    expect(await whoAmI(owner)).toBe(200);
 
     const res = await setPassword(owner, NEW_PASSWORD);
 

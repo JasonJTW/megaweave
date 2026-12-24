@@ -1,0 +1,285 @@
+//* accountService.ts
+//* An account is a `users` row plus its `user_profiles` row. This module owns creating them
+//* together, finding the account behind a sign-in, and linking Google and Facebook to it.
+//* Each function returns the identity to open a session with; expected failures are HttpErrors.
+import { randomUUID } from "crypto";
+import type { Pool, PoolConnection } from "mysql2/promise";
+import type { ResultSetHeader, RowDataPacket } from "mysql2";
+import { generateSalt, hashPassword, verifyPassword } from "../passwordHasher";
+import { userRoles, UserSession } from "../schema";
+import dbPool from "../utils/db";
+import { displayNameSql } from "../utils/displayName";
+import { HttpError } from "../utils/httpError";
+import { withTransaction } from "../utils/transaction";
+import { USERNAME_MAX_LENGTH } from "../validations";
+
+type SocialProvider = "google" | "facebook";
+type Provider = "native" | SocialProvider;
+
+//* What a provider's verified token says about the person
+export type SocialIdentity = {
+  provider: SocialProvider;
+  id: string;
+  //* Must be an email the provider has verified: it links to an existing account
+  email: string;
+  name?: string;
+};
+
+type AccountRow = RowDataPacket & {
+  id: number;
+  email: string;
+  username: string;
+  display_name: string;
+  password: string | null;
+  salt: string | null;
+  role: UserSession["role"];
+  providers: unknown;
+  google_id: string | null;
+  facebook_id: string | null;
+  avatar_url: string | null;
+  avatar_key: string | null;
+  public_id: string;
+  created_at: Date;
+  has_profile: 0 | 1;
+};
+
+const PROVIDER_ID_COLUMN = {
+  google: "google_id",
+  facebook: "facebook_id",
+} as const;
+
+//* Brand names stay untranslated; the client puts them into its own message
+const PROVIDER_NAMES: Record<string, string> = {
+  google: "Google",
+  facebook: "Facebook",
+};
+
+async function findAccount(
+  db: Pool | PoolConnection,
+  column: "id" | "email" | "google_id" | "facebook_id",
+  value: string | number,
+  lock = false,
+): Promise<AccountRow | undefined> {
+  const [rows] = await db.execute<AccountRow[]>(
+    `SELECT u.id, u.email, u.username, u.password, u.salt, u.role, u.providers,
+            u.google_id, u.facebook_id, u.avatar_url, u.avatar_key, u.public_id,
+            u.created_at, ${displayNameSql()} AS display_name,
+            up.user_id IS NOT NULL AS has_profile
+     FROM users u
+     LEFT JOIN user_profiles up ON up.user_id = u.id
+     WHERE u.${column} = ?${lock ? " FOR UPDATE OF u" : ""}`,
+    [value],
+  );
+  return rows[0];
+}
+
+function toSession(account: AccountRow, provider: Provider): UserSession {
+  return {
+    userId: Number(account.id),
+    role: account.role,
+    username: account.display_name,
+    email: account.email,
+    provider,
+    avatar_url: account.avatar_url || null,
+    avatar_key: account.avatar_key || null,
+    public_id: account.public_id,
+    joined_at: account.created_at,
+  };
+}
+
+//* mysql2 parses JSON columns, but older rows hold a JSON string
+function parseProviders(value: unknown): string[] {
+  if (typeof value === "string") {
+    try {
+      return parseProviders(JSON.parse(value));
+    } catch {
+      return [];
+    }
+  }
+  return Array.isArray(value) ? value.map(String) : [];
+}
+
+//* Counts characters, not UTF-16 units: like MySQL's varchar(30), and never half an emoji
+function profileName(name: string): string {
+  return Array.from(name).slice(0, USERNAME_MAX_LENGTH).join("").trim();
+}
+
+//* contact_email stays empty: the profile is public, the login email is not
+async function insertProfile(
+  connection: PoolConnection,
+  userId: number,
+  name: string,
+) {
+  await connection.execute(
+    "INSERT INTO user_profiles (user_id, custom_name) VALUES (?, ?)",
+    [userId, profileName(name)],
+  );
+}
+
+async function createAccount(
+  connection: PoolConnection,
+  account: {
+    username: string;
+    email: string;
+    provider: Provider;
+    providerId?: string;
+    password?: string;
+    salt?: string;
+  },
+): Promise<AccountRow> {
+  const idFor = (provider: SocialProvider) =>
+    account.provider === provider ? (account.providerId ?? null) : null;
+  const [result] = await connection.execute<ResultSetHeader>(
+    `INSERT INTO users
+       (username, email, password, salt, google_id, facebook_id, providers, role, public_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      account.username,
+      account.email,
+      account.password ?? null,
+      account.salt ?? null,
+      idFor("google"),
+      idFor("facebook"),
+      JSON.stringify([account.provider]),
+      userRoles[0], // default role is 'user'
+      randomUUID(),
+    ],
+  );
+  await insertProfile(connection, result.insertId, account.username);
+  const created = await findAccount(connection, "id", result.insertId);
+  if (!created) throw new Error("Account not found after insert");
+  return created;
+}
+
+function isDuplicateEntry(error: unknown): boolean {
+  return (error as { code?: string } | null)?.code === "ER_DUP_ENTRY";
+}
+
+//* ACCOUNT_EXISTS when the email is taken
+export async function registerNative(input: {
+  username: string;
+  email: string;
+  password: string;
+}): Promise<UserSession> {
+  const salt = generateSalt();
+  const password = await hashPassword(input.password, salt);
+  try {
+    const account = await withTransaction((connection) =>
+      createAccount(connection, {
+        username: input.username,
+        email: input.email,
+        provider: "native",
+        password,
+        salt,
+      }),
+    );
+    return toSession(account, "native");
+  } catch (error) {
+    if (isDuplicateEntry(error)) {
+      throw new HttpError(400, "ACCOUNT_EXISTS", "User already exists");
+    }
+    throw error;
+  }
+}
+
+//* INVALID_CREDENTIALS, or USE_SOCIAL_SIGNIN when the account has no password
+export async function signInNative(
+  email: string,
+  password: string,
+): Promise<UserSession> {
+  const invalid = new HttpError(
+    401,
+    "INVALID_CREDENTIALS",
+    "Invalid email or password",
+  );
+  const account = await findAccount(dbPool, "email", email);
+  if (!account) throw invalid;
+
+  if (!account.password || !account.salt) {
+    const linked = parseProviders(account.providers);
+    //* A native account without a password is inconsistent data, not a social account
+    if (linked.includes("native")) throw invalid;
+    const providers =
+      linked.map((p) => PROVIDER_NAMES[p] ?? p).join(" / ") ||
+      "Google / Facebook";
+    throw new HttpError(
+      400,
+      "USE_SOCIAL_SIGNIN",
+      `This email is registered with ${providers}. Please use ${providers} to sign in.`,
+      { providers },
+    );
+  }
+
+  if (!(await verifyPassword(password, account.salt, account.password))) {
+    throw invalid;
+  }
+  return toSession(account, "native");
+}
+
+/**
+ * Finds the account by the provider's own id, then by email (linking the provider to it),
+ * and creates one when neither matches. The account keeps its stored email when the
+ * provider reports a new one. INVALID_SOCIAL_TOKEN when the email's account is already
+ * linked to a different id of the same provider.
+ */
+export async function signInWithProvider(
+  identity: SocialIdentity,
+): Promise<UserSession> {
+  const attempt = () =>
+    withTransaction((connection) => resolveIdentity(connection, identity));
+  let account: AccountRow;
+  try {
+    account = await attempt();
+  } catch (error) {
+    //* A simultaneous first sign-in created the account; the second attempt finds it
+    if (!isDuplicateEntry(error)) throw error;
+    account = await attempt();
+  }
+  return toSession(account, identity.provider);
+}
+
+async function resolveIdentity(
+  connection: PoolConnection,
+  identity: SocialIdentity,
+): Promise<AccountRow> {
+  const idColumn = PROVIDER_ID_COLUMN[identity.provider];
+  const found =
+    (await findAccount(connection, idColumn, identity.id)) ??
+    (await findAccount(connection, "email", identity.email));
+  if (!found) {
+    return createAccount(connection, {
+      username: identity.name?.trim() || identity.email.split("@")[0],
+      email: identity.email,
+      provider: identity.provider,
+      providerId: identity.id,
+    });
+  }
+
+  //* Locked by id: a locking lookup that finds nothing takes a gap lock, and two of those
+  //* followed by inserts deadlock
+  const account = await findAccount(connection, "id", found.id, true);
+  if (!account) throw new Error("Account disappeared during sign-in");
+  if (account[idColumn] !== null && account[idColumn] !== identity.id) {
+    throw new HttpError(
+      401,
+      "INVALID_SOCIAL_TOKEN",
+      `This email is linked to another ${PROVIDER_NAMES[identity.provider]} account`,
+    );
+  }
+
+  const providers = parseProviders(account.providers);
+  if (account[idColumn] === null || !providers.includes(identity.provider)) {
+    await connection.execute(
+      `UPDATE users SET ${idColumn} = ?, providers = ? WHERE id = ?`,
+      [
+        identity.id,
+        JSON.stringify([...new Set([...providers, identity.provider])]),
+        account.id,
+      ],
+    );
+  }
+  if (!account.has_profile) {
+    await insertProfile(connection, account.id, account.username);
+  }
+  return account;
+}

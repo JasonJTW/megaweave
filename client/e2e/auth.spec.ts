@@ -83,7 +83,7 @@ for (const { locale, prefix, messages, logIn } of LOCALES) {
         ).toBeVisible();
         await expect(
           page.getByPlaceholder(copy.usernamePlaceholder),
-        ).toBeVisible();
+        ).toHaveAttribute("maxlength", "30");
         await expect(
           page.getByRole("link", { name: copy.signIn }),
         ).toHaveAttribute("href", `${prefix}/signin`);

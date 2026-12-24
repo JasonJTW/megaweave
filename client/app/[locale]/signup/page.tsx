@@ -50,8 +50,6 @@ export default function Signup() {
   };
 
   const handleGoogleSignin = async (credentialResponse: CredentialResponse) => {
-    console.log("Credential Response:", credentialResponse);
-
     /// clear previous errors
     setSignupError(null);
     setLoading(true);
@@ -144,7 +142,6 @@ export default function Signup() {
             return;
           }
 
-          console.log("Facebook login successful:", response.authResponse);
           sendToYourBackend(accessToken);
         } else if (response.status === "not_authorized") {
           setSignupError(t("facebookNotAuthorized"));

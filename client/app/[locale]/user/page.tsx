@@ -216,8 +216,7 @@ const UserPage = () => {
     defaultValues: defaultMemberValues,
   });
 
-  const onContactFormSubmit = (data: ContactSettingsValues) => {
-    console.log("Contact settings updated:", data);
+  const onContactFormSubmit = () => {
     // 這裡可以添加 API 調用來保存設定
   };
 
@@ -523,13 +522,12 @@ const UserPage = () => {
   // 其餘 API helpers 保持原樣
   const insertUsername = async (custom_name: string) => {
     try {
-      const result = await api(`/api/userprofile/custom_name`, {
+      await api(`/api/userprofile/custom_name`, {
         method: "POST",
         body: {
           custom_name: custom_name,
         },
       });
-      console.log("Update username Success: ", result);
     } catch (error) {
       console.error("Error update username: ", error);
       toast.error(apiErrorMessage(error, t("usernameUpdateFailed")));
@@ -539,13 +537,12 @@ const UserPage = () => {
 
   const insertBio = async (bio: string) => {
     try {
-      const result = await api(`/api/userprofile/bio`, {
+      await api(`/api/userprofile/bio`, {
         method: "POST",
         body: {
           bio: bio,
         },
       });
-      console.log("Update profile Success: ", result);
     } catch (error) {
       console.error("Error update profile: ", error);
       toast.error(apiErrorMessage(error, t("bioUpdateFailed")));
@@ -555,13 +552,12 @@ const UserPage = () => {
 
   const insertContactEmail = async (contactEmail: string) => {
     try {
-      const result = await api(`/api/userprofile/contact_email`, {
+      await api(`/api/userprofile/contact_email`, {
         method: "POST",
         body: {
           contact_email: contactEmail,
         },
       });
-      console.log("Update profile Success: ", result);
     } catch (error) {
       console.error("Error update profile: ", error);
       const errMsg = apiErrorMessage(error, t("contactEmailUpdateFailed"));
@@ -572,13 +568,12 @@ const UserPage = () => {
 
   const insertContactPhone = async (contactPhone: string) => {
     try {
-      const result = await api(`/api/userprofile/contact_phone`, {
+      await api(`/api/userprofile/contact_phone`, {
         method: "POST",
         body: {
           contact_phone: contactPhone,
         },
       });
-      console.log("Update profile Success: ", result);
     } catch (error) {
       console.error("Error update profile: ", error);
       const errMsg = apiErrorMessage(error, t("contactPhoneUpdateFailed"));
@@ -611,7 +606,6 @@ const UserPage = () => {
 
   const handleSaveContact = async () => {
     const formData = contactForm.getValues();
-    console.log("Contact form data:", formData);
 
     try {
       if (formData.email !== contactEmail) {

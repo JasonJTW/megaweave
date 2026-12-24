@@ -151,6 +151,7 @@ export interface Conversation {
   other_avatar_url?: string;
   last_message_content?: string;
   last_message_attachment_count?: number;
+  last_message_id?: number | null;
   unread_count: number;
 }
 

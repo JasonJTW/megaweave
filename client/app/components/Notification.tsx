@@ -1,10 +1,8 @@
 "use client";
 import { useRouter } from "@/i18n/navigation";
 import { useFormatter, useTranslations } from "next-intl";
-import {
-  useNotification,
-  NotificationItem,
-} from "../contexts/NotificationContext";
+import { useNotification } from "../contexts/NotificationContext";
+import type { NotificationItem } from "@/lib/inbox";
 import { motion, AnimatePresence } from "framer-motion";
 import MessageIcon from "./icons/MessageIcon";
 import type { Ref } from "react";

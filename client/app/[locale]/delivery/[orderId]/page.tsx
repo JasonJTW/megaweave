@@ -191,7 +191,14 @@ export default function DeliveryTrackingPage() {
   useEffect(() => {
     if (!socket || !orderId) return;
 
-    socket.emit("join_delivery", orderId);
+    //* server 的 room 跟著連線走：每次重新連上都要再加入，並補抓斷線期間的更新
+    const join = () => socket.emit("join_delivery", orderId);
+    const handleConnect = () => {
+      join();
+      void mutate();
+    };
+    if (socket.connected) join();
+    socket.on("connect", handleConnect);
 
     const handleDeliveryUpdate = (updateData: unknown) => {
       console.log("⚡ [Socket] Received delivery_update:", updateData);
@@ -289,6 +296,7 @@ export default function DeliveryTrackingPage() {
 
     return () => {
       socket.emit("leave_delivery", orderId);
+      socket.off("connect", handleConnect);
       socket.off("delivery_update", handleDeliveryUpdate);
     };
   }, [socket, orderId, mutate]);

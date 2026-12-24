@@ -5,7 +5,7 @@ import { localizePath } from "@/i18n/routing";
 import { useLocale, useTranslations } from "next-intl";
 import React, { useEffect, useRef, useState } from "react";
 import { useNavbar } from "../contexts/NavBarContext";
-import { useConversations, useChatSocket } from "@/hooks/useChat";
+import { useChatLive, useConversations } from "@/hooks/useChat";
 import UserIcon from "./icons/UserIcon";
 import TeamIcon from "./icons/TeamIcon";
 import MenuIcon from "./icons/MenuIcon";
@@ -91,8 +91,8 @@ const Navbar = () => {
   const apiErrorMessage = useApiErrorMessage();
   const { unreadCount, refreshNotifications } = useNotification(); // Notifications
 
-  // Listen for new messages globally
-  useChatSocket(null);
+  // The one place that applies new messages and read receipts
+  useChatLive();
 
   const { conversations, mutate: mutateConversations } = useConversations(); // Chat messages
   const { user, loading, error: userError, mutate } = useUser(); // Check if user is logged in

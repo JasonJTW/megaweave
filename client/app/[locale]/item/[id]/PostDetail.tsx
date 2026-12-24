@@ -13,8 +13,9 @@ import ShareBadgeIcon from "@/app/components/icons/ShareBadgeIcon";
 import WishBadgeIcon from "@/app/components/icons/WishBadgeIcon";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { compressImagesParallel } from "@/utils/imageProcessor";
-import { uploadImagesToS3Staging } from "@/services/imageUploadService";
+import { updatePost } from "@/services/postService";
+import type { PostDraft } from "@/lib/postDraft";
+import { usePostsChanged } from "@/lib/postSwrKeys";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 import { api } from "@/lib/api";
 import { ApiError } from "@/lib/apiError";
@@ -23,13 +24,10 @@ import { ArrowLeft, ExternalLink, Heart, Share2, Trash2 } from "lucide-react";
 import Image from "next/image";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import toast from "react-hot-toast";
-import { mutate } from "swr";
 import CommentSection from "@/app/components/Comment/CommentSection";
 import EyesIcon from "@/app/components/icons/EyesIcon";
 import ImageGallery from "@/app/components/ImageGallery/ImageGalley";
-import PostFormModal, {
-  PostFormSubmitData,
-} from "@/app/components/PostFormModal";
+import PostFormModal from "@/app/components/PostFormModal";
 import PostOwnerSidebar from "@/app/components/PostOwnerSidebar";
 import PostShareModal from "@/app/components/PostShareModal";
 import { isIndexablePost } from "@/lib/seo";
@@ -57,6 +55,7 @@ const PostDetail: React.FC<PostDetailProps> = ({ postId }) => {
   const router = useRouter();
   const t = useTranslations("PostDetail");
   const apiErrorMessage = useApiErrorMessage();
+  const postsChanged = usePostsChanged();
   // The share sheet reuses the page's own OG title copy
   const tItem = useTranslations("Metadata.item");
   const formatter = useFormatter();
@@ -147,71 +146,15 @@ const PostDetail: React.FC<PostDetailProps> = ({ postId }) => {
   }, [postId, user, fetchOwnerSidebar, t]);
 
   // 處理更新貼文
-  const handleUpdatePost = async (data: PostFormSubmitData) => {
+  const handleUpdatePost = async (draft: PostDraft) => {
+    if (!post) return;
     setIsUpdating(true);
     try {
-      // 1. 若有新圖片，進行平行壓縮並直傳 S3 Staging bucket
-      let stagingKeys: string[] = [];
-      if (data.newImages && data.newImages.length > 0) {
-        const processedImages = await compressImagesParallel(
-          data.newImages,
-          1200,
-          1200,
-          0.85,
-        );
-        stagingKeys = await uploadImagesToS3Staging(
-          processedImages.map(({ blob, filename }) => ({ blob, filename })),
-        );
-      }
-
-      // items
-      const validItems = data.items
-        ? data.items.filter(
-            (item) => item.title.trim() !== "" && item.quantity !== "",
-          )
-        : undefined;
-
-      // 2. 以乾淨的 JSON payload 送出貼文更新請求
-      const updatePayload = {
-        title: data.title,
-        content: data.content,
-        status: data.status,
-        categoryId: Number(data.categoryId),
-        conditionLevel: Number(data.conditionLevel),
-        tags: data.tags || undefined,
-        place_id: data.place_id || undefined,
-        location_name: data.location_name || undefined,
-        location_url: data.location_url || undefined,
-        full_address: data.location || undefined,
-        province: data.province || undefined,
-        city: data.city || undefined,
-        route: data.route || undefined,
-        zip: data.zip_code || data.zip || undefined,
-        lat:
-          data.lat !== undefined && data.lat !== null
-            ? Number(data.lat)
-            : undefined,
-        lng:
-          data.lng !== undefined && data.lng !== null
-            ? Number(data.lng)
-            : undefined,
-        expiresAt: data.expires_at ? data.expires_at.toISOString() : null,
-        items: validItems && validItems.length > 0 ? validItems : undefined,
-        deleteImageIds:
-          data.deletedImageIds && data.deletedImageIds.length > 0
-            ? data.deletedImageIds
-            : undefined,
-        stagingKeys,
-      };
-
-      await api(`/api/posts/${postId}`, {
-        method: "PUT",
-        body: updatePayload,
-      });
+      await updatePost(post, draft);
       toast.success(t("updated"));
       setShowEditForm(false);
       fetchPost(); // Refresh page data without changing URL layout
-      mutate(() => true, undefined, { revalidate: true }); // Revalidate all SWR caches (including main page feed)
+      postsChanged();
     } catch (error: unknown) {
       console.error("Error updating post:", error);
       toast.error(apiErrorMessage(error, t("updateFailed")));
@@ -283,11 +226,7 @@ const PostDetail: React.FC<PostDetailProps> = ({ postId }) => {
     try {
       await api(`/api/posts/${postId}`, { method: "DELETE" });
       toast.success(t("deleted"));
-      mutate(
-        (key) => typeof key === "string" && key.startsWith("/api/posts?"),
-        undefined,
-        { revalidate: true },
-      );
+      postsChanged();
       router.push("/");
     } catch (error) {
       console.error("Error deleting post:", error);
@@ -394,41 +333,6 @@ const PostDetail: React.FC<PostDetailProps> = ({ postId }) => {
   const locationText = formatLocationText(post);
 
   const conditionName = conditionLabel(post);
-
-  const initialFormData = {
-    title: post.title,
-    content: post.content,
-    location: post.full_address || locationText || "",
-    tags: post.tags || "",
-    categoryId: post.category_id,
-    conditionLevel: post.condition_level,
-    expires_at: post.expires_at ? new Date(post.expires_at) : undefined,
-    status: post.status,
-    items:
-      post.items && post.items.length > 0
-        ? post.items.map((item) => ({
-            id: item.id,
-            title: item.title,
-            quantity: item.quantity,
-          }))
-        : [{ title: "", quantity: "" as const }],
-    place_id: post.place_id,
-    location_name: post.location_name,
-    location_url: post.location_url,
-    province: post.province,
-    city: post.city,
-    route: post.route,
-    zip: post.zip_code,
-    zip_code: post.zip_code,
-    lat: post.lat,
-    lng: post.lng,
-  };
-
-  const existingImages =
-    post.images?.map((img) => ({
-      id: img.id,
-      image_url: img.s3_key ? getImageUrl(img.s3_key, "medium") : "",
-    })) || [];
 
   return (
     <>
@@ -747,15 +651,15 @@ const PostDetail: React.FC<PostDetailProps> = ({ postId }) => {
         onInstagramShare={handleIGShare}
       />
 
-      <PostFormModal
-        isOpen={showEditForm}
-        onClose={() => setShowEditForm(false)}
-        mode="edit"
-        isSubmitting={isUpdating}
-        initialData={initialFormData}
-        existingImages={existingImages}
-        onSubmit={handleUpdatePost}
-      />
+      {showEditForm && (
+        <PostFormModal
+          type={post.type}
+          post={post}
+          isSubmitting={isUpdating}
+          onClose={() => setShowEditForm(false)}
+          onSubmit={handleUpdatePost}
+        />
+      )}
     </>
   );
 };

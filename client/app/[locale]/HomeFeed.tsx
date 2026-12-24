@@ -24,10 +24,11 @@ import { useNavbar } from "@/app/contexts/NavBarContext";
 import PrivateMessageIcon from "@/app/components/icons/PrivateMessageIcon";
 import { Post, PostsResponse, PostLocationField } from "@/app/types/schema";
 import { motion, AnimatePresence } from "framer-motion";
-import { compressImagesParallel } from "@/utils/imageProcessor";
-import { uploadImagesToS3Staging } from "@/services/imageUploadService";
+import { createPost } from "@/services/postService";
+import type { PostDraft } from "@/lib/postDraft";
+import { usePostsChanged } from "@/lib/postSwrKeys";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
-import { api, type ApiPath } from "@/lib/api";
+import type { ApiPath } from "@/lib/api";
 import { parseGooglePlace } from "@/utils/locationUtils";
 import OverlayTour, { TourStep } from "@/app/components/OverlayTour";
 
@@ -50,9 +51,7 @@ import {
   SelectItem,
   SelectValue,
 } from "@/components/ui/select";
-import PostFormModal, {
-  PostFormSubmitData,
-} from "@/app/components/PostFormModal";
+import PostFormModal from "@/app/components/PostFormModal";
 
 import {
   RefractiveDiv,
@@ -69,6 +68,7 @@ import { useLocation } from "@/app/contexts/LocationContext";
 const PostsApp = () => {
   const t = useTranslations("HomeFeed");
   const apiErrorMessage = useApiErrorMessage();
+  const postsChanged = usePostsChanged();
   const tTour = useTranslations("Onboarding");
   const categoryName = useCategoryName();
   const router = useRouter();
@@ -513,56 +513,13 @@ const PostsApp = () => {
   );
 
   //! 創建貼文
-  const handleCreatePost = async (data: PostFormSubmitData) => {
+  const handleCreatePost = async (draft: PostDraft) => {
     setIsCreating(true);
     try {
-      // 1. 壓縮圖片並直接上傳至 S3 Staging bucket
-      let stagingKeys: string[] = [];
-      if (data.newImages && data.newImages.length > 0) {
-        const processedImages = await compressImagesParallel(
-          data.newImages,
-          1200,
-          1200,
-          0.85,
-        );
-        stagingKeys = await uploadImagesToS3Staging(
-          processedImages.map(({ blob, filename }) => ({ blob, filename })),
-        );
-      }
-
-      // 2. 以乾淨的 JSON payload 送出貼文建立請求
-      const postPayload = {
-        title: data.title,
-        content: data.content,
-        type: postType,
-        categoryId: Number(data.categoryId),
-        conditionLevel: Number(data.conditionLevel),
-        tags: data.tags || undefined,
-        place_id: data.place_id || undefined,
-        location_name: data.location_name || undefined,
-        location_url: data.location_url || undefined,
-        full_address: data.location || undefined,
-        province: data.province || undefined,
-        city: data.city || undefined,
-        route: data.route || undefined,
-        zip: data.zip_code || data.zip || undefined,
-        lat:
-          data.lat !== undefined && data.lat !== null
-            ? Number(data.lat)
-            : undefined,
-        lng:
-          data.lng !== undefined && data.lng !== null
-            ? Number(data.lng)
-            : undefined,
-        expiresAt: data.expires_at ? data.expires_at.toISOString() : undefined,
-        items: data.items && data.items.length > 0 ? data.items : undefined,
-        stagingKeys,
-      };
-
-      await api("/api/posts", { method: "POST", body: postPayload });
+      await createPost(postType, draft);
       setShowCreateForm(false);
       toast.success(t("postCreated"));
-      mutate(); // 重新獲取貼文列表
+      postsChanged();
     } catch (error: unknown) {
       console.error("Create post error:", error);
       toast.error(apiErrorMessage(error, t("postFailed")));
@@ -1296,13 +1253,14 @@ const PostsApp = () => {
           )}
         </div>
         {/* Create Post */}
-        <PostFormModal
-          isOpen={showCreateForm}
-          onClose={() => setShowCreateForm(false)}
-          mode={postType}
-          isSubmitting={isCreating}
-          onSubmit={handleCreatePost}
-        />
+        {showCreateForm && (
+          <PostFormModal
+            type={postType}
+            isSubmitting={isCreating}
+            onClose={() => setShowCreateForm(false)}
+            onSubmit={handleCreatePost}
+          />
+        )}
       </div>
     </>
   );

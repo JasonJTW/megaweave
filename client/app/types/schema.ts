@@ -50,27 +50,6 @@ export interface Post extends LocationData {
   author_user_id: number;
 }
 
-export interface CreatePostFormData extends Partial<LocationData> {
-  title: string;
-  content: string;
-  location: string;
-  tags: string;
-  categoryId: number | null;
-  conditionLevel: number | null;
-  type: Post["type"];
-  status: Post["status"];
-  items?: ItemInput[];
-  zip?: string; // 相容別名
-  expires_at?: Date;
-}
-
-export interface PostFormSubmitData extends Omit<CreatePostFormData, "type"> {
-  categoryId: number;
-  conditionLevel: number;
-  newImages?: File[];
-  deletedImageIds?: number[];
-}
-
 export interface Item {
   id: number;
   post_id: number;

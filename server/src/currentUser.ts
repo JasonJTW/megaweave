@@ -41,7 +41,6 @@ router.get(
         );
       }
 
-      console.log("Current user:", req.user);
       return res.status(200).json({ user: req.user });
     } catch (error) {
       return next(toSessionHttpError(error));
@@ -61,8 +60,6 @@ router.post(
       }
 
       const updates = req.body.updates;
-      console.log("User before update:", req.user);
-      console.log("Received updates:", updates);
 
       // 安全防護：禁止一般使用者任意竄改自身權限角色或使用者 ID（防範 Privilege Escalation）
       if (updates) {
@@ -93,7 +90,6 @@ router.post(
       }
 
       const updatedUserSession = await updateUserSession(req, updates);
-      console.log("User after update:", updatedUserSession);
 
       if (!updatedUserSession) {
         return next(new Error("Failed to update user session"));

@@ -166,6 +166,12 @@ _Avoid_: Auto Publish
 **Pending Public (待公開)**:
 Org Admin 按下升級到 Public 後的 10 分鐘緩衝期，期間可一鍵取消，不進排行、不發通知。
 
+### 帳號
+
+**Unproven Account (未證明的帳號)**:
+用 Email 註冊、從沒連結過 Google 或 Facebook 的帳號。註冊時不驗證信箱，所以不能確定註冊的人擁有這個 email；第一個連上的社群登入會接管它，舊密碼與所有登入同時失效（ADR 0016）。
+_Avoid_: Unverified User, 未驗證使用者, 假帳號
+
 ### 通知
 
 **Notification (通知)**:

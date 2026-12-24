@@ -225,7 +225,7 @@ export async function signInNative(
  * linked to a different id of the same provider.
  *
  * Sign-up does not prove who owns an email, a provider does. So the first provider linked to
- * an account takes it over: its password, sessions and Push Devices, which may belong to
+ * an Unproven Account takes it over (ADR 0016): its password, sessions and Push Devices, which may belong to
  * someone else, are gone, and `tookOver` is true.
  */
 export async function signInWithProvider(

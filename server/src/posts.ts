@@ -55,9 +55,14 @@ function itemListSchema<T extends z.ZodType<{ title: string }>>(item: T) {
     );
 }
 
-/// 編輯時帶 id 的物品就地更新，沒有 id 的是新增（#120）
+/// 編輯時帶 id 的物品就地更新，沒有 id 的是新增（#120）。既有物品可以送 0：
+/// 是不是本來就用完，由 postService 對鎖定的列檢查（#379）
 const EditItemSchema = ItemSchema.extend({
   id: z.number().int().positive().optional(),
+  quantity: z.number().int().min(0),
+}).refine((item) => item.id !== undefined || item.quantity >= 1, {
+  path: ["quantity"],
+  message: "Quantity must be at least 1",
 });
 
 /// 物品 id 是 client 帶回的，不是使用者輸入：格式不對是 client bug → INVALID_REQUEST，不是 VALIDATION_FAILED

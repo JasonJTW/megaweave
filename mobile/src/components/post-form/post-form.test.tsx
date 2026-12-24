@@ -2,16 +2,18 @@ import { fireEvent, screen, waitFor } from "@testing-library/react-native";
 import * as SecureStore from "expo-secure-store";
 import { SWRConfig } from "swr";
 
-import { ApiError, apiGet, apiPost } from "@/lib/api";
+import { ApiError, apiGet, apiPost, apiPut } from "@/lib/api";
+import type { Post } from "@/lib/post";
 import { renderScreen } from "@/test/render";
 
 import { monthOf, weeksOf } from "./expiry-day";
-import { PostForm } from "./post-form";
+import { EditPostForm, PostForm } from "./post-form";
 
 jest.mock("@/lib/api", () => ({
   ...jest.requireActual("@/lib/api"),
   apiGet: jest.fn(),
   apiPost: jest.fn(),
+  apiPut: jest.fn(),
 }));
 jest.mock("@/lib/auth", () => ({
   AuthProvider: ({ children }: { children: unknown }) => children,
@@ -78,6 +80,7 @@ beforeEach(() => {
         },
   );
   jest.mocked(apiPost).mockReset().mockResolvedValue({});
+  jest.mocked(apiPut).mockReset().mockResolvedValue({});
   onClose.mockReset();
   onCreated.mockReset();
 });
@@ -155,6 +158,84 @@ it("keeps what was typed when posting fails", async () => {
   expect(onCreated).not.toHaveBeenCalled();
   expect(screen.getByLabelText("Title").props.value).toBe("Two chairs");
   expect(screen.getByText("Post")).toBeEnabled();
+});
+
+describe("editing a post", () => {
+  const post = {
+    id: 1,
+    public_id: "post-1",
+    title: "Two chairs",
+    content: "Solid wood",
+    type: "share",
+    status: "active",
+    category_id: 7,
+    condition_level: 3,
+    expires_at: "2026-12-30T15:59:59.000Z",
+    items: [
+      { id: 11, title: "Chair", quantity: 0 },
+      { id: 12, title: "Desk", quantity: 2 },
+    ],
+  } as Post;
+
+  const openEdit = (items = post.items) =>
+    renderScreen(
+      <SWRConfig value={{ provider: () => new Map() }}>
+        <EditPostForm
+          post={{ ...post, items }}
+          onClose={onClose}
+          onSaved={onCreated}
+        />
+      </SWRConfig>,
+    );
+  const save = () => fireEvent.press(screen.getByText("Save changes"));
+
+  it("keeps an item that has run out at 0", async () => {
+    await openEdit();
+    await type("Title", "One desk left");
+    await save();
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
+    expect(apiPut).toHaveBeenCalledWith(
+      "/api/posts/post-1",
+      expect.objectContaining({
+        title: "One desk left",
+        items: [
+          { id: 11, title: "Chair", quantity: 0 },
+          { id: 12, title: "Desk", quantity: 2 },
+        ],
+      }),
+    );
+  });
+
+  it("refuses 0 for an item that still has stock", async () => {
+    await openEdit();
+    await type("Quantity", "0", 1);
+    await save();
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Required fields cannot be empty.",
+    );
+    expect(apiPut).not.toHaveBeenCalled();
+  });
+
+  it("refuses to remove the last item", async () => {
+    await openEdit([{ id: 12, title: "Desk", quantity: 2 }]);
+    await type("Item (Optional)", "");
+    await type("Quantity", "");
+    await save();
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "A post that has items must keep at least one. To take the whole post down, hide or delete it.",
+    );
+    expect(apiPut).not.toHaveBeenCalled();
+  });
+
+  it("saves a post that never had items", async () => {
+    await openEdit([]);
+    await save();
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
+  });
 });
 
 it("can't expire before today in Taipei", async () => {

@@ -68,6 +68,17 @@ it("creates the account and its profile, without publishing the email", async ()
   ]);
 });
 
+it("counts an emoji in a username as one character", async () => {
+  const username = "🧶".repeat(30);
+
+  expect((await signUp(username)).status).toBe(200);
+  expect(await accounts()).toEqual([
+    expect.objectContaining({ username, custom_name: username }),
+  ]);
+  expect((await signUp("🧶".repeat(31))).status).toBe(400);
+  expect((await signUp("🧶")).status).toBe(400);
+});
+
 it("rejects a username over 30 characters and writes nothing", async () => {
   const res = await signUp("u".repeat(31));
 

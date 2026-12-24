@@ -37,10 +37,59 @@ beforeEach(async () => {
 afterEach(() => jest.restoreAllMocks());
 afterAll(closeDatabase);
 
-const signUp = (email = EMAIL) =>
+const signUp = (username = "newcomer") =>
   request(app)
     .post("/api/signup")
-    .send({ username: "newcomer", email, password: "password-123" });
+    .send({ username, email: EMAIL, password: "password-123" });
+
+async function accounts() {
+  const [rows] = await dbPool.execute<RowDataPacket[]>(
+    `SELECT u.username, u.email, up.custom_name, up.contact_email
+     FROM users u LEFT JOIN user_profiles up ON up.user_id = u.id`,
+  );
+  return rows;
+}
+
+it("creates the account and its profile, without publishing the email", async () => {
+  const username = "u".repeat(30);
+
+  const res = await signUp(username);
+
+  expect(res.status).toBe(200);
+  expect(res.body.user).toEqual({
+    id: 0,
+    username,
+    email: EMAIL,
+    public_id: expect.any(String),
+    created_at: expect.any(String),
+  });
+  expect(await accounts()).toEqual([
+    { username, email: EMAIL, custom_name: username, contact_email: null },
+  ]);
+});
+
+it("rejects a username over 30 characters and writes nothing", async () => {
+  const res = await signUp("u".repeat(31));
+
+  expect(res.status).toBe(400);
+  expect(res.body.code).toBe("VALIDATION_FAILED");
+  expect(await accounts()).toEqual([]);
+});
+
+it("leaves no account behind when the profile cannot be written", async () => {
+  await dbPool.query(
+    `CREATE TRIGGER fail_profile BEFORE INSERT ON user_profiles FOR EACH ROW
+     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'no profile today'`,
+  );
+  try {
+    expect((await signUp()).status).toBe(500);
+  } finally {
+    await dbPool.query("DROP TRIGGER fail_profile");
+  }
+
+  expect(await accounts()).toEqual([]);
+  expect((await signUp()).status).toBe(200);
+});
 
 it("logs no email when an account is created", async () => {
   expect((await signUp()).status).toBe(200);

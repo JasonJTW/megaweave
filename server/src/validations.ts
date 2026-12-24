@@ -1,8 +1,17 @@
 import { z } from "zod";
 
+//* The width of user_profiles.custom_name, which holds the username of a new account
+export const USERNAME_MAX_LENGTH = 30;
+
 export const UserSchema = z.object({
   id: z.number().int().positive(),
-  username: z.string().min(2, "Username must be at least 2 characters"),
+  username: z
+    .string()
+    .min(2, "Username must be at least 2 characters")
+    .max(
+      USERNAME_MAX_LENGTH,
+      `Username must be at most ${USERNAME_MAX_LENGTH} characters`,
+    ),
   email: z.string().email("Invalid email format"),
   password: z.string().min(8, "Password must be at least 8 characters"),
   createdAt: z.date(),

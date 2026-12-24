@@ -25,7 +25,7 @@ import { Brand, DDin } from "@/constants/brand";
 import { BottomTabInset } from "@/constants/theme";
 import { useApiErrorMessage } from "@/i18n/display";
 import { ApiError } from "@/lib/api";
-import { useAuth } from "@/lib/auth";
+import { USERNAME_MAX_LENGTH, useAuth } from "@/lib/auth";
 import {
   ProviderNotSetUpError,
   type SocialProvider,
@@ -139,6 +139,7 @@ export function SignInScreen({
                   style={styles.input}
                   value={username}
                   onChangeText={setUsername}
+                  maxLength={USERNAME_MAX_LENGTH}
                   placeholder={t("usernamePlaceholder")}
                   placeholderTextColor={Brand.primary75}
                   autoCapitalize="none"

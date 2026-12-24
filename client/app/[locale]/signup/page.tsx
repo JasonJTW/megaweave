@@ -17,6 +17,7 @@ import { GoogleLogin, CredentialResponse } from "@react-oauth/google";
 import toast from "react-hot-toast";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 import { api } from "@/lib/api";
+import { USERNAME_MAX_LENGTH } from "@/lib/username";
 export default function Signup() {
   const router = useRouter();
   const t = useTranslations("Auth");
@@ -190,6 +191,7 @@ export default function Signup() {
                     id="username"
                     value={username}
                     onChange={(e) => setUserName(e.target.value)}
+                    maxLength={USERNAME_MAX_LENGTH}
                     required
                     placeholder={t("usernamePlaceholder")}
                     className="border-primary bg-secondary text-primary"

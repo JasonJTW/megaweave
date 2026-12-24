@@ -324,7 +324,6 @@ cp client/.env.development client/.env   # or create from scratch
 | `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | Maps JS API key |
 | `NEXT_PUBLIC_FACEBOOK_APP_ID` | Facebook social login |
 | `NEXT_PUBLIC_ADSENSE_PUBLISHER_ID` | AdSense publisher ID |
-| `NEXT_PUBLIC_USERNAME_MAX_LENGTH` | UI validation constant |
 | `NEXT_PUBLIC_APP_ENV` | `development` / `production` |
 
 ### Step 5 — Start dev servers

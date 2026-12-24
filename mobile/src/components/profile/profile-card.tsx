@@ -15,10 +15,7 @@ import { useTextEdit } from "@/components/profile/use-text-edit";
 import { useToast } from "@/components/toast";
 import { Brand, DDin } from "@/constants/brand";
 import { useApiErrorMessage } from "@/i18n/display";
-import type { SessionUser } from "@/lib/auth";
-
-// NEXT_PUBLIC_USERNAME_MAX_LENGTH in client/.env.production.
-const USERNAME_MAX_LENGTH = 30;
+import { USERNAME_MAX_LENGTH, type SessionUser } from "@/lib/auth";
 
 // Who the user is: photo, name, email, role and totals.
 export function ProfileCard({

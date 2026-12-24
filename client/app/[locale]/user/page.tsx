@@ -51,6 +51,7 @@ import { signinUrlForCurrentPage } from "@/lib/returnTo";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 import { ApiError } from "@/lib/apiError";
 import { api } from "@/lib/api";
+import { USERNAME_MAX_LENGTH } from "@/lib/username";
 import { followSession, releasePushDevice } from "@/lib/push";
 // 定義表單資料型別（無需 zod）
 type ContactSettingsValues = {
@@ -59,8 +60,6 @@ type ContactSettingsValues = {
 };
 
 const processHostName = process.env.NEXT_PUBLIC_PROCESS_HOSTNAME;
-const userNameMaxLength =
-  Number(process.env.NEXT_PUBLIC_USERNAME_MAX_LENGTH) || 30;
 
 const defaultContactValues: ContactSettingsValues = {
   email: "",
@@ -1006,11 +1005,11 @@ const UserPage = () => {
                           value={tempUsername}
                           onChange={(e) => {
                             const value = e.target.value.replace(/\n/g, ""); // 防止換行
-                            if (value.length <= userNameMaxLength) {
+                            if (value.length <= USERNAME_MAX_LENGTH) {
                               setTempUsername(value);
                             }
                           }}
-                          maxLength={userNameMaxLength}
+                          maxLength={USERNAME_MAX_LENGTH}
                           rows={tempUsername.length > 15 ? 2 : 1}
                           className="w-full resize-none overflow-hidden rounded border border-gray-600/30 bg-gray-700/30 px-2 py-1 text-center text-xl font-bold transition-all duration-200 focus:border-blue-500/50 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
                           style={{

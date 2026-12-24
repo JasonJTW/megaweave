@@ -520,7 +520,6 @@ export async function updateUserSession(
       throw new UpdateSessionError("Session not found in Redis");
     }
 
-    console.log("Updated session data:", validated);
     return validated;
   } catch (error) {
     // ✅ 詳細的錯誤處理

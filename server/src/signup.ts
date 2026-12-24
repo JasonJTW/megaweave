@@ -42,36 +42,16 @@ router.post(
     }
 
     //* 2. Check if the user already exists
-    let userExisted: boolean;
-    let existingUser: RowDataPacket | RowDataPacket[] | undefined;
-    try {
-      const [rows] = await dbPool.query<RowDataPacket[]>(
-        "SELECT * FROM users WHERE email = ?",
-        [req.body.email],
-      );
-      existingUser = rows[0];
-      console.log(`Check user exists result:`, existingUser);
-
-      /// user existed logic
-      if (existingUser) {
-        userExisted = true;
-        console.log(`User already exists`);
-        return next(
-          new HttpError(400, "ACCOUNT_EXISTS", "User already exists"),
-        );
-      }
-
-      userExisted = false;
-    } catch (error) {
-      console.error(`Error checking if user exists: `, error);
-      console.log(`result`, existingUser);
-      return next(error);
+    const [existing] = await dbPool.execute<RowDataPacket[]>(
+      "SELECT 1 FROM users WHERE email = ?",
+      [user.email],
+    );
+    if (existing.length > 0) {
+      return next(new HttpError(400, "ACCOUNT_EXISTS", "User already exists"));
     }
-    console.log(`userExisted:`, userExisted);
 
     //* 3. Hash the password & Generate public_id
     const public_id = randomUUID();
-    console.log("Generated public_id: ", public_id);
     const salt = generateSalt();
     const hashedPassword = await hashPassword(user.password, salt);
     user.password = hashedPassword;
@@ -89,7 +69,6 @@ router.post(
       userRoles[0], // default role is 'user'
       user.public_id,
     ]);
-    console.log("Insert user result:", result);
 
     // Create corresponding user_profiles row
     await dbPool.query(
@@ -122,8 +101,6 @@ router.post(
       joined_at: user.created_at || new Date(),
     };
     const token = await createUserSession(userSession, req, res);
-    console.log("User session created:", userSession);
-    console.log("---------");
     /// remove sensitive data before sending response
     const { password: _password, salt: _salt, ...safeUser } = user;
     res.status(200).json({

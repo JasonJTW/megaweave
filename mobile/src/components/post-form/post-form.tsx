@@ -213,7 +213,6 @@ function Form({
   ) => Promise<void>;
 }) {
   const t = useTranslations("PostForm");
-  const tForm = useTranslations("App.postForm");
   const tCondition = useTranslations("Conditions");
   const formatter = useFormatter();
   const insets = useSafeAreaInsets();
@@ -232,7 +231,8 @@ function Form({
 
   const edit = (change: Partial<PostDraft>) =>
     setDraft((previous) => ({ ...previous, ...change }));
-  const check = checkDraft(draft);
+  // For a new post `initial` is empty and allows nothing extra.
+  const check = checkDraft(draft, initial);
   const invalid = tried ? check.fields : {};
 
   async function submit() {
@@ -241,10 +241,11 @@ function Form({
     if (isIncomplete) return toast(t("missingFields"), "error");
     switch (check.problem) {
       case "titleLength":
-        return toast(tForm("titleLength", LIMITS.title), "error");
+        return toast(t("titleLength", LIMITS.title), "error");
       case "contentLength":
-        return toast(tForm("contentLength", LIMITS.content), "error");
+        return toast(t("contentLength", LIMITS.content), "error");
       case "duplicateItems":
+      case "lastItemRemoved":
       case "missingFields":
         return toast(t(check.problem), "error");
     }

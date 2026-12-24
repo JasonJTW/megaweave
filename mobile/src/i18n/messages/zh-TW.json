@@ -20,8 +20,6 @@
     },
     "postForm": {
       "websiteNote": "App 目前還不能上傳照片或選取地點。發布後，請到網站編輯貼文補上。",
-      "titleLength": "標題需要 {min} 到 {max} 個字",
-      "contentLength": "描述至少需要 {min} 個字",
       "clearItem": "清除第 {index} 個子項目的名稱",
       "removeItem": "移除第 {index} 個子項目",
       "editNote": "要新增照片或更改地點，請到網站編輯這則貼文。"

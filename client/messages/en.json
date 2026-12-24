@@ -405,7 +405,11 @@
     "invalidFileType": "{filename} is not a valid image file",
     "tooManyItems": "At most {max} items are allowed",
     "duplicateItems": "Item titles cannot be duplicated.",
-    "missingFields": "Required fields cannot be empty."
+    "missingFields": "Required fields cannot be empty.",
+    "titleLength": "The title must be {min} to {max} characters",
+    "contentLength": "The description must be at least {min} characters",
+    "lastItemRemoved": "A post that has items must keep at least one. To take the whole post down, hide or delete it.",
+    "locationNotPicked": "Choose the location from the suggestions"
   },
   "PostDetail": {
     "invalidPostId": "Invalid post ID",

@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   isLiveKey,
+  isOtherChatKey,
   keepOlder,
   updateCached,
   withAllNotificationsRead,
@@ -211,6 +212,26 @@ describe("an open chat", () => {
     );
     assert.deepEqual(ids(next), [31, 30]);
     assert.equal(next.hasMore, true);
+  });
+
+  it("keeps no older page across a gap that a live message hides", () => {
+    // 20 to 1 were loaded, 21 to 50 were missed, then 51 came over the socket
+    const range = (from: number, to: number) =>
+      Array.from({ length: from - to + 1 }, (_, i) => message(from - i));
+    const cached = withMessage(message(51))(page(range(20, 1), false));
+
+    const next = keepOlder(page(range(51, 32), true), cached);
+
+    assert.deepEqual(ids(next), ids(page(range(51, 32))));
+    assert.equal(next.hasMore, true);
+  });
+
+  it("is the only one that stays cached over a reconnect", () => {
+    const isDropped = isOtherChatKey(1);
+    assert.ok(!isDropped("/api/messages/conversations/1"));
+    assert.ok(isDropped("/api/messages/conversations/12"));
+    assert.ok(!isDropped("/api/messages/conversations"));
+    assert.ok(isOtherChatKey(null)("/api/messages/conversations/1"));
   });
 });
 

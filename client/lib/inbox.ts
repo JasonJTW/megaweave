@@ -55,6 +55,18 @@ export function isLiveKey(key: unknown): boolean {
 }
 
 /**
+ * The cached chats other than the one on screen. What they missed while the socket was away is
+ * unknown until they are fetched, and a live message added to one would hide that, so a
+ * reconnect drops them.
+ */
+export function isOtherChatKey(viewedConversationId: number | null) {
+  return (key: unknown): boolean =>
+    typeof key === "string" &&
+    key.startsWith(`${CONVERSATIONS_KEY}/`) &&
+    (viewedConversationId === null || key !== chatKey(viewedConversationId));
+}
+
+/**
  * Changes a cached response in place. SWR drops a request in flight when its key is mutated,
  * so when one is running (or nothing is cached yet, or `change` returns null) the key is
  * fetched again instead of losing what that request would have brought.
@@ -187,7 +199,8 @@ export const withOlderMessages =
 
 /**
  * A refetch brings only the newest page. Keeps the messages being sent and the older pages
- * the user scrolled to, unless so much was missed that there would be a hole between them.
+ * the user scrolled to, but only when the new page reaches back to a message that was already
+ * there. Sharing a newer one is not enough: it may have come over the socket after a gap.
  */
 export function keepOlder(
   fresh: MessagePage,
@@ -196,8 +209,7 @@ export function keepOlder(
   if (!cached) return fresh;
   const pending = cached.messages.filter(isTemp);
   const oldest = fresh.messages[fresh.messages.length - 1];
-  const ids = new Set(fresh.messages.map((m) => m.id));
-  if (!oldest || !cached.messages.some((m) => ids.has(m.id))) {
+  if (!oldest || !cached.messages.some((m) => m.id === oldest.id)) {
     return { ...fresh, messages: [...pending, ...fresh.messages] };
   }
   // Reading covers everything before it too

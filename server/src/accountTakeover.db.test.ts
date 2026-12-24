@@ -3,9 +3,12 @@
 // next password. signinRoute.db.test.ts covers which account a sign-in ends up in.
 import cookieParser from "cookie-parser";
 import express, { NextFunction, Request, Response } from "express";
+import type { RowDataPacket } from "mysql2";
 import { request } from "./testUtils/testApi";
 import { errorMiddleware } from "./utils/errorHandler";
+import dbPool from "./utils/db";
 import { setSocketIO } from "./utils/socket";
+import { revokeSessionsForUser } from "./session";
 import { verifyPassword } from "./passwordHasher";
 import { closeDatabase, resetDb } from "./testUtils/db/reset";
 
@@ -23,7 +26,7 @@ jest.mock("./utils/redis", () => {
 });
 jest.mock("./middleware/rateLimiter", () => {
   const pass = (_req: Request, _res: Response, next: NextFunction) => next();
-  return { authRateLimiter: pass };
+  return { authRateLimiter: pass, createRateLimiter: () => pass };
 });
 const realHasher =
   jest.requireActual<typeof import("./passwordHasher")>("./passwordHasher");
@@ -54,12 +57,17 @@ let app: express.Express;
 beforeAll(async () => {
   process.env.GOOGLE_CLIENT_ID =
     process.env.GOOGLE_CLIENT_ID ?? "test-client-id";
+  // Push is off without keys; nothing is sent here
+  process.env.VAPID_PUBLIC_KEY = "public";
+  process.env.VAPID_PRIVATE_KEY = "private";
+  process.env.VAPID_SUBJECT = "mailto:push@megaweave.test";
   app = express();
   app.use(express.json());
   app.use(cookieParser());
   app.use("/api/signup", (await import("./signup")).default);
   app.use("/api/signin", (await import("./signin")).default);
   app.use("/api/me", (await import("./me")).default);
+  app.use("/api/push", (await import("./push")).default);
   app.use("/api/currentUser", (await import("./currentUser")).default);
   app.use(errorMiddleware);
 });
@@ -143,6 +151,44 @@ it("opens no session for an old password that was checked just before", async ()
   expect(res.status).toBe(401);
   expect(res.body.code).toBe("INVALID_CREDENTIALS");
   expect(res.headers).not.toHaveProperty("set-cookie");
+});
+
+//* The request passes authentication, then waits for the account while a takeover holds it
+it("registers no Push Device for a session that ended meanwhile", async () => {
+  const squatter = await signUp();
+  const [[{ id }]] = await dbPool.execute<RowDataPacket[]>(
+    "SELECT id FROM users",
+  );
+  const takeover = await dbPool.getConnection();
+  try {
+    await takeover.beginTransaction();
+    await takeover.execute("SELECT id FROM users WHERE id = ? FOR UPDATE", [
+      id,
+    ]);
+    const registering = request(app)
+      .put("/api/push/devices")
+      .set(squatter)
+      .send({
+        endpoint: "https://fcm.googleapis.com/fcm/send/abc",
+        keys: {
+          p256dh: Buffer.alloc(65, 4).toString("base64url"),
+          auth: Buffer.alloc(16, 1).toString("base64url"),
+        },
+      })
+      .then((res) => res.status);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await revokeSessionsForUser(Number(id));
+    await takeover.commit();
+
+    expect(await registering).toBe(401);
+  } finally {
+    await takeover.rollback();
+    takeover.release();
+  }
+  const [devices] = await dbPool.execute<RowDataPacket[]>(
+    "SELECT id FROM push_devices",
+  );
+  expect(devices).toEqual([]);
 });
 
 it("lets the owner set a new password, which leaves the next sign-ins alone", async () => {

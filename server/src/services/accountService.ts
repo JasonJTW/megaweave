@@ -157,23 +157,36 @@ function isDuplicateEntry(error: unknown): boolean {
   return (error as { code?: string } | null)?.code === "ER_DUP_ENTRY";
 }
 
+/**
+ * Runs `work` with the account locked. What gives lasting access to an account (a session, a
+ * Push Device) is granted in here, after checking again that the caller may still have it: a
+ * takeover (`signInWithProvider`) locks the account too, so it either removes the grant or
+ * has already ended what the caller relies on.
+ */
+export async function withAccountLocked<T>(
+  userId: number,
+  work: (
+    connection: PoolConnection,
+    account: AccountRow | undefined,
+  ) => Promise<T>,
+): Promise<T> {
+  return withTransaction(async (connection) =>
+    work(connection, await findAccount(connection, "id", userId, true)),
+  );
+}
+
 type OpenSession<T> = (user: UserSession) => Promise<T>;
 
 const invalidCredentials = () =>
   new HttpError(401, "INVALID_CREDENTIALS", "Invalid email or password");
 
-/**
- * Opens a session for a password that was already checked, with the account locked and only
- * while that password still stands. A takeover (`signInWithProvider`) locks the account too,
- * so it either ends this session or keeps it from opening.
- */
+//* Opens a session for a password that was already checked, only while it still stands
 async function openNativeSession<T>(
   accountId: number,
   passwordHash: string,
   open: OpenSession<T>,
 ): Promise<T> {
-  return withTransaction(async (connection) => {
-    const account = await findAccount(connection, "id", accountId, true);
+  return withAccountLocked(accountId, async (_connection, account) => {
     if (account?.password !== passwordHash) throw invalidCredentials();
     return open(toSession(account, "native"));
   });
@@ -324,8 +337,7 @@ async function resolveIdentity(
     providers.some((provider) => provider !== "native");
   const tookOver = !isProven;
   if (tookOver) {
-    //* The lock is held until the commit, so no old password can open a session meanwhile
-    //* (openNativeSession)
+    //* The lock is held until the commit (withAccountLocked)
     await connection.execute(
       `UPDATE users SET ${idColumn} = ?, providers = ?, password = NULL, salt = NULL
        WHERE id = ?`,

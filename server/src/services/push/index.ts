@@ -5,7 +5,7 @@
 // to its recipient" (run from the push-delivery job). A source is a Notification, a
 // human-written private message, or a test Push the user asked for from Settings (to
 // one of their own devices).
-import type { PoolConnection, RowDataPacket } from "mysql2/promise";
+import type { Pool, PoolConnection, RowDataPacket } from "mysql2/promise";
 import { z } from "zod";
 import dbPool from "../../utils/db";
 import { resolveLocale } from "../../utils/i18n";
@@ -115,8 +115,9 @@ export async function registerPushDevice(
   userId: number,
   subscription: PushSubscriptionKeys,
   userAgent: string | null,
+  db: Pool | PoolConnection = dbPool,
 ): Promise<void> {
-  await dbPool.execute(
+  await db.execute(
     `INSERT INTO push_devices (user_id, endpoint, p256dh, auth, user_agent)
      VALUES (?, ?, ?, ?, ?)
      ON DUPLICATE KEY UPDATE

@@ -3,13 +3,7 @@ import React, { useState, useEffect, useRef, useCallback } from "react";
 import { profilePublicId } from "@/lib/orgContact";
 import { handoverNotice } from "@/utils/handoverMessage";
 import { useFormatter, useTranslations } from "next-intl";
-import { Message } from "@/app/types/schema";
-import {
-  markConversationRead,
-  useMessages,
-  useChatSocket,
-} from "@/hooks/useChat";
-import { useSWRConfig } from "swr";
+import { useMessages, type OutgoingMessage } from "@/hooks/useChat";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -31,10 +25,8 @@ import Image from "next/image";
 import { useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
 import toast from "react-hot-toast";
-import { uploadImagesToS3Staging } from "@/services/imageUploadService";
 import { useImageWithRetry } from "@/hooks/useImageWithRetry";
 import { CHAT_IMAGE_RETRY_POLICY } from "@/utils/imageRetry";
-import { safeCompressImage } from "@/utils/imageProcessor";
 import { useAppDispatch, useAppSelector } from "@/app/store/hooks";
 import {
   draftSet,
@@ -57,7 +49,6 @@ import {
 
 import { User } from "@/app/types/schema";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
-import { api } from "@/lib/api";
 import { draftRole } from "@/lib/weave";
 import { invitePush } from "@/lib/pushInvitation";
 import { useDisplayName } from "@/hooks/useDisplayName";
@@ -129,10 +120,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   const searchParams = useSearchParams();
   const highlightWeaveId = searchParams.get("highlightWeaveId");
 
-  const { messages, conversation, isLoading, mutate, fetchMore, hasMore } =
+  const { messages, conversation, isLoading, fetchMore, hasMore, send } =
     useMessages(conversationId);
-  const { mutate: globalMutate } = useSWRConfig();
-  useChatSocket(conversationId);
 
   const [isFetchingMore, setIsFetchingMore] = useState(false);
 
@@ -277,11 +266,9 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
 
   const [inputValue, setInputValue] = useState("");
   const [isSending, setIsSending] = useState(false);
-  const [isFocused, setIsFocused] = useState(true); // Track window focus
 
   // Image selective states
-  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
-  const [previews, setPreviews] = useState<string[]>([]);
+  const [images, setImages] = useState<OutgoingMessage["images"]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Lightbox states
@@ -477,185 +464,84 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     setPrevFirstMessageId(currentFirstMessageId);
   }, [messages, prevFirstMessageId]);
 
-  // Handle Mark as Read
-  // Handle Window Focus
-  useEffect(() => {
-    const handleFocus = () => setIsFocused(true);
-    const handleBlur = () => setIsFocused(false);
-
-    // Initial check
-    setIsFocused(document.hasFocus());
-
-    window.addEventListener("focus", handleFocus);
-    window.addEventListener("blur", handleBlur);
-    const handleVisibilityChange = () => setIsFocused(!document.hidden);
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-
-    return () => {
-      window.removeEventListener("focus", handleFocus);
-      window.removeEventListener("blur", handleBlur);
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-    };
-  }, []);
-
-  // Handle Mark as Read
-  useEffect(() => {
-    const markAsRead = async () => {
-      try {
-        // Only mark as read if we have an ID AND messages AND the window is focused
-        if (!conversationId || messages?.length === 0 || !isFocused) return;
-
-        // Check if the last message is from the *other* user and is *not* read
-        // Optimization: No need to call API if last message is mine or already read (though local state might lag)
-        // But strict "mark conversation read" is idempotent on server, so calling it is safe.
-        // Let's call it to be safe whenever messages/focus changes.
-
-        await markConversationRead(conversationId);
-        // Trigger a revalidate of conversations to update unread counts globally
-        globalMutate("/api/messages/conversations");
-      } catch (error) {
-        console.error("Failed to mark as read", error);
-      }
-    };
-
-    markAsRead();
-  }, [conversationId, messages?.length, isFocused, globalMutate]);
-
   // Handle Image Selection
   const handleImageSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
 
     // Limit to 10 images
-    if (selectedFiles.length + files.length > 10) {
+    if (images.length + files.length > 10) {
       toast.error(t("tooManyImages", { max: 10 }));
       return;
     }
 
-    const newPreviews: string[] = [];
-    const newFiles: File[] = [];
-
-    for (const file of files) {
-      if (file.size > 10 * 1024 * 1024) {
-        toast.error(t("imageTooLarge", { name: file.name, maxMb: 10 }));
-        continue;
-      }
-
-      const objectUrl = URL.createObjectURL(file);
-      newPreviews.push(objectUrl);
-      newFiles.push(file);
-    }
-
-    setPreviews((prev) => [...prev, ...newPreviews]);
-    setSelectedFiles((prev) => [...prev, ...newFiles]);
+    const added = files.filter((file) => {
+      if (file.size <= 10 * 1024 * 1024) return true;
+      toast.error(t("imageTooLarge", { name: file.name, maxMb: 10 }));
+      return false;
+    });
+    setImages((prev) => [
+      ...prev,
+      ...added.map((file) => ({ file, url: URL.createObjectURL(file) })),
+    ]);
 
     // Reset input so the same file can be selected again
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
   const removeSelectedImage = (index: number) => {
-    URL.revokeObjectURL(previews[index]);
-    setPreviews((prev) => prev.filter((_, i) => i !== index));
-    setSelectedFiles((prev) => prev.filter((_, i) => i !== index));
+    URL.revokeObjectURL(images[index].url);
+    setImages((prev) => prev.filter((_, i) => i !== index));
   };
 
-  // Cleanup object URLs
+  // The previews' URLs live until their photo is removed, its message is sent (`send`) or
+  // the window closes
+  const imagesRef = useRef(images);
+  const isMounted = useRef(false);
   useEffect(() => {
+    imagesRef.current = images;
+  }, [images]);
+  useEffect(() => {
+    isMounted.current = true;
     return () => {
-      previews.forEach((url) => URL.revokeObjectURL(url));
+      isMounted.current = false;
+      imagesRef.current.forEach(({ url }) => URL.revokeObjectURL(url));
     };
-  }, [previews]);
+  }, []);
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
-    if ((!inputValue.trim() && selectedFiles.length === 0) || !otherUser)
-      return;
+    if ((!inputValue.trim() && images.length === 0) || !otherUser) return;
 
     setIsSending(true);
-    const content = inputValue;
-    const filesToSend = [...selectedFiles];
-    const previewUrls = [...previews];
-    // Capture the current draft. We do NOT clear it immediately — instead we
-    // keep the optimistic banner visible until the server-side
+    // The draft is not cleared yet: its banner stays until the server's
     // system_start_weaving message arrives in the messages list.
     const draftToSend = draft;
-    if (draftToSend) {
-      sentDraftRef.current = draftToSend;
-    }
+    if (draftToSend) sentDraftRef.current = draftToSend;
+    const weave = getDraftSendPayload(draftToSend);
 
     setInputValue(""); // Clear input immediately
-    setSelectedFiles([]);
-    setPreviews([]);
-
-    // Optimistic Update
-    const tempId = `temp-${Date.now()}`;
-    const optimisticMessage: Message = {
-      id: tempId,
-      conversation_id: conversationId,
-      sender_public_id: currentUser?.public_id || "",
-      content: content,
-      is_read: false,
-      created_at: new Date().toISOString(),
-      attachments: filesToSend.map((file, i) => ({
-        id: Math.random(), // Temporary ID for rendering
-        message_id: 0,
-        file_url: previewUrls[i], // Use object URL for immediate display
-        file_type: "image",
-        created_at: new Date().toISOString(),
-      })),
-    };
-
-    // Update local cache immediately
-    mutate((currentData) => {
-      if (!currentData)
-        return { messages: [optimisticMessage], hasMore: false };
-      return {
-        ...currentData,
-        messages: [optimisticMessage, ...currentData.messages],
-      };
-    }, false);
+    setImages([]);
 
     try {
-      const images = await Promise.all(
-        filesToSend.map(async (file) => {
-          const { blob } = await safeCompressImage(file, 1200, 1200, 0.85);
-          return { blob, filename: file.name };
-        }),
-      );
-      const stagingKeys = await uploadImagesToS3Staging(images, "messages");
-      const sendPayload = getDraftSendPayload(draftToSend);
-
-      //* 失敗時由下方 catch 撤回樂觀訊息
-      await api("/api/messages", {
-        method: "POST",
-        body: {
-          recipient_public_id: otherUser.public_id,
-          content,
-          stagingKeys,
-          ...sendPayload,
-          ...(sendPayload && post?.id && { post_id: post.id }),
-        },
+      await send({
+        recipientPublicId: otherUser.public_id,
+        content: inputValue,
+        images,
+        weave: weave
+          ? { ...weave, ...(post?.id && { post_id: post.id }) }
+          : undefined,
       });
-
-      // If successful, revalidate to get the actual message with real ID and status
-      // This will replace the optimistic message
-      mutate(); // Revalidate all messages for this conversation
       void invitePush("message");
     } catch (error) {
       console.error("Error sending message:", error);
       toast.error(apiErrorMessage(error, t("sendFailed")));
-      // Restore the draft if the send failed so the user doesn't
-      // lose their weaving context.
+      // Give back everything the user wrote, chose and was weaving about
+      setInputValue(inputValue);
+      if (isMounted.current) setImages(images);
+      else images.forEach(({ url }) => URL.revokeObjectURL(url));
       if (draftToSend) setDraft(draftToSend);
       sentDraftRef.current = null;
-      // Revert the optimistic message (server error or network failure)
-      mutate((currentData) => {
-        if (!currentData) return currentData;
-        return {
-          ...currentData,
-          messages: currentData.messages.filter((msg) => msg.id !== tempId),
-        };
-      }, false);
     } finally {
       setIsSending(false);
     }
@@ -1070,9 +956,9 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       {/* Input */}
       <div className="border-t bg-white">
         {/* Previews */}
-        {previews.length > 0 && (
+        {images.length > 0 && (
           <div className="flex gap-2 overflow-x-auto border-b bg-gray-50 p-2">
-            {previews.map((url, i) => (
+            {images.map(({ url }, i) => (
               <div key={url} className="group relative h-20 w-20 flex-shrink-0">
                 <Image
                   src={url}
@@ -1123,9 +1009,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           <Button
             type="submit"
             size="icon"
-            disabled={
-              isSending || (!inputValue.trim() && selectedFiles.length === 0)
-            }
+            disabled={isSending || (!inputValue.trim() && images.length === 0)}
             className={cn(
               isPopup &&
                 "h-10 w-10 rounded-full bg-[#7C8F76] hover:bg-[#6A7B65]",

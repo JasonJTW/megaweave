@@ -1,386 +1,263 @@
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import useSWR, { useSWRConfig } from "swr";
-import { useEffect } from "react";
-import { useSocket } from "./useSocket";
-import { Conversation, Message } from "@/app/types/schema";
+import type { Conversation, Message } from "@/app/types/schema";
+import type { getDraftSendPayload } from "@/app/types/weaveDraft";
 import { useUser } from "@/app/contexts/UserContext";
-import { splitLocalePrefix } from "@/i18n/routing";
+import { useSocket } from "./useSocket";
 import { api } from "@/lib/api";
+import {
+  chatKey,
+  CONVERSATIONS_KEY,
+  keepOlder,
+  oldestMessageId,
+  updateCached,
+  withConversationRead,
+  withLatestMessage,
+  withMessage,
+  withMessageChanged,
+  withMessagesRead,
+  withOlderMessages,
+  withSent,
+  type ConversationList,
+  type MessagePage,
+} from "@/lib/inbox";
 import { syncAppBadge, unreadChanged } from "@/lib/push";
+import { uploadImagesToS3Staging } from "@/services/imageUploadService";
+import { safeCompressImage } from "@/utils/imageProcessor";
 
-/** Marks the conversation read for the signed-in user; the app badge follows (lib/push.ts) */
-export async function markConversationRead(
-  conversationId: number | string,
-): Promise<void> {
-  await api(`/api/messages/conversations/${conversationId}/read`, {
-    method: "PATCH",
-  });
-  unreadChanged();
+//* The signed-in user's conversations and chats, live. `useChatLive`, mounted once, applies
+//* the socket's events to every cached list and chat (lib/inbox holds the rules);
+//* `useMessages` opens one chat and marks it read while the user is looking at it.
+//* SocketContext fetches it all again after a reconnect.
+
+const NO_CONVERSATIONS: Conversation[] = [];
+const NO_MESSAGES: Message[] = [];
+
+function useUpdateCached() {
+  const { cache, mutate } = useSWRConfig();
+  return useCallback(
+    <T>(key: string, change: (current: T) => T | null) =>
+      updateCached({ cache, mutate }, key, change),
+    [cache, mutate],
+  );
 }
 
 export const useConversations = () => {
   const { user } = useUser();
-  const userId = user?.userId;
-
-  const { data, error, isLoading, mutate } = useSWR<{
-    conversations: Conversation[];
-  }>(userId ? "/api/messages/conversations" : null);
+  const { data, error, isLoading, mutate } = useSWR<ConversationList>(
+    user ? CONVERSATIONS_KEY : null,
+  );
 
   return {
-    conversations: data?.conversations || [],
+    conversations: data?.conversations ?? NO_CONVERSATIONS,
     isLoading,
     isError: error,
     mutate,
   };
 };
 
-export const useMessages = (conversationId: number | null) => {
-  const { data, error, isLoading, mutate } = useSWR<{
-    messages: Message[];
-    hasMore: boolean;
-    conversation?: Conversation;
-  }>(conversationId ? `/api/messages/conversations/${conversationId}` : null, {
-    revalidateOnFocus: false, // Socket handles real-time updates; auto-revalidation causes race conditions with markAsRead
-  });
+// The chat on screen, so useChatLive does not count its new messages as unread
+let viewedConversationId: number | null = null;
+const isWindowActive = () => document.hasFocus();
 
-  const fetchMore = async () => {
-    if (!data?.hasMore || data.messages.length === 0 || !conversationId) return;
+function subscribeToFocus(onChange: () => void) {
+  window.addEventListener("focus", onChange);
+  window.addEventListener("blur", onChange);
+  document.addEventListener("visibilitychange", onChange);
+  return () => {
+    window.removeEventListener("focus", onChange);
+    window.removeEventListener("blur", onChange);
+    document.removeEventListener("visibilitychange", onChange);
+  };
+}
 
-    // The messages are sorted newest first. The last message is the oldest one.
-    const lastMessageId = data.messages[data.messages.length - 1].id;
+/** Applies the socket's chat events to the cache. Mount it once, for the whole site. */
+export function useChatLive() {
+  const { user } = useUser();
+  const { socket } = useSocket();
+  const update = useUpdateCached();
+  const me = user?.public_id;
 
-    try {
-      const newData = await api<{ messages: Message[]; hasMore: boolean }>(
-        `/api/messages/conversations/${conversationId}?before_id=${lastMessageId}`,
+  useEffect(() => {
+    if (!socket || !me) return;
+
+    const onNewMessage = (message: Message) => {
+      const id = Number(message.conversation_id);
+      const isMine = message.sender_public_id === me;
+      // The app icon badge counts a conversation with a message from someone else (#365)
+      if (!isMine) void syncAppBadge();
+      // Sending reads everything before it, as on the server
+      const isRead =
+        isMine || (viewedConversationId === id && isWindowActive());
+      update(chatKey(id), withMessage(message));
+      update(CONVERSATIONS_KEY, withLatestMessage(message, isRead));
+    };
+    const onMessagesRead = (event: {
+      conversation_id: number;
+      reader_public_id: string;
+    }) => {
+      const id = Number(event.conversation_id);
+      update(chatKey(id), withMessagesRead(event.reader_public_id, me));
+      if (event.reader_public_id === me) {
+        // Read on another device too: the app icon badge follows (#365)
+        void syncAppBadge();
+        update(CONVERSATIONS_KEY, withConversationRead(id));
+      }
+    };
+    const onUpdateMessage = (message: Message) =>
+      update(
+        chatKey(Number(message.conversation_id)),
+        withMessageChanged(message),
       );
 
-      // Update the SWR cache by appending new messages to the end
-      mutate((current) => {
-        if (!current)
-          return { messages: newData.messages, hasMore: newData.hasMore };
-        return {
-          ...current,
-          messages: [...current.messages, ...newData.messages],
-          hasMore: newData.hasMore,
-        };
-      }, false);
+    socket.on("new_message", onNewMessage);
+    socket.on("messages_read", onMessagesRead);
+    socket.on("update_message", onUpdateMessage);
+    return () => {
+      socket.off("new_message", onNewMessage);
+      socket.off("messages_read", onMessagesRead);
+      socket.off("update_message", onUpdateMessage);
+    };
+  }, [socket, me, update]);
+}
+
+export interface OutgoingMessage {
+  recipientPublicId: string;
+  content: string;
+  /** Photos with their blob URLs, which the message shows while it is on its way. */
+  images: { file: File; url: string }[];
+  /** The items the message is about: the server puts a "start weaving" message before it. */
+  weave?: NonNullable<ReturnType<typeof getDraftSendPayload>> & {
+    post_id?: number;
+  };
+}
+
+/** One open chat: its messages, newest first, with older pages on demand. */
+export const useMessages = (conversationId: number) => {
+  const { user } = useUser();
+  const me = user?.public_id;
+  const { cache } = useSWRConfig();
+  const update = useUpdateCached();
+  const key = chatKey(conversationId);
+  const { data, error, isLoading, mutate } = useSWR<MessagePage>(
+    conversationId ? key : null,
+    async (path: typeof key) =>
+      keepOlder(
+        await api<MessagePage>(path),
+        cache.get(path)?.data as MessagePage | undefined,
+      ),
+    // The socket brings new messages, and a reconnect what it missed
+    { revalidateOnFocus: false },
+  );
+  const messages = data?.messages ?? NO_MESSAGES;
+
+  const latestReceivedId = useMemo(
+    () => messages.find((m) => m.sender_public_id !== me)?.id,
+    [messages, me],
+  );
+  useMarkRead(conversationId, latestReceivedId);
+
+  const fetchMore = async () => {
+    const oldestId = data?.hasMore ? oldestMessageId(data) : undefined;
+    if (oldestId === undefined) return;
+    try {
+      const older = await api<MessagePage>(`${key}?before_id=${oldestId}`);
+      update(key, withOlderMessages(oldestId, older));
     } catch (err) {
       console.error("fetchMore error:", err);
     }
   };
 
+  /**
+   * Shows the message at once and sends it. When that fails it takes the message back and
+   * rejects; the images' blob URLs then still work, otherwise they are released.
+   */
+  const send = async (outgoing: OutgoingMessage): Promise<void> => {
+    const { recipientPublicId, content, images, weave } = outgoing;
+    const now = new Date();
+    const temp: Message = {
+      id: `temp-${now.getTime()}`,
+      conversation_id: conversationId,
+      sender_public_id: me ?? "",
+      content,
+      is_read: false,
+      created_at: now.toISOString(),
+      attachments: images.map(({ url }, i) => ({
+        id: -1 - i,
+        message_id: 0,
+        file_url: url,
+        file_type: "image",
+        created_at: now.toISOString(),
+      })),
+    };
+    update(key, withSent(temp.id, temp));
+    try {
+      const stagingKeys = await uploadImagesToS3Staging(
+        await Promise.all(
+          images.map(async ({ file }) => {
+            const { blob } = await safeCompressImage(file, 1200, 1200, 0.85);
+            return { blob, filename: file.name };
+          }),
+        ),
+        "messages",
+      );
+      const { message } = await api<{ message: Message }>("/api/messages", {
+        method: "POST",
+        body: {
+          recipient_public_id: recipientPublicId,
+          content,
+          stagingKeys,
+          ...weave,
+        },
+      });
+      update(key, withSent(temp.id, message));
+    } catch (failure) {
+      update(key, withSent(temp.id));
+      throw failure;
+    }
+    images.forEach(({ url }) => URL.revokeObjectURL(url));
+    // The "start weaving" message comes over the socket, which may be away
+    if (weave) void mutate();
+  };
+
   return {
-    messages: data?.messages || [],
+    messages,
     conversation: data?.conversation,
     hasMore: data?.hasMore,
     isLoading,
     isError: error,
-    mutate,
     fetchMore,
+    send,
   };
 };
 
-export const useChatSocket = (conversationId: number | null) => {
-  const { user } = useUser();
-  const { socket } = useSocket();
-  const { mutate: mutateMessages } = useSWRConfig();
-  const { mutate: mutateConversations } = useSWRConfig(); // Global mutate to update conversation list
+/** Marks the chat read when it is opened, when a message arrives and when the user returns. */
+function useMarkRead(
+  conversationId: number,
+  latestReceivedId: Message["id"] | undefined,
+) {
+  const update = useUpdateCached();
+  const isActive = useSyncExternalStore(
+    subscribeToFocus,
+    isWindowActive,
+    () => false,
+  );
 
   useEffect(() => {
-    if (!socket) {
-      return;
-    }
-
-    const handleNewMessage = (newMessage: Message) => {
-      const isCurrentConversationInHook =
-        conversationId && Number(conversationId) === newMessage.conversation_id;
-
-      // 1. Update Messages list (Local Update)
-      // ONLY execute this if this hook instance is for the current conversation
-      if (isCurrentConversationInHook) {
-        mutateMessages(
-          `/api/messages/conversations/${conversationId}`,
-          (
-            currentData: { messages: Message[]; hasMore: boolean } | undefined,
-          ) => {
-            if (!currentData) return currentData; // No-op: SWR fetch still in flight, don't corrupt cache
-
-            let updatedMessages = [...currentData.messages];
-            const tempIndex = updatedMessages.findIndex(
-              (m) =>
-                String(m.id).startsWith("temp-") &&
-                m.content === newMessage.content &&
-                m.sender_public_id === newMessage.sender_public_id,
-            );
-
-            if (tempIndex !== -1) {
-              updatedMessages[tempIndex] = newMessage;
-            } else {
-              updatedMessages.push(newMessage);
-            }
-
-            // De-duplicate by message ID
-            const seenIds = new Set();
-            updatedMessages = updatedMessages.filter((m) => {
-              if (seenIds.has(m.id)) return false;
-              seenIds.add(m.id);
-              return true;
-            });
-
-            // Sort descending (latest first)
-            updatedMessages.sort((a, b) => {
-              const isTempA = String(a.id).startsWith("temp-");
-              const isTempB = String(b.id).startsWith("temp-");
-              if (isTempA && !isTempB) return -1;
-              if (!isTempA && isTempB) return 1;
-              if (isTempA && isTempB) {
-                const timeA = parseInt(String(a.id).substring(5)) || 0;
-                const timeB = parseInt(String(b.id).substring(5)) || 0;
-                return timeB - timeA;
-              }
-              return Number(b.id) - Number(a.id);
-            });
-
-            return {
-              ...currentData,
-              messages: updatedMessages,
-            };
-          },
-          false,
-        );
-      }
-
-      // 2. Update Conversation List (Global Update)
-      // ONLY execute this in the Global Listener (where conversationId is null)
-      // This prevents double updates (+2) when multiple hooks are mounted.
-      if (conversationId === null) {
-        // The app icon badge counts a conversation with a message from someone else (#365)
-        if (newMessage.sender_public_id !== user?.public_id) {
-          void syncAppBadge();
-        }
-        mutateConversations(
-          `/api/messages/conversations`,
-          (currentData: { conversations: Conversation[] } | undefined) => {
-            if (!currentData) return currentData;
-
-            const conversations = currentData.conversations;
-            const existingIndex = conversations.findIndex(
-              (c) => Number(c.id) === Number(newMessage.conversation_id),
-            );
-
-            if (existingIndex !== -1) {
-              const path = splitLocalePrefix(window.location.pathname).pathname;
-              const pathParts = path.split("/");
-              const activeConversationId =
-                pathParts[1] === "messages" && pathParts[2]
-                  ? Number(pathParts[2])
-                  : null;
-
-              const isBeingViewed =
-                activeConversationId === Number(newMessage.conversation_id);
-              const isFocused = document.hasFocus();
-
-              let shouldIncrement = false;
-              const isMyOwnMessage =
-                newMessage.sender_public_id === user?.public_id;
-
-              if (!isMyOwnMessage) {
-                if (isBeingViewed && isFocused) {
-                  shouldIncrement = false;
-                  markConversationRead(newMessage.conversation_id).catch(
-                    (err) =>
-                      console.error(
-                        "Failed to mark read on global update",
-                        err,
-                      ),
-                  );
-                } else {
-                  shouldIncrement = true;
-                }
-              }
-
-              const updatedConv = {
-                ...conversations[existingIndex],
-                last_message_content: newMessage.content,
-                last_message_at: newMessage.created_at,
-                unread_count:
-                  (conversations[existingIndex].unread_count || 0) +
-                  (shouldIncrement ? 1 : 0),
-              };
-
-              const newConversations = [
-                updatedConv,
-                ...conversations.filter(
-                  (c) => Number(c.id) !== Number(newMessage.conversation_id),
-                ),
-              ];
-
-              return { conversations: newConversations };
-            } else {
-              return currentData;
-            }
-          },
-          false,
-        );
-      }
-    };
-    const handleMessagesRead = (data: {
-      conversation_id: number;
-      reader_public_id: string;
-    }) => {
-      // 1. Update Messages list if we are in that conversation
-      if (conversationId && Number(conversationId) === data.conversation_id) {
-        mutateMessages(
-          `/api/messages/conversations/${conversationId}`,
-          (
-            currentData: { messages: Message[]; hasMore: boolean } | undefined,
-          ) => {
-            if (!currentData) return currentData;
-            return {
-              ...currentData,
-              messages: currentData.messages.map((m) => {
-                // If I am the sender of a message, and someone else (data.reader_id) read it
-                // then I should mark MY message as read in my UI.
-                if (
-                  m.sender_public_id === user?.public_id &&
-                  data.reader_public_id !== user?.public_id
-                ) {
-                  return { ...m, is_read: true };
-                }
-                // Also handle receiving my own read status from other device
-                if (
-                  m.sender_public_id !== user?.public_id &&
-                  data.reader_public_id === user?.public_id
-                ) {
-                  return { ...m, is_read: true };
-                }
-                return m;
-              }),
-            };
-          },
-          false,
-        );
-      }
-
-      if (conversationId === null) {
-        // Determine if WE are the ones who read it (either on this device or another)
-        const iReadIt = data.reader_public_id === user?.public_id;
-
-        if (iReadIt) {
-          // Read on another device too: the app icon badge follows (#365)
-          void syncAppBadge();
-          mutateConversations(
-            `/api/messages/conversations`,
-            (currentData: { conversations: Conversation[] } | undefined) => {
-              if (!currentData) return currentData;
-              const conversations = currentData.conversations;
-              const existingIndex = conversations.findIndex(
-                (c) => Number(c.id) === Number(data.conversation_id),
-              );
-              if (existingIndex !== -1) {
-                const newConversations = [...conversations];
-                newConversations[existingIndex] = {
-                  ...newConversations[existingIndex],
-                  unread_count: 0,
-                };
-                return { conversations: newConversations };
-              }
-              return currentData;
-            },
-            false,
-          );
-        }
-      }
-    };
-
-    socket.on("new_message", handleNewMessage);
-    socket.on("messages_read", handleMessagesRead);
-
-    // Handle in-place updates to existing messages (e.g. system_start_weaving gaining a weave_id)
-    const handleUpdateMessage = (updatedMessage: Message) => {
-      if (
-        !conversationId ||
-        Number(conversationId) !== updatedMessage.conversation_id
-      )
-        return;
-      mutateMessages(
-        `/api/messages/conversations/${conversationId}`,
-        (
-          currentData: { messages: Message[]; hasMore: boolean } | undefined,
-        ) => {
-          if (!currentData) return currentData;
-          return {
-            ...currentData,
-            messages: currentData.messages.map((m) =>
-              Number(m.id) === Number(updatedMessage.id)
-                ? { ...m, ...updatedMessage }
-                : m,
-            ),
-          };
-        },
-        false,
-      );
-    };
-    socket.on("update_message", handleUpdateMessage);
-
+    viewedConversationId = conversationId;
     return () => {
-      socket.off("new_message", handleNewMessage);
-      socket.off("messages_read", handleMessagesRead);
-      socket.off("update_message", handleUpdateMessage);
+      // Another chat may already have taken over
+      if (viewedConversationId === conversationId) viewedConversationId = null;
     };
-  }, [
-    socket,
-    conversationId,
-    mutateMessages,
-    mutateConversations,
-    user?.public_id,
-  ]);
+  }, [conversationId]);
 
-  // 2. Focus/Visibility listener: Clear unread count IMMEDIATELY when recipient focuses back to chat
   useEffect(() => {
-    if (!conversationId) return;
-
-    const clearRead = () => {
-      if (!document.hasFocus()) return;
-
-      // 1. Mark as read on server (this will emit messages_read to the sender)
-      markConversationRead(conversationId).catch((err) =>
-        console.error("Failed to mark read on focus", err),
-      );
-
-      // 2. Clear locally for THIS conversation in the global list
-      mutateConversations(
-        `/api/messages/conversations`,
-        (currentData: { conversations: Conversation[] } | undefined) => {
-          if (!currentData) return currentData;
-          const conversations = currentData.conversations;
-          const existingIndex = conversations.findIndex(
-            (c) => c.id === Number(conversationId),
-          );
-          if (
-            existingIndex !== -1 &&
-            (conversations[existingIndex].unread_count || 0) > 0
-          ) {
-            const newConversations = [...conversations];
-            newConversations[existingIndex] = {
-              ...newConversations[existingIndex],
-              unread_count: 0,
-            };
-            return { conversations: newConversations };
-          }
-          return currentData;
-        },
-        false,
-      );
-    };
-
-    // Only listen for focus events, do NOT fire on mount
-    // Initial markAsRead is handled by ChatWindow's own effect which waits for messages to load
-    window.addEventListener("focus", clearRead);
-    window.addEventListener("visibilitychange", clearRead);
-
-    return () => {
-      window.removeEventListener("focus", clearRead);
-      window.removeEventListener("visibilitychange", clearRead);
-    };
-  }, [conversationId, mutateConversations, user?.public_id]);
-};
+    if (!isActive || !conversationId || latestReceivedId === undefined) return;
+    api(`${chatKey(conversationId)}/read` as const, { method: "PATCH" })
+      .then(() => {
+        update(CONVERSATIONS_KEY, withConversationRead(conversationId));
+        unreadChanged(); // The app icon badge and other windows follow (lib/push.ts)
+      })
+      .catch((error) => console.error("Failed to mark as read", error));
+  }, [conversationId, isActive, latestReceivedId, update]);
+}

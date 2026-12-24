@@ -67,8 +67,6 @@ function SigninForm() {
 
   //* Google Sign in
   const handleGoogleSignin = async (credentialResponse: CredentialResponse) => {
-    console.log("Credential Response:", credentialResponse);
-
     setLoading(true);
 
     if (!credentialResponse.credential) {
@@ -163,7 +161,6 @@ function SigninForm() {
             return;
           }
 
-          console.log("Facebook login successful:", response.authResponse);
           sendToYourBackend(accessToken);
         } else if (response.status === "not_authorized") {
           toast.error(t("facebookNotAuthorized"));

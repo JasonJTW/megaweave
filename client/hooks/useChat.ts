@@ -8,7 +8,6 @@ import { api } from "@/lib/api";
 import {
   chatKey,
   CONVERSATIONS_KEY,
-  isOtherChatKey,
   keepOlder,
   oldestMessageId,
   updateCached,
@@ -76,7 +75,6 @@ function subscribeToFocus(onChange: () => void) {
 export function useChatLive() {
   const { user } = useUser();
   const { socket } = useSocket();
-  const { mutate } = useSWRConfig();
   const update = useUpdateCached();
   const me = user?.public_id;
 
@@ -112,23 +110,15 @@ export function useChatLive() {
         withMessageChanged(message),
       );
 
-    // SocketContext fetches the chat on screen again
-    const onConnect = () =>
-      void mutate(isOtherChatKey(viewedConversationId), undefined, {
-        revalidate: true,
-      });
-
-    socket.on("connect", onConnect);
     socket.on("new_message", onNewMessage);
     socket.on("messages_read", onMessagesRead);
     socket.on("update_message", onUpdateMessage);
     return () => {
-      socket.off("connect", onConnect);
       socket.off("new_message", onNewMessage);
       socket.off("messages_read", onMessagesRead);
       socket.off("update_message", onUpdateMessage);
     };
-  }, [socket, me, mutate, update]);
+  }, [socket, me, update]);
 }
 
 export interface OutgoingMessage {

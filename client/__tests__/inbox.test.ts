@@ -2,7 +2,6 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   isLiveKey,
-  isOtherChatKey,
   keepOlder,
   updateCached,
   withAllNotificationsRead,
@@ -197,41 +196,53 @@ describe("an open chat", () => {
     assert.equal(next.hasMore, true);
   });
 
-  it("keeps the older pages and messages on their way over a refetch", () => {
-    const cached = page([message("temp-1", ME), message(11), message(10)]);
-    const next = keepOlder(page([message(12), message(11)], true), cached);
+  // Consecutive messages, newest first, as one fetch brings them
+  const range = (newest: number, oldest: number) =>
+    Array.from({ length: newest - oldest + 1 }, (_, i) => message(newest - i));
+  const fetched = (newest: number, oldest: number, hasMore: boolean) =>
+    page(range(newest, oldest), hasMore);
 
-    assert.deepEqual(ids(next), ["temp-1", 12, 11, 10]);
+  it("keeps the older pages and messages on their way over a refetch", () => {
+    const first = keepOlder(fetched(30, 11, true), undefined);
+    const scrolled = withOlderMessages(fetched(10, 1, false))(first);
+    const temp = message("temp-1", ME);
+    const live = withMessage(message(31))(withSent(temp.id, temp)(scrolled));
+
+    const next = keepOlder(fetched(31, 12, true), live);
+
+    assert.deepEqual(ids(next), ["temp-1", ...ids(page(range(31, 1)))]);
     assert.equal(next.hasMore, false);
   });
 
-  it("drops the older pages when a hole would be left between them", () => {
-    const next = keepOlder(
-      page([message(31), message(30)], true),
-      page([message(11), message(10)]),
+  it("drops the older pages when messages may be missing before the new one", () => {
+    // 20 to 1 are all there was. 21 to 31 were missed while the socket was away; whether
+    // the newer ones then came live or were sent from here, they say nothing about those
+    const first = keepOlder(fetched(20, 1, false), undefined);
+    const inOrder = range(51, 32).reverse();
+    const live = inOrder.reduce((p, m) => withMessage(m)(p), first);
+    const sent = inOrder.reduce(
+      (p, m) => withSent("temp-1", { ...m, sender_public_id: ME })(p),
+      first,
     );
-    assert.deepEqual(ids(next), [31, 30]);
-    assert.equal(next.hasMore, true);
+
+    for (const cached of [first, live, sent, withMessage(message(51))(first)]) {
+      const next = keepOlder(fetched(51, 32, true), cached);
+      assert.deepEqual(ids(next), ids(page(range(51, 32))));
+      assert.equal(next.hasMore, true);
+      // And the next refetch does not bring the hole back
+      const again = keepOlder(fetched(52, 33, true), next);
+      assert.deepEqual(ids(again), ids(page(range(52, 32))));
+      assert.equal(again.hasMore, true);
+    }
   });
 
-  it("keeps no older page across a gap that a live message hides", () => {
-    // 20 to 1 were loaded, 21 to 50 were missed, then 51 came over the socket
-    const range = (from: number, to: number) =>
-      Array.from({ length: from - to + 1 }, (_, i) => message(from - i));
-    const cached = withMessage(message(51))(page(range(20, 1), false));
-
-    const next = keepOlder(page(range(51, 32), true), cached);
-
-    assert.deepEqual(ids(next), ids(page(range(51, 32))));
-    assert.equal(next.hasMore, true);
-  });
-
-  it("is the only one that stays cached over a reconnect", () => {
-    const isDropped = isOtherChatKey(1);
-    assert.ok(!isDropped("/api/messages/conversations/1"));
-    assert.ok(isDropped("/api/messages/conversations/12"));
-    assert.ok(!isDropped("/api/messages/conversations"));
-    assert.ok(isOtherChatKey(null)("/api/messages/conversations/1"));
+  it("handles a chat without messages", () => {
+    const temp = message("temp-1", ME);
+    const empty = keepOlder(page([]), undefined);
+    assert.deepEqual(ids(empty), []);
+    const sending = withSent(temp.id, temp)(empty);
+    assert.deepEqual(ids(keepOlder(page([]), sending)), ["temp-1"]);
+    assert.deepEqual(ids(keepOlder(fetched(2, 1, false), empty)), [2, 1]);
   });
 });
 

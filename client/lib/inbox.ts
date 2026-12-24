@@ -29,6 +29,11 @@ export interface MessagePage {
   messages: Message[];
   hasMore: boolean;
   conversation?: Conversation;
+  /**
+   * The newest message of the last fetch: from the oldest one here up to it, none is missing.
+   * Newer ones came over the socket or were sent from here, perhaps with some missed between.
+   */
+  completeTo?: number;
 }
 
 export interface NotificationList {
@@ -52,18 +57,6 @@ export function isLiveKey(key: unknown): boolean {
       key,
     )
   );
-}
-
-/**
- * The cached chats other than the one on screen. What they missed while the socket was away is
- * unknown until they are fetched, and a live message added to one would hide that, so a
- * reconnect drops them.
- */
-export function isOtherChatKey(viewedConversationId: number | null) {
-  return (key: unknown): boolean =>
-    typeof key === "string" &&
-    key.startsWith(`${CONVERSATIONS_KEY}/`) &&
-    (viewedConversationId === null || key !== chatKey(viewedConversationId));
 }
 
 /**
@@ -198,20 +191,25 @@ export const withOlderMessages =
   });
 
 /**
- * A refetch brings only the newest page. Keeps the messages being sent and the older pages
- * the user scrolled to, but only when the new page reaches back to a message that was already
- * there. Sharing a newer one is not enough: it may have come over the socket after a gap.
+ * A refetch brings only the newest page. Keeps the messages being sent, and the older pages
+ * the user scrolled to when the new page reaches back to what was fetched before. Anything in
+ * between may have been missed while the socket was away, whatever live or sent messages the
+ * cache holds by then, so otherwise the older pages go and are loaded again on demand.
  */
 export function keepOlder(
   fresh: MessagePage,
   cached: MessagePage | undefined,
 ): MessagePage {
-  if (!cached) return fresh;
-  const pending = cached.messages.filter(isTemp);
+  const pending = cached?.messages.filter(isTemp) ?? [];
   const oldest = fresh.messages[fresh.messages.length - 1];
-  if (!oldest || !cached.messages.some((m) => m.id === oldest.id)) {
-    return { ...fresh, messages: [...pending, ...fresh.messages] };
-  }
+  if (!oldest) return { ...fresh, messages: pending };
+  const page: MessagePage = {
+    ...fresh,
+    messages: [...pending, ...fresh.messages],
+    completeTo: Number(fresh.messages[0].id),
+  };
+  if (!cached || Number(oldest.id) > (cached.completeTo ?? 0)) return page;
+
   // Reading covers everything before it too
   const readSenders = new Set(
     fresh.messages.filter((m) => m.is_read).map((m) => m.sender_public_id),
@@ -222,8 +220,8 @@ export function keepOlder(
       readSenders.has(m.sender_public_id) ? { ...m, is_read: true } : m,
     );
   return {
-    ...fresh,
-    messages: [...pending, ...fresh.messages, ...older],
+    ...page,
+    messages: [...page.messages, ...older],
     hasMore: older.length > 0 ? cached.hasMore : fresh.hasMore,
   };
 }

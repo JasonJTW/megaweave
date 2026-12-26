@@ -9,11 +9,7 @@ import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import dbPool from "../utils/db";
 import { HttpError } from "../utils/httpError";
 import { withTransaction } from "../utils/transaction";
-import {
-  DeclinedWeave,
-  declineRequestsOfRemovedMember,
-  declineRequestsOnBehalfOfUnits,
-} from "./orgHandoverService";
+import { DeclinedWeave, declineIneligibleRequests } from "./orgHandoverService";
 import {
   addMembershipByEmail,
   MembershipGrant,
@@ -256,7 +252,7 @@ export const orgMemberService = {
 
   /**
    * 改成員的身分：Org Admin／Org Member 與窗口單位整組取代，access_level 隨之重新推導。
-   * 拿掉的窗口單位：他代表那些單位的 Requested 申請在同一交易裡婉拒，由呼叫端在 commit 後通知。
+   * 失去 Internal 權限或不再代表某單位的 Requested 申請在同一交易裡婉拒，由呼叫端在 commit 後通知。
    * 把最後一位 Org Admin 降級回 ORG_LAST_ADMIN。
    */
   async updateMember(
@@ -285,15 +281,19 @@ export const orgMemberService = {
         [orgId, membershipId],
       );
       await insertUnitContacts(connection, orgId, membershipId, unitIds);
-      //* 不再擔任窗口的單位：他代表那些單位送出的 Requested 申請自動婉拒（與移除成員一致）
-      const dropped = previous
-        .map((row) => Number(row.org_unit_id))
-        .filter((id) => !unitIds.includes(id));
-      const declined = await declineRequestsOnBehalfOfUnits(
+      const previousUnits = previous.map((row) => Number(row.org_unit_id));
+      const previousGrant = membershipGrant(target.orgRole, previousUnits);
+      const lostInternal =
+        previousGrant.accessLevel === "internal" &&
+        grant.accessLevel === "member";
+      const droppedUnitIds = previousUnits.filter(
+        (id) => !unitIds.includes(id),
+      );
+      const declined = await declineIneligibleRequests(
         connection,
         orgId,
         target.userId,
-        dropped,
+        lostInternal ? "all" : droppedUnitIds,
       );
       return {
         member: {
@@ -324,7 +324,7 @@ export const orgMemberService = {
         "DELETE FROM org_memberships WHERE org_id = ? AND id = ?",
         [orgId, membershipId],
       );
-      return declineRequestsOfRemovedMember(connection, orgId, target.userId);
+      return declineIneligibleRequests(connection, orgId, target.userId, "all");
     });
   },
 };

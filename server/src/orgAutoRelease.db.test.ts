@@ -167,6 +167,56 @@ beforeEach(async () => {
 afterAll(closeDatabase);
 
 describe("the Auto Release job", () => {
+  it("releases a due item beyond a full batch of lower IDs that are not due", async () => {
+    const approved = await listItem();
+    await createWeave({
+      postId: approved.postId,
+      giverId: GA_CONTACT,
+      receiverId: IT_CONTACT,
+      receiverUnitId: IT_DEPT,
+      status: "approved",
+      createdAt: day(1),
+      updatedAt: day(1),
+    });
+    const demoted = await listItem();
+    await createTierEvent({
+      postId: demoted.postId,
+      orgId,
+      fromTier: "members",
+      toTier: "internal",
+      actorUserId: ORG_ADMIN,
+      createdAt: day(20),
+    });
+    const due = await listItem();
+
+    const result = await runAutoRelease(day(30), 1);
+
+    expect(await tierOf(due.postId)).toBe("members");
+    expect(result).toEqual({ checked: 1, released: 1 });
+  });
+
+  it("checks every page even when the first page releases nothing", async () => {
+    const paused = await listItem();
+    await createWeave({
+      postId: paused.postId,
+      giverId: GA_CONTACT,
+      receiverId: IT_CONTACT,
+      receiverUnitId: IT_DEPT,
+      status: "withdrawn",
+      createdAt: day(10),
+      updatedAt: day(15),
+    });
+    const second = await listItem();
+    const third = await listItem();
+
+    const result = await runAutoRelease(day(30), 1);
+
+    expect(result).toEqual({ checked: 3, released: 2 });
+    expect(await tierOf(paused.postId)).toBe("internal");
+    expect(await tierOf(second.postId)).toBe("members");
+    expect(await tierOf(third.postId)).toBe("members");
+  });
+
   it("promotes an Internal item nobody requested for 30 days to Members, as the system", async () => {
     const { postId } = await listItem();
 

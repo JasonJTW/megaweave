@@ -20,8 +20,6 @@ export type AutoReleaseOverride = (typeof AUTO_RELEASE_OVERRIDES)[number];
 export const AUTO_RELEASE_MAX_DAYS = 365;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-//* 一次排程最多處理的候選物品；沒處理到的下一輪再看
-const BATCH_LIMIT = 1000;
 
 /** 一筆申請佔用的時間；end 為 null 表示仍在進行（Requested／Approved） */
 interface ClaimSpan {
@@ -40,32 +38,37 @@ interface Candidate {
 }
 
 const CANDIDATE_SQL = `SELECT p.id, p.public_id, p.org_id, o.name AS org_name,
-         o.auto_release_enabled, o.auto_release_days AS org_days,
-         d.auto_release_override, d.auto_release_days AS override_days,
+         COALESCE(d.auto_release_days, o.auto_release_days) AS release_days,
          COALESCE((SELECT MAX(e.created_at) FROM org_post_tier_events e WHERE e.post_id = p.id), p.created_at) AS tier_entered_at
   FROM posts p
   JOIN organizations o ON o.id = p.org_id
   LEFT JOIN org_post_details d ON d.post_id = p.id
   WHERE p.audience_tier = 'internal' AND p.status = 'active' AND p.deleted_at IS NULL
-    AND (d.auto_release_override = 'auto' OR (d.auto_release_override IS NULL AND o.auto_release_enabled = 1))`;
+    AND (d.auto_release_override = 'auto' OR (d.auto_release_override IS NULL AND o.auto_release_enabled = 1))
+    AND NOT EXISTS (
+      SELECT 1 FROM weaves w WHERE w.post_id = p.id AND w.status IN ('requested', 'approved')
+    )`;
 
 async function loadCandidates(
   db: SqlExecutor,
-  postId?: number,
+  now: Date,
+  scope: { afterId: number; batchSize: number } | { postId: number },
 ): Promise<Candidate[]> {
-  const [rows] = await db.execute<RowDataPacket[]>(
-    `${CANDIDATE_SQL}${postId === undefined ? "" : " AND p.id = ?"} ORDER BY p.id LIMIT ${BATCH_LIMIT}`,
-    postId === undefined ? [] : [postId],
+  //* SQL 先排除在目前層級天數不足、仍有申請的物品；已結束申請的重疊時間交給 isDue 扣除。
+  const [rows] = await db.query<RowDataPacket[]>(
+    `${CANDIDATE_SQL} AND p.id ${"postId" in scope ? "=" : ">"} ?
+     HAVING tier_entered_at <= ? - INTERVAL release_days DAY
+     ORDER BY p.id LIMIT ?`,
+    "postId" in scope
+      ? [scope.postId, now, 1]
+      : [scope.afterId, now, scope.batchSize],
   );
   return rows.map((row) => ({
     postId: Number(row.id),
     postPublicId: String(row.public_id),
     orgId: Number(row.org_id),
     orgName: String(row.org_name),
-    days:
-      row.auto_release_override === "auto" && row.override_days != null
-        ? Number(row.override_days)
-        : Number(row.org_days),
+    days: Number(row.release_days),
     tierEnteredAt: new Date(row.tier_entered_at).getTime(),
   }));
 }
@@ -136,16 +139,18 @@ function isDue(
 }
 
 /** 鎖住貼文後重讀設定與申請再判斷一次，避免排程讀完到升級之間有人申請或改設定 */
-async function releaseOne(candidate: Candidate, now: number): Promise<boolean> {
+async function releaseOne(candidate: Candidate, now: Date): Promise<boolean> {
   const result = await withTransaction(async (connection) => {
     await connection.execute("SELECT id FROM posts WHERE id = ? FOR UPDATE", [
       candidate.postId,
     ]);
-    const [fresh] = await loadCandidates(connection, candidate.postId);
+    const [fresh] = await loadCandidates(connection, now, {
+      postId: candidate.postId,
+    });
     if (!fresh) return null;
     const claims =
       (await loadClaims(connection, [fresh.postId])).get(fresh.postId) ?? [];
-    if (!isDue(fresh, claims, now)) return null;
+    if (!isDue(fresh, claims, now.getTime())) return null;
     return changePostTier(connection, {
       orgId: fresh.orgId,
       postPublicId: fresh.postPublicId,
@@ -166,27 +171,41 @@ async function releaseOne(candidate: Candidate, now: number): Promise<boolean> {
 /**
  * 排程：把到期的 Internal 物品升到 Members。每件物品各自一個交易，一件失敗不影響其他件。
  * @param now 判斷用的時間；排程傳入現在時間
+ * @param batchSize 每頁最多檢查的候選件數
  */
 export async function runAutoRelease(
   now: Date = new Date(),
+  batchSize = 1000,
 ): Promise<{ checked: number; released: number }> {
-  const at = now.getTime();
-  const candidates = await loadCandidates(dbPool);
-  const claims = await loadClaims(
-    dbPool,
-    candidates.map((c) => c.postId),
-  );
+  let afterId = 0;
+  let checked = 0;
   let released = 0;
-  for (const candidate of candidates) {
-    if (!isDue(candidate, claims.get(candidate.postId) ?? [], at)) continue;
-    try {
-      if (await releaseOne(candidate, at)) released++;
-    } catch (error) {
-      console.error(
-        `Auto Release failed for post #${candidate.postId}:`,
-        error,
-      );
+  while (true) {
+    const candidates = await loadCandidates(dbPool, now, {
+      afterId,
+      batchSize,
+    });
+    if (!candidates.length) break;
+    checked += candidates.length;
+    //* 以最後檢查的 id 翻頁，即使整頁都沒升級也要往後看。
+    afterId = candidates[candidates.length - 1].postId;
+    const claims = await loadClaims(
+      dbPool,
+      candidates.map((c) => c.postId),
+    );
+    for (const candidate of candidates) {
+      if (!isDue(candidate, claims.get(candidate.postId) ?? [], now.getTime()))
+        continue;
+      try {
+        if (await releaseOne(candidate, now)) released++;
+      } catch (error) {
+        console.error(
+          `Auto Release failed for post #${candidate.postId}:`,
+          error,
+        );
+      }
     }
+    if (candidates.length < batchSize) break;
   }
-  return { checked: candidates.length, released };
+  return { checked, released };
 }

@@ -4330,7 +4330,9 @@ components:
         giver_confirmed: { type: boolean }
         receiver_confirmed: { type: boolean }
         conversation_id: { type: integer }
-        post: { $ref: "#/components/schemas/Post" }
+        post:
+          $ref: "#/components/schemas/Post"
+          description: When the viewer loses access, only public_id and title retain their values. Content, images, location and tags are empty, counts are zero and item titles are null.
         viewer: { $ref: "#/components/schemas/WeaveViewer" }
     WeaveCommand:
       type: string

@@ -473,10 +473,10 @@ export function createFakeOrgWeavesDb(
     }
 
     if (
-      sql ===
-      "SELECT wi.id, wi.weave_id, wi.item_id, wi.quantity, i.title FROM weave_items wi LEFT JOIN items i ON wi.item_id = i.id WHERE wi.weave_id IN (?)"
+      sql.startsWith("SELECT wi.id, ") &&
+      sql.includes("LEFT JOIN items i ON wi.item_id = i.id")
     ) {
-      const ids = (params[0] as number[]).map(Number);
+      const ids = (params[params.length - 1] as number[]).map(Number);
       const rows = tables.weaveItems
         .filter((wi) => ids.includes(wi.weave_id))
         .map((wi) => ({

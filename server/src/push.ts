@@ -5,6 +5,8 @@ import Router, { NextFunction, Request, Response } from "express";
 import { z } from "zod";
 import { asyncHandler } from "./utils/asyncHandler";
 import { requireAuth } from "./middleware/auth";
+import { getUserFromRequest } from "./session";
+import { withAccountLocked } from "./services/accountService";
 import { HttpError } from "./utils/httpError";
 import { createRateLimiter } from "./middleware/rateLimiter";
 import { enqueuePushDelivery } from "./queue/queues";
@@ -56,11 +58,19 @@ router.put(
         new HttpError(400, "INVALID_REQUEST", "Invalid push subscription"),
       );
     }
-    await registerPushDevice(
-      req.user!.userId,
-      parsed.data,
-      req.get("user-agent") ?? null,
-    );
+    const { userId } = req.user!;
+    await withAccountLocked(userId, async (connection) => {
+      //* The device outlives the session, so the session has to be valid still
+      if (!(await getUserFromRequest(req))) {
+        throw new HttpError(401, "UNAUTHENTICATED", "Please login first");
+      }
+      await registerPushDevice(
+        userId,
+        parsed.data,
+        req.get("user-agent") ?? null,
+        connection,
+      );
+    });
     res.status(200).json({ success: true });
   }),
 );

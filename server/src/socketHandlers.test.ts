@@ -1,7 +1,11 @@
 import type { Socket } from "socket.io";
 import dbPool from "./utils/db";
 import * as sessionModule from "./session";
-import { authenticateSocket, handleJoinDelivery } from "./socketHandlers";
+import {
+  authenticateSocket,
+  handleJoinDelivery,
+  joinUserRoom,
+} from "./socketHandlers";
 
 jest.mock("./utils/db", () => ({
   query: jest.fn(),
@@ -31,7 +35,8 @@ function fakeSocket(
     request: { cookies },
     handshake: { auth },
     join: jest.fn(),
-  } as unknown as Socket & { join: jest.Mock };
+    disconnect: jest.fn(),
+  } as unknown as Socket & { join: jest.Mock; disconnect: jest.Mock };
 }
 
 beforeEach(() => {
@@ -39,6 +44,27 @@ beforeEach(() => {
   jest.spyOn(console, "log").mockImplementation(() => {});
   jest.spyOn(console, "warn").mockImplementation(() => {});
   jest.spyOn(console, "error").mockImplementation(() => {});
+});
+
+describe("joinUserRoom", () => {
+  it("joins the user's room and stays connected", async () => {
+    mockGetUserFromHandshake.mockResolvedValue(buyer);
+    const socket = fakeSocket(buyer);
+
+    await joinUserRoom(socket);
+
+    expect(socket.join).toHaveBeenCalledWith("user_1");
+    expect(socket.disconnect).not.toHaveBeenCalled();
+  });
+
+  it("disconnects when the session ended before the room was joined", async () => {
+    mockGetUserFromHandshake.mockResolvedValue(null);
+    const socket = fakeSocket(buyer);
+
+    await joinUserRoom(socket);
+
+    expect(socket.disconnect).toHaveBeenCalledWith(true);
+  });
 });
 
 describe("authenticateSocket", () => {

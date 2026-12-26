@@ -15,8 +15,10 @@ router.post(
   "/",
   asyncHandler(async (req: Request, res: Response) => {
     const input = SignupUserSchema.parse(req.body);
-    const user = await registerNative(input);
-    const token = await createUserSession(user, req, res);
+    const { user, token } = await registerNative(input, async (user) => ({
+      user,
+      token: await createUserSession(user, req, res),
+    }));
     res.status(200).json({
       message: "Signup successful!",
       user: {

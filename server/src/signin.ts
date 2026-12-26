@@ -31,10 +31,11 @@ router.post(
   "/",
   asyncHandler(async (req: Request, res: Response) => {
     const { email, password } = SigninUserSchema.parse(req.body);
-    const user = await signInNative(email, password);
 
     //* token is null for the web client (it got cookies) and omitted from the response
-    const token = await createUserSession(user, req, res);
+    const token = await signInNative(email, password, (user) =>
+      createUserSession(user, req, res),
+    );
     res
       .status(200)
       .json({ message: "Signin successful", ...(token && { token }) });
@@ -99,7 +100,7 @@ router.post(
       );
     }
 
-    const user = await signInWithProvider({
+    const { user, tookOver } = await signInWithProvider({
       provider: "google",
       id: googleUser.sub,
       email: googleUser.email,
@@ -107,9 +108,11 @@ router.post(
     });
 
     const token = await createUserSession(user, req, res);
-    return res
-      .status(200)
-      .json({ message: "Google sign in successful", ...(token && { token }) });
+    return res.status(200).json({
+      message: "Google sign in successful",
+      ...(token && { token }),
+      ...(tookOver && { passwordRemoved: true }),
+    });
   }),
 );
 
@@ -162,7 +165,7 @@ router.post(
       );
     }
 
-    const user = await signInWithProvider({
+    const { user, tookOver } = await signInWithProvider({
       provider: "facebook",
       id: verification.user.id,
       email: verification.user.email,
@@ -173,6 +176,7 @@ router.post(
     return res.status(200).json({
       message: "Facebook sign in successful",
       ...(token && { token }),
+      ...(tookOver && { passwordRemoved: true }),
     });
   }),
 );

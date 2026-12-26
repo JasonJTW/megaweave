@@ -29,6 +29,8 @@ export const SignupUserSchema = UserSchema.omit({
   role: true,
 });
 
+export const SetPasswordSchema = UserSchema.pick({ password: true });
+
 export const UpdateUserSchema = UserSchema.partial({
   username: true,
   email: true,

@@ -344,6 +344,28 @@ paths:
                   locale: { $ref: "#/components/schemas/Locale" }
         "4XX": { $ref: "#/components/responses/ClientError" }
         "5XX": { $ref: "#/components/responses/ServerError" }
+  /api/me/password:
+    put:
+      tags: [me]
+      operationId: setMyPassword
+      summary: Set or replace the account's password
+      description: >-
+        Rate limited (auth limiter). Only within 10 minutes of a Google or Facebook sign-in,
+        in the session that sign-in opened; otherwise 403 PROVIDER_SIGNIN_REQUIRED.
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: { type: string, minLength: 8 }
+      responses:
+        "200": { $ref: "#/components/responses/Message" }
+        "4XX": { $ref: "#/components/responses/ClientError" }
+        "5XX": { $ref: "#/components/responses/ServerError" }
   /api/posts/presigned-urls:
     post:
       tags: [posts]
@@ -3818,6 +3840,14 @@ components:
               token:
                 type: string
                 description: "Session id; present only with `X-Session-Transport: bearer`"
+              passwordRemoved:
+                type: boolean
+                enum: [true]
+                description: >-
+                  Present on the first Google or Facebook sign-in to an account made with
+                  email and password. Nobody proved who owns that email until now, so the
+                  password, all other sessions and the Push Devices are gone. The user can set
+                  a new password with `PUT /api/me/password`.
     MirroredSourceResponse:
       description: The Source Post and its Mirrored Post
       content:

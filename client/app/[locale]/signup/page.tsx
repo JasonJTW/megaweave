@@ -1,7 +1,7 @@
 //* Implement sign in page
 "use client";
 import { Link, useRouter } from "@/i18n/navigation";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 
 import React from "react";
 import { useEffect } from "react";
@@ -18,8 +18,11 @@ import toast from "react-hot-toast";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 import { api } from "@/lib/api";
 import { USERNAME_MAX_LENGTH } from "@/lib/username";
+import { localizePath } from "@/i18n/routing";
+import { PASSWORD_REMOVED_PATH, type ProviderSignIn } from "@/lib/returnTo";
 export default function Signup() {
   const router = useRouter();
+  const locale = useLocale();
   const t = useTranslations("Auth");
   const apiErrorMessage = useApiErrorMessage();
   const [username, setUserName] = useState("");
@@ -32,12 +35,12 @@ export default function Signup() {
   const [isFBReady, setIsFBReady] = useState(false);
   const sendToYourBackend = async (accessToken: string) => {
     try {
-      await api(`/api/signin/facebook`, {
+      const signIn = await api<ProviderSignIn>(`/api/signin/facebook`, {
         method: "POST",
         body: { accessToken },
       });
 
-      handleSignupSuccess();
+      handleProviderSuccess(signIn);
     } catch (error) {
       console.error("Error sending Facebook token to backend:", error);
       setSignupError(apiErrorMessage(error, t("facebookFailed")));
@@ -48,6 +51,13 @@ export default function Signup() {
 
   const handleSignupSuccess = () => {
     router.push("/");
+  };
+
+  const handleProviderSuccess = ({ passwordRemoved }: ProviderSignIn) => {
+    // A full load: this page never told the user context that someone signed in
+    if (passwordRemoved) {
+      window.location.href = localizePath(locale, PASSWORD_REMOVED_PATH);
+    } else handleSignupSuccess();
   };
 
   const handleGoogleSignin = async (credentialResponse: CredentialResponse) => {
@@ -62,12 +72,12 @@ export default function Signup() {
     }
 
     try {
-      await api(`/api/signin/google`, {
+      const signIn = await api<ProviderSignIn>(`/api/signin/google`, {
         method: "POST",
         body: { credential: credentialResponse.credential },
       });
 
-      handleSignupSuccess();
+      handleProviderSuccess(signIn);
     } catch (error) {
       console.error("Error during Google sign in:", error);
       setSignupError(apiErrorMessage(error, t("googleFailed")));

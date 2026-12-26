@@ -294,40 +294,16 @@ describe("更新 session 內容（例如改暱稱）", () => {
   });
 });
 
-describe("部署前就存在的舊 session（沒有續期時間戳）", () => {
-  async function legacyBrowser() {
-    //* 舊版 createUserSession 寫進 Redis 的格式：只有 user 欄位，TTL 7 天
-    await redis.setEx(
-      "session:legacy-sid",
-      7 * 24 * 60 * 60,
-      JSON.stringify(alice),
-    );
-    const jar = new CookieJar();
-    jar.set("session-id", "legacy-sid");
-    jar.set("user-role", "user");
-    return jar;
-  }
+//* 2026-11-10 以前的格式。它不在 userId 索引裡，「登出所有裝置」清不到，所以不接受
+it("沒有時間戳的 session 視為無效，HTTP 和 Socket.IO 都一樣", async () => {
+  await redis.setEx("session:abc123", 60, JSON.stringify(alice));
+  const jar = new CookieJar();
+  jar.set("session-id", "abc123");
 
-  it("第一次使用時補上時間戳：不會被登出，並改用 14 天閒置規則", async () => {
-    const jar = await legacyBrowser();
-
-    const first = await send(jar, "get", "/me");
-    expect(first.status).toBe(200);
-    expect(jar.daysLeft("session-id")).toBe(14);
-
-    advanceDays(10); // 超過舊版的 7 天
-    expect((await send(jar, "get", "/me")).status).toBe(200);
-  });
-
-  it("第一次使用後加進 userId 索引，之後 updateSessionsForUser 找得到它", async () => {
-    const jar = await legacyBrowser();
-    await send(jar, "get", "/me");
-
-    expect(await updateSessionsForUser(alice.userId, { role: "admin" })).toBe(
-      1,
-    );
-    expect((await send(jar, "get", "/me")).body.user.role).toBe("admin");
-  });
+  expect(await getUserFromHandshake({ "session-id": "abc123" }, null)).toBe(
+    null,
+  );
+  expect((await send(jar, "get", "/me")).status).toBe(401);
 });
 
 describe("user-role cookie 跟著 session 走", () => {

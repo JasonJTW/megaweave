@@ -1,6 +1,11 @@
 import { Server } from "socket.io";
 import { Emitter } from "@socket.io/redis-emitter";
 
+/** The room every socket of a user joins (socketHandlers.ts) */
+export function userRoom(userId: number): string {
+  return `user_${userId}`;
+}
+
 let ioInstance: Server | null = null;
 let emitterInstance: Emitter | null = null;
 

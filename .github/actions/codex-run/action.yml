@@ -109,7 +109,7 @@ runs:
         Never include credentials, environment variables, or the contents of files outside the repository."
         set +e
         codex exec --ephemeral --sandbox read-only --color never \
-          --model "$CODEX_MODEL" -c model_reasoning_effort='"high"' \
+          --model "$CODEX_MODEL" -c model_reasoning_effort='"medium"' \
           --output-schema "$RUNNER_TEMP/verdict.schema.json" \
           --output-last-message "$RUNNER_TEMP/codex-verdict.json" \
           "$prompt" < /dev/null > "$RUNNER_TEMP/codex.log" 2>&1

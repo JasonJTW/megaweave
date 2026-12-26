@@ -2,6 +2,7 @@
 //* 回傳前套用組織名義遮蔽（ADR 0004），並附上看的人能做什麼（viewer）
 import type { RowDataPacket } from "mysql2/promise";
 import dbPool from "../../utils/db";
+import { viewerVisibility, type AudienceTier } from "../postVisibility";
 import { maskOrgPublishers, memberOrgIds } from "../orgPublisher";
 import { availableCommands, type WeaveCommand } from "./transitions";
 import { rolesOf } from "./roles";
@@ -61,6 +62,7 @@ export interface WeaveOutput extends RowDataPacket {
   post_updated_at: Date;
   post_comment_count: number;
   post_org_id: number | null;
+  post_audience_tier: AudienceTier;
   post_org_unit_id?: number | null;
   giver_name: string;
   giver_avatar: string | null;
@@ -105,6 +107,7 @@ export const WEAVE_QUERY_BASE = `
       p.updated_at AS post_updated_at,
       p.comment_count AS post_comment_count,
       p.org_id AS post_org_id,
+      p.audience_tier AS post_audience_tier,
       p.org_unit_id AS post_org_unit_id,
       COALESCE(NULLIF(TRIM(g_up.custom_name), ''), giver.username) AS giver_name,
       giver.avatar_url AS giver_avatar,
@@ -181,19 +184,27 @@ export async function processWeaveRows(
   if (weaveRows.length === 0) return [];
   const weaveIds = weaveRows.map((r) => r.id);
 
+  //* 和 Item 一起批次檢查可見性。整篇申請可能沒有 weave_items，仍須檢查貼文。
+  const visibility = await viewerVisibility(dbPool, viewerUserId);
   const [itemsRows] = await dbPool.query<RowDataPacket[]>(
-    `SELECT wi.id, wi.weave_id, wi.item_id, wi.quantity, i.title
-     FROM weave_items wi
+    `SELECT wi.id, w.id AS weave_id, wi.item_id, wi.quantity, i.title,
+            p.audience_tier, ${visibility.sql} AS post_visible
+     FROM weaves w
+     JOIN posts p ON p.id = w.post_id
+     LEFT JOIN weave_items wi ON wi.weave_id = w.id
      LEFT JOIN items i ON wi.item_id = i.id
-     WHERE wi.weave_id IN (?)`,
-    [weaveIds],
+     WHERE w.id IN (?)`,
+    [...visibility.params, weaveIds],
   );
 
+  const visibleTiers = new Map<number, AudienceTier>();
   const itemsMap: Record<number, WeaveItemRow[]> = {};
-  (itemsRows as WeaveItemRow[]).forEach((item) => {
+  for (const { post_visible, audience_tier, ...item } of itemsRows) {
+    if (post_visible) visibleTiers.set(item.weave_id, audience_tier);
+    if (item.id == null) continue;
     if (!itemsMap[item.weave_id]) itemsMap[item.weave_id] = [];
-    itemsMap[item.weave_id].push(item);
-  });
+    itemsMap[item.weave_id].push(item as WeaveItemRow);
+  }
 
   const orgIds = [
     ...new Set(
@@ -303,5 +314,38 @@ export async function processWeaveRows(
       giver_id: null,
     });
   }
-  return output;
+  //* 先以組織名義遮蔽 Giver，再縮減貼文。兩次查詢間若升級，不可送出升級前的內容。
+  return output.map((weave, i) => {
+    if (
+      visibleTiers.has(weave.id) &&
+      visibleTiers.get(weave.id) === weaveRows[i].post_audience_tier
+    )
+      return weave;
+    return {
+      ...weave,
+      items: weave.items.map((item) => ({ ...item, title: null })),
+      item_title: null,
+      post: {
+        public_id: weave.post.public_id,
+        title: weave.post.title,
+        content: "",
+        s3_keys: "",
+        location: null,
+        full_address: "",
+        place_id: null,
+        location_name: null,
+        location_url: null,
+        province: null,
+        city: null,
+        route: null,
+        zip_code: null,
+        lat: null,
+        lng: null,
+        tags: null,
+        view_count: 0,
+        likes_count: 0,
+        comment_count: 0,
+      },
+    };
+  });
 }

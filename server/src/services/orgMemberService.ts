@@ -293,7 +293,7 @@ export const orgMemberService = {
         connection,
         orgId,
         target.userId,
-        lostInternal ? "demoted" : { droppedUnitIds },
+        lostInternal ? "all" : droppedUnitIds,
       );
       return {
         member: {
@@ -324,12 +324,7 @@ export const orgMemberService = {
         "DELETE FROM org_memberships WHERE org_id = ? AND id = ?",
         [orgId, membershipId],
       );
-      return declineIneligibleRequests(
-        connection,
-        orgId,
-        target.userId,
-        "removed",
-      );
+      return declineIneligibleRequests(connection, orgId, target.userId, "all");
     });
   },
 };

@@ -26,6 +26,12 @@ jest.mock("./utils/db", () => ({
   },
 }));
 
+//* 本組只測管理身分，申請異動另由 orgHandoverRoute 與 MySQL 測試涵蓋。
+jest.mock("./services/orgHandoverService", () => ({
+  ...jest.requireActual("./services/orgHandoverService"),
+  declineIneligibleRequests: jest.fn().mockResolvedValue([]),
+}));
+
 jest.mock("./session", () =>
   jest.requireActual("./testUtils/mockSessionModule").mockSessionModule(),
 );

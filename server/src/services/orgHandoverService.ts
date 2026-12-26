@@ -16,6 +16,7 @@ import { withTransaction } from "../utils/transaction";
 import { emitNewMessage } from "./orgConversation";
 import type { OrgUnitRef } from "./orgItemService";
 import type { Queryable } from "./orgService";
+import { viewerVisibility } from "./postVisibility";
 import { declineAsSystem } from "./weave";
 
 /** 系統代為婉拒的 Weave（通知申請人、更新兩造畫面用） */
@@ -35,23 +36,19 @@ export async function declineIneligibleRequests(
   db: Queryable,
   orgId: number,
   userId: number,
-  change: "removed" | "demoted" | { droppedUnitIds: readonly number[] },
+  droppedUnits: "all" | readonly number[],
 ): Promise<DeclinedWeave[]> {
   let condition: string;
-  const params: Array<number | readonly number[]> = [orgId, userId];
-  if (change === "removed") {
-    condition =
-      "(p.audience_tier <> 'public' OR w.receiver_org_unit_id IS NOT NULL)";
-  } else if (change === "demoted") {
-    //* Platform Admin 仍能看 Internal（ADR 0003），但不能再代表卸任的單位。
-    condition = `(w.receiver_org_unit_id IS NOT NULL OR
-      (p.audience_tier = 'internal' AND NOT EXISTS (
-        SELECT 1 FROM users u WHERE u.id = w.receiver_id AND u.role = 'admin'
-      )))`;
+  const params: Array<number | string | readonly number[]> = [orgId, userId];
+  if (droppedUnits === "all") {
+    //* 從同一筆交易讀取更新後的權限。Platform Admin 仍能看 Internal，但已不能代表單位。
+    const visible = await viewerVisibility(db, userId);
+    condition = `(w.receiver_org_unit_id IS NOT NULL OR NOT ${visible.sql})`;
+    params.push(...visible.params);
   } else {
-    if (change.droppedUnitIds.length === 0) return [];
+    if (droppedUnits.length === 0) return [];
     condition = "w.receiver_org_unit_id IN (?)";
-    params.push(change.droppedUnitIds);
+    params.push(droppedUnits);
   }
 
   const [rows] = await db.query<RowDataPacket[]>(

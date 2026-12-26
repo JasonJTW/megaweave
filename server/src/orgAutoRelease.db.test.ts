@@ -319,31 +319,39 @@ describe("the timer pauses while someone has a request on the item", () => {
     },
   );
 
-  it("keeps a Platform Admin's personal request when they stop representing a unit", async () => {
-    const user = await createUser("platform-admin", { role: "admin" });
-    const memberId = await addMember(org, user, { contactOf: [IT_DEPT] });
-    const { postId } = await listItem();
-    const request = { postId, giverId: GA_CONTACT, receiverId: user.id };
-    const personal = await createWeave(request);
-    const unit = await createWeave({ ...request, receiverUnitId: IT_DEPT });
+  it.each(["demotion", "removal"])(
+    "keeps a Platform Admin's personal request on %s",
+    async (change) => {
+      const user = await createUser("platform-admin", { role: "admin" });
+      const memberId = await addMember(org, user, { contactOf: [IT_DEPT] });
+      const { postId } = await listItem();
+      const request = { postId, giverId: GA_CONTACT, receiverId: user.id };
+      const personal = await createWeave(request);
+      const unit = await createWeave({ ...request, receiverUnitId: IT_DEPT });
 
-    signInAs(ORG_ADMIN);
-    const res = await api()
-      .patch(`/api/org-admin/orgs/${ORG}/members/${memberId}`)
-      .send({ role: "member", unitIds: [] });
-    expect(res.status).toBe(200);
+      signInAs(ORG_ADMIN);
+      const path = `/api/org-admin/orgs/${ORG}/members/${memberId}`;
+      if (change === "removal") {
+        await api().delete(path).expect(204);
+      } else {
+        await api()
+          .patch(path)
+          .send({ role: "member", unitIds: [] })
+          .expect(200);
+      }
 
-    const [requests] = await dbPool.execute<RowDataPacket[]>(
-      "SELECT id, status FROM weaves WHERE id IN (?, ?) ORDER BY id",
-      [personal, unit],
-    );
-    expect(requests).toEqual([
-      { id: personal, status: "requested" },
-      { id: unit, status: "declined" },
-    ]);
-    await runAutoRelease(new Date(Date.now() + 31 * DAY_MS));
-    expect(await tierOf(postId)).toBe("internal");
-  });
+      const [requests] = await dbPool.execute<RowDataPacket[]>(
+        "SELECT id, status FROM weaves WHERE id IN (?, ?) ORDER BY id",
+        [personal, unit],
+      );
+      expect(requests).toEqual([
+        { id: personal, status: "requested" },
+        { id: unit, status: "declined" },
+      ]);
+      await runAutoRelease(new Date(Date.now() + 31 * DAY_MS));
+      expect(await tierOf(postId)).toBe("internal");
+    },
+  );
 
   it("does not release an item with a request still waiting for review", async () => {
     const { postId } = await listItem();

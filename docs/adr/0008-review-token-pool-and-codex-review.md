@@ -17,7 +17,7 @@
 
 - **Codex 的 job 被 concurrency 擠掉時也由 Claude 代打。** `codex-auth` group 同時只留一個等待中的 run，第三個 PR 進來時，排隊中的那個會被 GitHub 取消。為了不讓它變成紅燈，`auth.json` 只在獨立的 `Codex run` job 裡使用，必要檢查 `Codex Review` 是另一個 job，Codex 沒有給出判定（失敗、被取消）就代打。
 - **`CODEX_AUTH_JSON` 未設定時直接通過、不代打。** 在 Cyrus 完成設定前，不額外花維護者的 Claude 額度；`Codex Review` 也要等 secret 設好、跑過一次之後才加進 ruleset。
-- **Codex 的模型先用 `gpt-6.1-sol`。** 文件上最強的是 `gpt-6.2-astra`，但它 2026-11-17 才推出，支援它的 `@openai/codex` 版本都不滿 14 天；釘的 CLI 版本夠舊後再換（workflow 裡有 TODO）。
+- **Codex 的模型用 `gpt-6.3-astra`，推理強度 medium**（2026-12-26 起，維護者決定；之前是 `gpt-6.1-sol`、high）。換模型要等支援它的 `@openai/codex` 版本發布滿 14 天。
 - **Codex 的 findings 是一則 sticky 留言，不是 inline。** 這樣 job 只需要 `pull-requests: write`，不需要另外的 MCP 工具。
 - **快取鍵多雜湊 `AGENTS.md`**（code review 與 Codex）：`code-review.md` 的 Conventions 引用 `AGENTS.md`，它是標準的一部分。
 - **Security review 的範圍也擴大到 `.github/` 與 `scripts/`**：token 池的邏輯在 `.github/actions/` 與 `scripts/review-pool.mjs`，這些檔案碰得到 secrets。

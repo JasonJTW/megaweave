@@ -29,10 +29,8 @@ permissions: {}
 env:
   # Bump when REVIEW_TASK or the Codex/Claude instructions below change, so cached verdicts expire.
   PROMPT_VERSION: "1"
-  # TODO: switch to gpt-6.2-astra (the docs' strongest model, released 2026-11-17) once a
-  # @openai/codex release that supports it is at least 14 days old.
-  CODEX_MODEL: gpt-6.1-sol
-  CODEX_VERSION: 0.166.0
+  CODEX_MODEL: gpt-6.3-astra
+  CODEX_VERSION: 0.177.3
   REVIEW_TASK: |
     REPO: ${{ github.repository }}
     PR NUMBER: ${{ github.event.pull_request.number }}

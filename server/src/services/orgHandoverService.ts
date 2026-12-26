@@ -5,7 +5,7 @@
 //*   Weave 改指向新窗口與申請人的組織對話（ADR 0004），兩個對話各留一則系統訊息互相指引；
 //*   已結束的 Weave、原本的對話與訊息都不改；每筆移轉寫一列 org_handover_events，保留原操作者。
 //*   以上全部在同一個交易裡，任何一步失敗就整筆不生效；commit 後才推播訊息、通知新窗口
-//* - 移除成員：他送出、移除後已沒資格的 Requested 申請自動婉拒（PRD §5.1）；Approved 的保留到完成
+//* - 改身分或移除成員：他送出、異動後已沒資格的 Requested 申請自動婉拒（PRD §5.1）；Approved 的保留到完成
 import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import dbPool from "../utils/db";
 import { HttpError } from "../utils/httpError";
@@ -27,54 +27,41 @@ export interface DeclinedWeave {
 }
 
 /**
- * 移除成員時，婉拒他在這個組織送出、移除後已沒資格的 Requested 申請：
- * Internal／Members 層的物品（看不到了），以及代表單位送出的申請（不再代表那個單位）。
- * Public 物品上的個人申請保留：一般民眾也能申請。
- * 他經手物品上別人的申請不動，由單位其他窗口或 Org Admin 審核。要在移除成員的交易裡呼叫。
+ * 成員異動的交易裡，婉拒他在本組織已沒資格的 Requested 申請。
+ * 降為一般成員或移除時已不代表任何單位，個人申請則看物品層級。
+ * 仍有 Internal 權限時，只婉拒代表已卸任單位的申請。
  */
-export async function declineRequestsOfRemovedMember(
+export async function declineIneligibleRequests(
   db: Queryable,
   orgId: number,
   userId: number,
+  change: "removed" | "demoted" | { droppedUnitIds: readonly number[] },
 ): Promise<DeclinedWeave[]> {
-  const [rows] = await db.execute<RowDataPacket[]>(
-    `SELECT w.id, w.post_id, w.giver_id, w.receiver_id
-     FROM weaves w JOIN posts p ON p.id = w.post_id
-     WHERE p.org_id = ? AND w.receiver_id = ? AND w.status = 'requested'
-       AND (p.audience_tier <> 'public' OR w.receiver_org_unit_id IS NOT NULL)
-     FOR UPDATE`,
-    [orgId, userId],
-  );
-  return declineRows(db, orgId, rows);
-}
+  let condition: string;
+  const params: Array<number | readonly number[]> = [orgId, userId];
+  if (change === "removed") {
+    condition =
+      "(p.audience_tier <> 'public' OR w.receiver_org_unit_id IS NOT NULL)";
+  } else if (change === "demoted") {
+    //* Platform Admin 仍能看 Internal（ADR 0003），但不能再代表卸任的單位。
+    condition = `(w.receiver_org_unit_id IS NOT NULL OR
+      (p.audience_tier = 'internal' AND NOT EXISTS (
+        SELECT 1 FROM users u WHERE u.id = w.receiver_id AND u.role = 'admin'
+      )))`;
+  } else {
+    if (change.droppedUnitIds.length === 0) return [];
+    condition = "w.receiver_org_unit_id IN (?)";
+    params.push(change.droppedUnitIds);
+  }
 
-/**
- * 改成員身分時不再擔任某些單位的窗口（#142）：婉拒他代表那些單位送出、還在 Requested 的申請。
- * 個人申請與代表其他單位的申請不動。要在改身分的交易裡呼叫
- */
-export async function declineRequestsOnBehalfOfUnits(
-  db: Queryable,
-  orgId: number,
-  userId: number,
-  unitIds: readonly number[],
-): Promise<DeclinedWeave[]> {
-  if (unitIds.length === 0) return [];
   const [rows] = await db.query<RowDataPacket[]>(
     `SELECT w.id, w.post_id, w.giver_id, w.receiver_id
      FROM weaves w JOIN posts p ON p.id = w.post_id
      WHERE p.org_id = ? AND w.receiver_id = ? AND w.status = 'requested'
-       AND w.receiver_org_unit_id IN (?)
+       AND ${condition}
      FOR UPDATE`,
-    [orgId, userId, unitIds],
+    params,
   );
-  return declineRows(db, orgId, rows);
-}
-
-async function declineRows(
-  db: Queryable,
-  orgId: number,
-  rows: RowDataPacket[],
-): Promise<DeclinedWeave[]> {
   const declined = rows.map((row) => ({
     id: Number(row.id),
     postId: Number(row.post_id),

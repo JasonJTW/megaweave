@@ -478,6 +478,50 @@ describe("chat", () => {
     expect(screen.getByText("Message 11")).toBeOnTheScreen();
   });
 
+  it("leaves no hole for messages missed while the socket was away", async () => {
+    setChat([message(2), message(1)]);
+    await open("/messages/5");
+    await screen.findByText("Message 2");
+
+    // 3 and 4 were missed; 5 comes live before the refetch does
+    setChat([message(5), message(4)], true);
+    routes[`${CHAT}?before_id=4`] = () => ({
+      messages: [message(3), message(2)],
+      hasMore: true,
+    });
+    await emit("new_message", message(5));
+    await emit("connect");
+    expect(await screen.findByText("Message 4")).toBeOnTheScreen();
+    expect(screen.queryByText("Message 2")).toBeNull();
+
+    await fireEvent(screen.getByTestId("messages"), "endReached");
+    expect(await screen.findByText("Message 3")).toBeOnTheScreen();
+    expect(screen.getByText("Message 2")).toBeOnTheScreen();
+  });
+
+  it("ignores an older page that a refetch has overtaken", async () => {
+    setChat([message(12), message(11)], true);
+    let answer = (_page: unknown) => {};
+    routes[`${CHAT}?before_id=11`] = () =>
+      new Promise((resolve) => (answer = resolve));
+    await open("/messages/5");
+    await screen.findByText("Message 12");
+    await fireEvent(screen.getByTestId("messages"), "endReached");
+
+    setChat([message(21), message(20)], true);
+    routes[`${CHAT}?before_id=20`] = () => ({
+      messages: [message(19)],
+      hasMore: true,
+    });
+    await emit("connect");
+    await screen.findByText("Message 20");
+    await act(async () => answer({ messages: [message(10)], hasMore: false }));
+    expect(screen.queryByText("Message 10")).toBeNull();
+
+    await fireEvent(screen.getByTestId("messages"), "endReached");
+    expect(await screen.findByText("Message 19")).toBeOnTheScreen();
+  });
+
   it("names the day of the first message, in English too", async () => {
     jest.mocked(SecureStore.getItem).mockReturnValue("en");
     setChat([

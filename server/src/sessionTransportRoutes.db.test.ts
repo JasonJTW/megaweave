@@ -18,6 +18,9 @@ jest.mock("./session", () => ({
 jest.mock("./services/facebookAuth", () => ({
   verifyFacebookToken: jest.fn(),
 }));
+jest.mock("./queue/queues", () => ({
+  enqueueSendEmail: jest.fn().mockResolvedValue(undefined),
+}));
 jest.mock("./middleware/rateLimiter", () => ({
   authRateLimiter: [
     (_req: Request, _res: Response, next: NextFunction) => next(),

@@ -34,6 +34,8 @@ jest.mock("./middleware/auth", () => ({
     next();
   },
   requireRole: () => (_req: unknown, _res: unknown, next: () => void) => next(),
+  requireVerifiedEmail: (_req: unknown, _res: unknown, next: () => void) =>
+    next(),
 }));
 jest.mock("./session", () =>
   jest.requireActual("./testUtils/mockSessionModule").mockSessionModule(),

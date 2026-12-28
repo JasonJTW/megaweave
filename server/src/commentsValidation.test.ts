@@ -14,6 +14,8 @@ jest.mock("./middleware/auth", () => ({
     req.user = { userId: 10, role: "user", username: "commenter" };
     next();
   },
+  requireVerifiedEmail: (_req: unknown, _res: unknown, next: () => void) =>
+    next(),
 }));
 
 jest.mock("./queue/queues", () => ({

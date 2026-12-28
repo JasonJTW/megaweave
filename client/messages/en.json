@@ -168,6 +168,10 @@
     "settings": {
       "title": "Settings",
       "description": "Choose the language for your interface and notifications."
+    },
+    "verifyEmail": {
+      "title": "Verify email",
+      "description": "Confirm that your login email is yours."
     }
   },
   "Lalamove": {
@@ -1102,6 +1106,9 @@
     "USE_SOCIAL_SIGNIN": "This email is registered with {providers}. Please sign in with {providers}.",
     "PROVIDER_SIGNIN_REQUIRED": "Sign in with Google or Facebook again, then set the password within 10 minutes.",
     "EMAIL_NOT_REGISTERED": "No account is registered with this email. Ask them to sign up first.",
+    "EMAIL_NOT_VERIFIED": "Verify your email first: open the mail we sent you and follow its link.",
+    "EMAIL_LINK_INVALID": "This link has expired, or was sent to a different account than the one you are signed in to.",
+    "ORG_MEMBER_EMAIL_NOT_VERIFIED": "This account hasn't verified its email yet. Ask them to sign in to MegaWeaving and verify it first.",
     "PUSH_DEVICE_NOT_FOUND": "This device no longer receives Push. Turn Push off and on again, then retry.",
     "POST_NOT_FOUND": "This post couldn't be found. It may have been deleted.",
     "USER_NOT_FOUND": "This user couldn't be found.",
@@ -1684,5 +1691,21 @@
     "later": "Later",
     "enabled": "Push is on for this device.",
     "enableFailed": "Couldn't turn on Push. Please try again."
+  },
+  "VerifyEmail": {
+    "label": "Verify your email",
+    "restricted": "We sent a verification link to {email}. Open it to post, comment, message and weave.",
+    "reminder": "Please verify your email {email}. You will need it to join an organization.",
+    "sendAgain": "Send again",
+    "send": "Send link",
+    "later": "Later",
+    "sent": "Verification email sent to {email}",
+    "sendFailed": "Couldn't send the email. Please try again later.",
+    "verifying": "Verifying your email…",
+    "verifiedTitle": "Your email is verified",
+    "verifiedBody": "You can post, comment, message and weave now.",
+    "failedTitle": "Couldn't verify your email",
+    "failedBody": "Please open the link again in a moment.",
+    "home": "Go to the home page"
   }
 }

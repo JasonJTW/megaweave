@@ -1,0 +1,294 @@
+// Proving the login email (#393, ADR 0017) through the routes, the real session store
+// (in-memory Redis) and MySQL: what a new account may do before, and who can use the link.
+import express, { NextFunction, Request, Response } from "express";
+import type { RowDataPacket } from "mysql2";
+import { request } from "./testUtils/testApi";
+import { errorMiddleware } from "./utils/errorHandler";
+import dbPool from "./utils/db";
+import { enqueueSendEmail } from "./queue/queues";
+import { createEmailToken } from "./services/emailOwnership";
+import { orgService } from "./services/orgService";
+import { closeDatabase, resetDb } from "./testUtils/db/reset";
+
+jest.mock("./queue/queues", () => ({ enqueueSendEmail: jest.fn() }));
+jest.mock("./utils/redis", () => {
+  const { FakeSessionRedis } = jest.requireActual(
+    "./testUtils/fakeSessionRedis",
+  );
+  const fake = new FakeSessionRedis();
+  return {
+    getCacheRedisClient: () => fake,
+    connectRedis: async () => {},
+    isRedisConnected: () => true,
+  };
+});
+jest.mock("./middleware/rateLimiter", () => {
+  const pass = (_req: Request, _res: Response, next: NextFunction) => next();
+  return { authRateLimiter: pass, createRateLimiter: () => pass };
+});
+jest.mock("google-auth-library", () => ({
+  OAuth2Client: jest.fn().mockImplementation(() => ({
+    verifyIdToken: async () => ({
+      getPayload: () => ({
+        sub: "google-1",
+        email: "ann@test.local",
+        name: "Ann",
+        email_verified: true,
+      }),
+    }),
+  })),
+}));
+
+const PASSWORD = "password-123";
+type Session = Record<string, string>;
+let app: express.Express;
+
+beforeAll(async () => {
+  process.env.GOOGLE_CLIENT_ID =
+    process.env.GOOGLE_CLIENT_ID ?? "test-client-id";
+  app = express();
+  app.use(express.json());
+  app.use("/api/signup", (await import("./signup")).default);
+  app.use("/api/signin", (await import("./signin")).default);
+  app.use("/api/me", (await import("./me")).default);
+  app.use("/api/currentUser", (await import("./currentUser")).default);
+  app.use("/api/posts", (await import("./posts")).default);
+  app.use("/api/comments", (await import("./comments")).default);
+  app.use("/api/messages", (await import("./messages")).default);
+  app.use("/api/weaves", (await import("./weaves")).default);
+  app.use(errorMiddleware);
+});
+beforeEach(async () => {
+  await resetDb();
+  jest.clearAllMocks();
+  jest.mocked(enqueueSendEmail).mockResolvedValue(undefined);
+  jest.spyOn(console, "log").mockImplementation(() => {});
+});
+afterEach(() => jest.restoreAllMocks());
+afterAll(closeDatabase);
+
+async function open(path: string, body: object): Promise<Session> {
+  const res = await request(app)
+    .post(path)
+    .set("X-Session-Transport", "bearer")
+    .send(body);
+  expect(res.status).toBe(200);
+  return { Authorization: `Bearer ${res.body.token}` };
+}
+const signUp = (name = "ann", more: object = {}) =>
+  open("/api/signup", {
+    username: name,
+    email: `${name}@test.local`,
+    password: PASSWORD,
+    ...more,
+  });
+const signIn = (name = "ann") =>
+  open("/api/signin", { email: `${name}@test.local`, password: PASSWORD });
+
+async function account(name = "ann") {
+  const [[row]] = await dbPool.execute<RowDataPacket[]>(
+    "SELECT * FROM users WHERE email = ?",
+    [`${name}@test.local`],
+  );
+  return row;
+}
+const linkFor = async (name = "ann") =>
+  createEmailToken((await account(name)).id, "verify-email");
+const openLink = (session: Session, token: unknown) =>
+  request(app).put("/api/me/email-verification").set(session).send({ token });
+const status = async (session: Session) =>
+  (await request(app).get("/api/currentUser").set(session)).body.user
+    .email_status;
+
+/** An account from before the rule. */
+const makeExisting = () =>
+  dbPool.execute("UPDATE users SET must_verify_email = 0");
+
+const ACTIONS = [
+  "/api/posts",
+  "/api/posts/presigned-urls",
+  "/api/comments",
+  "/api/messages",
+  "/api/messages/start",
+  "/api/messages/presigned-urls",
+  "/api/weaves",
+];
+
+it("keeps a new account from acting towards others until its link is opened", async () => {
+  const session = await signUp();
+  expect(enqueueSendEmail).toHaveBeenCalledWith({
+    template: "verify-email",
+    recipientId: (await account()).id,
+  });
+  expect(await status(session)).toBe("restricted");
+  for (const path of ACTIONS) {
+    const res = await request(app).post(path).set(session).send({});
+    expect([path, res.status, res.body.code]).toEqual([
+      path,
+      403,
+      "EMAIL_NOT_VERIFIED",
+    ]);
+  }
+
+  expect((await openLink(session, await linkFor())).status).toBe(200);
+
+  expect(await status(session)).toBe("verified");
+  for (const path of ACTIONS) {
+    const res = await request(app).post(path).set(session).send({});
+    expect([path, res.body.code]).not.toEqual([path, "EMAIL_NOT_VERIFIED"]);
+  }
+});
+
+it("asks the database, whatever the session says", async () => {
+  const session = await signUp();
+  const update = await request(app)
+    .post("/api/currentUser/update")
+    .set(session)
+    .send({ updates: { email_status: "verified" } });
+  expect(update.status).toBe(200);
+
+  const res = await request(app).post("/api/posts").set(session).send({});
+
+  expect(res.body.code).toBe("EMAIL_NOT_VERIFIED");
+});
+
+it("only reminds an account from before the rule", async () => {
+  await signUp();
+  await makeExisting();
+  const session = await signIn();
+
+  expect(await status(session)).toBe("unverified");
+  const res = await request(app).post("/api/posts").set(session).send({});
+  expect(res.body.code).not.toBe("EMAIL_NOT_VERIFIED");
+});
+
+it("signs up in the page's language, and without the email queue", async () => {
+  jest.spyOn(console, "error").mockImplementation(() => {});
+  jest.mocked(enqueueSendEmail).mockRejectedValue(new Error("queue offline"));
+
+  await signUp("ann", { locale: "en" });
+  await signUp("ben");
+
+  expect((await account("ann")).locale).toBe("en");
+  expect((await account("ben")).locale).toBe("zh-TW");
+});
+
+describe("the link", () => {
+  it("updates every session of the account, and can be opened twice", async () => {
+    const phone = await signUp();
+    const laptop = await signIn();
+    const token = await linkFor();
+
+    expect((await openLink(phone, token)).status).toBe(200);
+    expect(await status(laptop)).toBe("verified");
+    expect((await openLink(laptop, token)).status).toBe(200);
+  });
+
+  //* Whoever signed up with someone else's address must not be helped by its owner
+  it("does nothing for someone signed in to another account, or nobody", async () => {
+    await signUp("ann");
+    const ben = await signUp("ben");
+    const token = await linkFor("ann");
+
+    const res = await openLink(ben, token);
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("EMAIL_LINK_INVALID");
+    expect((await openLink({}, token)).status).toBe(401);
+    expect((await account("ann")).email_verified_at).toBeNull();
+    expect((await account("ben")).email_verified_at).toBeNull();
+  });
+
+  it("stops working after 24 hours, and never works when made up", async () => {
+    const session = await signUp();
+    const token = await linkFor();
+    await dbPool.execute(
+      "UPDATE email_tokens SET expires_at = NOW() - INTERVAL 1 SECOND",
+    );
+
+    for (const wrong of [token, "0".repeat(64), "short", undefined]) {
+      const res = await openLink(session, wrong);
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe("EMAIL_LINK_INVALID");
+    }
+    expect((await account()).email_verified_at).toBeNull();
+  });
+
+  it("is not kept readable in the database", async () => {
+    await signUp();
+    const token = await linkFor();
+
+    const [[row]] = await dbPool.execute<RowDataPacket[]>(
+      "SELECT * FROM email_tokens",
+    );
+    expect(JSON.stringify(row)).not.toContain(token);
+  });
+
+  it("is sent again on request, but not to a verified account", async () => {
+    const session = await signUp();
+    jest.mocked(enqueueSendEmail).mockClear();
+    const again = () =>
+      request(app).post("/api/me/email-verification").set(session);
+
+    expect((await again()).status).toBe(202);
+    expect(enqueueSendEmail).toHaveBeenCalledTimes(1);
+    await openLink(session, await linkFor());
+    expect((await again()).status).toBe(202);
+    expect(enqueueSendEmail).toHaveBeenCalledTimes(1);
+  });
+});
+
+it("lets only an account with a proven email be added to an organisation", async () => {
+  const session = await signUp();
+  const createOrg = () =>
+    orgService.createOrganization({
+      name: "Campus",
+      publisherDisplay: "org",
+      isDemo: false,
+      autoReleaseEnabled: false,
+      autoReleaseDays: 14,
+      orgAdminEmail: "ann@test.local",
+    });
+  const refused = { code: "ORG_MEMBER_EMAIL_NOT_VERIFIED" };
+  await expect(createOrg()).rejects.toMatchObject(refused);
+  await makeExisting(); // reminded only, but no exception here
+  await expect(createOrg()).rejects.toMatchObject(refused);
+
+  await openLink(session, await linkFor());
+
+  await expect(createOrg()).resolves.toMatchObject({
+    orgAdmins: [{ email: "ann@test.local" }],
+  });
+});
+
+describe("a first Google sign-in", () => {
+  const google = () =>
+    request(app)
+      .post("/api/signin/google")
+      .set("X-Session-Transport", "bearer")
+      .send({ credential: "google-id-token" });
+
+  it("leaves the password of an account that verified its email", async () => {
+    const session = await signUp();
+    await openLink(session, await linkFor());
+
+    const res = await google();
+
+    expect(res.status).toBe(200);
+    expect(res.body).not.toHaveProperty("passwordRemoved");
+    expect((await account()).password).not.toBeNull();
+    await signIn();
+    expect(await status(session)).toBe("verified");
+  });
+
+  it("takes over one that did not, and counts as proof", async () => {
+    await signUp();
+
+    const res = await google();
+
+    expect(res.body.passwordRemoved).toBe(true);
+    expect(await status({ Authorization: `Bearer ${res.body.token}` })).toBe(
+      "verified",
+    );
+  });
+});

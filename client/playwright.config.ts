@@ -14,6 +14,7 @@ const baseURL = process.env.E2E_BASE_URL ?? "https://localhost:3100";
 // Shared with the fixtures, which run in worker processes that load this config too
 process.env.E2E_API_URL ??= `https://localhost:${e2eEnv.PORT}`;
 if (!isRemote) {
+  process.env.E2E_MAIL_URL ??= e2eEnv.RESEND_BASE_URL;
   process.env.E2E_USER_EMAIL ??= e2eEnv.E2E_USER_EMAIL;
   process.env.E2E_USER_PASSWORD ??= e2eEnv.E2E_USER_PASSWORD;
   process.env.E2E_ORG_VIEWER_EMAIL ??= e2eEnv.E2E_ORG_VIEWER_EMAIL;
@@ -97,6 +98,13 @@ export default defineConfig({
           command: "pnpm run e2e:mock-openai",
           cwd: serverDir,
           port: Number(new URL(e2eEnv.OPENAI_BASE_URL).port),
+          reuseExistingServer,
+        },
+        {
+          name: "resend-mock",
+          command: "pnpm run e2e:mock-resend",
+          cwd: serverDir,
+          port: Number(new URL(e2eEnv.RESEND_BASE_URL).port),
           reuseExistingServer,
         },
         {

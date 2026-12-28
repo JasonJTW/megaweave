@@ -2,9 +2,14 @@ import { Job } from "bullmq";
 import { Resend } from "resend";
 import type { ReactElement } from "react";
 import dbPool from "../../utils/db";
+import { createEmailToken } from "../../services/emailOwnership";
+import { getAppOrigin } from "../../utils/env";
 import { getEmailTransport, processSendEmail, SendEmailJobData } from "./email";
 
 jest.mock("../../utils/db");
+jest.mock("../../services/emailOwnership", () => ({
+  createEmailToken: jest.fn().mockResolvedValue("token-1"),
+}));
 jest.mock("resend");
 
 // react-email's render() dynamically imports react-dom/server, which Jest's CJS runtime can't do
@@ -115,6 +120,30 @@ describe("email worker", () => {
 
     const { subject } = await sentEmail();
     expect(subject).toBe("交織請求已同意");
+  });
+
+  it.each([
+    ["zh-TW", "請驗證您的信箱", "/verify-email?token=token-1"],
+    [
+      "en",
+      "Please verify your email address",
+      "/en/verify-email?token=token-1",
+    ],
+  ])("sends the verification link in %s", async (locale, title, path) => {
+    (dbPool.execute as jest.Mock).mockResolvedValueOnce([
+      [recipient({ locale })],
+    ]);
+
+    await processSendEmail(
+      mockJob({ template: "verify-email", recipientId: 42 }),
+    );
+
+    expect(createEmailToken).toHaveBeenCalledWith(42, "verify-email");
+    const { to, subject, html } = await sentEmail();
+    expect(to).toBe("alice@example.com");
+    expect(subject).toBe(title);
+    expect(html).toContain(`href="${getAppOrigin()}${path}"`);
+    expect(html).toContain("alice@example.com");
   });
 
   it("titles the item list by the recipient's role in the weave", async () => {

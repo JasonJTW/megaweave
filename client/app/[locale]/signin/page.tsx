@@ -225,6 +225,7 @@ function SigninForm() {
       username: username,
       email: email,
       password: password,
+      locale, // for the emails to the new account
     };
 
     try {

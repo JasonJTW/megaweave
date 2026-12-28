@@ -138,5 +138,12 @@
       "title": "Test notification",
       "body": "Push is working on this device"
     }
+  },
+  "VerifyEmail": {
+    "badge": "✉️ Verify your email",
+    "title": "Please verify your email address",
+    "content": "Press the button below to confirm that {email} is yours. The link works for 24 hours, and you need to be signed in to your account to use it.",
+    "cta": "Verify email →",
+    "notYou": "If you did not sign up for MegaWeaving, you can ignore this email."
   }
 }

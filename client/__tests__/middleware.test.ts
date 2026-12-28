@@ -184,6 +184,8 @@ describe("Middleware Route Guard & Route Taxonomy", () => {
       for (const [path, signIn] of [
         ["/settings?from=notifications", "/signin"],
         ["/en/settings?from=notifications", "/en/signin"],
+        // The link in a verification email comes back after signing in
+        ["/verify-email?token=abc", "/signin"],
       ]) {
         const guest = await middleware(createMockRequest(path));
         assert.equal(guest.status, 307);

@@ -10,14 +10,23 @@ import { userRoles, UserSession } from "../schema";
 import {
   createUserSession,
   revokeSessionsForUser,
+  updateSessionsForUser,
   type OpenedSession,
 } from "../session";
 import dbPool from "../utils/db";
 import { displayNameSql } from "../utils/displayName";
 import { HttpError } from "../utils/httpError";
 import { withTransaction } from "../utils/transaction";
+import {
+  EMAIL_PROOF_COLUMNS,
+  emailStatus,
+  isEmailProven,
+  isEmailTokenFor,
+  parseProviders,
+  type EmailProof,
+} from "./emailOwnership";
 import { removeAllPushDevices } from "./push";
-import { USERNAME_MAX_LENGTH } from "../validations";
+import { USERNAME_MAX_LENGTH, type Locale } from "../validations";
 
 type SocialProvider = "google" | "facebook";
 type Provider = "native" | SocialProvider;
@@ -31,23 +40,21 @@ export type SocialIdentity = {
   name?: string;
 };
 
-type AccountRow = RowDataPacket & {
-  id: number;
-  email: string;
-  username: string;
-  display_name: string;
-  password: string | null;
-  salt: string | null;
-  role: UserSession["role"];
-  providers: unknown;
-  google_id: string | null;
-  facebook_id: string | null;
-  avatar_url: string | null;
-  avatar_key: string | null;
-  public_id: string;
-  created_at: Date;
-  has_profile: 0 | 1;
-};
+type AccountRow = RowDataPacket &
+  EmailProof & {
+    id: number;
+    email: string;
+    username: string;
+    display_name: string;
+    password: string | null;
+    salt: string | null;
+    role: UserSession["role"];
+    avatar_url: string | null;
+    avatar_key: string | null;
+    public_id: string;
+    created_at: Date;
+    has_profile: 0 | 1;
+  };
 
 const PROVIDER_ID_COLUMN = {
   google: "google_id",
@@ -67,8 +74,8 @@ async function findAccount(
   lock = false,
 ): Promise<AccountRow | undefined> {
   const [rows] = await db.execute<AccountRow[]>(
-    `SELECT u.id, u.email, u.username, u.password, u.salt, u.role, u.providers,
-            u.google_id, u.facebook_id, u.avatar_url, u.avatar_key, u.public_id,
+    `SELECT u.id, u.email, u.username, u.password, u.salt, u.role,
+            ${EMAIL_PROOF_COLUMNS}, u.avatar_url, u.avatar_key, u.public_id,
             u.created_at, ${displayNameSql()} AS display_name,
             up.user_id IS NOT NULL AS has_profile
      FROM users u
@@ -90,19 +97,8 @@ function toSession(account: AccountRow, provider: Provider): UserSession {
     avatar_key: account.avatar_key || null,
     public_id: account.public_id,
     joined_at: account.created_at,
+    email_status: emailStatus(account),
   };
-}
-
-//* mysql2 parses JSON columns, but older rows hold a JSON string
-function parseProviders(value: unknown): string[] {
-  if (typeof value === "string") {
-    try {
-      return parseProviders(JSON.parse(value));
-    } catch {
-      return [];
-    }
-  }
-  return Array.isArray(value) ? value.map(String) : [];
 }
 
 //* Counts characters, not UTF-16 units: like MySQL's varchar(30), and never half an emoji
@@ -131,14 +127,16 @@ async function createAccount(
     providerId?: string;
     password?: string;
     salt?: string;
+    locale?: Locale;
   },
 ): Promise<AccountRow> {
   const idFor = (provider: SocialProvider) =>
     account.provider === provider ? (account.providerId ?? null) : null;
   const [result] = await connection.execute<ResultSetHeader>(
     `INSERT INTO users
-       (username, email, password, salt, google_id, facebook_id, providers, role, public_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (username, email, password, salt, google_id, facebook_id, providers, role, public_id,
+        must_verify_email, locale)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, DEFAULT(locale)))`,
     [
       account.username,
       account.email,
@@ -149,6 +147,8 @@ async function createAccount(
       JSON.stringify([account.provider]),
       userRoles[0], // default role is 'user'
       randomUUID(),
+      account.provider === "native" ? 1 : 0,
+      account.locale ?? null,
     ],
   );
   await insertProfile(connection, result.insertId, account.username);
@@ -208,6 +208,7 @@ export async function registerNative(input: {
   username: string;
   email: string;
   password: string;
+  locale?: Locale;
 }): Promise<OpenedSession> {
   const salt = generateSalt();
   const password = await hashPassword(input.password, salt);
@@ -220,6 +221,7 @@ export async function registerNative(input: {
         provider: "native",
         password,
         salt,
+        locale: input.locale,
       }),
     );
   } catch (error) {
@@ -266,8 +268,8 @@ export async function signInNative(
  * provider reports a new one. INVALID_SOCIAL_TOKEN when the email's account is already
  * linked to a different id of the same provider.
  *
- * Sign-up does not prove who owns an email, a provider does. So the first provider linked to
- * an Unproven Account takes it over (ADR 0016): its password, sessions and Push Devices, which may belong to
+ * Sign-up alone does not prove who owns an email, a provider does. So the first provider linked
+ * to an Unproven Account takes it over (ADR 0016): its password, sessions and Push Devices, which may belong to
  * someone else, are gone, and `tookOver` is true. When the session can't be opened nothing is
  * linked, and the next sign-in takes over and says so.
  */
@@ -287,6 +289,43 @@ export async function signInWithProvider(
     if (!isDuplicateEntry(error)) throw error;
     return attempt();
   }
+}
+
+/**
+ * Proves the account's email with the token from the link sent there. EMAIL_LINK_INVALID when
+ * it expired or was sent to another account. The user has to be signed in to the account
+ * (`assertSignedIn` throws otherwise): whoever signed up with someone else's address must not
+ * be helped by its owner opening the link.
+ */
+export async function verifyEmail(
+  userId: number,
+  token: string,
+  assertSignedIn: () => Promise<unknown>,
+): Promise<void> {
+  await withAccountLocked(userId, async (connection, account) => {
+    //* A takeover may have ended the session since; proven now, the account keeps its password
+    await assertSignedIn();
+    if (!account) throw new HttpError(404, "USER_NOT_FOUND", "User not found");
+    if (isEmailProven(account)) return; // the link was opened twice
+    if (!(await isEmailTokenFor(connection, userId, "verify-email", token))) {
+      throw new HttpError(
+        400,
+        "EMAIL_LINK_INVALID",
+        "The link expired or belongs to another account",
+      );
+    }
+    await connection.execute(
+      "UPDATE users SET email_verified_at = ? WHERE id = ?",
+      [new Date(), userId],
+    );
+  });
+  await updateSessionsForUser(userId, { email_status: "verified" });
+}
+
+/** Whether the account still has to prove its email, so a new link makes sense. */
+export async function needsEmailVerification(userId: number): Promise<boolean> {
+  const account = await findAccount(dbPool, "id", userId);
+  return account !== undefined && !isEmailProven(account);
 }
 
 /**
@@ -356,11 +395,7 @@ async function resolveIdentity(
   }
 
   const providers = parseProviders(account.providers);
-  const isProven =
-    account.google_id !== null ||
-    account.facebook_id !== null ||
-    providers.some((provider) => provider !== "native");
-  const tookOver = !isProven;
+  const tookOver = !isEmailProven(account);
   if (tookOver) {
     //* The lock is held until the commit (withAccountLocked)
     await connection.execute(
@@ -387,5 +422,6 @@ async function resolveIdentity(
   if (!account.has_profile) {
     await insertProfile(connection, account.id, account.username);
   }
-  return { account, tookOver };
+  //* Linked by now, which also proves the email of the row that was read before
+  return { account: { ...account, [idColumn]: identity.id }, tookOver };
 }

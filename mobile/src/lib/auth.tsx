@@ -40,7 +40,13 @@ type AuthState =
 
 type AuthContextValue = AuthState & {
   signIn: (email: string, password: string) => Promise<void>;
-  signUp: (username: string, email: string, password: string) => Promise<void>;
+  /** `locale` is the language of the emails to the new account. */
+  signUp: (
+    username: string,
+    email: string,
+    password: string,
+    locale: string,
+  ) => Promise<void>;
   /** Resolves false when the user cancels the provider's sign-in sheet. */
   signInWith: (provider: SocialProvider) => Promise<boolean>;
   signOut: () => Promise<void>;
@@ -162,8 +168,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const signUp = useCallback(
-    (username: string, email: string, password: string) =>
-      startSession("/api/signup", { username, email, password }),
+    (username: string, email: string, password: string, locale: string) =>
+      startSession("/api/signup", { username, email, password, locale }),
     [startSession],
   );
 

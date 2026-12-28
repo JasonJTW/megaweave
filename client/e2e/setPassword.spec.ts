@@ -1,10 +1,13 @@
+import { readFile } from "fs/promises";
 import type { Page } from "@playwright/test";
-import { test, expect } from "./fixtures/auth";
+import { test as guestTest } from "./fixtures/base";
+import { AUTH_FILE, hasTestUser, test, expect } from "./fixtures/auth";
 import zhTW from "../messages/zh-TW.json";
+import en from "../messages/en.json";
 
-// The Settings section that sets a password after a Google or Facebook sign-in (#392). E2E
-// can't sign in with a provider, so the session's provider and the save are stubbed; the
-// server's side is accountTakeover.db.test.ts.
+// Setting a password after a Google or Facebook sign-in (#392): the way to Settings and the
+// section there. E2E can't sign in with a provider, so the provider's answer, the session's
+// provider and the save are stubbed; the server's side is accountTakeover.db.test.ts.
 
 const copy = zhTW.Settings.password;
 const heading = (page: Page) =>
@@ -13,6 +16,8 @@ const heading = (page: Page) =>
 async function signedInWith(page: Page, provider: string) {
   await page.route("**/api/currentUser", async (route) => {
     const response = await route.fetch();
+    // Nobody is signed in yet on the sign-in pages
+    if (!response.ok()) return route.fulfill({ response });
     const { user } = await response.json();
     await route.fulfill({ response, json: { user: { ...user, provider } } });
   });
@@ -61,3 +66,58 @@ test("is not offered in a session opened with a password", async ({ page }) => {
   ).toBeVisible();
   await expect(heading(page)).toHaveCount(0);
 });
+
+for (const { locale, prefix, messages } of [
+  { locale: "zh-TW", prefix: "", messages: zhTW },
+  { locale: "en", prefix: "/en", messages: en },
+]) {
+  for (const { path, button } of [
+    { path: "/signin", button: messages.Auth.logInWithFacebook },
+    { path: "/signup", button: "Facebook" },
+  ]) {
+    guestTest(
+      `a Facebook sign-in on ${path} that removed the old password leads to Settings (${locale})`,
+      async ({ context, page }) => {
+        guestTest.skip(!hasTestUser, "E2E_USER_EMAIL not set");
+        // Stands in for Facebook's SDK, which fixtures/base.ts blocks
+        await page.addInitScript(() => {
+          const login = (done: (response: object) => void) =>
+            done({
+              status: "connected",
+              authResponse: { accessToken: "facebook-token" },
+            });
+          Object.assign(window, { FB: { login } });
+        });
+        await signedInWith(page, "facebook");
+        const bodies: unknown[] = [];
+        await page.route("**/api/signin/facebook", async (route) => {
+          bodies.push(route.request().postDataJSON());
+          // auth.setup.ts's session: signing in again would count against the rate limit
+          const { cookies } = JSON.parse(await readFile(AUTH_FILE, "utf8"));
+          await context.addCookies(cookies);
+          await route.fulfill({
+            json: { message: "Sign in successful", passwordRemoved: true },
+          });
+        });
+
+        await page.goto(`${prefix}${path}`);
+        await page.getByRole("button", { name: button, exact: true }).click();
+
+        await expect(page).toHaveURL(
+          (url) =>
+            url.pathname + url.search ===
+            `${prefix}/settings?passwordRemoved=1`,
+        );
+        await expect(
+          page.getByText(
+            messages.Settings.password.removed.replace(
+              "{provider}",
+              "Facebook",
+            ),
+          ),
+        ).toBeVisible();
+        expect(bodies).toEqual([{ accessToken: "facebook-token" }]);
+      },
+    );
+  }
+}

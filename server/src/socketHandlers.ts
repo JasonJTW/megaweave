@@ -28,17 +28,20 @@ function socketUser(socket: Socket): Promise<UserSession | null> {
 /**
  * 加入個人 room 開始收私人事件。先加入 userConnectionsRoom，「登出所有裝置」
  * （revokeSessionsForUser）才找得到這條連線；若登出剛好發生在 handshake 驗證與加入之間，
- * 再查一次 session 就會發現並斷線。確認之前不進個人 room，所以收不到任何訊息。
+ * 再查一次 session 就會發現並斷線。確認之前不進任何收得到事件的 room。
+ * 回傳 false 代表這條連線已斷，不可再讓它加入其他 room。
  */
-export async function joinUserRoom(socket: Socket): Promise<void> {
+export async function joinUserRoom(socket: Socket): Promise<boolean> {
   const user = socket.data.user as UserSession;
   await socket.join(userConnectionsRoom(user.userId));
   if (!(await socketUser(socket))) {
     socket.disconnect(true);
-    return;
+    return false;
   }
   //* The logout may have disconnected it since
-  if (socket.connected) await socket.join(userRoom(user.userId));
+  if (!socket.connected) return false;
+  await socket.join(userRoom(user.userId));
+  return true;
 }
 
 /**
@@ -122,13 +125,17 @@ export function registerSocketHandlers(io: Server): void {
 
   io.on("connection", (socket) => {
     //* 個人 room 只依 session 身分自動加入，client 無法指定別人的 userId
-    joinUserRoom(socket).catch((error) =>
-      console.error("Joining the user room failed:", error),
-    );
+    const joined = joinUserRoom(socket).catch((error) => {
+      console.error("Joining the user room failed:", error);
+      socket.disconnect(true); // the client connects again
+      return false;
+    });
 
     //* 加入特定訂單的配送即時追蹤 Room（需為該訂單買方、賣方或管理員）
     socket.on("join_delivery", (orderId: unknown, ack?: JoinDeliveryAck) => {
-      void handleJoinDelivery(socket, orderId, ack);
+      void joined.then((isSignedIn) =>
+        isSignedIn ? handleJoinDelivery(socket, orderId, ack) : undefined,
+      );
     });
     socket.on("leave_delivery", (orderId: unknown) => {
       const parsed = orderIdSchema.safeParse(orderId);

@@ -1,10 +1,11 @@
-import type { Socket } from "socket.io";
+import type { Server, Socket } from "socket.io";
 import dbPool from "./utils/db";
 import * as sessionModule from "./session";
 import {
   authenticateSocket,
   handleJoinDelivery,
   joinUserRoom,
+  registerSocketHandlers,
 } from "./socketHandlers";
 
 jest.mock("./utils/db", () => ({
@@ -88,6 +89,51 @@ describe("joinUserRoom", () => {
     await joinUserRoom(socket);
 
     expect(socket.join).not.toHaveBeenCalledWith("user_1");
+  });
+});
+
+describe("join_delivery right after connecting", () => {
+  //* The connection as registerSocketHandlers wires it, with its session check still pending
+  function connect() {
+    let answer!: (user: object | null) => void;
+    mockGetUserFromHandshake.mockReturnValue(
+      new Promise((resolve) => (answer = resolve)),
+    );
+    const on = jest.fn();
+    const socket = Object.assign(fakeSocket(admin), { on });
+    const io = { engine: { use: jest.fn() }, use: jest.fn(), on: jest.fn() };
+    registerSocketHandlers(io as unknown as Server);
+    io.on.mock.calls.find(([event]) => event === "connection")![1](socket);
+    const joinDelivery = on.mock.calls.find(
+      ([event]) => event === "join_delivery",
+    )![1] as (orderId: string, ack: jest.Mock) => void;
+    return { socket, answer, joinDelivery };
+  }
+  const settle = () => new Promise(setImmediate);
+
+  it("waits for the session check, and joins nothing when the session ended", async () => {
+    const { socket, answer, joinDelivery } = connect();
+
+    joinDelivery("order-1", jest.fn());
+    await settle();
+    expect(socket.join.mock.calls).toEqual([["user_connections_99"]]);
+    answer(null);
+    await settle();
+
+    expect(socket.disconnect).toHaveBeenCalledWith(true);
+    expect(socket.join).not.toHaveBeenCalledWith("delivery_order-1");
+  });
+
+  it("joins once the session is confirmed", async () => {
+    const { socket, answer, joinDelivery } = connect();
+    const ack = jest.fn();
+
+    joinDelivery("order-1", ack);
+    answer(admin);
+    await settle();
+
+    expect(socket.join).toHaveBeenCalledWith("delivery_order-1");
+    expect(ack).toHaveBeenCalledWith({ ok: true });
   });
 });
 

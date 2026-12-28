@@ -172,6 +172,14 @@
     "verifyEmail": {
       "title": "驗證信箱",
       "description": "確認登入用的信箱是您的。"
+    },
+    "forgotPassword": {
+      "title": "忘記密碼",
+      "description": "用信箱收取設定新密碼的連結。"
+    },
+    "resetPassword": {
+      "title": "設定新密碼",
+      "description": "為您的帳號設定新密碼。"
     }
   },
   "Lalamove": {
@@ -1108,6 +1116,7 @@
     "EMAIL_NOT_REGISTERED": "這個 Email 還沒有註冊帳號，請對方先註冊。",
     "EMAIL_NOT_VERIFIED": "請先驗證信箱：打開我們寄給您的信，點裡面的連結。",
     "EMAIL_LINK_INVALID": "這個連結已經失效，或不是寄給您現在登入的帳號。",
+    "RESET_LINK_INVALID": "這個連結已經失效或用過了，請重新申請。",
     "ORG_MEMBER_EMAIL_NOT_VERIFIED": "這個帳號還沒驗證信箱，請對方先登入大量交織完成驗證。",
     "PUSH_DEVICE_NOT_FOUND": "這台裝置已不再接收推播，請關閉再重新開啟推播後重試。",
     "POST_NOT_FOUND": "找不到這則貼文，可能已被刪除。",
@@ -1708,5 +1717,23 @@
     "failedTitle": "無法驗證信箱",
     "failedBody": "請稍後再打開一次連結。",
     "home": "回首頁"
+  },
+  "ResetPassword": {
+    "forgotTitle": "忘記密碼？",
+    "forgotBody": "請輸入您帳號的 Email，我們會寄一個連結讓您設定新密碼。",
+    "send": "寄出連結",
+    "sendAgain": "重新寄送",
+    "sendFailed": "無法寄出信件，請稍後再試。",
+    "sentTitle": "請查看您的信箱",
+    "sentBody": "如果 {email} 有註冊帳號，我們已經寄出連結，1 小時內有效。沒收到的話，請看看垃圾信件匣。",
+    "backToSignIn": "回到登入",
+    "newTitle": "設定新密碼",
+    "newBody": "設定後，您在所有裝置上都會登出，請再用新密碼登入。",
+    "savedTitle": "密碼已更新",
+    "savedBody": "請用新密碼登入。",
+    "signIn": "前往登入",
+    "invalidTitle": "這個連結不能使用",
+    "invalidBody": "連結已經失效或用過了。如果您剛重新整理過這個頁面，請再點一次信裡的連結。",
+    "askAgain": "重新申請連結"
   }
 }

@@ -172,6 +172,14 @@
     "verifyEmail": {
       "title": "Verify email",
       "description": "Confirm that your login email is yours."
+    },
+    "forgotPassword": {
+      "title": "Forgot password",
+      "description": "Get an email with a link that sets a new password."
+    },
+    "resetPassword": {
+      "title": "Set a new password",
+      "description": "Set a new password for your account."
     }
   },
   "Lalamove": {
@@ -1108,6 +1116,7 @@
     "EMAIL_NOT_REGISTERED": "No account is registered with this email. Ask them to sign up first.",
     "EMAIL_NOT_VERIFIED": "Verify your email first: open the mail we sent you and follow its link.",
     "EMAIL_LINK_INVALID": "This link has expired, or was sent to a different account than the one you are signed in to.",
+    "RESET_LINK_INVALID": "This link has expired or was already used. Ask for a new one.",
     "ORG_MEMBER_EMAIL_NOT_VERIFIED": "This account hasn't verified its email yet. Ask them to sign in to MegaWeaving and verify it first.",
     "PUSH_DEVICE_NOT_FOUND": "This device no longer receives Push. Turn Push off and on again, then retry.",
     "POST_NOT_FOUND": "This post couldn't be found. It may have been deleted.",
@@ -1708,5 +1717,23 @@
     "failedTitle": "Couldn't verify your email",
     "failedBody": "Please open the link again in a moment.",
     "home": "Go to the home page"
+  },
+  "ResetPassword": {
+    "forgotTitle": "Forgot your password?",
+    "forgotBody": "Enter the email of your account. We will send you a link that sets a new password.",
+    "send": "Send link",
+    "sendAgain": "Send again",
+    "sendFailed": "Couldn't send the email. Please try again later.",
+    "sentTitle": "Check your inbox",
+    "sentBody": "If {email} has an account, the link is on its way. It works for 1 hour. Not there? Look in your spam folder.",
+    "backToSignIn": "Back to sign in",
+    "newTitle": "Set a new password",
+    "newBody": "You will be signed out on all your devices, and can then sign in with the new password.",
+    "savedTitle": "Your password is changed",
+    "savedBody": "Please sign in with your new password.",
+    "signIn": "Sign in",
+    "invalidTitle": "This link doesn't work",
+    "invalidBody": "It has expired or was already used. If you reloaded this page, open the link in the email again.",
+    "askAgain": "Send a new link"
   }
 }

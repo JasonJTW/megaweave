@@ -2,8 +2,8 @@ import type { Browser, Page } from "@playwright/test";
 import { API_URL, expect, test } from "./fixtures/auth";
 import { prepareContext, test as base } from "./fixtures/base";
 import {
+  emailedPath,
   signUpUnverified,
-  verificationPath,
   type Account,
 } from "./fixtures/accounts";
 import zhTW from "../messages/zh-TW.json";
@@ -32,6 +32,7 @@ base(
     const account = await signUpUnverified("e2e-verify");
     const page = await pageOf(browser, account);
     try {
+      const first = await emailedPath(account.email, "verify-email");
       const post = () => account.api.post(`${API_URL}/api/posts`, { data: {} });
       expect((await (await post()).json()).code).toBe("EMAIL_NOT_VERIFIED");
       await page.goto("/en");
@@ -45,7 +46,8 @@ base(
         page.getByText(zhTW.VerifyEmail.sent.replace("{email}", account.email)),
       ).toBeVisible();
 
-      const link = await verificationPath(account.email);
+      const link = await emailedPath(account.email, "verify-email", 2);
+      expect(link).not.toBe(first);
       // Whoever only has the email is asked to sign in, and comes back to the link
       const guest = await pageOf(browser);
       await guest.goto(link);
@@ -67,6 +69,36 @@ base(
       await page.evaluate(() => window.dispatchEvent(new Event("focus")));
       await expect(banner(page)).toHaveCount(0);
       expect((await (await post()).json()).code).not.toBe("EMAIL_NOT_VERIFIED");
+    } finally {
+      await page.context().close();
+      await account.api.dispose();
+    }
+  },
+);
+
+base(
+  "a link opened after the session ended leads to sign-in and back",
+  async ({ browser }) => {
+    const account = await signUpUnverified("e2e-verify-expired");
+    const page = await pageOf(browser, account);
+    try {
+      const link = await emailedPath(account.email, "verify-email");
+      // Ends the session; the page's own cookies stay
+      await account.api.post(`${API_URL}/api/signout`);
+
+      await page.goto(link);
+
+      await expect(page).toHaveURL(
+        (url) =>
+          url.pathname === "/signin" &&
+          url.searchParams.get("returnTo") === link,
+      );
+      await page.locator("#email").fill(account.email);
+      await page.locator("#password").fill(account.password);
+      await page.locator('form button[type="submit"]').click();
+      await expect(
+        page.getByRole("heading", { name: zhTW.VerifyEmail.verifiedTitle }),
+      ).toBeVisible();
     } finally {
       await page.context().close();
       await account.api.dispose();

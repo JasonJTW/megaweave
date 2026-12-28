@@ -1,5 +1,6 @@
-import { screen } from "@testing-library/react-native";
+import { fireEvent, screen } from "@testing-library/react-native";
 import { router } from "expo-router";
+import { openBrowserAsync } from "expo-web-browser";
 
 import SignInPage from "@/app/sign-in";
 import { useAuth } from "@/lib/auth";
@@ -9,6 +10,9 @@ jest.mock("expo-router", () => ({
   router: { back: jest.fn(), replace: jest.fn(), canGoBack: jest.fn() },
 }));
 jest.mock("expo-secure-store", () => ({ getItem: jest.fn(() => "en") }));
+jest.mock("expo-web-browser", () => ({
+  openBrowserAsync: jest.fn(async () => ({ type: "cancel" })),
+}));
 jest.mock("@/lib/auth", () => ({
   AuthProvider: ({ children }: { children: unknown }) => children,
   useAuth: jest.fn(),
@@ -39,3 +43,14 @@ it.each([
     expect(router[leaves]).toHaveBeenCalledTimes(1);
   },
 );
+
+it("sends a forgotten password to the website, in the app's language", async () => {
+  authenticate("signedOut");
+  await renderScreen(<SignInPage />);
+
+  await fireEvent.press(screen.getByRole("link", { name: "Forgot password?" }));
+
+  expect(openBrowserAsync).toHaveBeenCalledWith(
+    "https://megaweaving.net/en/forgot-password",
+  );
+});

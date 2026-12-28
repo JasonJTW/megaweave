@@ -203,6 +203,19 @@ describe("Middleware Route Guard & Route Taxonomy", () => {
       }
     });
 
+    it("opens a password reset link whoever is signed in", async () => {
+      for (const path of ["/forgot-password", "/en/reset-password"]) {
+        for (const cookies of [
+          undefined,
+          { "session-id": "valid-session", "user-role": "user" },
+        ]) {
+          const res = await middleware(createMockRequest(path, { cookies }));
+          assert.equal(res.status, 200);
+          assert.equal(res.headers.get("location"), null);
+        }
+      }
+    });
+
     it("preserves query parameters in returnTo when redirecting", async () => {
       const req = createMockRequest("/messages?page=2&filter=unread");
       const res = await middleware(req);

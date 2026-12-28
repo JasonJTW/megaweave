@@ -6,10 +6,13 @@ import { z } from "zod";
 import dbPool from "../../utils/db";
 import EmailTemplate, { WeaveItem } from "../../emails/EmailTemplate";
 import DeliveryNoticeEmail from "../../emails/DeliveryNoticeEmail";
-import VerifyEmail from "../../emails/VerifyEmail";
+import AccountLinkEmail from "../../emails/AccountLinkEmail";
 import { getAppOrigin } from "../../utils/env";
 import { DEFAULT_LOCALE, getTranslator, resolveLocale } from "../../utils/i18n";
-import { createEmailToken } from "../../services/emailOwnership";
+import {
+  createEmailToken,
+  type EmailTokenPurpose,
+} from "../../services/emailOwnership";
 import { ANONYMOUS_PUBLISHER_NAME } from "../../services/orgPublisher";
 import {
   getDeliveryNoticeCopy,
@@ -50,13 +53,12 @@ export interface DeliveryNoticeEmailJobData {
 }
 
 /** The link is made when the job runs, so its token is never stored in the queue. */
-export interface VerifyEmailJobData {
-  template: "verify-email";
-  recipientId: number;
-}
+export type AccountLinkEmailJobData = {
+  [Purpose in EmailTokenPurpose]: { template: Purpose; recipientId: number };
+}[EmailTokenPurpose];
 
 export type SendEmailJobData =
-  WeaveEmailJobData | DeliveryNoticeEmailJobData | VerifyEmailJobData;
+  WeaveEmailJobData | DeliveryNoticeEmailJobData | AccountLinkEmailJobData;
 
 interface Recipient {
   username: string;
@@ -81,6 +83,13 @@ const WEAVE_EMAIL_STATUS: Record<WeaveActionType, WeaveStatus> = {
   confirmed: "approved",
   completed: "completed",
 };
+
+const ACCOUNT_LINKS = {
+  "verify-email": { copy: "VerifyEmail", path: "/verify-email?token=" },
+  //* This link works without being signed in, so its token is in the fragment, which browsers
+  //* send to no server: no access log or Referer has it
+  "reset-password": { copy: "ResetPassword", path: "/reset-password#token=" },
+} as const satisfies Record<EmailTokenPurpose, object>;
 
 const emailTransportSchema = z.enum(["resend", "log"]);
 
@@ -150,16 +159,17 @@ async function renderEmail(
   data: SendEmailJobData,
   to: Recipient,
 ): Promise<RenderedEmail> {
-  if (data.template === "verify-email") {
-    const t = getTranslator(to.locale, "VerifyEmail");
-    const token = await createEmailToken(data.recipientId, "verify-email");
+  if (data.template === "verify-email" || data.template === "reset-password") {
+    const { copy, path } = ACCOUNT_LINKS[data.template];
+    const token = await createEmailToken(data.recipientId, data.template);
     const prefix = to.locale === DEFAULT_LOCALE ? "" : `/${to.locale}`;
-    const link = `${getAppOrigin()}${prefix}/verify-email?token=${token}`;
+    const link = `${getAppOrigin()}${prefix}${path}${token}`;
     return {
-      subject: t("title"),
+      subject: getTranslator(to.locale, copy)("title"),
       link,
       react: (
-        <VerifyEmail
+        <AccountLinkEmail
+          copy={copy}
           locale={to.locale}
           username={to.username}
           toEmail={to.email}

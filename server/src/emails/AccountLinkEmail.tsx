@@ -16,26 +16,30 @@ import EmailBanner from "./EmailBanner";
 import { getTranslator } from "../utils/i18n";
 import type { Locale } from "../validations";
 
-export interface VerifyEmailProps {
+/** An email whose point is one link for the account's owner. */
+export interface AccountLinkEmailProps {
+  /** The message namespace with its texts */
+  copy: "VerifyEmail" | "ResetPassword";
   locale: Locale;
   username: string;
   toEmail: string;
   ctaUrl: string;
 }
 
-const VerifyEmail = ({
+const AccountLinkEmail = ({
+  copy,
   locale,
   username,
   toEmail,
   ctaUrl,
-}: VerifyEmailProps) => {
+}: AccountLinkEmailProps) => {
   const t = getTranslator(locale, "Email");
-  const tVerify = getTranslator(locale, "VerifyEmail");
+  const tLink = getTranslator(locale, copy);
 
   return (
     <Html lang={locale}>
       <Head />
-      <Preview>{tVerify("title")}</Preview>
+      <Preview>{tLink("title")}</Preview>
 
       <Body
         style={{
@@ -69,7 +73,7 @@ const VerifyEmail = ({
                 margin: "0 0 20px",
               }}
             >
-              {tVerify("badge")}
+              {tLink("badge")}
             </Text>
 
             <Heading
@@ -82,7 +86,7 @@ const VerifyEmail = ({
                 lineHeight: 1.3,
               }}
             >
-              {tVerify("title")}
+              {tLink("title")}
             </Heading>
 
             <Text
@@ -95,7 +99,7 @@ const VerifyEmail = ({
             >
               {t("greeting", { name: username })}
               <br />
-              {tVerify("content", { email: toEmail })}
+              {tLink("content", { email: toEmail })}
             </Text>
 
             <Row>
@@ -113,7 +117,7 @@ const VerifyEmail = ({
                     display: "inline-block",
                   }}
                 >
-                  {tVerify("cta")}
+                  {tLink("cta")}
                 </Button>
               </Column>
             </Row>
@@ -130,7 +134,7 @@ const VerifyEmail = ({
                 margin: 0,
               }}
             >
-              {tVerify("notYou")}
+              {tLink("notYou")}
               <br />
               {t("footerNotice", { email: toEmail })}
             </Text>
@@ -143,4 +147,4 @@ const VerifyEmail = ({
   );
 };
 
-export default VerifyEmail;
+export default AccountLinkEmail;

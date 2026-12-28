@@ -3,6 +3,9 @@
 // https://docs.sentry.io/platforms/javascript/guides/nextjs/
 
 import * as Sentry from "@sentry/nextjs";
+import { takeResetToken } from "@/lib/resetToken";
+
+takeResetToken();
 
 Sentry.init({
   // Off in the E2E build (e2e.env): Replay schedules its flush with a sandbox

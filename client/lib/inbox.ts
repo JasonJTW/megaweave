@@ -123,6 +123,18 @@ function sorted(messages: Message[]): Message[] {
   return [...byId.values()].sort((a, b) => rank(b) - rank(a));
 }
 
+/**
+ * Puts one message in its place, unless the page already has it. One older than everything here
+ * (its request was slow, and a refetch replaced the history meanwhile) belongs to a page not
+ * loaded yet: it comes with that page, and adding it now would skip what is in between.
+ */
+function withAdded(page: MessagePage, message: Message): MessagePage {
+  const oldestId = page.hasMore ? oldestMessageId(page) : undefined;
+  return oldestId !== undefined && Number(message.id) < Number(oldestId)
+    ? page
+    : { ...page, messages: sorted([...page.messages, message]) };
+}
+
 /** A message from the socket. My own takes the place of the one shown while it was sent. */
 export const withMessage =
   (message: Message) =>
@@ -133,23 +145,23 @@ export const withMessage =
         m.content === message.content &&
         m.sender_public_id === message.sender_public_id,
     );
-    return {
-      ...page,
-      messages: sorted([...page.messages.filter((m) => m !== temp), message]),
-    };
+    return withAdded(
+      { ...page, messages: page.messages.filter((m) => m !== temp) },
+      message,
+    );
   };
 
 /** Swaps the message with `id` (one being sent) for `sent`, or takes it out. */
 export const withSent =
   (id: Message["id"], sent?: Message) =>
-  (page: MessagePage): MessagePage => ({
-    ...page,
-    messages: sorted([
-      ...page.messages.filter((m) => m.id !== id),
-      // The socket may have brought it first, perhaps already read: that one stays
-      ...(sent ? [sent] : []),
-    ]),
-  });
+  (page: MessagePage): MessagePage => {
+    const rest = {
+      ...page,
+      messages: page.messages.filter((m) => m.id !== id),
+    };
+    // The socket may have brought it first, perhaps already read: that one stays
+    return sent ? withAdded(rest, sent) : rest;
+  };
 
 /** E.g. a "start weaving" message gaining its weave_id. */
 export const withMessageChanged =

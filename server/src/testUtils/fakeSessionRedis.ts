@@ -124,6 +124,10 @@ export class FakeSessionRedis {
     return removed;
   }
 
+  async sIsMember(key: string, member: string) {
+    return (await this.sMembers(key)).includes(member) ? 1 : 0;
+  }
+
   async sMembers(key: string): Promise<string[]> {
     this.check();
     const e = this.entry(key);

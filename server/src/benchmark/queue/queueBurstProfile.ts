@@ -584,9 +584,7 @@ export function createQueueBurstProfile(
     async dispose() {
       if (stores && sessionIds.length > 0) {
         const { deleteBenchmarkSessions } = await import("../feed/sessions");
-        await deleteBenchmarkSessions(stores.cacheRedis, sessionIds).catch(
-          () => {},
-        );
+        await deleteBenchmarkSessions(sessionIds).catch(() => {});
       }
       sessionIds = [];
       await mocks?.openAi.close();

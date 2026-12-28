@@ -5,7 +5,7 @@ import Ajv from "ajv";
 import express, { NextFunction, Request, Response } from "express";
 import { request } from "./testUtils/testApi";
 import { signInWithProvider } from "./services/accountService";
-import { createUserSession } from "./session";
+import { sendSession } from "./session";
 import type { UserSession } from "./schema";
 import { errorMiddleware } from "./utils/errorHandler";
 import {
@@ -23,7 +23,7 @@ jest.mock("./services/accountService", () => ({
 }));
 
 jest.mock("./session", () => ({
-  createUserSession: jest.fn().mockResolvedValue(undefined),
+  sendSession: jest.fn(() => null),
 }));
 
 //* Google 驗證會連網抓憑證；這裡讓每個 credential 都驗證失敗
@@ -52,6 +52,8 @@ const session: UserSession = {
   joined_at: new Date("2026-01-01T00:00:00Z"),
 };
 
+const opened = { sessionId: "session-1", user: session };
+
 describe("POST /signin/google", () => {
   let app: express.Express;
 
@@ -72,7 +74,7 @@ describe("POST /signin/google", () => {
 
     expect(res.status).toBe(401);
     expect(res.body.code).toBe("INVALID_SOCIAL_TOKEN");
-    expect(createUserSession).not.toHaveBeenCalled();
+    expect(sendSession).not.toHaveBeenCalled();
   });
 });
 
@@ -108,14 +110,16 @@ describe("POST /signin/facebook", () => {
         ok: true,
         user: { id: "facebook-id", name: "Facebook User", email: EMAIL },
       });
-      jest.mocked(signInWithProvider).mockResolvedValue(session);
+      jest
+        .mocked(signInWithProvider)
+        .mockResolvedValue({ session: opened, tookOver: false });
 
       const res = await request(app).post("/signin/facebook").send(body);
 
       expect(res.status).toBe(200);
       expect(verifyFacebookToken).toHaveBeenCalledWith("user-token");
-      expect(createUserSession).toHaveBeenCalledWith(
-        session,
+      expect(sendSession).toHaveBeenCalledWith(
+        opened,
         expect.anything(),
         expect.anything(),
       );
@@ -127,7 +131,9 @@ describe("POST /signin/facebook", () => {
       ok: true,
       user: { id: "facebook-id", name: "Facebook User", email: EMAIL },
     });
-    jest.mocked(signInWithProvider).mockResolvedValue(session);
+    jest
+      .mocked(signInWithProvider)
+      .mockResolvedValue({ session: opened, tookOver: false });
 
     const res = await request(app)
       .post("/signin/facebook")
@@ -136,8 +142,8 @@ describe("POST /signin/facebook", () => {
     expect(res.status).toBe(200);
     expect(verifyFacebookLimitedToken).toHaveBeenCalledWith("limited-token");
     expect(verifyFacebookToken).not.toHaveBeenCalled();
-    expect(createUserSession).toHaveBeenCalledWith(
-      session,
+    expect(sendSession).toHaveBeenCalledWith(
+      opened,
       expect.anything(),
       expect.anything(),
     );
@@ -190,7 +196,7 @@ describe("POST /signin/facebook", () => {
 
     expect(res.status).toBe(401);
     expect(res.body.code).toBe("INVALID_SOCIAL_TOKEN");
-    expect(createUserSession).not.toHaveBeenCalled();
+    expect(sendSession).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -212,7 +218,7 @@ describe("POST /signin/facebook", () => {
 
       expect(res.status).toBe(status);
       expect(res.body.code).toBe(code);
-      expect(createUserSession).not.toHaveBeenCalled();
+      expect(sendSession).not.toHaveBeenCalled();
       expect(signInWithProvider).not.toHaveBeenCalled();
     },
   );
@@ -232,6 +238,6 @@ describe("POST /signin/facebook", () => {
     expect(res.body.code).toBe("INVALID_REQUEST");
     expect(verifyFacebookToken).not.toHaveBeenCalled();
     expect(verifyFacebookLimitedToken).not.toHaveBeenCalled();
-    expect(createUserSession).not.toHaveBeenCalled();
+    expect(sendSession).not.toHaveBeenCalled();
   });
 });

@@ -29,6 +29,11 @@ export const SignupUserSchema = UserSchema.omit({
   role: true,
 });
 
+export const SetPasswordSchema = UserSchema.pick({ password: true });
+
+//* The account a form was shown for; see PUT /api/me/password
+export const ShownAccountSchema = z.object({ public_id: z.string().min(1) });
+
 export const UpdateUserSchema = UserSchema.partial({
   username: true,
   email: true,

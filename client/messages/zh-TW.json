@@ -1100,6 +1100,7 @@
     "ACCOUNT_EXISTS": "這個 Email 已經註冊過了。",
     "INVALID_SOCIAL_TOKEN": "社群帳號驗證失敗，請重新登入。",
     "USE_SOCIAL_SIGNIN": "這個 Email 是用 {providers} 註冊的，請改用 {providers} 登入。",
+    "PROVIDER_SIGNIN_REQUIRED": "請先用 Google 或 Facebook 重新登入，再於 10 分鐘內設定密碼。",
     "EMAIL_NOT_REGISTERED": "這個 Email 還沒有註冊帳號，請對方先註冊。",
     "PUSH_DEVICE_NOT_FOUND": "這台裝置已不再接收推播，請關閉再重新開啟推播後重試。",
     "POST_NOT_FOUND": "找不到這則貼文，可能已被刪除。",
@@ -1626,6 +1627,16 @@
     }
   },
   "Settings": {
+    "password": {
+      "title": "密碼",
+      "removed": "為了保護您的帳號，原本的密碼已停用，其他裝置也已登出。您可以在這裡設定新密碼，也可以之後都用 {provider} 登入。",
+      "hint": "設定密碼後，也能用 Email 登入。基於安全，請在用 {provider} 登入後的 10 分鐘內設定。",
+      "label": "新密碼",
+      "placeholder": "至少 8 個字元",
+      "save": "儲存密碼",
+      "saved": "密碼已儲存",
+      "failed": "密碼儲存失敗"
+    },
     "title": "設定",
     "language": "語言",
     "currentLanguage": "目前語言：{language}",

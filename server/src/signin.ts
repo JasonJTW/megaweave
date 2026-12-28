@@ -3,7 +3,7 @@ import { asyncHandler } from "./utils/asyncHandler";
 
 import { NextFunction, Request, Response, Router } from "express";
 import { SigninUserSchema } from "./validations";
-import { createUserSession } from "./session";
+import { sendSession } from "./session";
 import { OAuth2Client } from "google-auth-library";
 import dotenv from "dotenv";
 import { authRateLimiter } from "./middleware/rateLimiter";
@@ -31,10 +31,9 @@ router.post(
   "/",
   asyncHandler(async (req: Request, res: Response) => {
     const { email, password } = SigninUserSchema.parse(req.body);
-    const user = await signInNative(email, password);
 
     //* token is null for the web client (it got cookies) and omitted from the response
-    const token = await createUserSession(user, req, res);
+    const token = sendSession(await signInNative(email, password), req, res);
     res
       .status(200)
       .json({ message: "Signin successful", ...(token && { token }) });
@@ -99,17 +98,18 @@ router.post(
       );
     }
 
-    const user = await signInWithProvider({
+    const { session, tookOver } = await signInWithProvider({
       provider: "google",
       id: googleUser.sub,
       email: googleUser.email,
       name: googleUser.name,
     });
-
-    const token = await createUserSession(user, req, res);
-    return res
-      .status(200)
-      .json({ message: "Google sign in successful", ...(token && { token }) });
+    const token = sendSession(session, req, res);
+    return res.status(200).json({
+      message: "Google sign in successful",
+      ...(token && { token }),
+      ...(tookOver && { passwordRemoved: true }),
+    });
   }),
 );
 
@@ -162,17 +162,17 @@ router.post(
       );
     }
 
-    const user = await signInWithProvider({
+    const { session, tookOver } = await signInWithProvider({
       provider: "facebook",
       id: verification.user.id,
       email: verification.user.email,
       name: verification.user.name,
     });
-
-    const token = await createUserSession(user, req, res);
+    const token = sendSession(session, req, res);
     return res.status(200).json({
       message: "Facebook sign in successful",
       ...(token && { token }),
+      ...(tookOver && { passwordRemoved: true }),
     });
   }),
 );

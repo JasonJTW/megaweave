@@ -251,14 +251,11 @@ export function useMessages(conversationId: number) {
       is_read: false,
       created_at: new Date().toISOString(),
     };
-    const replaceTemp = (current: MessagePage, sent: Message[]) => ({
+    const withoutTemp = (current: MessagePage): MessagePage => ({
       ...current,
-      messages: sorted([
-        ...sent,
-        ...current.messages.filter((m) => m.id !== temp.id),
-      ]),
+      messages: current.messages.filter((m) => m.id !== temp.id),
     });
-    updateCached<MessagePage>(key, (current) => replaceTemp(current, [temp]));
+    updateCached<MessagePage>(key, (current) => withAdded(current, temp));
     try {
       const { message } = await apiPost<{ message: Message }>("/api/messages", {
         recipient_public_id: conversation.other_public_id,
@@ -266,16 +263,13 @@ export function useMessages(conversationId: number) {
         ...intent,
       });
       updateCached<MessagePage>(key, (current) =>
-        // The socket may have brought it first, perhaps already read.
-        replaceTemp(
-          current,
-          current.messages.some((m) => m.id === message.id) ? [] : [message],
-        ),
+        // The socket may have brought it first, perhaps already read: that one stays.
+        withAdded(withoutTemp(current), message),
       );
       // The "start weaving" message comes over the socket, which may be away.
       if (intent) await mutate();
     } catch (failure) {
-      updateCached<MessagePage>(key, (current) => replaceTemp(current, []));
+      updateCached(key, withoutTemp);
       throw failure;
     }
   };
@@ -380,13 +374,10 @@ const addMessage =
         m.content === message.content &&
         m.sender_public_id === message.sender_public_id,
     );
-    return {
-      ...current,
-      messages: sorted([
-        ...current.messages.filter((m) => m !== temp),
-        message,
-      ]),
-    };
+    return withAdded(
+      { ...current, messages: current.messages.filter((m) => m !== temp) },
+      message,
+    );
   };
 
 const clearUnread =
@@ -414,6 +405,18 @@ function sorted(messages: Message[]): Message[] {
 /** The id of the oldest message on the page, to ask for what comes before it. */
 const oldestMessageId = (page: MessagePage) =>
   page.messages.findLast((m) => !isTemp(m))?.id;
+
+/**
+ * Puts one message in its place, unless the page already has it. One older than everything here
+ * (its request was slow, and a refetch replaced the history meanwhile) belongs to a page not
+ * loaded yet: it comes with that page, and adding it now would skip what is in between.
+ */
+function withAdded(page: MessagePage, message: Message): MessagePage {
+  const oldestId = page.hasMore ? oldestMessageId(page) : undefined;
+  return oldestId !== undefined && Number(message.id) < Number(oldestId)
+    ? page
+    : { ...page, messages: sorted([...page.messages, message]) };
+}
 
 /**
  * Adds the page that was asked for before the message `beforeId`. A refetch may have replaced

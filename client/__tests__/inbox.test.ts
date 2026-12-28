@@ -248,6 +248,25 @@ describe("an open chat", () => {
     assert.equal(next.hasMore, true);
   });
 
+  it("leaves a late message to the older page it belongs to", () => {
+    // Message 3 was sent before a reconnect brought 24 to 5; its answer comes only now
+    const temp = message("temp-1", ME);
+    const refetched = keepOlder(
+      fetched(24, 5, true),
+      withSent(temp.id, temp)(page([message(2)])),
+    );
+    const late = message(3, ME);
+
+    for (const next of [
+      withSent(temp.id, late)(refetched),
+      withMessage({ ...late, content: temp.content })(refetched),
+    ]) {
+      assert.deepEqual(ids(next), ids(page(range(24, 5))));
+      const scrolled = withOlderMessages(5, fetched(4, 1, false))(next);
+      assert.deepEqual(ids(scrolled), ids(page(range(24, 1))));
+    }
+  });
+
   it("handles a chat without messages", () => {
     const temp = message("temp-1", ME);
     const empty = keepOlder(page([]), undefined);

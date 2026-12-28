@@ -499,6 +499,31 @@ describe("chat", () => {
     expect(screen.getByText("Message 2")).toBeOnTheScreen();
   });
 
+  it("leaves a late sent message to the older page it belongs to", async () => {
+    setChat([message(2), message(1)]);
+    let respond!: (body: unknown) => void;
+    routes[SEND] = () => new Promise((resolve) => (respond = resolve));
+    await open("/messages/5");
+    await screen.findByText("Message 2");
+    await fireEvent.changeText(input(), "On my way");
+    await fireEvent.press(screen.getByRole("button", { name: "傳送" }));
+
+    // It became 3; 4 was missed, and a reconnect brings 6 and 5 before the answer comes
+    const real = mine(3, { content: "On my way" });
+    setChat([message(6), message(5)], true);
+    routes[`${CHAT}?before_id=5`] = () => ({
+      messages: [message(4), real],
+      hasMore: true,
+    });
+    await emit("connect");
+    await screen.findByText("Message 5");
+    await act(async () => respond({ message: real, conversationId: 5 }));
+
+    await fireEvent(screen.getByTestId("messages"), "endReached");
+    expect(await screen.findByText("Message 4")).toBeOnTheScreen();
+    expect(screen.getAllByText("On my way")).toHaveLength(1);
+  });
+
   it("ignores an older page that a refetch has overtaken", async () => {
     setChat([message(12), message(11)], true);
     let answer = (_page: unknown) => {};

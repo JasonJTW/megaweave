@@ -276,10 +276,12 @@ describe("the link", () => {
     const again = () =>
       request(app).post("/api/me/email-verification").set(session);
 
-    expect((await again()).status).toBe(202);
+    const first = await again();
+    expect([first.status, first.body]).toEqual([202, { sent: true }]);
     expect(enqueueSendEmail).toHaveBeenCalledTimes(1);
     await openLink(session, await linkFor());
-    expect((await again()).status).toBe(202);
+    const second = await again();
+    expect([second.status, second.body]).toEqual([202, { sent: false }]);
     expect(enqueueSendEmail).toHaveBeenCalledTimes(1);
   });
 });

@@ -260,7 +260,13 @@ export async function processSendEmail(
       subject,
       react,
     },
-    { idempotencyKey: `email/${job.id}` },
+    {
+      //* A retry makes another link, so its email differs, and Resend refuses a known key with
+      //* different content. At worst two emails arrive, and both links work
+      idempotencyKey: link
+        ? `email/${job.id}/${job.attemptsMade}`
+        : `email/${job.id}`,
+    },
   );
 
   if (error) {

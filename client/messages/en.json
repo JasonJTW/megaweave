@@ -1696,6 +1696,7 @@
     "label": "Verify your email",
     "restricted": "We sent a verification link to {email}. Open it to post, comment, like, message and weave.",
     "reminder": "Please verify your email {email}. You will need it to join an organization.",
+    "notVerified": "{email} is not verified yet. We will send you a link that verifies it.",
     "sendAgain": "Send again",
     "send": "Send link",
     "later": "Later",

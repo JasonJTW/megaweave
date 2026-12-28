@@ -4,7 +4,7 @@ import {
   type APIRequestContext,
 } from "@playwright/test";
 import { API_URL } from "./auth";
-import { expect } from "./base";
+import { expect, test } from "./base";
 
 export interface Account {
   name: string;
@@ -16,6 +16,8 @@ export interface Account {
 
 /** The path of the link in the newest verification email to `email`, once it was sent. */
 export async function verificationPath(email: string): Promise<string> {
+  // A remote target sends real emails, which a spec can't read
+  test.skip(!process.env.E2E_MAIL_URL, "No mailbox to read the email from");
   let path: string | undefined;
   await expect
     .poll(

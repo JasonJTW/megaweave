@@ -95,7 +95,7 @@ A pull request that changes only files the E2E stack never loads (docs, workflow
 
 ## Remote targets
 
-Set `E2E_BASE_URL`, `E2E_API_URL`, `E2E_USER_EMAIL`, and `E2E_USER_PASSWORD` to run the specs against a deployed environment. Playwright then starts no servers, skips the data reset, and does not block `megaweaving.net`. Specs that sign up new accounts (`e2e/fixtures/accounts.ts`) read the verification email from the Resend mock, so they fail there.
+Set `E2E_BASE_URL`, `E2E_API_URL`, `E2E_USER_EMAIL`, and `E2E_USER_PASSWORD` to run the specs against a deployed environment. Playwright then starts no servers, skips the data reset, and does not block `megaweaving.net`. Specs that sign up new accounts (`e2e/fixtures/accounts.ts`) read the verification email from the Resend mock, so they are skipped there.
 
 ## Safety gates
 

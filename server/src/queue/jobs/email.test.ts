@@ -146,6 +146,19 @@ describe("email worker", () => {
     expect(html).toContain("alice@example.com");
   });
 
+  it("sends a retried verification email under a key of its own", async () => {
+    (dbPool.execute as jest.Mock).mockResolvedValue([[recipient()]]);
+    const job = mockJob({ template: "verify-email", recipientId: 42 });
+
+    await processSendEmail(Object.assign(job, { attemptsMade: 0 }));
+    await processSendEmail(Object.assign(job, { attemptsMade: 1 }));
+
+    expect(send.mock.calls.map(([, options]) => options)).toEqual([
+      { idempotencyKey: "email/email-job-1/0" },
+      { idempotencyKey: "email/email-job-1/1" },
+    ]);
+  });
+
   it("titles the item list by the recipient's role in the weave", async () => {
     (dbPool.execute as jest.Mock).mockResolvedValueOnce([[recipient()]]);
 

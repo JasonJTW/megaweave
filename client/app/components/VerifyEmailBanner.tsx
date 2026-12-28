@@ -3,10 +3,8 @@
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { MailCheck } from "lucide-react";
-import toast from "react-hot-toast";
 import { useUser } from "@/app/contexts/UserContext";
-import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
-import { api } from "@/lib/api";
+import VerificationMailButton from "./VerificationMailButton";
 
 const DISMISSED_KEY = "megaweave_verify_email_dismissed";
 
@@ -31,9 +29,7 @@ function saveDismissal(publicId: string) {
 //* 規則之前就有的帳號只是提醒，可以關掉
 export default function VerifyEmailBanner() {
   const t = useTranslations("VerifyEmail");
-  const apiErrorMessage = useApiErrorMessage();
-  const { user } = useUser();
-  const [busy, setBusy] = useState(false);
+  const { user, mutate } = useUser();
   // The account that dismissed the reminder on this device; unknown until read
   const [dismissedBy, setDismissedBy] = useState<string | null>();
   useEffect(() => setDismissedBy(readDismissal()), []);
@@ -43,19 +39,17 @@ export default function VerifyEmailBanner() {
     user?.email_status === "unverified" &&
     dismissedBy !== undefined &&
     dismissedBy !== user.public_id;
-  if (!user || !(isRestricted || isReminded)) return null;
+  const isShown = isRestricted || isReminded;
 
-  const sendAgain = async () => {
-    setBusy(true);
-    try {
-      await api("/api/me/email-verification", { method: "POST" });
-      toast.success(t("sent", { email: user.email }));
-    } catch (error) {
-      toast.error(apiErrorMessage(error, t("sendFailed")));
-    } finally {
-      setBusy(false);
-    }
-  };
+  // The link usually opens in another tab: coming back here, the banner should be gone
+  useEffect(() => {
+    if (!isShown) return;
+    const refresh = () => void mutate();
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [isShown, mutate]);
+
+  if (!user || !isShown) return null;
 
   const dismiss = () => {
     saveDismissal(user.public_id);
@@ -83,14 +77,9 @@ export default function VerifyEmailBanner() {
             {t("later")}
           </button>
         )}
-        <button
-          type="button"
-          onClick={sendAgain}
-          disabled={busy}
-          className="rounded-full bg-primary px-3 py-1.5 font-semibold text-white transition-colors hover:bg-primary/90 disabled:opacity-60"
-        >
-          {t(isRestricted ? "sendAgain" : "send")}
-        </button>
+        <VerificationMailButton
+          label={t(isRestricted ? "sendAgain" : "send")}
+        />
       </div>
     </aside>
   );

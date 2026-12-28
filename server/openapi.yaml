@@ -384,7 +384,17 @@ paths:
         most 3 per 10 minutes and account. Sign-up sends the first one by itself.
       security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       responses:
-        "202": { $ref: "#/components/responses/Message" }
+        "202":
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sent]
+                properties:
+                  sent:
+                    type: boolean
+                    description: false when the address is verified already
         "4XX": { $ref: "#/components/responses/ClientError" }
         "5XX": { $ref: "#/components/responses/ServerError" }
     put:

@@ -56,10 +56,15 @@ base(
       );
       await guest.context().close();
 
-      await page.goto(link);
+      const linkTab = await page.context().newPage();
+      await linkTab.goto(link);
       await expect(
-        page.getByRole("heading", { name: zhTW.VerifyEmail.verifiedTitle }),
+        linkTab.getByRole("heading", { name: zhTW.VerifyEmail.verifiedTitle }),
       ).toBeVisible();
+      await expect(banner(linkTab)).toHaveCount(0);
+      // Back in the first tab. Headless tabs all count as focused, so the event is sent by hand
+      await expect(banner(page)).toBeVisible();
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
       await expect(banner(page)).toHaveCount(0);
       expect((await (await post()).json()).code).not.toBe("EMAIL_NOT_VERIFIED");
     } finally {
@@ -87,7 +92,7 @@ base(
   },
 );
 
-test("an account from before the rule can put the reminder off", async ({
+test("an account from before the rule can put the reminder off, and verify later", async ({
   page,
 }) => {
   await page.route("**/api/currentUser", async (route) => {
@@ -105,8 +110,17 @@ test("an account from before the rule can put the reminder off", async ({
   await expect(banner(page)).toHaveCount(0);
 
   await page.reload();
-  await expect(
-    page.getByRole("heading", { name: zhTW.Settings.language }),
-  ).toBeVisible();
+  // Settings keeps the way to a link
+  let requested = 0;
+  await page.route("**/api/me/email-verification", async (route) => {
+    requested += 1;
+    await route.fulfill({ status: 202, json: { sent: true } });
+  });
+  await page
+    .getByRole("region", { name: zhTW.VerifyEmail.label })
+    .getByRole("button", { name: zhTW.VerifyEmail.send })
+    .click();
+  await expect(page.getByText(/^驗證信已寄到/)).toBeVisible();
+  expect(requested).toBe(1);
   await expect(banner(page)).toHaveCount(0);
 });

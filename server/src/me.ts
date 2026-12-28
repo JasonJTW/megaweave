@@ -146,9 +146,9 @@ router.put(
 );
 
 // ─── PUT /api/me/password ─────────────────────────────────────────────────────
-// There is no email verification and no "forgot password", so the proof that the owner is
-// asking is a Google or Facebook sign-in moments ago. An older session is not enough: whoever
-// holds a device that was left signed in could otherwise lock the owner in with a password.
+// There is no "forgot password" yet (#474), so the proof that the owner is asking is a Google
+// or Facebook sign-in moments ago. An older session is not enough: whoever holds a device that
+// was left signed in could otherwise lock the owner in with a password.
 
 const PROVIDER_SIGNIN_WINDOW_MS = 10 * 60 * 1000;
 
@@ -200,10 +200,11 @@ router.post(
   verificationMailLimiter,
   asyncHandler(async (req: Request, res: Response) => {
     const { userId } = req.user!;
-    if (await needsEmailVerification(userId)) {
+    const sent = await needsEmailVerification(userId);
+    if (sent) {
       await enqueueSendEmail({ template: "verify-email", recipientId: userId });
     }
-    return res.status(202).json({ message: "Verification email requested" });
+    return res.status(202).json({ sent });
   }),
 );
 

@@ -226,6 +226,10 @@ describe("session 在 Redis 消失時", () => {
     const outage = await send(jar, "get", "/me");
 
     expect(outage.status).toBe(503);
+    //* Not null: the socket has to know that this says nothing about the session
+    await expect(
+      getUserFromHandshake({ "session-id": jar.get("session-id") }, null),
+    ).rejects.toThrow();
     expect(outage.body.code).toBe("SERVICE_UNAVAILABLE");
     expect(jar.get("session-id")).toBeDefined();
     expect(jar.get("user-role")).toBe("user");

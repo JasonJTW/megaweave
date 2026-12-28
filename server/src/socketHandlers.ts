@@ -26,6 +26,14 @@ function socketUser(socket: Socket): Promise<UserSession | null> {
 }
 
 /**
+ * session store 暫時查不到時用：只關掉傳輸，client 會自己重連再試。
+ * socket.disconnect() 和 handshake 錯誤都會讓 client 不再重連，只用在 session 真的失效時。
+ */
+function closeForRetry(socket: Socket): void {
+  socket.conn.close();
+}
+
+/**
  * 加入個人 room 開始收私人事件。先加入 userConnectionsRoom，「登出所有裝置」
  * （revokeSessionsForUser）才找得到這條連線；若登出剛好發生在 handshake 驗證與加入之間，
  * 再查一次 session 就會發現並斷線。確認之前不進任何收得到事件的 room。
@@ -64,6 +72,7 @@ export async function authenticateSocket(
     next();
   } catch (error) {
     console.error("Socket auth error:", error);
+    closeForRetry(socket);
     next(new Error("Authentication service error"));
   }
 }
@@ -125,25 +134,33 @@ export function registerSocketHandlers(io: Server): void {
 
   io.on("connection", (socket) => {
     //* 個人 room 只依 session 身分自動加入，client 無法指定別人的 userId
-    const joined = joinUserRoom(socket).catch((error) => {
+    let queue = joinUserRoom(socket).catch((error) => {
       console.error("Joining the user room failed:", error);
-      socket.disconnect(true); // the client connects again
+      closeForRetry(socket);
       return false;
     });
+    //* 訂單 room 的加入與離開依 client 送出的順序一個一個做，否則較慢的加入會蓋過之後的離開；
+    //* 登入確認沒通過就都不做
+    const inOrder = (change: () => unknown) => {
+      queue = queue.then(async (isSignedIn) => {
+        if (isSignedIn) await change();
+        return isSignedIn;
+      });
+    };
 
     //* 加入特定訂單的配送即時追蹤 Room（需為該訂單買方、賣方或管理員）
     socket.on("join_delivery", (orderId: unknown, ack?: JoinDeliveryAck) => {
-      void joined.then((isSignedIn) =>
-        isSignedIn ? handleJoinDelivery(socket, orderId, ack) : undefined,
-      );
+      inOrder(() => handleJoinDelivery(socket, orderId, ack));
     });
     socket.on("leave_delivery", (orderId: unknown) => {
       const parsed = orderIdSchema.safeParse(orderId);
       if (!parsed.success) return;
-      void socket.leave(deliveryRoom(parsed.data));
-      console.log(
-        `📦 Socket ${socket.id} left delivery room: ${deliveryRoom(parsed.data)}`,
-      );
+      inOrder(() => {
+        void socket.leave(deliveryRoom(parsed.data));
+        console.log(
+          `📦 Socket ${socket.id} left delivery room: ${deliveryRoom(parsed.data)}`,
+        );
+      });
     });
     socket.on("disconnect", () => {
       console.log(`❌ Client disconnected: ${socket.id}`);

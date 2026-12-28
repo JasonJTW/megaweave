@@ -392,27 +392,6 @@ export async function removeUserSession(req: Request, res: Response) {
   }
 }
 
-export async function getUserSessionFromRedis(
-  sessionId: string,
-): Promise<UserSession | null> {
-  try {
-    // ✅ 檢查 Redis 連線
-    await ensureRedisConnection();
-
-    return (await readSession(sessionId))?.user ?? null;
-  } catch (error) {
-    console.error("Error retrieving user session:", error);
-
-    // ✅ Redis 連線錯誤時返回 null，讓上層處理
-    if (error instanceof RedisConnectionError) {
-      console.error("Redis connection failed, treating as no session");
-      return null;
-    }
-
-    return null;
-  }
-}
-
 /**
  * When a Google or Facebook sign-in opened the request's session (epoch ms); null when it was
  * opened another way or that is unknown.
@@ -424,21 +403,32 @@ export async function providerSignInAt(req: Request): Promise<number | null> {
   return (await readSession(session.sessionId))?.meta.providerSignInAt ?? null;
 }
 
-//* Read-only lookup (no renewal, no cookie writes) from the cookie or the bearer header
+//* Read-only lookup (no renewal, no cookie writes) from the cookie or the bearer header. Null
+//* when Redis fails too: its callers only show more to who is signed in
 export async function getUserFromRequest(
   req: Request,
 ): Promise<UserSession | null> {
   const session = readSessionId(req);
-  return session ? getUserSessionFromRedis(session.sessionId) : null;
+  if (!session) return null;
+  try {
+    await ensureRedisConnection();
+    return (await readSession(session.sessionId))?.user ?? null;
+  } catch (error) {
+    console.error("Error retrieving user session:", error);
+    return null;
+  }
 }
 
-//* Socket.IO handshake: browsers send the session cookie, native apps `auth: { token }`
+//* Socket.IO handshake: browsers send the session cookie, native apps `auth: { token }`.
+//* Rejects when Redis fails, which says nothing about the session
 export async function getUserFromHandshake(
   cookies: Record<string, string | undefined> | undefined,
   token: unknown,
 ): Promise<UserSession | null> {
   const session = selectSessionId(cookies?.[COOKIE_SESSION_KEY], token);
-  return session ? getUserSessionFromRedis(session.sessionId) : null;
+  if (!session) return null;
+  await ensureRedisConnection();
+  return (await readSession(session.sessionId))?.user ?? null;
 }
 
 /**

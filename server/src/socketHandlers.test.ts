@@ -33,12 +33,14 @@ function fakeSocket(
   return {
     id: "socket-1",
     connected: true,
+    conn: { close: jest.fn() },
     data: user ? { user } : {},
     request: { cookies },
     handshake: { auth },
     join: jest.fn(),
+    leave: jest.fn(),
     disconnect: jest.fn(),
-  } as unknown as Socket & { join: jest.Mock; disconnect: jest.Mock };
+  } as unknown as Socket & Record<"join" | "leave" | "disconnect", jest.Mock>;
 }
 
 beforeEach(() => {
@@ -92,22 +94,34 @@ describe("joinUserRoom", () => {
   });
 });
 
-describe("join_delivery right after connecting", () => {
+describe("delivery rooms right after connecting", () => {
   //* The connection as registerSocketHandlers wires it, with its session check still pending
   function connect() {
     let answer!: (user: object | null) => void;
+    let fail!: (error: Error) => void;
     mockGetUserFromHandshake.mockReturnValue(
-      new Promise((resolve) => (answer = resolve)),
+      new Promise((resolve, reject) => {
+        answer = resolve;
+        fail = reject;
+      }),
     );
     const on = jest.fn();
     const socket = Object.assign(fakeSocket(admin), { on });
     const io = { engine: { use: jest.fn() }, use: jest.fn(), on: jest.fn() };
     registerSocketHandlers(io as unknown as Server);
     io.on.mock.calls.find(([event]) => event === "connection")![1](socket);
-    const joinDelivery = on.mock.calls.find(
-      ([event]) => event === "join_delivery",
-    )![1] as (orderId: string, ack: jest.Mock) => void;
-    return { socket, answer, joinDelivery };
+    const handler = (name: string) =>
+      on.mock.calls.find(([event]) => event === name)![1] as (
+        orderId: string,
+        ack?: jest.Mock,
+      ) => void;
+    return {
+      socket,
+      answer,
+      fail,
+      joinDelivery: handler("join_delivery"),
+      leaveDelivery: handler("leave_delivery"),
+    };
   }
   const settle = () => new Promise(setImmediate);
 
@@ -124,6 +138,19 @@ describe("join_delivery right after connecting", () => {
     expect(socket.join).not.toHaveBeenCalledWith("delivery_order-1");
   });
 
+  //* disconnect() would tell the client not to come back
+  it("lets the client reconnect when the session store fails", async () => {
+    const { socket, fail, joinDelivery } = connect();
+
+    joinDelivery("order-1");
+    fail(new Error("Redis connection lost"));
+    await settle();
+
+    expect(socket.conn.close).toHaveBeenCalled();
+    expect(socket.disconnect).not.toHaveBeenCalled();
+    expect(socket.join.mock.calls).toEqual([["user_connections_99"]]);
+  });
+
   it("joins once the session is confirmed", async () => {
     const { socket, answer, joinDelivery } = connect();
     const ack = jest.fn();
@@ -134,6 +161,28 @@ describe("join_delivery right after connecting", () => {
 
     expect(socket.join).toHaveBeenCalledWith("delivery_order-1");
     expect(ack).toHaveBeenCalledWith({ ok: true });
+  });
+
+  it("changes rooms in the order the client asked, however slow a join is", async () => {
+    const { socket, answer, joinDelivery, leaveDelivery } = connect();
+    const rooms: string[] = [];
+    socket.join.mockImplementation(async (room: string) => {
+      await settle();
+      rooms.push(`+${room}`);
+    });
+    socket.leave.mockImplementation((room: string) => rooms.push(`-${room}`));
+
+    joinDelivery("a");
+    leaveDelivery("a");
+    joinDelivery("b");
+    answer(admin);
+    for (let i = 0; i < 6; i += 1) await settle();
+
+    expect(rooms.filter((room) => room.includes("delivery"))).toEqual([
+      "+delivery_a",
+      "-delivery_a",
+      "+delivery_b",
+    ]);
   });
 });
 
@@ -184,6 +233,7 @@ describe("authenticateSocket", () => {
 
     await authenticateSocket(socket, next);
 
+    expect(socket.conn.close).toHaveBeenCalled(); // the client tries again
     expect(next).toHaveBeenCalledWith(expect.any(Error));
     expect(socket.data.user).toBeUndefined();
   });

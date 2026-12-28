@@ -8,6 +8,7 @@ import dbPool from "./utils/db";
 import { enqueueSendEmail } from "./queue/queues";
 import { createEmailToken } from "./services/emailOwnership";
 import { orgService } from "./services/orgService";
+import { createPost, createUser } from "./testUtils/db/fixtures";
 import { closeDatabase, resetDb } from "./testUtils/db/reset";
 
 jest.mock("./queue/queues", () => ({ enqueueSendEmail: jest.fn() }));
@@ -24,7 +25,11 @@ jest.mock("./utils/redis", () => {
 });
 jest.mock("./middleware/rateLimiter", () => {
   const pass = (_req: Request, _res: Response, next: NextFunction) => next();
-  return { authRateLimiter: pass, createRateLimiter: () => pass };
+  // The routes' own limits are real, and off unless ENABLE_RATE_LIMIT_TEST is set
+  return {
+    ...jest.requireActual("./middleware/rateLimiter"),
+    authRateLimiter: pass,
+  };
 });
 jest.mock("google-auth-library", () => ({
   OAuth2Client: jest.fn().mockImplementation(() => ({
@@ -64,7 +69,10 @@ beforeEach(async () => {
   jest.mocked(enqueueSendEmail).mockResolvedValue(undefined);
   jest.spyOn(console, "log").mockImplementation(() => {});
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => {
+  delete process.env.ENABLE_RATE_LIMIT_TEST;
+  jest.restoreAllMocks();
+});
 afterAll(closeDatabase);
 
 async function open(path: string, body: object): Promise<Session> {
@@ -139,6 +147,32 @@ it("keeps a new account from acting towards others until its link is opened", as
   }
 });
 
+it.each(["put", "post"] as const)(
+  "changes and announces nothing for a refused like (%s)",
+  async (method) => {
+    const author = await createUser("author");
+    const post = await createPost(author);
+    const session = await signUp();
+    const likes = async () => {
+      const [[row]] = await dbPool.execute<RowDataPacket[]>(
+        `SELECT likes_count, (SELECT COUNT(*) FROM post_likes) AS likes,
+                (SELECT COUNT(*) FROM notifications) AS notifications
+         FROM posts WHERE id = ?`,
+        [post.id],
+      );
+      return row;
+    };
+    const before = await likes();
+
+    const like = request(app)[method](`/api/posts/${post.publicId}/like`);
+    const res = await like.set(session).send({ liked: true });
+
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe("EMAIL_NOT_VERIFIED");
+    expect(await likes()).toEqual(before);
+  },
+);
+
 it("asks the database, whatever the session says", async () => {
   const session = await signUp();
   const update = await request(app)
@@ -197,6 +231,18 @@ describe("the link", () => {
     expect((await openLink({}, token)).status).toBe(401);
     expect((await account("ann")).email_verified_at).toBeNull();
     expect((await account("ben")).email_verified_at).toBeNull();
+  });
+
+  it("says so when a verified account opens another one's link", async () => {
+    await signUp("ann");
+    const ben = await signUp("ben");
+    expect((await openLink(ben, await linkFor("ben"))).status).toBe(200);
+
+    const res = await openLink(ben, await linkFor("ann"));
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("EMAIL_LINK_INVALID");
+    expect((await account("ann")).email_verified_at).toBeNull();
   });
 
   it("stops working after 24 hours, and never works when made up", async () => {
@@ -259,6 +305,23 @@ it("lets only an account with a proven email be added to an organisation", async
   await expect(createOrg()).resolves.toMatchObject({
     orgAdmins: [{ email: "ann@test.local" }],
   });
+});
+
+it("sends an account three links in 10 minutes, whatever session asks", async () => {
+  process.env.ENABLE_RATE_LIMIT_TEST = "true";
+  const phone = await signUp("ann");
+  const laptop = await signIn("ann");
+  const other = await signUp("ben");
+  jest.mocked(enqueueSendEmail).mockClear();
+  const again = async (session: Session) =>
+    (await request(app).post("/api/me/email-verification").set(session)).status;
+
+  expect(await again(phone)).toBe(202);
+  expect(await again(laptop)).toBe(202);
+  expect(await again(phone)).toBe(202);
+  expect(await again(laptop)).toBe(429);
+  expect(enqueueSendEmail).toHaveBeenCalledTimes(3);
+  expect(await again(other)).toBe(202);
 });
 
 describe("a first Google sign-in", () => {

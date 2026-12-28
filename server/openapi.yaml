@@ -100,7 +100,7 @@ paths:
         Rate limited (auth limiter). Sets the session and `user-role` cookies, unless the
         request sends `X-Session-Transport: bearer` (native apps): then no cookies are set and
         the session id comes back as `token`. Sends an email with a link that verifies the
-        address; until then the account can't post, comment, message or weave (403
+        address; until then the account can't post, comment, like, message or weave (403
         EMAIL_NOT_VERIFIED).
       parameters:
         - $ref: "#/components/parameters/SessionTransport"
@@ -395,7 +395,7 @@ paths:
         The user must be signed in to the account the link was sent for: opening the link alone
         would let the owner of an address verify an account someone else made with it. 400
         EMAIL_LINK_INVALID when it expired (24 hours) or belongs to another account. Succeeds
-        again for an account that is verified already.
+        again while the link works.
       security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       requestBody:
         required: true

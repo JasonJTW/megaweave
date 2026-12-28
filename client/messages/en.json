@@ -1694,7 +1694,7 @@
   },
   "VerifyEmail": {
     "label": "Verify your email",
-    "restricted": "We sent a verification link to {email}. Open it to post, comment, message and weave.",
+    "restricted": "We sent a verification link to {email}. Open it to post, comment, like, message and weave.",
     "reminder": "Please verify your email {email}. You will need it to join an organization.",
     "sendAgain": "Send again",
     "send": "Send link",
@@ -1703,7 +1703,7 @@
     "sendFailed": "Couldn't send the email. Please try again later.",
     "verifying": "Verifying your email…",
     "verifiedTitle": "Your email is verified",
-    "verifiedBody": "You can post, comment, message and weave now.",
+    "verifiedBody": "You can post, comment, like, message and weave now.",
     "failedTitle": "Couldn't verify your email",
     "failedBody": "Please open the link again in a moment.",
     "home": "Go to the home page"

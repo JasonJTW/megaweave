@@ -1694,7 +1694,7 @@
   },
   "VerifyEmail": {
     "label": "驗證信箱",
-    "restricted": "我們寄了一封驗證信到 {email}。點信裡的連結後，就能貼文、留言、傳訊息和交織。",
+    "restricted": "我們寄了一封驗證信到 {email}。點信裡的連結後，就能貼文、留言、按讚、傳訊息和交織。",
     "reminder": "請驗證您的信箱 {email}，之後加入組織時會需要。",
     "sendAgain": "重新寄送",
     "send": "寄驗證信",
@@ -1703,7 +1703,7 @@
     "sendFailed": "無法寄出驗證信，請稍後再試。",
     "verifying": "正在驗證信箱…",
     "verifiedTitle": "信箱驗證完成",
-    "verifiedBody": "現在可以貼文、留言、傳訊息和交織了。",
+    "verifiedBody": "現在可以貼文、留言、按讚、傳訊息和交織了。",
     "failedTitle": "無法驗證信箱",
     "failedBody": "請稍後再打開一次連結。",
     "home": "回首頁"

@@ -10,6 +10,23 @@ import { api } from "@/lib/api";
 
 const DISMISSED_KEY = "megaweave_verify_email_dismissed";
 
+// Storage can be blocked: the reminder then stays away until the next page load only
+function readDismissal(): string | null {
+  try {
+    return localStorage.getItem(DISMISSED_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function saveDismissal(publicId: string) {
+  try {
+    localStorage.setItem(DISMISSED_KEY, publicId);
+  } catch {
+    // Nothing to do: dismissedBy hides it on this page
+  }
+}
+
 //* 請使用者驗證信箱（ADR 0017）。新帳號驗證前不能貼文、留言、傳訊息、交織，所以提示一直在；
 //* 規則之前就有的帳號只是提醒，可以關掉
 export default function VerifyEmailBanner() {
@@ -19,7 +36,7 @@ export default function VerifyEmailBanner() {
   const [busy, setBusy] = useState(false);
   // The account that dismissed the reminder on this device; unknown until read
   const [dismissedBy, setDismissedBy] = useState<string | null>();
-  useEffect(() => setDismissedBy(localStorage.getItem(DISMISSED_KEY)), []);
+  useEffect(() => setDismissedBy(readDismissal()), []);
 
   const isRestricted = user?.email_status === "restricted";
   const isReminded =
@@ -41,7 +58,7 @@ export default function VerifyEmailBanner() {
   };
 
   const dismiss = () => {
-    localStorage.setItem(DISMISSED_KEY, user.public_id);
+    saveDismissal(user.public_id);
     setDismissedBy(user.public_id);
   };
 

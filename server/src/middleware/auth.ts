@@ -71,7 +71,7 @@ export const requireAuth: RequestHandler = asyncHandler(
 );
 
 /**
- * 接在 requireAuth 後面：新註冊但還沒證明信箱的帳號不能貼文、留言、傳訊息、交織（ADR 0017），
+ * 接在 requireAuth 後面：新註冊但還沒證明信箱的帳號不能貼文、留言、按讚、傳訊息、交織（ADR 0017），
  * 回 403 EMAIL_NOT_VERIFIED
  */
 export const requireVerifiedEmail: RequestHandler = asyncHandler(

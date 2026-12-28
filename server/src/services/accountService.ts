@@ -306,7 +306,6 @@ export async function verifyEmail(
     //* A takeover may have ended the session since; proven now, the account keeps its password
     await assertSignedIn();
     if (!account) throw new HttpError(404, "USER_NOT_FOUND", "User not found");
-    if (isEmailProven(account)) return; // the link was opened twice
     if (!(await isEmailTokenFor(connection, userId, "verify-email", token))) {
       throw new HttpError(
         400,
@@ -314,8 +313,9 @@ export async function verifyEmail(
         "The link expired or belongs to another account",
       );
     }
+    //* Opened twice, it keeps the first time
     await connection.execute(
-      "UPDATE users SET email_verified_at = ? WHERE id = ?",
+      "UPDATE users SET email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?",
       [new Date(), userId],
     );
   });

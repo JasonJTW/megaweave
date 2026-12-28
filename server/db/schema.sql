@@ -885,7 +885,7 @@ CREATE TABLE `users` (
   `public_id` char(36) NOT NULL,
   `locale` enum('zh-TW','en') NOT NULL DEFAULT 'zh-TW',
   `email_verified_at` datetime(3) DEFAULT NULL COMMENT '點了驗證信連結的時間；NULL 不代表未證明，連結過 Google／Facebook 也算（emailOwnership.ts）',
-  `must_verify_email` tinyint(1) NOT NULL DEFAULT '0' COMMENT '1 = 證明信箱前不能貼文、留言、傳訊息、交織；加入此規則前就有的帳號為 0（ADR 0017）',
+  `must_verify_email` tinyint(1) NOT NULL DEFAULT '0' COMMENT '1 = 證明信箱前不能貼文、留言、按讚、傳訊息、交織；加入此規則前就有的帳號為 0（ADR 0017）',
   PRIMARY KEY (`id`),
   UNIQUE KEY `email` (`email`),
   UNIQUE KEY `idx_public_id` (`public_id`),

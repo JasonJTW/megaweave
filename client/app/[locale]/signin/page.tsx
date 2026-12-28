@@ -12,6 +12,7 @@ import { Eye, EyeClosed } from "lucide-react";
 import { siFacebook, siGoogle } from "simple-icons";
 import { useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
+import { Link } from "@/i18n/navigation";
 import { localizePath } from "@/i18n/routing";
 import {
   getSafeReturnTo,
@@ -584,12 +585,12 @@ function SigninForm() {
               </form>
             )}
             <div className="mt-5 flex justify-center text-[12px] md:text-sm">
-              <a
-                href=""
+              <Link
+                href="/forgot-password"
                 className="items-center font-bold text-primary hover:text-emerald-700 md:text-megaweave-forest-dark"
               >
                 {t("forgotPassword")}
-              </a>
+              </Link>
             </div>
           </div>
         </motion.div>

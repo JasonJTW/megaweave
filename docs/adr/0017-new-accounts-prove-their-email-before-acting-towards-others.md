@@ -24,4 +24,4 @@
 
 - 以前就被搶註的帳號仍可使用，直到 email 的主人用 Google／Facebook 接管。
 - 在 App 註冊的人要在瀏覽器登入後打開連結。App 只會在動作被拒時說明原因，還沒有提醒橫幅和「重新寄送」。
-- 忘記密碼（#474）用同一張 `email_tokens` 表，以 `purpose` 區分。
+- 忘記密碼（ADR 0018）用同一張 `email_tokens` 表，以 `purpose` 區分。

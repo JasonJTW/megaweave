@@ -123,28 +123,37 @@ describe("email worker", () => {
   });
 
   it.each([
-    ["zh-TW", "請驗證您的信箱", "/verify-email?token=token-1"],
+    ["verify-email", "zh-TW", "請驗證您的信箱", "/verify-email?token=token-1"],
     [
+      "verify-email",
       "en",
       "Please verify your email address",
       "/en/verify-email?token=token-1",
     ],
-  ])("sends the verification link in %s", async (locale, title, path) => {
-    (dbPool.execute as jest.Mock).mockResolvedValueOnce([
-      [recipient({ locale })],
-    ]);
+    ["reset-password", "zh-TW", "設定新密碼", "/reset-password#token=token-1"],
+    [
+      "reset-password",
+      "en",
+      "Set a new password",
+      "/en/reset-password#token=token-1",
+    ],
+  ] as const)(
+    "sends the %s link in %s",
+    async (template, locale, title, path) => {
+      (dbPool.execute as jest.Mock).mockResolvedValueOnce([
+        [recipient({ locale })],
+      ]);
 
-    await processSendEmail(
-      mockJob({ template: "verify-email", recipientId: 42 }),
-    );
+      await processSendEmail(mockJob({ template, recipientId: 42 }));
 
-    expect(createEmailToken).toHaveBeenCalledWith(42, "verify-email");
-    const { to, subject, html } = await sentEmail();
-    expect(to).toBe("alice@example.com");
-    expect(subject).toBe(title);
-    expect(html).toContain(`href="${getAppOrigin()}${path}"`);
-    expect(html).toContain("alice@example.com");
-  });
+      expect(createEmailToken).toHaveBeenCalledWith(42, template);
+      const { to, subject, html } = await sentEmail();
+      expect(to).toBe("alice@example.com");
+      expect(subject).toBe(title);
+      expect(html).toContain(`href="${getAppOrigin()}${path}"`);
+      expect(html).toContain("alice@example.com");
+    },
+  );
 
   it("sends a retried verification email under a key of its own", async () => {
     (dbPool.execute as jest.Mock).mockResolvedValue([[recipient()]]);

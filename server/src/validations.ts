@@ -38,7 +38,9 @@ export const SignupUserSchema = UserSchema.omit({
 
 export const SetPasswordSchema = UserSchema.pick({ password: true });
 
-//* What the link in a verification email carries (emailOwnership.ts)
+export const RequestPasswordResetSchema = UserSchema.pick({ email: true });
+
+//* What the link in an email to the account carries (emailOwnership.ts)
 export const EmailTokenSchema = z.object({
   token: z.string().regex(/^[0-9a-f]{64}$/),
 });

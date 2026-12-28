@@ -146,8 +146,8 @@ router.put(
 );
 
 // ─── PUT /api/me/password ─────────────────────────────────────────────────────
-// There is no "forgot password" yet (#474), so the proof that the owner is asking is a Google
-// or Facebook sign-in moments ago. An older session is not enough: whoever holds a device that
+// The proof that the owner is asking is a Google or Facebook sign-in moments ago; without one
+// there is the link by email (passwordReset.ts). An older session is not enough: whoever holds a device that
 // was left signed in could otherwise lock the owner in with a password.
 
 const PROVIDER_SIGNIN_WINDOW_MS = 10 * 60 * 1000;

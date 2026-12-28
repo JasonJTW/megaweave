@@ -167,6 +167,49 @@ paths:
         "200": { $ref: "#/components/responses/SignedIn" }
         "4XX": { $ref: "#/components/responses/ClientError" }
         "5XX": { $ref: "#/components/responses/ServerError" }
+  /api/password-reset:
+    post:
+      tags: [auth]
+      operationId: requestPasswordReset
+      summary: Email a link that sets a new password
+      description: >-
+        For someone who can't sign in. Answers the same whether or not the address has an
+        account. Rate limited (auth limiter), and to 3 per 10 minutes and address.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+      responses:
+        "202": { $ref: "#/components/responses/Message" }
+        "4XX": { $ref: "#/components/responses/ClientError" }
+        "5XX": { $ref: "#/components/responses/ServerError" }
+    put:
+      tags: [auth]
+      operationId: resetPassword
+      summary: Set a new password with the token from the emailed link
+      description: >-
+        Needs no session and opens none. The link works once, for 1 hour; otherwise 400
+        RESET_LINK_INVALID. Ends every session of the account, removes its Push Devices and
+        verifies its email. Rate limited (auth limiter).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, password]
+              properties:
+                token: { type: string, pattern: "^[0-9a-f]{64}$" }
+                password: { type: string, minLength: 8 }
+      responses:
+        "200": { $ref: "#/components/responses/Message" }
+        "4XX": { $ref: "#/components/responses/ClientError" }
+        "5XX": { $ref: "#/components/responses/ServerError" }
   /api/signin/google:
     post:
       tags: [auth]

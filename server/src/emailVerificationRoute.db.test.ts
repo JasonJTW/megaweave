@@ -200,6 +200,22 @@ it("signs up in the page's language, and without the email queue", async () => {
   expect((await account("ben")).locale).toBe("zh-TW");
 });
 
+it("sends the link also when signing in to the new account fails", async () => {
+  jest.spyOn(console, "error").mockImplementation(() => {});
+  const redis = getCacheRedisClient() as unknown as FakeSessionRedis;
+  jest.spyOn(redis, "setEx").mockRejectedValueOnce(new Error("Redis is down"));
+
+  const res = await request(app)
+    .post("/api/signup")
+    .send({ username: "ann", email: "ann@test.local", password: PASSWORD });
+
+  expect(res.status).toBe(500);
+  expect(enqueueSendEmail).toHaveBeenCalledWith({
+    template: "verify-email",
+    recipientId: (await account()).id,
+  });
+});
+
 it("tells a session from before the rule how its account stands", async () => {
   const session = await signUp();
   await makeExisting();

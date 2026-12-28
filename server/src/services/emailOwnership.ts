@@ -1,9 +1,14 @@
 //* emailOwnership.ts
 //* Whether an account has proven that its login email belongs to it (ADR 0017), and the links
-//* that prove it. Sign-up takes any address, so until then the account may be someone else's
-//* idea of the owner. accountService marks an account proven; this module only reads that.
+//* that prove it: whoever has one reads that inbox. Sign-up takes any address, so until then the
+//* account may be someone else's idea of the owner. accountService marks an account proven;
+//* this module only reads that.
 import { createHash, randomBytes } from "crypto";
-import type { PoolConnection, RowDataPacket } from "mysql2/promise";
+import type {
+  PoolConnection,
+  ResultSetHeader,
+  RowDataPacket,
+} from "mysql2/promise";
 import type { EmailStatus } from "../schema";
 import dbPool from "../utils/db";
 import { HttpError } from "../utils/httpError";
@@ -72,9 +77,13 @@ export async function assertMayInteract(userId: number): Promise<void> {
   }
 }
 
-type EmailTokenPurpose = "verify-email";
-
-const LINK_LIFETIME_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+//* A reset link is enough to get into the account, so it works for a shorter time
+const LINK_LIFETIME_MS = {
+  "verify-email": 24 * HOUR_MS,
+  "reset-password": HOUR_MS,
+};
+export type EmailTokenPurpose = keyof typeof LINK_LIFETIME_MS;
 
 const hashToken = (token: string) =>
   createHash("sha256").update(token).digest("hex");
@@ -96,7 +105,7 @@ export async function createEmailToken(
       hashToken(token),
       userId,
       purpose,
-      new Date(Date.now() + LINK_LIFETIME_MS),
+      new Date(Date.now() + LINK_LIFETIME_MS[purpose]),
     ],
   );
   return token;
@@ -115,4 +124,40 @@ export async function isEmailTokenFor(
     [hashToken(token), userId, purpose, new Date()],
   );
   return rows.length > 0;
+}
+
+/** Who the link was sent to, for links that work without being signed in; undefined when it expired. */
+export async function findEmailTokenUser(
+  purpose: EmailTokenPurpose,
+  token: string,
+): Promise<number | undefined> {
+  const [rows] = await dbPool.execute<RowDataPacket[]>(
+    `SELECT user_id FROM email_tokens
+     WHERE token_hash = ? AND purpose = ? AND expires_at > ?`,
+    [hashToken(token), purpose, new Date()],
+  );
+  return rows[0] && Number(rows[0].user_id);
+}
+
+/**
+ * Uses the token up, and the user's other ones for the same purpose with it. False when it no
+ * longer works: the delete itself decides, so of two uses at the same moment one gets it.
+ */
+export async function spendEmailToken(
+  connection: PoolConnection,
+  userId: number,
+  purpose: EmailTokenPurpose,
+  token: string,
+): Promise<boolean> {
+  const [spent] = await connection.execute<ResultSetHeader>(
+    `DELETE FROM email_tokens
+     WHERE token_hash = ? AND user_id = ? AND purpose = ? AND expires_at > ?`,
+    [hashToken(token), userId, purpose, new Date()],
+  );
+  if (spent.affectedRows === 0) return false;
+  await connection.execute(
+    "DELETE FROM email_tokens WHERE user_id = ? AND purpose = ?",
+    [userId, purpose],
+  );
+  return true;
 }

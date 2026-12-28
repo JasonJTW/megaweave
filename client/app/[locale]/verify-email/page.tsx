@@ -2,15 +2,20 @@
 
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
+import NoticeCard, { noticeActionClass } from "@/app/components/NoticeCard";
 import { Link } from "@/i18n/navigation";
+import { localizePath } from "@/i18n/routing";
 import { useUser } from "@/app/contexts/UserContext";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 import { api } from "@/lib/api";
+import { ApiError } from "@/lib/apiError";
+import { signinUrlForCurrentPage } from "@/lib/returnTo";
 
 //* 驗證信裡的連結（ADR 0017）。middleware 先要求登入：只有登入該帳號的人打開才算數
 function VerifyEmail() {
   const t = useTranslations("VerifyEmail");
+  const locale = useLocale();
   const apiErrorMessage = useApiErrorMessage();
   const { mutate } = useUser();
   const token = useSearchParams().get("token") ?? "";
@@ -22,37 +27,31 @@ function VerifyEmail() {
         setResult("verified");
         return mutate(); // Takes the banner away
       })
-      .catch((error: unknown) => setResult({ error }));
-  }, [token, mutate]);
+      .catch((error: unknown) => {
+        // The middleware only sees the cookies. Their session has ended; the 401 cleared them
+        if (error instanceof ApiError && error.status === 401) {
+          window.location.replace(
+            localizePath(locale, signinUrlForCurrentPage()),
+          );
+          return;
+        }
+        setResult({ error });
+      });
+  }, [token, mutate, locale]);
 
+  if (!result) return <NoticeCard title={t("verifying")} />;
+  const isVerified = result === "verified";
   return (
-    <main className="flex min-h-[70vh] items-center justify-center px-4 font-ddin">
-      <div
-        role="status"
-        className="w-full max-w-md rounded-3xl bg-white p-8 text-center text-megaweave-forest-dark shadow-sm"
-      >
-        <h1 className="mb-3 text-2xl font-bold">
-          {!result && t("verifying")}
-          {result === "verified" && t("verifiedTitle")}
-          {result && result !== "verified" && t("failedTitle")}
-        </h1>
-        {result && (
-          <>
-            <p className="mb-6 text-gray-700">
-              {result === "verified"
-                ? t("verifiedBody")
-                : apiErrorMessage(result.error, t("failedBody"))}
-            </p>
-            <Link
-              href="/"
-              className="inline-block rounded-full bg-primary px-5 py-2.5 font-semibold text-white transition hover:bg-primary/90"
-            >
-              {t("home")}
-            </Link>
-          </>
-        )}
-      </div>
-    </main>
+    <NoticeCard title={isVerified ? t("verifiedTitle") : t("failedTitle")}>
+      <p className="mb-6 text-gray-700">
+        {isVerified
+          ? t("verifiedBody")
+          : apiErrorMessage(result.error, t("failedBody"))}
+      </p>
+      <Link href="/" className={noticeActionClass}>
+        {t("home")}
+      </Link>
+    </NoticeCard>
   );
 }
 

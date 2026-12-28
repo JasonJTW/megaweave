@@ -19,9 +19,11 @@ import { withTransaction } from "../utils/transaction";
 import {
   EMAIL_PROOF_COLUMNS,
   emailStatus,
+  findEmailTokenUser,
   isEmailProven,
   isEmailTokenFor,
   parseProviders,
+  spendEmailToken,
   type EmailProof,
 } from "./emailOwnership";
 import { removeAllPushDevices } from "./push";
@@ -202,13 +204,19 @@ async function openNativeSession(
   });
 }
 
-//* ACCOUNT_EXISTS when the email is taken
-export async function registerNative(input: {
-  username: string;
-  email: string;
-  password: string;
-  locale?: Locale;
-}): Promise<OpenedSession> {
+/**
+ * ACCOUNT_EXISTS when the email is taken. `onCreated` runs once the account is saved, also when
+ * no session can be opened for it afterwards.
+ */
+export async function registerNative(
+  input: {
+    username: string;
+    email: string;
+    password: string;
+    locale?: Locale;
+  },
+  onCreated: (userId: number) => void,
+): Promise<OpenedSession> {
   const salt = generateSalt();
   const password = await hashPassword(input.password, salt);
   let account: AccountRow;
@@ -229,6 +237,7 @@ export async function registerNative(input: {
     }
     throw error;
   }
+  onCreated(account.id);
   return openNativeSession(account.id, password);
 }
 
@@ -312,12 +321,16 @@ export async function verifyEmail(
         "The link expired or belongs to another account",
       );
     }
-    //* Opened twice, it keeps the first time
-    await connection.execute(
-      "UPDATE users SET email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?",
-      [new Date(), userId],
-    );
+    await markEmailProven(connection, userId);
   });
+}
+
+//* Proven twice, it keeps the first time
+async function markEmailProven(connection: PoolConnection, userId: number) {
+  await connection.execute(
+    "UPDATE users SET email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?",
+    [new Date(), userId],
+  );
 }
 
 /** Whether the account still has to prove its email, so a new link makes sense. */
@@ -338,8 +351,7 @@ export async function setPassword(
 ): Promise<void> {
   const salt = generateSalt();
   const hashed = await hashPassword(password, salt);
-  await withTransaction(async (connection) => {
-    const account = await findAccount(connection, "id", userId, true);
+  await withAccountLocked(userId, async (connection, account) => {
     if (!account) throw new HttpError(404, "USER_NOT_FOUND", "User not found");
     if (account.public_id !== shownPublicId) {
       throw new HttpError(
@@ -348,18 +360,76 @@ export async function setPassword(
         "public_id is not the signed-in account",
       );
     }
-    await connection.execute(
-      "UPDATE users SET password = ?, salt = ?, providers = ? WHERE id = ?",
-      [
-        hashed,
-        salt,
-        JSON.stringify([
-          ...new Set([...parseProviders(account.providers), "native"]),
-        ]),
-        userId,
-      ],
-    );
+    await savePassword(connection, account, hashed, salt);
   });
+}
+
+async function savePassword(
+  connection: PoolConnection,
+  account: AccountRow,
+  hashed: string,
+  salt: string,
+) {
+  await connection.execute(
+    "UPDATE users SET password = ?, salt = ?, providers = ? WHERE id = ?",
+    [
+      hashed,
+      salt,
+      JSON.stringify([
+        ...new Set([...parseProviders(account.providers), "native"]),
+      ]),
+      account.id,
+    ],
+  );
+}
+
+/** The account a password reset for this email is about; undefined when there is none. */
+export async function findUserIdByEmail(
+  email: string,
+): Promise<number | undefined> {
+  return (await findAccount(dbPool, "email", email))?.id;
+}
+
+const resetLinkInvalid = () =>
+  new HttpError(
+    400,
+    "RESET_LINK_INVALID",
+    "The link expired or was already used",
+  );
+
+/**
+ * Sets a new password with the token from the link sent to the account's email, once.
+ * RESET_LINK_INVALID when it expired or was used. Unlike `verifyEmail`, nobody has to be signed
+ * in: the old password stops working, so whoever signed up with someone else's address gains
+ * nothing from its owner opening the link. For the same reason all sessions and Push Devices
+ * are gone (ADR 0018); reading the mail also proves the address.
+ */
+export async function resetPassword(
+  token: string,
+  password: string,
+): Promise<void> {
+  const userId = await findEmailTokenUser("reset-password", token);
+  if (userId === undefined) throw resetLinkInvalid();
+  const salt = generateSalt();
+  const hashed = await hashPassword(password, salt);
+  await withAccountLocked(userId, async (connection, account) => {
+    if (
+      !account ||
+      !(await spendEmailToken(connection, userId, "reset-password", token))
+    ) {
+      throw resetLinkInvalid();
+    }
+    await savePassword(connection, account, hashed, salt);
+    await markEmailProven(connection, userId);
+    await endAllAccess(connection, userId);
+  });
+}
+
+//* Whoever had access to the account loses it. Called with the account locked, as the last
+//* step before the commit: when the sessions can't be ended, nothing else changes either
+async function endAllAccess(connection: PoolConnection, userId: number) {
+  await removeAllPushDevices(connection, userId);
+  await revokeSessionsForUser(userId);
 }
 
 async function resolveIdentity(
@@ -401,9 +471,8 @@ async function resolveIdentity(
        WHERE id = ?`,
       [identity.id, JSON.stringify([identity.provider]), account.id],
     );
-    await removeAllPushDevices(connection, account.id);
-    //* Before the commit: if this fails nothing is linked, and the next sign-in tries again
-    await revokeSessionsForUser(account.id);
+    //* If this fails nothing is linked, and the next sign-in tries again
+    await endAllAccess(connection, account.id);
   } else if (
     account[idColumn] === null ||
     !providers.includes(identity.provider)

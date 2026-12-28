@@ -16,16 +16,15 @@ router.post(
   "/",
   asyncHandler(async (req: Request, res: Response) => {
     const input = SignupUserSchema.parse(req.body);
-    const session = await registerNative(input);
+    const session = await registerNative(input, (userId) => {
+      //* Not awaited: the account exists whether or not the queue answers, and the user can ask
+      //* for another mail
+      enqueueSendEmail({ template: "verify-email", recipientId: userId }).catch(
+        (error) =>
+          console.error("Could not enqueue the verification email:", error),
+      );
+    });
     const { user } = session;
-    //* Not awaited: the account exists whether or not the queue answers, and the user can ask
-    //* for another mail
-    enqueueSendEmail({
-      template: "verify-email",
-      recipientId: user.userId,
-    }).catch((error) =>
-      console.error("Could not enqueue the verification email:", error),
-    );
     const token = sendSession(session, req, res);
     res.status(200).json({
       message: "Signup successful!",

@@ -6,7 +6,7 @@ import { z } from "zod";
 import dbPool from "./utils/db";
 import { getUserFromHandshake } from "./session";
 import { UserSession } from "./schema";
-import { userRoom } from "./utils/socket";
+import { userConnectionsRoom, userRoom } from "./utils/socket";
 import { deliveryAccessFor } from "./services/delivery/access";
 
 const orderIdSchema = z.string().trim().min(1).max(64);
@@ -26,13 +26,19 @@ function socketUser(socket: Socket): Promise<UserSession | null> {
 }
 
 /**
- * 加入個人 room，之後「登出所有裝置」（revokeSessionsForUser）才找得到這條連線。
- * 若登出剛好發生在 handshake 驗證與加入之間，再查一次 session 就會發現，並斷線。
+ * 加入個人 room 開始收私人事件。先加入 userConnectionsRoom，「登出所有裝置」
+ * （revokeSessionsForUser）才找得到這條連線；若登出剛好發生在 handshake 驗證與加入之間，
+ * 再查一次 session 就會發現並斷線。確認之前不進個人 room，所以收不到任何訊息。
  */
 export async function joinUserRoom(socket: Socket): Promise<void> {
   const user = socket.data.user as UserSession;
-  await socket.join(userRoom(user.userId));
-  if (!(await socketUser(socket))) socket.disconnect(true);
+  await socket.join(userConnectionsRoom(user.userId));
+  if (!(await socketUser(socket))) {
+    socket.disconnect(true);
+    return;
+  }
+  //* The logout may have disconnected it since
+  if (socket.connected) await socket.join(userRoom(user.userId));
 }
 
 /**

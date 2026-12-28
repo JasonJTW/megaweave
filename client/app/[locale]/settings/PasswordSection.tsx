@@ -20,22 +20,26 @@ export default function PasswordSection({ provider }: { provider?: string }) {
   const wasRemoved = useSearchParams().get("passwordRemoved") === "1";
   const apiErrorMessage = useApiErrorMessage();
   const [password, setPassword] = useState("");
-  const [state, setState] = useState<"editing" | "saving" | "saved">("editing");
+  const [saving, setSaving] = useState(false);
 
   if (provider !== "google" && provider !== "facebook") return null;
   const name = PROVIDER_NAMES[provider];
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    setState("saving");
+    setSaving(true);
     try {
       await api("/api/me/password", { method: "PUT", body: { password } });
       setPassword("");
-      setState("saved");
+      // Takes the notice away, on a reload too
+      if (wasRemoved) {
+        window.history.replaceState(null, "", window.location.pathname);
+      }
       toast.success(t("saved"));
     } catch (error) {
-      setState("editing");
       toast.error(apiErrorMessage(error, t("failed")));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -51,7 +55,7 @@ export default function PasswordSection({ provider }: { provider?: string }) {
       >
         {t("title")}
       </h2>
-      {wasRemoved && state !== "saved" && (
+      {wasRemoved && (
         <p role="status" className="mb-4 rounded-2xl bg-amber-50 p-4">
           {t("removed", { provider: name })}
         </p>
@@ -71,7 +75,7 @@ export default function PasswordSection({ provider }: { provider?: string }) {
             onChange={(e) => setPassword(e.target.value)}
           />
         </div>
-        <Button type="submit" disabled={state === "saving"}>
+        <Button type="submit" disabled={saving}>
           {t("save")}
         </Button>
       </form>

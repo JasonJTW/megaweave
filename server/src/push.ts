@@ -4,8 +4,7 @@
 import Router, { NextFunction, Request, Response } from "express";
 import { z } from "zod";
 import { asyncHandler } from "./utils/asyncHandler";
-import { requireAuth } from "./middleware/auth";
-import { getUserFromRequest } from "./session";
+import { requireAuth, requireSession } from "./middleware/auth";
 import { withAccountLocked } from "./services/accountService";
 import { HttpError } from "./utils/httpError";
 import { createRateLimiter } from "./middleware/rateLimiter";
@@ -61,9 +60,7 @@ router.put(
     const { userId } = req.user!;
     await withAccountLocked(userId, async (connection) => {
       //* The device outlives the session, so the session has to be valid still
-      if (!(await getUserFromRequest(req))) {
-        throw new HttpError(401, "UNAUTHENTICATED", "Please login first");
-      }
+      await requireSession(req, res);
       await registerPushDevice(
         userId,
         parsed.data,

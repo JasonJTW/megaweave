@@ -31,6 +31,7 @@ function fakeSocket(
 ) {
   return {
     id: "socket-1",
+    connected: true,
     data: user ? { user } : {},
     request: { cookies },
     handshake: { auth },
@@ -53,17 +54,40 @@ describe("joinUserRoom", () => {
 
     await joinUserRoom(socket);
 
-    expect(socket.join).toHaveBeenCalledWith("user_1");
+    expect(socket.join.mock.calls).toEqual([
+      ["user_connections_1"],
+      ["user_1"],
+    ]);
     expect(socket.disconnect).not.toHaveBeenCalled();
   });
 
-  it("disconnects when the session ended before the room was joined", async () => {
-    mockGetUserFromHandshake.mockResolvedValue(null);
+  it("receives nothing until the session is checked again, and disconnects when it ended", async () => {
+    let answer!: (user: null) => void;
+    mockGetUserFromHandshake.mockReturnValue(
+      new Promise((resolve) => (answer = resolve)),
+    );
     const socket = fakeSocket(buyer);
+
+    const joining = joinUserRoom(socket);
+    await new Promise(setImmediate);
+    expect(socket.join.mock.calls).toEqual([["user_connections_1"]]);
+    answer(null);
+    await joining;
+
+    expect(socket.join).not.toHaveBeenCalledWith("user_1");
+    expect(socket.disconnect).toHaveBeenCalledWith(true);
+  });
+
+  it("stays out of the user's room when it was disconnected during the check", async () => {
+    const socket = fakeSocket(buyer);
+    mockGetUserFromHandshake.mockImplementation(async () => {
+      Object.assign(socket, { connected: false });
+      return buyer;
+    });
 
     await joinUserRoom(socket);
 
-    expect(socket.disconnect).toHaveBeenCalledWith(true);
+    expect(socket.join).not.toHaveBeenCalledWith("user_1");
   });
 });
 

@@ -6,6 +6,14 @@ export function userRoom(userId: number): string {
   return `user_${userId}`;
 }
 
+/**
+ * The room for ending a user's connections (revokeSessionsForUser). Nothing is sent to it: a
+ * socket is in it before its session is checked again and it may join userRoom.
+ */
+export function userConnectionsRoom(userId: number): string {
+  return `user_connections_${userId}`;
+}
+
 let ioInstance: Server | null = null;
 let emitterInstance: Emitter | null = null;
 

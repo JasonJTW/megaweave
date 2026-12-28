@@ -257,23 +257,26 @@ export async function signInNative<T>(
  *
  * Sign-up does not prove who owns an email, a provider does. So the first provider linked to
  * an Unproven Account takes it over (ADR 0016): its password, sessions and Push Devices, which may belong to
- * someone else, are gone, and `tookOver` is true.
+ * someone else, are gone, and `tookOver` is true. The session opens before the commit: if that
+ * fails nothing is linked, and the next sign-in takes over and says so.
  */
-export async function signInWithProvider(
+export async function signInWithProvider<T>(
   identity: SocialIdentity,
-): Promise<{ user: UserSession; tookOver: boolean }> {
+  open: OpenSession<T>,
+): Promise<{ session: T; tookOver: boolean }> {
   const attempt = () =>
-    withTransaction((connection) => resolveIdentity(connection, identity));
-  let resolved: { account: AccountRow; tookOver: boolean };
+    withTransaction(async (connection) => {
+      const { account, tookOver } = await resolveIdentity(connection, identity);
+      const session = await open(toSession(account, identity.provider));
+      return { session, tookOver };
+    });
   try {
-    resolved = await attempt();
+    return await attempt();
   } catch (error) {
     //* A simultaneous first sign-in created the account; the second attempt finds it
     if (!isDuplicateEntry(error)) throw error;
-    resolved = await attempt();
+    return attempt();
   }
-  const { account, tookOver } = resolved;
-  return { user: toSession(account, identity.provider), tookOver };
 }
 
 /** Sets or replaces the account's password; the caller proves it is the owner asking. */

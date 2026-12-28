@@ -9,7 +9,7 @@ import {
 import { CookieOptions, Request, Response } from "express";
 import { sessionSchema } from "./schema";
 import { COMPARE_AND_SET_SCRIPT } from "./utils/sessionScripts";
-import { getSocketIO, userRoom } from "./utils/socket";
+import { getSocketIO, userConnectionsRoom } from "./utils/socket";
 import dotenv from "dotenv";
 dotenv.config();
 
@@ -228,7 +228,7 @@ export async function updateSessionsForUser(
 export async function revokeSessionsForUser(userId: number): Promise<void> {
   await ensureRedisConnection();
   await redisClient.del(userSessionsKey(userId));
-  getSocketIO()?.in(userRoom(userId)).disconnectSockets(true);
+  getSocketIO()?.in(userConnectionsRoom(userId)).disconnectSockets(true);
 }
 
 const MAX_UPDATE_ATTEMPTS = 5;
@@ -278,6 +278,15 @@ async function ensureRedisConnection(): Promise<void> {
     throw new RedisConnectionError(
       error instanceof Error ? error.message : "Unknown Redis error",
     );
+  }
+}
+
+/** Ends one session: its data and its place in the user's index. */
+export async function deleteSession(sessionId: string): Promise<void> {
+  const stored = await readSession(sessionId);
+  await redisClient.del(`${REDIS_SESSION_KEY}:${sessionId}`);
+  if (stored) {
+    await redisClient.sRem(userSessionsKey(stored.user.userId), sessionId);
   }
 }
 
@@ -366,8 +375,7 @@ export async function removeUserSession(req: Request, res: Response) {
     if (sessionId) {
       // ✅ 檢查 Redis 連線
       await ensureRedisConnection();
-      const result = await redisClient.del(`${REDIS_SESSION_KEY}:${sessionId}`);
-      console.log("Delete session from redis result:", result);
+      await deleteSession(sessionId);
     }
 
     // ✅ 清除所有相關 Cookies

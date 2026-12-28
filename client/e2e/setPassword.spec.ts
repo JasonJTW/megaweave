@@ -52,6 +52,9 @@ test("a user whose old password was removed can set a new one", async ({
   await page.getByRole("button", { name: copy.save }).click();
   await expect(page.getByText(copy.saved)).toBeVisible();
   await expect(notice).toHaveCount(0);
+  await page.reload();
+  await expect(heading(page)).toBeVisible();
+  await expect(notice).toHaveCount(0);
   expect(bodies).toEqual([
     { password: "new-password-1" },
     { password: "new-password-1" },

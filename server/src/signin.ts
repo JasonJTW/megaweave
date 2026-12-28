@@ -100,14 +100,15 @@ router.post(
       );
     }
 
-    const { user, tookOver } = await signInWithProvider({
-      provider: "google",
-      id: googleUser.sub,
-      email: googleUser.email,
-      name: googleUser.name,
-    });
-
-    const token = await createUserSession(user, req, res);
+    const { session: token, tookOver } = await signInWithProvider(
+      {
+        provider: "google",
+        id: googleUser.sub,
+        email: googleUser.email,
+        name: googleUser.name,
+      },
+      (user) => createUserSession(user, req, res),
+    );
     return res.status(200).json({
       message: "Google sign in successful",
       ...(token && { token }),
@@ -165,14 +166,15 @@ router.post(
       );
     }
 
-    const { user, tookOver } = await signInWithProvider({
-      provider: "facebook",
-      id: verification.user.id,
-      email: verification.user.email,
-      name: verification.user.name,
-    });
-
-    const token = await createUserSession(user, req, res);
+    const { session: token, tookOver } = await signInWithProvider(
+      {
+        provider: "facebook",
+        id: verification.user.id,
+        email: verification.user.email,
+        name: verification.user.name,
+      },
+      (user) => createUserSession(user, req, res),
+    );
     return res.status(200).json({
       message: "Facebook sign in successful",
       ...(token && { token }),

@@ -105,6 +105,28 @@ async function openSession(
   return { Cookie: cookies.map((c) => c.split(";")[0]).join("; ") };
 }
 
+const redis = getCacheRedisClient() as unknown as FakeSessionRedis;
+
+const pushDevice = {
+  endpoint: "https://fcm.googleapis.com/fcm/send/abc",
+  keys: {
+    p256dh: Buffer.alloc(65, 4).toString("base64url"),
+    auth: Buffer.alloc(16, 1).toString("base64url"),
+  },
+};
+
+/** Until a request waits for an account's lock. */
+async function lockIsAwaited() {
+  for (;;) {
+    const [waiting] = await dbPool.query<RowDataPacket[]>(
+      `SELECT id FROM information_schema.processlist
+       WHERE info LIKE '%FOR UPDATE%' AND id <> CONNECTION_ID()`,
+    );
+    if (waiting.length > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
 const signUp = () =>
   openSession("/api/signup", {
     username: "squatter",
@@ -134,14 +156,15 @@ it("ends every earlier session, cookie and bearer, and its sockets", async () =>
 
   expect([await whoAmI(bearer), await whoAmI(cookie)]).toEqual([401, 401]);
   expect(await whoAmI(owner)).toBe(200);
-  expect(inRoom).toHaveBeenCalledWith(expect.stringMatching(/^user_\d+$/));
+  expect(inRoom).toHaveBeenCalledWith(
+    expect.stringMatching(/^user_connections_\d+$/),
+  );
   expect(disconnectSockets).toHaveBeenCalledWith(true);
 });
 
 //* Redis may drop the list of a user's sessions when memory runs out, and keep the sessions
 it("ends an earlier session even when the user's session list was lost", async () => {
   const squatter = await signUp();
-  const redis = getCacheRedisClient() as unknown as FakeSessionRedis;
   for (const key of redis.keys("user-sessions:")) await redis.del(key);
 
   const owner = await signInWithGoogle();
@@ -182,15 +205,9 @@ it("registers no Push Device for a session that ended meanwhile", async () => {
     const registering = request(app)
       .put("/api/push/devices")
       .set(squatter)
-      .send({
-        endpoint: "https://fcm.googleapis.com/fcm/send/abc",
-        keys: {
-          p256dh: Buffer.alloc(65, 4).toString("base64url"),
-          auth: Buffer.alloc(16, 1).toString("base64url"),
-        },
-      })
+      .send(pushDevice)
       .then((res) => res.status);
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await lockIsAwaited();
     await revokeSessionsForUser(Number(id));
     await takeover.commit();
 
@@ -203,6 +220,47 @@ it("registers no Push Device for a session that ended meanwhile", async () => {
     "SELECT id FROM push_devices",
   );
   expect(devices).toEqual([]);
+});
+
+//* Signed in, but nobody can tell right now: the client should try again, not sign in
+it("answers 503 when the session store fails while a Push Device registers", async () => {
+  const session = await signUp();
+  const get = redis.get.bind(redis);
+  jest
+    .spyOn(redis, "get")
+    .mockImplementationOnce(get)
+    .mockRejectedValueOnce(new Error("Redis connection lost"));
+
+  const res = await request(app)
+    .put("/api/push/devices")
+    .set(session)
+    .send(pushDevice);
+
+  expect(res.status).toBe(503);
+  expect(res.body.code).toBe("SERVICE_UNAVAILABLE");
+});
+
+it("takes nothing over when the owner's session can't open; the next sign-in does", async () => {
+  await signUp();
+  const google = () =>
+    request(app)
+      .post("/api/signin/google")
+      .set("X-Session-Transport", "bearer")
+      .send({ credential: "google-id-token" });
+  jest.spyOn(console, "error").mockImplementation(() => {});
+  jest
+    .spyOn(redis, "setEx")
+    .mockRejectedValueOnce(new Error("Redis connection lost"));
+
+  expect((await google()).status).toBe(500);
+  const [[account]] = await dbPool.execute<RowDataPacket[]>(
+    "SELECT google_id, password FROM users",
+  );
+  expect(account).toEqual({ google_id: null, password: expect.any(String) });
+
+  const retried = await google();
+  expect(retried.status).toBe(200);
+  expect(retried.body.passwordRemoved).toBe(true);
 });
 
 it("lets the owner set a new password, which leaves the next sign-ins alone", async () => {

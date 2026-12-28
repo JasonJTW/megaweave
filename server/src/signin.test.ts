@@ -110,7 +110,10 @@ describe("POST /signin/facebook", () => {
       });
       jest
         .mocked(signInWithProvider)
-        .mockResolvedValue({ user: session, tookOver: false });
+        .mockImplementation(async (_identity, open) => ({
+          session: await open(session),
+          tookOver: false,
+        }));
 
       const res = await request(app).post("/signin/facebook").send(body);
 
@@ -131,7 +134,10 @@ describe("POST /signin/facebook", () => {
     });
     jest
       .mocked(signInWithProvider)
-      .mockResolvedValue({ user: session, tookOver: false });
+      .mockImplementation(async (_identity, open) => ({
+        session: await open(session),
+        tookOver: false,
+      }));
 
     const res = await request(app)
       .post("/signin/facebook")

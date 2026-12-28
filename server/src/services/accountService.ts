@@ -7,7 +7,11 @@ import type { Pool, PoolConnection } from "mysql2/promise";
 import type { ResultSetHeader, RowDataPacket } from "mysql2";
 import { generateSalt, hashPassword, verifyPassword } from "../passwordHasher";
 import { userRoles, UserSession } from "../schema";
-import { revokeSessionsForUser } from "../session";
+import {
+  createUserSession,
+  revokeSessionsForUser,
+  type OpenedSession,
+} from "../session";
 import dbPool from "../utils/db";
 import { displayNameSql } from "../utils/displayName";
 import { HttpError } from "../utils/httpError";
@@ -175,28 +179,36 @@ export async function withAccountLocked<T>(
   );
 }
 
-type OpenSession<T> = (user: UserSession) => Promise<T>;
+//* Called with the account locked and before the commit. The caller sends the session to the
+//* client only once this module returned, so a failed commit signs nobody in
+async function openSession(
+  account: AccountRow,
+  provider: Provider,
+): Promise<OpenedSession> {
+  const user = toSession(account, provider);
+  return { user, sessionId: await createUserSession(user) };
+}
 
 const invalidCredentials = () =>
   new HttpError(401, "INVALID_CREDENTIALS", "Invalid email or password");
 
 //* Opens a session for a password that was already checked, only while it still stands
-async function openNativeSession<T>(
+async function openNativeSession(
   accountId: number,
   passwordHash: string,
-  open: OpenSession<T>,
-): Promise<T> {
+): Promise<OpenedSession> {
   return withAccountLocked(accountId, async (_connection, account) => {
     if (account?.password !== passwordHash) throw invalidCredentials();
-    return open(toSession(account, "native"));
+    return openSession(account, "native");
   });
 }
 
 //* ACCOUNT_EXISTS when the email is taken
-export async function registerNative<T>(
-  input: { username: string; email: string; password: string },
-  open: OpenSession<T>,
-): Promise<T> {
+export async function registerNative(input: {
+  username: string;
+  email: string;
+  password: string;
+}): Promise<OpenedSession> {
   const salt = generateSalt();
   const password = await hashPassword(input.password, salt);
   let account: AccountRow;
@@ -216,15 +228,14 @@ export async function registerNative<T>(
     }
     throw error;
   }
-  return openNativeSession(account.id, password, open);
+  return openNativeSession(account.id, password);
 }
 
 //* INVALID_CREDENTIALS, or USE_SOCIAL_SIGNIN when the account has no password
-export async function signInNative<T>(
+export async function signInNative(
   email: string,
   password: string,
-  open: OpenSession<T>,
-): Promise<T> {
+): Promise<OpenedSession> {
   const account = await findAccount(dbPool, "email", email);
   if (!account) throw invalidCredentials();
 
@@ -246,7 +257,7 @@ export async function signInNative<T>(
   if (!(await verifyPassword(password, account.salt, account.password))) {
     throw invalidCredentials();
   }
-  return openNativeSession(account.id, account.password, open);
+  return openNativeSession(account.id, account.password);
 }
 
 /**
@@ -257,17 +268,16 @@ export async function signInNative<T>(
  *
  * Sign-up does not prove who owns an email, a provider does. So the first provider linked to
  * an Unproven Account takes it over (ADR 0016): its password, sessions and Push Devices, which may belong to
- * someone else, are gone, and `tookOver` is true. The session opens before the commit: if that
- * fails nothing is linked, and the next sign-in takes over and says so.
+ * someone else, are gone, and `tookOver` is true. When the session can't be opened nothing is
+ * linked, and the next sign-in takes over and says so.
  */
-export async function signInWithProvider<T>(
+export async function signInWithProvider(
   identity: SocialIdentity,
-  open: OpenSession<T>,
-): Promise<{ session: T; tookOver: boolean }> {
+): Promise<{ session: OpenedSession; tookOver: boolean }> {
   const attempt = () =>
     withTransaction(async (connection) => {
       const { account, tookOver } = await resolveIdentity(connection, identity);
-      const session = await open(toSession(account, identity.provider));
+      const session = await openSession(account, identity.provider);
       return { session, tookOver };
     });
   try {

@@ -9,6 +9,7 @@ import type { Response as TestResponse } from "./testUtils/testApi";
 import { FakeSessionRedis } from "./testUtils/fakeSessionRedis";
 import {
   createUserSession,
+  sendSession,
   getUserFromHandshake,
   removeUserSession,
   updateSessionsForUser,
@@ -119,7 +120,8 @@ function makeApp() {
     "/login",
     asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
       try {
-        const token = await createUserSession(signingIn, req, res);
+        const sessionId = await createUserSession(signingIn);
+        const token = sendSession({ sessionId, user: signingIn }, req, res);
         return token ? res.json({ token }) : res.sendStatus(204);
       } catch (error) {
         return next(error);

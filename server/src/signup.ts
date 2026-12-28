@@ -4,7 +4,7 @@ import { asyncHandler } from "./utils/asyncHandler";
 import { SignupUserSchema } from "./validations";
 import { authRateLimiter } from "./middleware/rateLimiter";
 import { registerNative } from "./services/accountService";
-import { createUserSession } from "./session";
+import { sendSession } from "./session";
 
 const router: Router = express.Router();
 
@@ -15,10 +15,9 @@ router.post(
   "/",
   asyncHandler(async (req: Request, res: Response) => {
     const input = SignupUserSchema.parse(req.body);
-    const { user, token } = await registerNative(input, async (user) => ({
-      user,
-      token: await createUserSession(user, req, res),
-    }));
+    const session = await registerNative(input);
+    const { user } = session;
+    const token = sendSession(session, req, res);
     res.status(200).json({
       message: "Signup successful!",
       user: {

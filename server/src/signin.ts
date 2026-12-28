@@ -3,7 +3,7 @@ import { asyncHandler } from "./utils/asyncHandler";
 
 import { NextFunction, Request, Response, Router } from "express";
 import { SigninUserSchema } from "./validations";
-import { createUserSession } from "./session";
+import { sendSession } from "./session";
 import { OAuth2Client } from "google-auth-library";
 import dotenv from "dotenv";
 import { authRateLimiter } from "./middleware/rateLimiter";
@@ -33,9 +33,7 @@ router.post(
     const { email, password } = SigninUserSchema.parse(req.body);
 
     //* token is null for the web client (it got cookies) and omitted from the response
-    const token = await signInNative(email, password, (user) =>
-      createUserSession(user, req, res),
-    );
+    const token = sendSession(await signInNative(email, password), req, res);
     res
       .status(200)
       .json({ message: "Signin successful", ...(token && { token }) });
@@ -100,15 +98,13 @@ router.post(
       );
     }
 
-    const { session: token, tookOver } = await signInWithProvider(
-      {
-        provider: "google",
-        id: googleUser.sub,
-        email: googleUser.email,
-        name: googleUser.name,
-      },
-      (user) => createUserSession(user, req, res),
-    );
+    const { session, tookOver } = await signInWithProvider({
+      provider: "google",
+      id: googleUser.sub,
+      email: googleUser.email,
+      name: googleUser.name,
+    });
+    const token = sendSession(session, req, res);
     return res.status(200).json({
       message: "Google sign in successful",
       ...(token && { token }),
@@ -166,15 +162,13 @@ router.post(
       );
     }
 
-    const { session: token, tookOver } = await signInWithProvider(
-      {
-        provider: "facebook",
-        id: verification.user.id,
-        email: verification.user.email,
-        name: verification.user.name,
-      },
-      (user) => createUserSession(user, req, res),
-    );
+    const { session, tookOver } = await signInWithProvider({
+      provider: "facebook",
+      id: verification.user.id,
+      email: verification.user.email,
+      name: verification.user.name,
+    });
+    const token = sendSession(session, req, res);
     return res.status(200).json({
       message: "Facebook sign in successful",
       ...(token && { token }),

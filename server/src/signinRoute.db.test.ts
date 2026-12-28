@@ -16,6 +16,7 @@ import { closeDatabase, resetDb } from "./testUtils/db/reset";
 
 jest.mock("./session", () => ({
   createUserSession: jest.fn(),
+  sendSession: jest.fn(() => null),
   revokeSessionsForUser: jest.fn(),
 }));
 jest.mock("./services/facebookAuth", () => ({
@@ -52,7 +53,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   await resetDb();
   jest.clearAllMocks();
-  jest.mocked(createUserSession).mockResolvedValue(null);
+  jest.mocked(createUserSession).mockResolvedValue("session-1");
   jest.mocked(revokeSessionsForUser).mockResolvedValue();
   jest.spyOn(console, "log").mockImplementation(() => {});
 });
@@ -260,7 +261,7 @@ describe.each(Object.entries(social))("with %s", (_name, provider) => {
     });
     jest.mocked(createUserSession).mockImplementation(async () => {
       order.push("create");
-      return null;
+      return "session-1";
     });
 
     const res = await signIn({ id: "p-1", email: EMAIL });

@@ -2,7 +2,7 @@
 // 為 fixture 使用者直接在 benchmark cache Redis 建立登入 session，讓虛擬使用者走真實的 cookie 驗證路徑，
 // 而不必經過登入 API（fixture 使用者沒有密碼，登入也不是本 benchmark 的量測對象）。
 
-import { deleteSession, storeSession } from "../../session";
+import { createUserSession, deleteSession } from "../../session";
 
 /** 與 session.ts 相同的環境變數與預設值；benchmark.env 明確設定兩者，確保 runner 與 API 一致 */
 export const sessionCookieName = () =>
@@ -22,7 +22,7 @@ export async function createBenchmarkSessions(
 ): Promise<string[]> {
   const sessionIds: string[] = [];
   for (const user of users) {
-    const sessionId = await storeSession({
+    const sessionId = await createUserSession({
       userId: user.id,
       role: "user",
       username: user.username,

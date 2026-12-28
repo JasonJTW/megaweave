@@ -290,48 +290,34 @@ export async function deleteSession(sessionId: string): Promise<void> {
   }
 }
 
-/** Opens a session for `user` and returns its id; createUserSession hands it to the client. */
-export async function storeSession(user: UserSession): Promise<string> {
-  const sessionId = crypto.randomBytes(512).toString("hex").normalize();
-  const now = Date.now();
-  const sessionData = JSON.stringify({
-    ...sessionSchema.parse(user),
-    createdAt: now,
-    renewedAt: now,
-    ...((user.provider === "google" || user.provider === "facebook") && {
-      providerSignInAt: now,
-    }),
-  } satisfies StoredSession);
-
-  //* Store session data in Redis with an expiration time
-  await redisClient.setEx(
-    `${REDIS_SESSION_KEY}:${sessionId}`,
-    IDLE_TIMEOUT_SECONDS,
-    sessionData,
-  );
-  await addToUserIndex(user.userId, sessionId);
-  return sessionId;
-}
-
 /**
- * Starts a session for `user`. A browser gets it as cookies and this returns null; a client
- * that sent `X-Session-Transport: bearer` gets no cookies and this returns the token, which
- * the route must put in its response body.
+ * Opens a session for `user` and returns its id. Nobody can use it until sendSession hands the
+ * id to the client, so what must be saved together with the sign-in is saved in between.
  */
-export async function createUserSession(
-  user: UserSession,
-  req: Request,
-  res: Response,
-): Promise<string | null> {
+export async function createUserSession(user: UserSession): Promise<string> {
   try {
     // ✅ 檢查 Redis 連線
     await ensureRedisConnection();
 
-    const sessionId = await storeSession(user);
+    const sessionId = crypto.randomBytes(512).toString("hex").normalize();
+    const now = Date.now();
+    const sessionData = JSON.stringify({
+      ...sessionSchema.parse(user),
+      createdAt: now,
+      renewedAt: now,
+      ...((user.provider === "google" || user.provider === "facebook") && {
+        providerSignInAt: now,
+      }),
+    } satisfies StoredSession);
 
-    if (requestedTransport(req) === "bearer") return sessionId;
-    setSessionCookies(res, sessionId, user.role, IDLE_TIMEOUT_SECONDS);
-    return null;
+    //* Store session data in Redis with an expiration time
+    await redisClient.setEx(
+      `${REDIS_SESSION_KEY}:${sessionId}`,
+      IDLE_TIMEOUT_SECONDS,
+      sessionData,
+    );
+    await addToUserIndex(user.userId, sessionId);
+    return sessionId;
   } catch (error) {
     console.error("Error creating user session:", error);
 
@@ -349,6 +335,24 @@ export async function createUserSession(
       "CREATE_SESSION_ERROR",
     );
   }
+}
+
+/** A session that was opened and not yet handed to the client. */
+export type OpenedSession = { sessionId: string; user: UserSession };
+
+/**
+ * Signs the client in. A browser gets the session as cookies and this returns null; a client
+ * that sent `X-Session-Transport: bearer` gets no cookies and this returns the token, which
+ * the route must put in its response body.
+ */
+export function sendSession(
+  { sessionId, user }: OpenedSession,
+  req: Request,
+  res: Response,
+): string | null {
+  if (requestedTransport(req) === "bearer") return sessionId;
+  setSessionCookies(res, sessionId, user.role, IDLE_TIMEOUT_SECONDS);
+  return null;
 }
 
 const clearCookieOptions: CookieOptions = {

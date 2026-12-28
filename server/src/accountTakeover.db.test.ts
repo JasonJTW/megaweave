@@ -4,6 +4,7 @@
 import cookieParser from "cookie-parser";
 import express, { NextFunction, Request, Response } from "express";
 import type { RowDataPacket } from "mysql2";
+import type { PoolConnection } from "mysql2/promise";
 import { request } from "./testUtils/testApi";
 import { errorMiddleware } from "./utils/errorHandler";
 import dbPool from "./utils/db";
@@ -115,9 +116,9 @@ const pushDevice = {
   },
 };
 
-/** Until a request waits for an account's lock. */
+/** Until a request waits for an account's lock; fails when none does. */
 async function lockIsAwaited() {
-  for (;;) {
+  for (let attempt = 0; attempt < 300; attempt += 1) {
     const [waiting] = await dbPool.query<RowDataPacket[]>(
       `SELECT id FROM information_schema.processlist
        WHERE info LIKE '%FOR UPDATE%' AND id <> CONNECTION_ID()`,
@@ -125,6 +126,7 @@ async function lockIsAwaited() {
     if (waiting.length > 0) return;
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
+  throw new Error("No request waited for the account's lock");
 }
 
 const signUp = () =>
@@ -257,6 +259,31 @@ it("takes nothing over when the owner's session can't open; the next sign-in doe
     "SELECT google_id, password FROM users",
   );
   expect(account).toEqual({ google_id: null, password: expect.any(String) });
+
+  const retried = await google();
+  expect(retried.status).toBe(200);
+  expect(retried.body.passwordRemoved).toBe(true);
+});
+
+it("signs nobody in when the takeover can't be saved", async () => {
+  await signUp();
+  const google = () =>
+    request(app)
+      .post("/api/signin/google")
+      .send({ credential: "google-id-token" });
+  jest.spyOn(console, "error").mockImplementation(() => {});
+  // Every connection's commit; the pool makes a new object for each request
+  const connection = await dbPool.getConnection();
+  connection.release();
+  const commit = jest
+    .spyOn(Object.getPrototypeOf(connection) as PoolConnection, "commit")
+    .mockRejectedValueOnce(new Error("Connection lost"));
+
+  const failed = await google();
+  expect(commit).toHaveBeenCalledTimes(1);
+  expect(failed.status).toBe(500);
+  expect(failed.headers).not.toHaveProperty("set-cookie");
+  expect(failed.body).not.toHaveProperty("token");
 
   const retried = await google();
   expect(retried.status).toBe(200);

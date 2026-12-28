@@ -202,6 +202,21 @@ describe("session 在 Redis 消失時", () => {
     expect(jar.get("user-role")).toBeUndefined();
   });
 
+  //* Redis 記憶體不足時可能先丟掉 userId 索引。「登出所有裝置」靠它，所以沒列在上面的 session 不算數
+  it("userId 索引被 Redis 丟掉時，HTTP 和 Socket.IO 都要重新登入，之後的新 session 可以用", async () => {
+    const jar = await signedInBrowser();
+    const cookies = { "session-id": jar.get("session-id") };
+    expect(await getUserFromHandshake(cookies, null)).not.toBe(null);
+    await redis.del(`user-sessions:${alice.userId}`);
+
+    const again = await signedInBrowser();
+
+    expect(await getUserFromHandshake(cookies, null)).toBe(null);
+    expect((await send(jar, "get", "/me")).status).toBe(401);
+    expect(jar.get("session-id")).toBeUndefined();
+    expect((await send(again, "get", "/me")).status).toBe(200);
+  });
+
   it("Redis 連線失敗：回 503，cookie 保留，Redis 恢復後原本的 session 還能用", async () => {
     const jar = await signedInBrowser();
     redis.down = true;
@@ -294,9 +309,10 @@ describe("更新 session 內容（例如改暱稱）", () => {
   });
 });
 
-//* 2026-11-10 以前的格式。它不在 userId 索引裡，「登出所有裝置」清不到，所以不接受
+//* 2026-11-10 以前的格式
 it("沒有時間戳的 session 視為無效，HTTP 和 Socket.IO 都一樣", async () => {
   await redis.setEx("session:abc123", 60, JSON.stringify(alice));
+  await redis.sAdd(`user-sessions:${alice.userId}`, "abc123");
   const jar = new CookieJar();
   jar.set("session-id", "abc123");
 

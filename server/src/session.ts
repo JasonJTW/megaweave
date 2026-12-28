@@ -24,8 +24,9 @@ const REDIS_SESSION_KEY = process.env.REDIS_SESSION_KEY || "session";
 const ROLE_SESSION_KEY = process.env.ROLE_SESSION_KEY || "user-role";
 const COOKIE_DOMAIN = process.env.COOKIE_DOMAIN!;
 
-//* userId → 這個 user 所有 sessionId 的 Redis Set，讓改 role 這類操作不用 SCAN 整個 Redis。
-//* 成員可能指向已過期的 session，讀的時候順手清掉。
+//* userId → 這個 user 所有 sessionId 的 Redis Set。session 只有列在這裡才有效（readSession），
+//* 所以刪掉整個 Set 就等於登出所有裝置，Redis 因記憶體不足丟掉它時也只會讓人重新登入。
+//* 成員可能指向已過期的 session，改 role 時順手清掉。
 const userSessionsKey = (userId: number) => `user-sessions:${userId}`;
 
 if (
@@ -226,11 +227,7 @@ export async function updateSessionsForUser(
  */
 export async function revokeSessionsForUser(userId: number): Promise<void> {
   await ensureRedisConnection();
-  const indexKey = userSessionsKey(userId);
-  for (const sessionId of await redisClient.sMembers(indexKey)) {
-    await redisClient.del(`${REDIS_SESSION_KEY}:${sessionId}`);
-    await redisClient.sRem(indexKey, sessionId);
-  }
+  await redisClient.del(userSessionsKey(userId));
   getSocketIO()?.in(userRoom(userId)).disconnectSockets(true);
 }
 
@@ -284,6 +281,29 @@ async function ensureRedisConnection(): Promise<void> {
   }
 }
 
+/** Opens a session for `user` and returns its id; createUserSession hands it to the client. */
+export async function storeSession(user: UserSession): Promise<string> {
+  const sessionId = crypto.randomBytes(512).toString("hex").normalize();
+  const now = Date.now();
+  const sessionData = JSON.stringify({
+    ...sessionSchema.parse(user),
+    createdAt: now,
+    renewedAt: now,
+    ...((user.provider === "google" || user.provider === "facebook") && {
+      providerSignInAt: now,
+    }),
+  } satisfies StoredSession);
+
+  //* Store session data in Redis with an expiration time
+  await redisClient.setEx(
+    `${REDIS_SESSION_KEY}:${sessionId}`,
+    IDLE_TIMEOUT_SECONDS,
+    sessionData,
+  );
+  await addToUserIndex(user.userId, sessionId);
+  return sessionId;
+}
+
 /**
  * Starts a session for `user`. A browser gets it as cookies and this returns null; a client
  * that sent `X-Session-Transport: bearer` gets no cookies and this returns the token, which
@@ -298,25 +318,7 @@ export async function createUserSession(
     // ✅ 檢查 Redis 連線
     await ensureRedisConnection();
 
-    const sessionId = crypto.randomBytes(512).toString("hex").normalize();
-    const now = Date.now();
-    const sessionData = JSON.stringify({
-      ...sessionSchema.parse(user),
-      createdAt: now,
-      renewedAt: now,
-      ...((user.provider === "google" || user.provider === "facebook") && {
-        providerSignInAt: now,
-      }),
-    } satisfies StoredSession);
-
-    //* Store session data in Redis with an expiration time
-    await redisClient.setEx(
-      `${REDIS_SESSION_KEY}:${sessionId}`,
-      IDLE_TIMEOUT_SECONDS,
-      sessionData,
-    );
-
-    await addToUserIndex(user.userId, sessionId);
+    const sessionId = await storeSession(user);
 
     if (requestedTransport(req) === "bearer") return sessionId;
     setSessionCookies(res, sessionId, user.role, IDLE_TIMEOUT_SECONDS);
@@ -385,15 +387,7 @@ export async function getUserSessionFromRedis(
     // ✅ 檢查 Redis 連線
     await ensureRedisConnection();
 
-    const rawUser = await redisClient.get(`${REDIS_SESSION_KEY}:${sessionId}`);
-
-    if (!rawUser) {
-      return null;
-    }
-
-    const stored = parseStoredSession(rawUser);
-    if (!stored) console.error("Invalid session data in Redis");
-    return stored?.user ?? null;
+    return (await readSession(sessionId))?.user ?? null;
   } catch (error) {
     console.error("Error retrieving user session:", error);
 
@@ -415,10 +409,7 @@ export async function providerSignInAt(req: Request): Promise<number | null> {
   const session = readSessionId(req);
   if (!session) return null;
   await ensureRedisConnection();
-  const raw = await redisClient.get(
-    `${REDIS_SESSION_KEY}:${session.sessionId}`,
-  );
-  return (raw && parseStoredSession(raw)?.meta.providerSignInAt) || null;
+  return (await readSession(session.sessionId))?.meta.providerSignInAt ?? null;
 }
 
 //* Read-only lookup (no renewal, no cookie writes) from the cookie or the bearer header
@@ -459,14 +450,13 @@ export async function authenticateRequest(
   //* Redis 連不上時往上丟 RedisConnectionError，不清 cookie：暫時故障不該把所有人登出
   await ensureRedisConnection();
   try {
-    const raw = await redisClient.get(key);
-    const stored = raw === null ? null : parseStoredSession(raw);
-    if (raw === null || !stored) {
+    const stored = await readSession(sessionId);
+    if (!stored) {
       if (usesCookies) clearSessionCookies(res);
       return null;
     }
 
-    const { user, meta } = stored;
+    const { user, meta, raw } = stored;
     const now = Date.now();
     const renew = now - meta.renewedAt >= RENEW_AFTER_MS;
     const expiresAt = Math.min(
@@ -505,14 +495,32 @@ export async function authenticateRequest(
   }
 }
 
+//* Every check of who is signed in reads through here. Null when the session is gone, invalid,
+//* or not in its user's index, which is how revokeSessionsForUser ends it
+async function readSession(
+  sessionId: string,
+): Promise<{ user: UserSession; meta: SessionMeta; raw: string } | null> {
+  const raw = await redisClient.get(`${REDIS_SESSION_KEY}:${sessionId}`);
+  if (raw === null) return null;
+  const stored = parseStoredSession(raw);
+  if (!stored) {
+    console.error("Invalid session data in Redis");
+    return null;
+  }
+  const isListed = await redisClient.sIsMember(
+    userSessionsKey(stored.user.userId),
+    sessionId,
+  );
+  return isListed ? { ...stored, raw } : null;
+}
+
 function parseStoredSession(
   raw: string,
 ): { user: UserSession; meta: SessionMeta } | null {
   try {
     const json = JSON.parse(raw);
     const user = sessionSchema.safeParse(json);
-    //* 沒有時間戳的 session 一律無效：它不在 userId 索引裡，「登出所有裝置」找不到它。
-    //* 那是 2026-11-10 以前的格式，壽命 7 天，早已全部過期
+    //* 沒有時間戳的是 2026-11-10 以前的格式，壽命 7 天，早已全部過期：一律無效
     const meta = sessionMetaSchema.safeParse(json);
     if (!user.success || !meta.success) return null;
     return { user: user.data, meta: meta.data };

@@ -7,7 +7,9 @@ import type { RowDataPacket } from "mysql2";
 import { request } from "./testUtils/testApi";
 import { errorMiddleware } from "./utils/errorHandler";
 import dbPool from "./utils/db";
+import { getCacheRedisClient } from "./utils/redis";
 import { setSocketIO } from "./utils/socket";
+import type { FakeSessionRedis } from "./testUtils/fakeSessionRedis";
 import { revokeSessionsForUser } from "./session";
 import { verifyPassword } from "./passwordHasher";
 import { closeDatabase, resetDb } from "./testUtils/db/reset";
@@ -134,6 +136,18 @@ it("ends every earlier session, cookie and bearer, and its sockets", async () =>
   expect(await whoAmI(owner)).toBe(200);
   expect(inRoom).toHaveBeenCalledWith(expect.stringMatching(/^user_\d+$/));
   expect(disconnectSockets).toHaveBeenCalledWith(true);
+});
+
+//* Redis may drop the list of a user's sessions when memory runs out, and keep the sessions
+it("ends an earlier session even when the user's session list was lost", async () => {
+  const squatter = await signUp();
+  const redis = getCacheRedisClient() as unknown as FakeSessionRedis;
+  for (const key of redis.keys("user-sessions:")) await redis.del(key);
+
+  const owner = await signInWithGoogle();
+
+  expect(await whoAmI(squatter)).toBe(401);
+  expect(await whoAmI(owner)).toBe(200);
 });
 
 it("opens no session for an old password that was checked just before", async () => {

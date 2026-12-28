@@ -119,7 +119,6 @@ export async function preparePersonas(
   }
 
   const sessionIds = await createBenchmarkSessions(
-    stores.cacheRedis,
     sessionUsers.map((user) => ({
       id: Number(user.id),
       public_id: String(user.public_id),

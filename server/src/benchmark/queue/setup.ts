@@ -120,7 +120,6 @@ export async function createPosterSessions(stores: AppStores, count: number) {
     [count],
   );
   const sessionIds = await createBenchmarkSessions(
-    stores.cacheRedis,
     users.map((user) => ({
       id: Number(user.id),
       public_id: String(user.public_id),

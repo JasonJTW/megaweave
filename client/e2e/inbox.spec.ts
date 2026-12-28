@@ -1,11 +1,6 @@
 import path from "path";
-import { randomUUID } from "crypto";
-import {
-  request as playwrightRequest,
-  type APIRequestContext,
-  type Browser,
-  type Page,
-} from "@playwright/test";
+import type { Browser, Page } from "@playwright/test";
+import { signUp, type Account } from "./fixtures/accounts";
 import { API_URL } from "./fixtures/auth";
 import { expect, prepareContext, test as base } from "./fixtures/base";
 import { controlLiveSocket } from "./fixtures/liveSocket";
@@ -13,26 +8,6 @@ import zhTW from "../messages/zh-TW.json";
 
 // Conversations, chats and their unread counts while the page stays open. Each test has two
 // new accounts, so another test's messages never reach their badges.
-
-interface Account {
-  name: string;
-  publicId: string;
-  api: APIRequestContext;
-}
-
-async function signUp(role: string): Promise<Account> {
-  const name = `e2e-${role}-${randomUUID().slice(0, 8)}`;
-  const api = await playwrightRequest.newContext({ ignoreHTTPSErrors: true });
-  const res = await api.post(`${API_URL}/api/signup`, {
-    data: {
-      username: name,
-      email: `${name}@megaweave.test`,
-      password: "e2e-password-123",
-    },
-  });
-  expect(res.ok(), await res.text()).toBeTruthy();
-  return { name, publicId: (await res.json()).user.public_id, api };
-}
 
 /** Sends a message through the API and returns its conversation. */
 async function say(from: Account, to: Account, content: string) {
@@ -57,12 +32,12 @@ async function pageOf(browser: Browser, account: Account): Promise<Page> {
 
 const test = base.extend<{ reader: Account; writer: Account; page: Page }>({
   reader: async ({}, provide) => {
-    const reader = await signUp("reader");
+    const reader = await signUp("e2e-reader");
     await provide(reader);
     await reader.api.dispose();
   },
   writer: async ({}, provide) => {
-    const writer = await signUp("writer");
+    const writer = await signUp("e2e-writer");
     await provide(writer);
     await writer.api.dispose();
   },

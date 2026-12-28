@@ -16,7 +16,7 @@ import Animated, {
   withSpring,
 } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useTranslations } from "use-intl";
+import { useLocale, useTranslations } from "use-intl";
 
 import { WebIcon } from "@/components/icons/web-icon";
 import { LanguageSwitcher } from "@/components/language-switcher";
@@ -43,6 +43,7 @@ export function SignInScreen({
 }) {
   const { signIn, signUp, signInWith } = useAuth();
   const t = useTranslations("Auth");
+  const locale = useLocale();
   const errorMessage = useSignInErrorMessage();
   const [mode, setMode] = useState<Mode>("login");
   const [username, setUsername] = useState("");
@@ -80,7 +81,7 @@ export function SignInScreen({
     void run(() =>
       mode === "login"
         ? signIn(email.trim(), password)
-        : signUp(username.trim(), email.trim(), password),
+        : signUp(username.trim(), email.trim(), password, locale),
     );
   }
 

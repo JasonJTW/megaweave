@@ -61,6 +61,7 @@ const alice: UserSession = {
   email: "alice@example.com",
   public_id: "pub-alice",
   joined_at: new Date("2025-01-01T00:00:00Z"),
+  email_status: "verified",
 };
 
 //* 依 Set-Cookie 更新、並依 Max-Age 自動過期的瀏覽器 cookie jar

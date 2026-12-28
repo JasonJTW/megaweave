@@ -23,15 +23,25 @@ export async function createUser(
   {
     role = "user",
     avatarUrl = null,
+    emailVerified = true,
   }: {
     role?: "user" | "admin";
     avatarUrl?: string | null;
+    emailVerified?: boolean;
   } = {},
 ): Promise<TestUser> {
   const publicId = randomUUID();
   const id = await insert(
-    "INSERT INTO users (username, email, public_id, role, avatar_url) VALUES (?, ?, ?, ?, ?)",
-    [name, `${name}-${publicId}@test.local`, publicId, role, avatarUrl],
+    `INSERT INTO users (username, email, public_id, role, avatar_url, email_verified_at)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    [
+      name,
+      `${name}-${publicId}@test.local`,
+      publicId,
+      role,
+      avatarUrl,
+      emailVerified ? new Date() : null,
+    ],
   );
   return { id, publicId, name };
 }

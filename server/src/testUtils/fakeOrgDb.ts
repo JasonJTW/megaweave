@@ -107,11 +107,11 @@ export function createFakeOrgDb(
     const sql = normalize(String(rawSql));
     const params = (rawParams ?? []) as unknown[];
 
-    if (/^SELECT id FROM users WHERE email = \?/.test(sql)) {
+    if (/^SELECT u\.id, .* FROM users u WHERE u\.email = \?/.test(sql)) {
       const email = String(params[0]).toLowerCase();
       const rows = db.users
         .filter((u) => u.email.toLowerCase() === email)
-        .map((u) => ({ id: u.id }));
+        .map((u) => ({ id: u.id, email_verified_at: new Date(0) }));
       return [rows, []];
     }
 

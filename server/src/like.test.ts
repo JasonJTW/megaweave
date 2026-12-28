@@ -22,6 +22,8 @@ jest.mock("./utils/db", () => ({
 }));
 
 jest.mock("./middleware/auth", () => ({
+  requireVerifiedEmail: (_req: unknown, _res: unknown, next: () => void) =>
+    next(),
   requireAuth: (
     req: { header: (n: string) => string | undefined; user?: unknown },
     res: {

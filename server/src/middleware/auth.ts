@@ -5,6 +5,7 @@ import { UserRole, UserSession } from "../schema";
 import { authenticateRequest, RedisConnectionError } from "../session";
 import dotenv from "dotenv";
 import { HttpError } from "../utils/httpError";
+import { assertMayInteract } from "../services/emailOwnership";
 dotenv.config();
 
 //* session store 連不上是暫時故障：回 503，不要讓 client 當成「沒登入」
@@ -65,6 +66,19 @@ export const requireAuth: RequestHandler = asyncHandler(
   async (req, res, next) => {
     // 將用戶信息附加到 request 對象
     req.user = await requireSession(req, res);
+    next();
+  },
+);
+
+/**
+ * 接在 requireAuth 後面：新註冊但還沒證明信箱的帳號不能貼文、留言、按讚、傳訊息、交織（ADR 0017），
+ * 回 403 EMAIL_NOT_VERIFIED
+ */
+export const requireVerifiedEmail: RequestHandler = asyncHandler(
+  async (req, res, next) => {
+    await assertMayInteract(req.user!.userId);
+    //* 帳號可能剛被信箱的主人接管（ADR 0016）才變成已證明；先前的使用者已被登出，不能算數
+    await requireSession(req, res);
     next();
   },
 );

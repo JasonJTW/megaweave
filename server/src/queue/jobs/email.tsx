@@ -6,7 +6,10 @@ import { z } from "zod";
 import dbPool from "../../utils/db";
 import EmailTemplate, { WeaveItem } from "../../emails/EmailTemplate";
 import DeliveryNoticeEmail from "../../emails/DeliveryNoticeEmail";
-import { getTranslator, resolveLocale } from "../../utils/i18n";
+import VerifyEmail from "../../emails/VerifyEmail";
+import { getAppOrigin } from "../../utils/env";
+import { DEFAULT_LOCALE, getTranslator, resolveLocale } from "../../utils/i18n";
+import { createEmailToken } from "../../services/emailOwnership";
 import { ANONYMOUS_PUBLISHER_NAME } from "../../services/orgPublisher";
 import {
   getDeliveryNoticeCopy,
@@ -46,7 +49,14 @@ export interface DeliveryNoticeEmailJobData {
   ctaUrl: string;
 }
 
-export type SendEmailJobData = WeaveEmailJobData | DeliveryNoticeEmailJobData;
+/** The link is made when the job runs, so its token is never stored in the queue. */
+export interface VerifyEmailJobData {
+  template: "verify-email";
+  recipientId: number;
+}
+
+export type SendEmailJobData =
+  WeaveEmailJobData | DeliveryNoticeEmailJobData | VerifyEmailJobData;
 
 interface Recipient {
   username: string;
@@ -57,6 +67,8 @@ interface Recipient {
 interface RenderedEmail {
   subject: string;
   react: ReactElement;
+  /** The link, for templates whose job data has none; only printed by the log transport. */
+  link?: string;
 }
 
 // Email 的狀態徽章：confirmed 是單方確認，Weave 仍在 approved
@@ -134,7 +146,29 @@ async function findRecipient(userId: number): Promise<Recipient | null> {
   };
 }
 
-function renderEmail(data: SendEmailJobData, to: Recipient): RenderedEmail {
+async function renderEmail(
+  data: SendEmailJobData,
+  to: Recipient,
+): Promise<RenderedEmail> {
+  if (data.template === "verify-email") {
+    const t = getTranslator(to.locale, "VerifyEmail");
+    const token = await createEmailToken(data.recipientId, "verify-email");
+    const prefix = to.locale === DEFAULT_LOCALE ? "" : `/${to.locale}`;
+    const link = `${getAppOrigin()}${prefix}/verify-email?token=${token}`;
+    return {
+      subject: t("title"),
+      link,
+      react: (
+        <VerifyEmail
+          locale={to.locale}
+          username={to.username}
+          toEmail={to.email}
+          ctaUrl={link}
+        />
+      ),
+    };
+  }
+
   if (data.template === "delivery-notice") {
     const copy = getDeliveryNoticeCopy(data.event, to.locale, {
       tradeNo: data.merchantTradeNo,
@@ -204,14 +238,16 @@ export async function processSendEmail(
     return;
   }
 
-  const { subject, react } = renderEmail(job.data, recipient);
+  const { subject, react, link } = await renderEmail(job.data, recipient);
   await job.log(
     `Starting to send ${template} email (${recipient.locale}) to ${recipient.email}, subject: ${subject}`,
   );
 
   if (getEmailTransport() === "log") {
     const summary = `${template} email (${recipient.locale}) to ${recipient.email}, subject: ${subject}`;
-    console.log(`[email] EMAIL_TRANSPORT=log, not sent: ${summary}`);
+    console.log(
+      `[email] EMAIL_TRANSPORT=log, not sent: ${summary}${link ? `, link: ${link}` : ""}`,
+    );
     await job.log(`EMAIL_TRANSPORT=log: logged instead of sending ${summary}`);
     return;
   }
@@ -224,7 +260,13 @@ export async function processSendEmail(
       subject,
       react,
     },
-    { idempotencyKey: `email/${job.id}` },
+    {
+      //* A retry makes another link, so its email differs, and Resend refuses a known key with
+      //* different content. At worst two emails arrive, and both links work
+      idempotencyKey: link
+        ? `email/${job.id}/${job.attemptsMade}`
+        : `email/${job.id}`,
+    },
   );
 
   if (error) {

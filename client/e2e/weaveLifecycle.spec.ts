@@ -1,9 +1,6 @@
 import { randomUUID } from "crypto";
-import {
-  request as playwrightRequest,
-  type APIRequestContext,
-  type Page,
-} from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { signUp, type Account } from "./fixtures/accounts";
 import { test, expect } from "./fixtures/base";
 import { API_URL } from "./fixtures/auth";
 import zhTW from "../messages/zh-TW.json";
@@ -13,27 +10,8 @@ import zhTW from "../messages/zh-TW.json";
 // party reaches an open card through the one weave_status_updated listener (lib/weave).
 const card = zhTW.WeaveCard;
 
-interface Party {
-  name: string;
-  api: APIRequestContext;
-}
-
-async function signUp(prefix: string): Promise<Party> {
-  const name = `${prefix}-${randomUUID().slice(0, 8)}`;
-  const api = await playwrightRequest.newContext({ ignoreHTTPSErrors: true });
-  const res = await api.post(`${API_URL}/api/signup`, {
-    data: {
-      username: name,
-      email: `${name}@megaweave.test`,
-      password: "e2e-password-123",
-    },
-  });
-  expect(res.ok(), await res.text()).toBeTruthy();
-  return { name, api };
-}
-
 /** The author shares a post; the initiator requests it. Returns the weave and its conversation. */
-async function requestedWeave(author: Party, initiator: Party) {
+async function requestedWeave(author: Account, initiator: Account) {
   const unique = randomUUID().slice(0, 8);
   const post = await author.api.post(`${API_URL}/api/posts`, {
     data: {
@@ -70,7 +48,7 @@ async function requestedWeave(author: Party, initiator: Party) {
 }
 
 /** Opens the chat as `party` (copies their session cookie into the browser). */
-async function openChatAs(page: Page, party: Party, conversationId: number) {
+async function openChatAs(page: Page, party: Account, conversationId: number) {
   await page.context().clearCookies();
   await page.context().addCookies((await party.api.storageState()).cookies);
   await page.goto(`/messages/${conversationId}`, { timeout: 30_000 });
@@ -87,8 +65,8 @@ test.describe("personal Weave lifecycle in the chat", () => {
     "single-project spec",
   );
 
-  let author: Party;
-  let initiator: Party;
+  let author: Account;
+  let initiator: Account;
 
   test.beforeAll(async () => {
     author = await signUp("e2e-weave-author");

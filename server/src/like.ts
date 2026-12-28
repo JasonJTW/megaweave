@@ -3,7 +3,7 @@ import { Request, Response, Router, NextFunction } from "express";
 import type { PoolConnection } from "mysql2/promise";
 import { z } from "zod";
 import dbPool from "./utils/db";
-import { requireAuth } from "./middleware/auth";
+import { requireAuth, requireVerifiedEmail } from "./middleware/auth";
 import { RowDataPacket } from "mysql2";
 import { createNotification } from "./utils/notificationService";
 import { enqueueUserVectorUpdate } from "./queue/queues";
@@ -160,6 +160,7 @@ router.get(
 router.put(
   "/",
   requireAuth,
+  requireVerifiedEmail,
   asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     const publicId = req.params.publicId || req.params.postId || req.params.id;
     const userId = req.user?.userId;
@@ -216,6 +217,7 @@ router.put(
 router.post(
   "/",
   requireAuth,
+  requireVerifiedEmail,
   asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     const publicId = req.params.publicId || req.params.postId || req.params.id;
     const userId = req.user?.userId;

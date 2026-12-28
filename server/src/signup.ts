@@ -5,6 +5,7 @@ import { SignupUserSchema } from "./validations";
 import { authRateLimiter } from "./middleware/rateLimiter";
 import { registerNative } from "./services/accountService";
 import { sendSession } from "./session";
+import { enqueueSendEmail } from "./queue/queues";
 
 const router: Router = express.Router();
 
@@ -17,6 +18,14 @@ router.post(
     const input = SignupUserSchema.parse(req.body);
     const session = await registerNative(input);
     const { user } = session;
+    //* Not awaited: the account exists whether or not the queue answers, and the user can ask
+    //* for another mail
+    enqueueSendEmail({
+      template: "verify-email",
+      recipientId: user.userId,
+    }).catch((error) =>
+      console.error("Could not enqueue the verification email:", error),
+    );
     const token = sendSession(session, req, res);
     res.status(200).json({
       message: "Signup successful!",

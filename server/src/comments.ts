@@ -5,7 +5,7 @@ import dbPool from "./utils/db";
 import { withTransaction } from "./utils/transaction";
 import { createNotification } from "./utils/notificationService";
 import { enqueueUserVectorUpdate } from "./queue/queues";
-import { requireAuth } from "./middleware/auth";
+import { requireAuth, requireVerifiedEmail } from "./middleware/auth";
 import { HttpError } from "./utils/httpError";
 import { asyncHandler } from "./utils/asyncHandler";
 import { PostIdSchema } from "./utils/idSchemas";
@@ -48,6 +48,7 @@ interface CommentWithChildren extends CommentRow {
 router.post(
   "/",
   requireAuth,
+  requireVerifiedEmail,
   asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     const sessionUserId = req.user!.userId;
     const {

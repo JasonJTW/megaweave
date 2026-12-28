@@ -309,6 +309,7 @@ it("registers from the register tab and signs the new user in", async () => {
     username: "alice",
     email: "alice@example.com",
     password: "password1",
+    locale: "zh-TW",
   });
   expect(new Headers(init?.headers).get("X-Session-Transport")).toBe("bearer");
 });

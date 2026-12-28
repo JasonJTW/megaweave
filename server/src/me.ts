@@ -8,19 +8,25 @@ import Router, { NextFunction, Request, Response } from "express";
 import { RowDataPacket } from "mysql2";
 import dbPool from "./utils/db";
 import { POST_COLUMNS_SQL } from "./services/postService";
-import { requireAuth } from "./middleware/auth";
+import { requireAuth, requireSession } from "./middleware/auth";
 import {
   WEAVE_QUERY_BASE,
   type WeaveOutput,
   processWeaveRows,
 } from "./services/weave";
 import {
+  EmailTokenSchema,
   SetPasswordSchema,
   ShownAccountSchema,
   UpdateLocaleSchema,
 } from "./validations";
-import { authRateLimiter } from "./middleware/rateLimiter";
-import { setPassword } from "./services/accountService";
+import { authRateLimiter, createRateLimiter } from "./middleware/rateLimiter";
+import {
+  needsEmailVerification,
+  setPassword,
+  verifyEmail,
+} from "./services/accountService";
+import { enqueueSendEmail } from "./queue/queues";
 import { providerSignInAt } from "./session";
 import { HttpError } from "./utils/httpError";
 
@@ -140,9 +146,9 @@ router.put(
 );
 
 // ─── PUT /api/me/password ─────────────────────────────────────────────────────
-// There is no email verification and no "forgot password", so the proof that the owner is
-// asking is a Google or Facebook sign-in moments ago. An older session is not enough: whoever
-// holds a device that was left signed in could otherwise lock the owner in with a password.
+// There is no "forgot password" yet (#474), so the proof that the owner is asking is a Google
+// or Facebook sign-in moments ago. An older session is not enough: whoever holds a device that
+// was left signed in could otherwise lock the owner in with a password.
 
 const PROVIDER_SIGNIN_WINDOW_MS = 10 * 60 * 1000;
 
@@ -173,6 +179,50 @@ router.put(
     }
     await setPassword(req.user!.userId, shown.data.public_id, password);
     return res.status(200).json({ message: "Password saved" });
+  }),
+);
+
+// ─── Email verification (ADR 0017) ────────────────────────────────────────────
+
+//* Counted by account, so it must come after requireAuth
+const verificationMailLimiter = createRateLimiter({
+  windowMs: 10 * 60 * 1000,
+  limit: 3,
+  prefix: "rl:verify-email:",
+  errorMessage: "Too many verification emails, please try again later.",
+  keyGenerator: (req) => `user:${req.user!.userId}`,
+});
+
+// POST /api/me/email-verification — sends the link again; nothing when it isn't needed
+router.post(
+  "/email-verification",
+  requireAuth,
+  verificationMailLimiter,
+  asyncHandler(async (req: Request, res: Response) => {
+    const { userId } = req.user!;
+    const sent = await needsEmailVerification(userId);
+    if (sent) {
+      await enqueueSendEmail({ template: "verify-email", recipientId: userId });
+    }
+    return res.status(202).json({ sent });
+  }),
+);
+
+// PUT /api/me/email-verification — the page the link opens sends its token here
+router.put(
+  "/email-verification",
+  requireAuth,
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const parsed = EmailTokenSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return next(
+        new HttpError(400, "EMAIL_LINK_INVALID", "The link is incomplete"),
+      );
+    }
+    await verifyEmail(req.user!.userId, parsed.data.token, () =>
+      requireSession(req, res),
+    );
+    return res.status(200).json({ message: "Email verified" });
   }),
 );
 

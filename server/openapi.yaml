@@ -99,7 +99,9 @@ paths:
       description: >-
         Rate limited (auth limiter). Sets the session and `user-role` cookies, unless the
         request sends `X-Session-Transport: bearer` (native apps): then no cookies are set and
-        the session id comes back as `token`.
+        the session id comes back as `token`. Sends an email with a link that verifies the
+        address; until then the account can't post, comment, like, message or weave (403
+        EMAIL_NOT_VERIFIED).
       parameters:
         - $ref: "#/components/parameters/SessionTransport"
       requestBody:
@@ -113,6 +115,9 @@ paths:
                 username: { type: string, minLength: 2, maxLength: 30 }
                 email: { type: string, format: email }
                 password: { type: string, minLength: 8 }
+                locale:
+                  description: The language the user signs up in, for the emails to them
+                  $ref: "#/components/schemas/Locale"
       responses:
         "200":
           description: Account created and signed in
@@ -365,6 +370,52 @@ paths:
               properties:
                 password: { type: string, minLength: 8 }
                 public_id: { type: string }
+      responses:
+        "200": { $ref: "#/components/responses/Message" }
+        "4XX": { $ref: "#/components/responses/ClientError" }
+        "5XX": { $ref: "#/components/responses/ServerError" }
+  /api/me/email-verification:
+    post:
+      tags: [me]
+      operationId: requestEmailVerification
+      summary: Email the signed-in user a link that verifies their address
+      description: >-
+        For an account with an unverified login email; does nothing when it is verified. At
+        most 3 per 10 minutes and account. Sign-up sends the first one by itself.
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
+      responses:
+        "202":
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sent]
+                properties:
+                  sent:
+                    type: boolean
+                    description: false when the address is verified already
+        "4XX": { $ref: "#/components/responses/ClientError" }
+        "5XX": { $ref: "#/components/responses/ServerError" }
+    put:
+      tags: [me]
+      operationId: verifyMyEmail
+      summary: Verify the login email with the token from the emailed link
+      description: >-
+        The user must be signed in to the account the link was sent for: opening the link alone
+        would let the owner of an address verify an account someone else made with it. 400
+        EMAIL_LINK_INVALID when it expired (24 hours) or belongs to another account. Succeeds
+        again while the link works.
+      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string, pattern: "^[0-9a-f]{64}$" }
       responses:
         "200": { $ref: "#/components/responses/Message" }
         "4XX": { $ref: "#/components/responses/ClientError" }
@@ -3847,10 +3898,11 @@ components:
                 type: boolean
                 enum: [true]
                 description: >-
-                  Present on the first Google or Facebook sign-in to an account made with
-                  email and password. Nobody proved who owns that email until now, so the
-                  password, all other sessions and the Push Devices are gone. The user can set
-                  a new password with `PUT /api/me/password`.
+                  Present on the first Google or Facebook sign-in to an account made with email
+                  and password whose email was never verified. Nobody proved who owns that email
+                  until now, so the password, all other sessions and the Push Devices are gone.
+                  The user can set a new password with `PUT /api/me/password`. An account that
+                  verified its email keeps everything, and this is absent.
     MirroredSourceResponse:
       description: The Source Post and its Mirrored Post
       content:
@@ -3989,6 +4041,12 @@ components:
         avatar_key: { type: [string, "null"] }
         public_id: { type: string }
         joined_at: { type: string, format: date-time }
+        email_status:
+          type: string
+          enum: [verified, unverified, restricted]
+          description: >-
+            Whether the login email is proven to be the user's. `restricted`: a new account that
+            can't act towards others until it is. `unverified`: an older account, only reminded.
     UserStats:
       type: object
       required:

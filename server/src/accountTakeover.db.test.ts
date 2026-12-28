@@ -15,7 +15,9 @@ import { revokeSessionsForUser } from "./session";
 import { verifyPassword } from "./passwordHasher";
 import { closeDatabase, resetDb } from "./testUtils/db/reset";
 
-jest.mock("./queue/queues", () => ({}));
+jest.mock("./queue/queues", () => ({
+  enqueueSendEmail: jest.fn().mockResolvedValue(undefined),
+}));
 jest.mock("./utils/redis", () => {
   const { FakeSessionRedis } = jest.requireActual(
     "./testUtils/fakeSessionRedis",

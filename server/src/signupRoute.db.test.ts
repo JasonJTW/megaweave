@@ -12,6 +12,9 @@ jest.mock("./session", () => ({
   createUserSession: jest.fn().mockResolvedValue("session-1"),
   sendSession: jest.fn(() => null),
 }));
+jest.mock("./queue/queues", () => ({
+  enqueueSendEmail: jest.fn().mockResolvedValue(undefined),
+}));
 jest.mock("./middleware/rateLimiter", () => ({
   authRateLimiter: [
     (_req: Request, _res: Response, next: NextFunction) => next(),

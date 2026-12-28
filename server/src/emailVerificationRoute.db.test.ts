@@ -1,10 +1,11 @@
 // Proving the login email (#393, ADR 0017) through the routes, the real session store
 // (in-memory Redis) and MySQL: what a new account may do before, and who can use the link.
-import express, { NextFunction, Request, Response } from "express";
+import type { Express, NextFunction, Request, Response } from "express";
 import type { RowDataPacket } from "mysql2";
 import { request } from "./testUtils/testApi";
-import { errorMiddleware } from "./utils/errorHandler";
 import dbPool from "./utils/db";
+import { getCacheRedisClient } from "./utils/redis";
+import type { FakeSessionRedis } from "./testUtils/fakeSessionRedis";
 import { enqueueSendEmail } from "./queue/queues";
 import { createEmailToken } from "./services/emailOwnership";
 import { orgService } from "./services/orgService";
@@ -46,22 +47,14 @@ jest.mock("google-auth-library", () => ({
 
 const PASSWORD = "password-123";
 type Session = Record<string, string>;
-let app: express.Express;
+let app: Express;
+const WEB = "https://web.test";
 
 beforeAll(async () => {
   process.env.GOOGLE_CLIENT_ID =
     process.env.GOOGLE_CLIENT_ID ?? "test-client-id";
-  app = express();
-  app.use(express.json());
-  app.use("/api/signup", (await import("./signup")).default);
-  app.use("/api/signin", (await import("./signin")).default);
-  app.use("/api/me", (await import("./me")).default);
-  app.use("/api/currentUser", (await import("./currentUser")).default);
-  app.use("/api/posts", (await import("./posts")).default);
-  app.use("/api/comments", (await import("./comments")).default);
-  app.use("/api/messages", (await import("./messages")).default);
-  app.use("/api/weaves", (await import("./weaves")).default);
-  app.use(errorMiddleware);
+  const { createApp } = await import("./app");
+  app = createApp({ corsOrigins: [WEB], enableHttps: false });
 });
 beforeEach(async () => {
   await resetDb();
@@ -207,6 +200,50 @@ it("signs up in the page's language, and without the email queue", async () => {
   expect((await account("ben")).locale).toBe("zh-TW");
 });
 
+it("tells a session from before the rule how its account stands", async () => {
+  const session = await signUp();
+  await makeExisting();
+  const redis = getCacheRedisClient() as unknown as FakeSessionRedis;
+  for (const key of redis.keys("session:")) {
+    const stored = JSON.parse((await redis.get(key))!) as object;
+    await redis.setEx(
+      key,
+      60,
+      JSON.stringify({ ...stored, email_status: undefined }),
+    );
+  }
+
+  expect(await status(session)).toBe("unverified");
+  await openLink(session, await linkFor());
+  expect(await status(session)).toBe("verified");
+});
+
+//* Otherwise a page could sign its visitor in to an account someone made with the visitor's
+//* address, and the visitor's own click on the link would verify it for them
+it.each(["/api/signin", "/api/signup"])(
+  "signs nobody in from another site (%s)",
+  async (path) => {
+    await signUp("ann");
+    const post = (origin: string) =>
+      request(app)
+        .post(path)
+        .set("Origin", origin)
+        .type("form")
+        .send({
+          username: "eve",
+          email: path === "/api/signin" ? "ann@test.local" : "eve@test.local",
+          password: PASSWORD,
+        });
+
+    for (const origin of ["https://evil.test", "null"]) {
+      const res = await post(origin);
+      expect([res.status, res.body.code]).toEqual([403, "FORBIDDEN"]);
+      expect(res.headers).not.toHaveProperty("set-cookie");
+    }
+    expect((await post(WEB)).status).toBe(200);
+  },
+);
+
 describe("the link", () => {
   it("updates every session of the account, and can be opened twice", async () => {
     const phone = await signUp();
@@ -344,6 +381,22 @@ describe("a first Google sign-in", () => {
     expect((await account()).password).not.toBeNull();
     await signIn();
     expect(await status(session)).toBe("verified");
+  });
+
+  //* The request passed authentication before the takeover ended its session
+  it("lets the previous holder's request in flight do nothing", async () => {
+    const squatter = await signUp();
+    const redis = getCacheRedisClient() as unknown as FakeSessionRedis;
+    const isMember = redis.sIsMember.bind(redis);
+    jest.spyOn(redis, "sIsMember").mockImplementationOnce(async (...args) => {
+      const wasSignedIn = await isMember(...args);
+      expect((await google()).body.passwordRemoved).toBe(true);
+      return wasSignedIn;
+    });
+
+    const res = await request(app).post("/api/posts").set(squatter).send({});
+
+    expect([res.status, res.body.code]).toEqual([401, "UNAUTHENTICATED"]);
   });
 
   it("takes over one that did not, and counts as proof", async () => {

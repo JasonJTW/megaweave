@@ -47,16 +47,23 @@ export function emailStatus(account: EmailProof): EmailStatus {
   return account.must_verify_email ? "restricted" : "unverified";
 }
 
+/** The status in the database; undefined when the account is gone. */
+export async function findEmailStatus(
+  userId: number,
+): Promise<EmailStatus | undefined> {
+  const [rows] = await dbPool.execute<(EmailProof & RowDataPacket)[]>(
+    `SELECT ${EMAIL_PROOF_COLUMNS} FROM users u WHERE u.id = ?`,
+    [userId],
+  );
+  return rows[0] && emailStatus(rows[0]);
+}
+
 /**
  * Throws EMAIL_NOT_VERIFIED for an account that may not act towards others yet. Asks the
  * database: a session is a copy, and its user can change it (#257).
  */
 export async function assertMayInteract(userId: number): Promise<void> {
-  const [rows] = await dbPool.execute<(EmailProof & RowDataPacket)[]>(
-    `SELECT ${EMAIL_PROOF_COLUMNS} FROM users u WHERE u.id = ?`,
-    [userId],
-  );
-  if (rows[0] && emailStatus(rows[0]) === "restricted") {
+  if ((await findEmailStatus(userId)) === "restricted") {
     throw new HttpError(
       403,
       "EMAIL_NOT_VERIFIED",

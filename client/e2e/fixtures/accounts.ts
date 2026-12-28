@@ -16,8 +16,6 @@ export interface Account {
 
 /** The path of the link in the newest verification email to `email`, once it was sent. */
 export async function verificationPath(email: string): Promise<string> {
-  // A remote target sends real emails, which a spec can't read
-  test.skip(!process.env.E2E_MAIL_URL, "No mailbox to read the email from");
   let path: string | undefined;
   await expect
     .poll(
@@ -42,6 +40,8 @@ export async function verificationPath(email: string): Promise<string> {
 
 /** A new account that has not verified its email, so it can't post, comment, message or weave. */
 export async function signUpUnverified(prefix: string): Promise<Account> {
+  // A remote target sends real emails, which a spec can't read
+  test.skip(!process.env.E2E_MAIL_URL, "No mailbox to read the email from");
   const name = `${prefix}-${randomUUID().slice(0, 8)}`;
   const email = `${name}@megaweave.test`;
   const api = await playwrightRequest.newContext({ ignoreHTTPSErrors: true });

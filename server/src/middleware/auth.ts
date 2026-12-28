@@ -75,8 +75,10 @@ export const requireAuth: RequestHandler = asyncHandler(
  * 回 403 EMAIL_NOT_VERIFIED
  */
 export const requireVerifiedEmail: RequestHandler = asyncHandler(
-  async (req, _res, next) => {
+  async (req, res, next) => {
     await assertMayInteract(req.user!.userId);
+    //* 帳號可能剛被信箱的主人接管（ADR 0016）才變成已證明；先前的使用者已被登出，不能算數
+    await requireSession(req, res);
     next();
   },
 );

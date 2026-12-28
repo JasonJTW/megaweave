@@ -20,7 +20,7 @@ export const sessionSchema = z.object({
   public_id: z.string(),
   joined_at: z.coerce.date(),
   //* For the client's reminder only; what is allowed is decided from the database
-  //* (emailOwnership.ts). Missing in sessions opened before it existed
+  //* (emailOwnership.ts). Missing in sessions opened before it existed; /api/currentUser fills it in
   email_status: z.enum(emailStatuses).optional(),
 });
 

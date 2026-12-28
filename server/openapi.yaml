@@ -4046,7 +4046,6 @@ components:
           description: >-
             Whether the login email is proven to be the user's. `restricted`: a new account that
             can't act towards others until it is. `unverified`: an older account, only reminded.
-            Missing in sessions from before this existed.
     UserStats:
       type: object
       required:

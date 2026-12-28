@@ -10,6 +10,7 @@ import { requireAuth } from "./middleware/auth";
 import _ from "lodash";
 import Router from "express";
 import { HttpError } from "./utils/httpError";
+import { findEmailStatus } from "./services/emailOwnership";
 
 const router = Router();
 
@@ -41,7 +42,10 @@ router.get(
         );
       }
 
-      return res.status(200).json({ user: req.user });
+      //* A session from before email_status existed (they last 30 days) gets it from the database
+      const email_status =
+        req.user.email_status ?? (await findEmailStatus(req.user.userId));
+      return res.status(200).json({ user: { ...req.user, email_status } });
     } catch (error) {
       return next(toSessionHttpError(error));
     }

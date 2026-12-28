@@ -12,7 +12,7 @@
 
 **連結只有在登入該帳號時打開才算數。** 只憑連結就通過的話，email 的主人收到搶註者觸發的信、好奇點開，就替對方完成驗證，對方還能保住密碼。要求登入等於同時證明「收得到信」和「知道密碼」。因此登入與註冊拒絕別的網站送來的請求（`requireAllowedOrigin`）：否則別的網站可以先讓瀏覽器登入搶註的帳號，再等信箱的主人點連結。
 
-能不能做由伺服器每次查資料庫，不看 session：session 是複本，使用者改得到（#257）。`session.email_status` 只給畫面決定要不要顯示提醒。
+能不能做由伺服器每次查資料庫，不看 session：session 是複本，使用者改得到（#257）。`session.email_status` 只給畫面決定要不要顯示提醒，而且只有 `verified` 算數，其他值由 `/api/currentUser` 查資料庫。
 
 ## Considered Options
 

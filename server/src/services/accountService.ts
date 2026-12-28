@@ -10,7 +10,6 @@ import { userRoles, UserSession } from "../schema";
 import {
   createUserSession,
   revokeSessionsForUser,
-  updateSessionsForUser,
   type OpenedSession,
 } from "../session";
 import dbPool from "../utils/db";
@@ -319,7 +318,6 @@ export async function verifyEmail(
       [new Date(), userId],
     );
   });
-  await updateSessionsForUser(userId, { email_status: "verified" });
 }
 
 /** Whether the account still has to prove its email, so a new link makes sense. */

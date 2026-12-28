@@ -20,7 +20,8 @@ export const sessionSchema = z.object({
   public_id: z.string(),
   joined_at: z.coerce.date(),
   //* For the client's reminder only; what is allowed is decided from the database
-  //* (emailOwnership.ts). Missing in sessions opened before it existed; /api/currentUser fills it in
+  //* (emailOwnership.ts). As of the sign-in: only "verified" is final, and
+  //* /api/currentUser asks the database for the rest
   email_status: z.enum(emailStatuses).optional(),
 });
 

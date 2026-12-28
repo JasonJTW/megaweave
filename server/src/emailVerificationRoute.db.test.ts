@@ -245,12 +245,17 @@ it.each(["/api/signin", "/api/signup"])(
 );
 
 describe("the link", () => {
-  it("updates every session of the account, and can be opened twice", async () => {
+  it("counts in every session of the account, and can be opened twice", async () => {
     const phone = await signUp();
     const laptop = await signIn();
     const token = await linkFor();
 
+    //* Redis failing after the check must not leave a session behind
+    const redis = getCacheRedisClient() as unknown as FakeSessionRedis;
+    jest.spyOn(redis, "eval").mockRejectedValue(new Error("Redis is down"));
+
     expect((await openLink(phone, token)).status).toBe(200);
+    expect(await status(phone)).toBe("verified");
     expect(await status(laptop)).toBe("verified");
     expect((await openLink(laptop, token)).status).toBe(200);
   });
@@ -295,6 +300,22 @@ describe("the link", () => {
       expect(res.body.code).toBe("EMAIL_LINK_INVALID");
     }
     expect((await account()).email_verified_at).toBeNull();
+  });
+
+  it("is deleted some time after it expired, whoever gets the next one", async () => {
+    await signUp("ann");
+    await signUp("ben");
+    await linkFor("ann");
+    await dbPool.execute(
+      "UPDATE email_tokens SET expires_at = NOW() - INTERVAL 1 SECOND",
+    );
+
+    await linkFor("ben");
+
+    const [rows] = await dbPool.execute<RowDataPacket[]>(
+      "SELECT user_id FROM email_tokens",
+    );
+    expect(rows).toEqual([{ user_id: (await account("ben")).id }]);
   });
 
   it("is not kept readable in the database", async () => {

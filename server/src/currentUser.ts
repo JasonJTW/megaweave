@@ -42,9 +42,12 @@ router.get(
         );
       }
 
-      //* A session from before email_status existed (they last 30 days) gets it from the database
+      //* A verified email stays verified; until then the user may have opened the link since this
+      //* session began, so the database answers. Its sessions need no update that could fail
       const email_status =
-        req.user.email_status ?? (await findEmailStatus(req.user.userId));
+        req.user.email_status === "verified"
+          ? "verified"
+          : await findEmailStatus(req.user.userId);
       return res.status(200).json({ user: { ...req.user, email_status } });
     } catch (error) {
       return next(toSessionHttpError(error));

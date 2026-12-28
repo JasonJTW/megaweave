@@ -85,9 +85,10 @@ export async function createEmailToken(
   purpose: EmailTokenPurpose,
 ): Promise<string> {
   const token = randomBytes(32).toString("hex");
+  //* Everyone's expired ones: most users never ask for a second link
   await dbPool.execute(
-    "DELETE FROM email_tokens WHERE user_id = ? AND expires_at < ?",
-    [userId, new Date()],
+    "DELETE FROM email_tokens WHERE expires_at < ? LIMIT 100",
+    [new Date()],
   );
   await dbPool.execute(
     "INSERT INTO email_tokens (token_hash, user_id, purpose, expires_at) VALUES (?, ?, ?, ?)",

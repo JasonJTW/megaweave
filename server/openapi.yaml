@@ -3898,10 +3898,11 @@ components:
                 type: boolean
                 enum: [true]
                 description: >-
-                  Present on the first Google or Facebook sign-in to an account made with
-                  email and password. Nobody proved who owns that email until now, so the
-                  password, all other sessions and the Push Devices are gone. The user can set
-                  a new password with `PUT /api/me/password`.
+                  Present on the first Google or Facebook sign-in to an account made with email
+                  and password whose email was never verified. Nobody proved who owns that email
+                  until now, so the password, all other sessions and the Push Devices are gone.
+                  The user can set a new password with `PUT /api/me/password`. An account that
+                  verified its email keeps everything, and this is absent.
     MirroredSourceResponse:
       description: The Source Post and its Mirrored Post
       content:

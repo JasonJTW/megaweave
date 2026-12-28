@@ -12,6 +12,7 @@ CREATE TABLE `email_tokens` (
   `created_at` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   PRIMARY KEY (`token_hash`),
   KEY `idx_email_tokens_user_purpose` (`user_id`,`purpose`),
+  KEY `idx_email_tokens_expires_at` (`expires_at`),
   CONSTRAINT `fk_email_tokens_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 

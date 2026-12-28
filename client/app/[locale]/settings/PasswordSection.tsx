@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
+import type User from "@/app/types/user";
 import { api } from "@/lib/api";
 
 const PROVIDER_NAMES = { google: "Google", facebook: "Facebook" };
@@ -15,7 +16,8 @@ const PROVIDER_NAMES = { google: "Google", facebook: "Facebook" };
 //* 設定密碼（#392）：第一次用 Google／Facebook 登入既有的 Email 帳號時，原本的密碼會停用，
 //* 登入頁會帶使用者來這裡。server 只接受剛用 Google／Facebook 登入的 session，
 //* 所以用 Email 登入時不顯示這一段
-export default function PasswordSection({ provider }: { provider?: string }) {
+export default function PasswordSection({ user }: { user: User }) {
+  const { provider, public_id } = user;
   const t = useTranslations("Settings.password");
   const wasRemoved = useSearchParams().get("passwordRemoved") === "1";
   const apiErrorMessage = useApiErrorMessage();
@@ -29,7 +31,11 @@ export default function PasswordSection({ provider }: { provider?: string }) {
     e.preventDefault();
     setSaving(true);
     try {
-      await api("/api/me/password", { method: "PUT", body: { password } });
+      await api("/api/me/password", {
+        method: "PUT",
+        // Refused when another tab has signed in to a different account since
+        body: { password, public_id },
+      });
       setPassword("");
       // Takes the notice away, on a reload too
       if (wasRemoved) {

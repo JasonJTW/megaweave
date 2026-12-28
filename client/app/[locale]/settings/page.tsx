@@ -42,7 +42,8 @@ export default function SettingsPage() {
           {t("title")}
         </h1>
         <Suspense>
-          <PasswordSection provider={user.provider} />
+          {/* A form of its own for each account */}
+          <PasswordSection key={user.public_id} user={user} />
         </Suspense>
         <PushSection />
         <section

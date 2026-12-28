@@ -14,7 +14,11 @@ import {
   type WeaveOutput,
   processWeaveRows,
 } from "./services/weave";
-import { SetPasswordSchema, UpdateLocaleSchema } from "./validations";
+import {
+  SetPasswordSchema,
+  ShownAccountSchema,
+  UpdateLocaleSchema,
+} from "./validations";
 import { authRateLimiter } from "./middleware/rateLimiter";
 import { setPassword } from "./services/accountService";
 import { providerSignInAt } from "./session";
@@ -147,8 +151,20 @@ router.put(
   authRateLimiter,
   requireAuth,
   asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const { userId, public_id } = req.user!;
+    //* Tabs share the session cookie: a form left open must not set its password on the
+    //* account another tab signed in to since
+    const shown = ShownAccountSchema.safeParse(req.body);
+    if (shown.data?.public_id !== public_id) {
+      return next(
+        new HttpError(
+          400,
+          "INVALID_REQUEST",
+          "public_id is not the signed-in account",
+        ),
+      );
+    }
     const { password } = SetPasswordSchema.parse(req.body);
-    const { userId } = req.user!;
     const lastSignIn = await providerSignInAt(req);
     if (
       lastSignIn === null ||

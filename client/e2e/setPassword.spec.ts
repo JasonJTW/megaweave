@@ -1,7 +1,7 @@
 import { readFile } from "fs/promises";
 import type { Page } from "@playwright/test";
 import { test as guestTest } from "./fixtures/base";
-import { AUTH_FILE, hasTestUser, test, expect } from "./fixtures/auth";
+import { API_URL, AUTH_FILE, hasTestUser, test, expect } from "./fixtures/auth";
 import zhTW from "../messages/zh-TW.json";
 import en from "../messages/en.json";
 
@@ -55,10 +55,12 @@ test("a user whose old password was removed can set a new one", async ({
   await page.reload();
   await expect(heading(page)).toBeVisible();
   await expect(notice).toHaveCount(0);
-  expect(bodies).toEqual([
-    { password: "new-password-1" },
-    { password: "new-password-1" },
-  ]);
+  // For the account on the page, which the server compares with the one signed in
+  const { user } = await (
+    await page.request.get(`${API_URL}/api/currentUser`)
+  ).json();
+  const body = { password: "new-password-1", public_id: user.public_id };
+  expect(bodies).toEqual([body, body]);
 });
 
 test("is not offered in a session opened with a password", async ({ page }) => {

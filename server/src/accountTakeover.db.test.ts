@@ -143,8 +143,16 @@ const signInWithGoogle = () =>
   openSession("/api/signin/google", { credential: "google-id-token" });
 const whoAmI = async (session: Record<string, string>) =>
   (await request(app).get("/api/currentUser").set(session)).status;
-const setPassword = (session: Record<string, string>, password: string) =>
-  request(app).put("/api/me/password").set(session).send({ password });
+const setPassword = async (
+  session: Record<string, string>,
+  password: string,
+) => {
+  const { body } = await request(app).get("/api/currentUser").set(session);
+  return request(app)
+    .put("/api/me/password")
+    .set(session)
+    .send({ password, public_id: body.user?.public_id });
+};
 
 it("ends every earlier session, cookie and bearer, and its sockets", async () => {
   const bearer = await signUp();
@@ -332,6 +340,31 @@ describe("setting a password is refused", () => {
 
     expect(res.status).toBe(403);
     expect(res.body.code).toBe("PROVIDER_SIGNIN_REQUIRED");
+  });
+
+  //* A Settings tab left open while another tab signed in to a different account
+  it("from a form that was shown to another account", async () => {
+    const other = await openSession("/api/signup", {
+      username: "other",
+      email: "other@test.local",
+      password: OLD_PASSWORD,
+    });
+    const { body } = await request(app).get("/api/currentUser").set(other);
+    const owner = await signInWithGoogle();
+
+    for (const public_id of [body.user.public_id, undefined]) {
+      const res = await request(app)
+        .put("/api/me/password")
+        .set(owner)
+        .send({ password: NEW_PASSWORD, public_id });
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe("INVALID_REQUEST");
+    }
+    const [[account]] = await dbPool.execute<RowDataPacket[]>(
+      "SELECT password FROM users WHERE email = ?",
+      [EMAIL],
+    );
+    expect(account.password).toBeNull();
   });
 
   it("when it is too short", async () => {

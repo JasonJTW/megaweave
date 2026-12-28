@@ -143,7 +143,11 @@ export function registerSocketHandlers(io: Server): void {
     //* 登入確認沒通過就都不做
     const inOrder = (change: () => unknown) => {
       queue = queue.then(async (isSignedIn) => {
-        if (isSignedIn) await change();
+        try {
+          if (isSignedIn) await change();
+        } catch (error) {
+          console.error("Changing a delivery room failed:", error);
+        }
         return isSignedIn;
       });
     };
@@ -155,8 +159,8 @@ export function registerSocketHandlers(io: Server): void {
     socket.on("leave_delivery", (orderId: unknown) => {
       const parsed = orderIdSchema.safeParse(orderId);
       if (!parsed.success) return;
-      inOrder(() => {
-        void socket.leave(deliveryRoom(parsed.data));
+      inOrder(async () => {
+        await socket.leave(deliveryRoom(parsed.data));
         console.log(
           `📦 Socket ${socket.id} left delivery room: ${deliveryRoom(parsed.data)}`,
         );

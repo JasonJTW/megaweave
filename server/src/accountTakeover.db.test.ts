@@ -351,6 +351,12 @@ describe("setting a password is refused", () => {
     });
     const { body } = await request(app).get("/api/currentUser").set(other);
     const owner = await signInWithGoogle();
+    // A session may claim another public id (#257); the account decides
+    const update = await request(app)
+      .post("/api/currentUser/update")
+      .set(owner)
+      .send({ updates: { public_id: body.user.public_id } });
+    expect(update.status).toBe(200);
 
     for (const public_id of [body.user.public_id, undefined]) {
       const res = await request(app)

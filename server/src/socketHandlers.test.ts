@@ -163,25 +163,29 @@ describe("delivery rooms right after connecting", () => {
     expect(ack).toHaveBeenCalledWith({ ok: true });
   });
 
-  it("changes rooms in the order the client asked, however slow a join is", async () => {
+  it("changes rooms in the order the client asked, however slow each change is", async () => {
     const { socket, answer, joinDelivery, leaveDelivery } = connect();
     const rooms: string[] = [];
     socket.join.mockImplementation(async (room: string) => {
       await settle();
       rooms.push(`+${room}`);
     });
-    socket.leave.mockImplementation((room: string) => rooms.push(`-${room}`));
+    socket.leave.mockImplementation(async (room: string) => {
+      await settle();
+      rooms.push(`-${room}`);
+      throw new Error("The adapter failed");
+    });
 
     joinDelivery("a");
     leaveDelivery("a");
-    joinDelivery("b");
+    joinDelivery("a");
     answer(admin);
     for (let i = 0; i < 6; i += 1) await settle();
 
     expect(rooms.filter((room) => room.includes("delivery"))).toEqual([
       "+delivery_a",
       "-delivery_a",
-      "+delivery_b",
+      "+delivery_a",
     ]);
   });
 });

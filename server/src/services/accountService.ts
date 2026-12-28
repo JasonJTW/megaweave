@@ -289,9 +289,14 @@ export async function signInWithProvider(
   }
 }
 
-/** Sets or replaces the account's password; the caller proves it is the owner asking. */
+/**
+ * Sets or replaces the account's password; the caller proves it is the owner asking.
+ * INVALID_REQUEST when `shownPublicId`, the account the user was shown, is another one: tabs
+ * share the session cookie, so a form left open may belong to an account signed out since.
+ */
 export async function setPassword(
   userId: number,
+  shownPublicId: string,
   password: string,
 ): Promise<void> {
   const salt = generateSalt();
@@ -299,6 +304,13 @@ export async function setPassword(
   await withTransaction(async (connection) => {
     const account = await findAccount(connection, "id", userId, true);
     if (!account) throw new HttpError(404, "USER_NOT_FOUND", "User not found");
+    if (account.public_id !== shownPublicId) {
+      throw new HttpError(
+        400,
+        "INVALID_REQUEST",
+        "public_id is not the signed-in account",
+      );
+    }
     await connection.execute(
       "UPDATE users SET password = ?, salt = ?, providers = ? WHERE id = ?",
       [

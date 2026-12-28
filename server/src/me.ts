@@ -151,17 +151,10 @@ router.put(
   authRateLimiter,
   requireAuth,
   asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
-    const { userId, public_id } = req.user!;
-    //* Tabs share the session cookie: a form left open must not set its password on the
-    //* account another tab signed in to since
     const shown = ShownAccountSchema.safeParse(req.body);
-    if (shown.data?.public_id !== public_id) {
+    if (!shown.success) {
       return next(
-        new HttpError(
-          400,
-          "INVALID_REQUEST",
-          "public_id is not the signed-in account",
-        ),
+        new HttpError(400, "INVALID_REQUEST", "public_id is required"),
       );
     }
     const { password } = SetPasswordSchema.parse(req.body);
@@ -178,7 +171,7 @@ router.put(
         ),
       );
     }
-    await setPassword(userId, password);
+    await setPassword(req.user!.userId, shown.data.public_id, password);
     return res.status(200).json({ message: "Password saved" });
   }),
 );

@@ -12,7 +12,6 @@ import { NotificationProvider } from "@/app/contexts/NotificationContext";
 import { SocketProvider } from "@/app/contexts/SocketContext";
 import Navbar from "@/app/components/Navbar";
 import { Toaster } from "react-hot-toast";
-// import AdSense from "@/components/AdSense";
 import dotenv from "dotenv";
 import Footer from "@/app/components/Footer";
 import SwitchToEnglishPrompt from "@/app/components/SwitchToEnglishPrompt";
@@ -24,7 +23,6 @@ import VerifyEmailBanner from "@/app/components/VerifyEmailBanner";
 import { LocationProvider } from "@/app/contexts/LocationContext";
 
 dotenv.config();
-// const publisherId = process.env.NEXT_PUBLIC_ADSENSE_PUBLISHER_ID!;
 import { UserProvider } from "@/app/contexts/UserContext";
 import { ApiSWRConfig } from "@/components/ApiSWRConfig";
 import { notFound } from "next/navigation";
@@ -134,14 +132,6 @@ export default async function RootLayout({
       <body
         className={`${geistSans.variable} ${geistMono.variable} ${ddinPro.variable} antialiased`}
       >
-        <Script
-          id="adsense-loader"
-          async
-          src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-3940256099942544"
-          crossOrigin="anonymous"
-          strategy="afterInteractive"
-        />
-
         {/* Umami */}
         {process.env.NODE_ENV === "production" && (
           <Script
@@ -207,29 +197,6 @@ export default async function RootLayout({
                         <PushServiceWorker />
                         <PushInvitationCard />
 
-                        {/* Facebook SDK */}
-                        <Script id="facebook-sdk" strategy="afterInteractive">
-                          {`
-                  window.fbAsyncInit = function() {
-                    FB.init({
-                      appId      : '${process.env.NEXT_PUBLIC_FACEBOOK_APP_ID}',
-                      cookie     : true,
-                      xfbml      : true,
-                      version    : 'v18.0'
-                    });
-                    
-                    FB.AppEvents.logPageView();   
-                  };
-      
-                  (function(d, s, id){
-                     var js, fjs = d.getElementsByTagName(s)[0];
-                     if (d.getElementById(id)) {return;}
-                     js = d.createElement(s); js.id = id;
-                     js.src = "https://connect.facebook.net/en_US/sdk.js";
-                     fjs.parentNode.insertBefore(js, fjs);
-                   }(document, 'script', 'facebook-jssdk'));
-                `}
-                        </Script>
                         <Script
                           id="google-maps"
                           strategy="afterInteractive"

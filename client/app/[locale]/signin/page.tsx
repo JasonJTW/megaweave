@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
+import FacebookSdk from "@/components/FacebookSdk";
 import { Eye, EyeClosed } from "lucide-react";
 import { siFacebook, siGoogle } from "simple-icons";
 import { useSearchParams } from "next/navigation";
@@ -248,6 +249,7 @@ function SigninForm() {
 
   return (
     <>
+      <FacebookSdk />
       <div
         className="relative flex min-h-screen items-center justify-center overflow-x-hidden bg-secondary font-ddin md:bg-[#000000]/80"
         onClick={handleDismiss}

@@ -1,5 +1,5 @@
 // node --test scripts/db-test-hook.test.mjs
-// The pre-commit hook runs the DB tests only for commits that can change their result
+// What the git hooks (lefthook.yml) run. The pre-commit hook runs the DB tests only for commits that can change their result
 // (ADR 0011); `make test`, which CI runs, always includes them.
 // CI does not install lefthook here, so this matches the globs of lefthook.yml with node's own matcher.
 import { describe, it } from "node:test";
@@ -50,6 +50,16 @@ describe("pre-commit DB tests", () => {
   it("runs the affected unit tests and all DB tests", () => {
     assert.match(hookCommand("test").run, /^node scripts\/server-tests\.mjs \{staged_files\} && pnpm -C client test$/);
     assert.equal(hookCommand("test-db").run, "make test-db");
+  });
+});
+
+describe("pre-push", () => {
+  const section = LEFTHOOK.slice(LEFTHOOK.search(/^pre-push:$/m)).replace(/^\s*#.*\n/gm, "");
+
+  it("keeps the push guards and leaves E2E to CI (ADR 0006)", () => {
+    const jobs = [...section.matchAll(/^    - name: (.+)$/gm)].map((match) => match[1]);
+    assert.deepEqual(jobs, ["no-push-to-main", "agent-branches-leave-github-alone"]);
+    assert.doesNotMatch(section, /e2e|playwright/i);
   });
 });
 

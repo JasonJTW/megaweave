@@ -12,7 +12,11 @@ describe("jestArgs", () => {
 
   it("adds the tests Jest cannot relate through imports, and they exist", () => {
     const unlinked = jestArgs(["server/src/me.ts"]).slice(2);
-    assert.ok(unlinked.includes("src/envExample.test.ts"));
+    assert.deepEqual(unlinked, [
+      "src/envExample.test.ts",
+      "src/bootValidation.test.ts",
+      "src/scripts/benchmark.test.ts",
+    ]);
     for (const file of unlinked) assert.ok(existsSync(new URL(`../server/${file}`, import.meta.url)), file);
   });
 
@@ -22,6 +26,7 @@ describe("jestArgs", () => {
       "server/.env.example",
       "server/pnpm-lock.yaml",
       "server/jest.config.js",
+      "server/src/jest.setup.ts",
       "docs/notes/data/snapshot.json",
       "Makefile",
     ]) {

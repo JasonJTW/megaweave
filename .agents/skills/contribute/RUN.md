@@ -56,7 +56,7 @@ Each reports `done`, `decision` or `blocked` (IMPLEMENTER.md, Report). Wait for 
 
 Ship the items one at a time: every worktree shares one E2E stack. CI runs the full E2E suite on the PR. For each item, in its worktree (`cd <worktree> &&` on every command):
 
-1. `bash .agents/skills/contribute/scripts/prepare.sh --e2e`: it resets the E2E database when this branch's `schema.sql` differs from the one it was built from. Then, when the branch adds or changes a spec, or changes a flow a spec in `client/e2e/` covers, run those specs: `make e2e-up && cd client && E2E_BUILD=1 pnpm run test:e2e e2e/<name>.spec.ts`.
+1. `bash .agents/skills/contribute/scripts/prepare.sh --e2e`: it resets the E2E database when this branch's `schema.sql` differs from the one it was built from. Then, when the branch adds or changes a spec, or changes a flow a spec in `client/e2e/` covers, run those specs: `bash scripts/e2e-lock.sh sh -c 'make e2e-up && cd client && E2E_BUILD=1 pnpm run test:e2e e2e/<name>.spec.ts'`.
 2. When the item has a PR whose body names another model, change its `Model:` line to this run's id first (`gh pr edit <pr> --body-file <file>`): CI reads the body at the push.
 3. If the branch has commits, `git push -u origin <branch>`. When a spec or the push hook fails, fix the cause yourself in that worktree (the same rules as IMPLEMENTER.md), commit, and try again; when you cannot, treat the item as `blocked`. Never bypass a hook.
 4. Then by the report:

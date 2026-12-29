@@ -12,6 +12,7 @@ import {
   claimOutcome,
   claimWinner,
   closesIssue,
+  dequeue,
   hasAcceptanceCriteria,
   isStaleClaim,
   issuesWithOthersPrs,
@@ -22,6 +23,7 @@ import {
   priorityAddedBy,
   priorityFirst,
   prWork,
+  queue,
   release,
   screen,
   show,
@@ -113,7 +115,7 @@ describe("hasAcceptanceCriteria", () => {
 
 describe("screen", () => {
   it("keeps a trusted, labelled-ready, unassigned issue with criteria", () => {
-    assert.deepEqual(screen(issue()), { eligible: true, needsStaleCheck: false });
+    assert.deepEqual(screen(issue()), { eligible: true, needsStaleCheck: null });
   });
 
   it("decides trust from author_association, never from the body", () => {
@@ -136,7 +138,14 @@ describe("screen", () => {
 
   it("sends an agent claim to the stale check", () => {
     const claimed = issue({ labels: [{ name: "agent:claimed" }], assignees: [{ login: "coldsheepTW" }] });
-    assert.deepEqual(screen(claimed), { eligible: true, needsStaleCheck: true });
+    assert.deepEqual(screen(claimed), { eligible: true, needsStaleCheck: "agent:claimed" });
+  });
+
+  it("holds a queued issue for its assignee until it is stale; the label alone holds nothing", () => {
+    const labels = [{ name: "agent:queued" }];
+    const queued = issue({ labels, assignees: [{ login: "coldsheepTW" }] });
+    assert.deepEqual(screen(queued), { eligible: true, needsStaleCheck: "agent:queued" });
+    assert.deepEqual(screen(issue({ labels })), { eligible: true, needsStaleCheck: null });
   });
 
   it("picks the oldest eligible issue from the recorded open issues", () => {
@@ -192,6 +201,10 @@ describe("claimWinner", () => {
   it("gives the claim to the earlier assigned event", () => {
     assert.deepEqual(claimWinner(race, both, "imcyrusss"), { won: true, holder: "imcyrusss" });
     assert.deepEqual(claimWinner(race, both, "coldsheepTW"), { won: false, holder: "imcyrusss" });
+  });
+
+  it("does not win while you are not an assignee any more (another agent took it over)", () => {
+    assert.deepEqual(claimWinner(race, ["coldsheepTW"], "imcyrusss"), { won: null });
   });
 
   it("ignores assignees who were removed since", () => {
@@ -815,6 +828,142 @@ describe("next", () => {
     const { items, reason } = next({ gh, now: NOW });
     assert.deepEqual(items.map((i) => [i.action, i.issue]), [["closed-pr", 77], ["work", 201], ["work", 202]]);
     assert.equal(reason, "capacity");
+  });
+});
+
+/** A small GitHub: issues whose labels and assignees follow the `issue edit` writes. */
+function world({ issues, pulls = [], login = "imcyrusss", timelines = {} }) {
+  const byNumber = new Map(issues.map((i) => [i.number, structuredClone(i)]));
+  const events = new Map(issues.map((i) => [i.number, [...(timelines[i.number] ?? [])]]));
+  const names = (i) => i.labels.map((l) => l.name);
+  const { gh: base, writes } = fakeGh({
+    login,
+    onWrite: ([command, n, ...args]) => {
+      if (command !== "edit") return;
+      const target = byNumber.get(Number(n));
+      for (let i = 0; i < args.length; i += 2) {
+        const value = args[i + 1] === "@me" ? login : args[i + 1];
+        if (args[i] === "--add-label" && !names(target).includes(value)) target.labels.push({ name: value });
+        if (args[i] === "--remove-label") target.labels = target.labels.filter((l) => l.name !== value);
+        if (args[i] === "--remove-assignee") target.assignees = target.assignees.filter((a) => a.login !== value);
+        if (args[i] === "--add-assignee" && !target.assignees.some((a) => a.login === value)) {
+          target.assignees.push({ login: value });
+          events.get(target.number).push({ event: "assigned", assignee: { login: value } });
+        }
+      }
+    },
+  });
+  const gh = (args) => {
+    const path = args.at(-1);
+    if (args[0] !== "api" || path === "user") return base(args);
+    const one = /\/issues\/(\d+)(\/timeline)?/.exec(path);
+    if (one) {
+      const n = Number(one[1]);
+      return structuredClone(one[2] ? [events.get(n)] : byNumber.get(n));
+    }
+    if (path.includes("/pulls?")) return [pulls];
+    if (!path.includes("/issues?")) return base(args);
+    const query = new URL(`https://x/${path}`).searchParams;
+    return [
+      structuredClone([...byNumber.values()]).filter(
+        (i) =>
+          (!query.get("labels") || names(i).includes(query.get("labels"))) &&
+          (!query.get("assignee") || i.assignees.some((a) => a.login === query.get("assignee"))),
+      ),
+    ];
+  };
+  const merge = (n) => byNumber.delete(n);
+  return { gh, writes, merge, issue: (n) => byNumber.get(n) };
+}
+
+describe("queue / dequeue", () => {
+  const mine = [{ login: "imcyrusss" }];
+  const queued = [{ name: "agent:queued" }];
+  const assigned = { event: "assigned", assignee: { login: "imcyrusss" } };
+  const inQueue = (number, extra = {}) => issue({ number, labels: queued, assignees: mine, ...extra });
+  const work = (result) => result.items.map((i) => i.issue);
+  const pull = (number, issueNumber, login = "imcyrusss") => ({
+    number, state: "open", labels: [], head: { ref: `agent/${login}/${issueNumber}-x`, repo: { full_name: REPO } },
+  });
+
+  it("carries a run by hand for 5 issues through its rounds, each issue once", () => {
+    const w = world({ issues: [1, 2, 3, 4, 5, 6].map((number) => issue({ number })) });
+    assert.deepEqual(queue(5, { gh: w.gh, now: NOW }), { queued: [1, 2, 3, 4, 5], added: [1, 2, 3, 4, 5] });
+    assert.deepEqual(w.issue(5).assignees, mine);
+
+    const first = next({ gh: w.gh, now: NOW });
+    assert.deepEqual([work(first), first.reason, first.queued], [[1, 2, 3], "capacity", [4, 5]]);
+    assert.deepEqual(w.issue(1).labels, [{ name: "agent:claimed" }]);
+
+    const full = dequeue({ gh: w.gh, now: NOW });
+    assert.deepEqual([work(full), full.reason, full.queued], [[], "capacity", [4, 5]]);
+
+    w.merge(1);
+    w.merge(2);
+    const second = dequeue({ gh: w.gh, now: NOW });
+    assert.deepEqual([work(second), second.queued], [[4, 5], []]);
+    w.merge(3);
+    // Blocked claims 4 and 5 are not handed out again, and 6 was never asked for.
+    assert.deepEqual(dequeue({ gh: w.gh, now: NOW }), { items: [], reason: "queue-empty", queued: [] });
+  });
+
+  it("fills the queue up to n, so the same command twice queues nothing more", () => {
+    const w = world({ issues: [1, 2, 3].map((number) => issue({ number })) });
+    queue(2, { gh: w.gh, now: NOW });
+    assert.deepEqual(queue(2, { gh: w.gh, now: NOW }), { queued: [1, 2], added: [] });
+    assert.deepEqual(queue(3, { gh: w.gh, now: NOW }), { queued: [1, 2, 3], added: [3] });
+  });
+
+  it("next takes new work from the queue alone, and dequeue without a queue picks nothing", () => {
+    const w = world({ issues: [issue({ number: 1 }), inQueue(2)], timelines: { 2: [assigned] } });
+    assert.deepEqual(dequeue({ gh: world({ issues: [issue({ number: 1 })] }).gh, now: NOW }).items, []);
+    const result = next({ gh: w.gh, now: NOW });
+    assert.deepEqual([work(result), result.reason], [[2], "queue-empty"]);
+    assert.deepEqual(w.issue(1).labels, []);
+  });
+
+  it("leaves another contributor's queued issue alone for 24 hours, then takes it over", () => {
+    const theirs = issue({ number: 1, labels: queued, assignees: [{ login: "coldsheepTW" }] });
+    const at = (hours) => [
+      { event: "labeled", label: { name: "agent:queued" }, created_at: new Date(NOW - hours * 3600e3).toISOString() },
+      { event: "assigned", assignee: { login: "coldsheepTW" } },
+    ];
+    const fresh = world({ issues: [theirs], timelines: { 1: at(23) } });
+    assert.deepEqual(next({ gh: fresh.gh, now: NOW }).items, []);
+    assert.deepEqual(queue(1, { gh: fresh.gh, now: NOW }).queued, []);
+    assert.deepEqual(fresh.writes, []);
+
+    const stale = world({ issues: [theirs], timelines: { 1: at(25) } });
+    assert.deepEqual(next({ gh: stale.gh, now: NOW }).items[0].takeover, ["coldsheepTW"]);
+    assert.deepEqual(stale.issue(1).labels, [{ name: "agent:claimed" }]);
+    assert.deepEqual(stale.issue(1).assignees, mine);
+  });
+
+  it("drops queued issues that lost their eligibility and frees them", () => {
+    const w = world({
+      issues: [
+        inQueue(1, { labels: [...queued, { name: "needs-info" }] }),
+        inQueue(2),
+        inQueue(3),
+        inQueue(4),
+      ],
+      pulls: [pull(92, 2, "coldsheepTW"), pull(93, 3)],
+      timelines: { 4: [assigned] },
+    });
+    const result = dequeue({ gh: w.gh, now: NOW });
+    assert.deepEqual(work(result), [4]);
+    assert.deepEqual(result.dropped, [
+      { issue: 1, reason: "label needs-info" },
+      { issue: 2, reason: "another contributor's open agent PR" },
+      { issue: 3, reason: "you have an open PR for it" },
+    ]);
+    assert.deepEqual(w.issue(1).assignees, []);
+    assert.deepEqual(w.issue(1).labels, [{ name: "needs-info" }]);
+  });
+
+  it("never queues an issue you already have an open PR for", () => {
+    const w = world({ issues: [issue({ number: 1 }), issue({ number: 2 })], pulls: [pull(91, 1)] });
+    assert.deepEqual(queue(2, { gh: w.gh, now: NOW }).queued, [2]);
   });
 });
 

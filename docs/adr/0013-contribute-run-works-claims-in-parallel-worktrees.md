@@ -16,3 +16,8 @@ ADR 0007／0012 的 Agent run 一次只解一張 issue，一天排程 3 次，�
 - **出貨是序列的。** E2E stack 只有一套，受影響的 spec 逐張跑；跑的時候 orchestrator 在等，不再呼叫模型。
 - **worktree 在 PR 合併後才刪。** `prepare.sh` 每次 run 開頭呼叫 `worktree.sh prune`，刪掉分支已併入 `origin/main`、遠端分支已刪、而且沒有未 commit 改動的 worktree。PR 被關掉沒合併的 worktree 會留著，等人手動清。
 - PR wake 仍由 orchestrator 自己在該 PR 的 worktree 裡處理，一次一個，不開 subagent。
+
+## 修訂（2026-12-30）
+
+- 上文「clone 本身一直停在 `origin/main`」的 clone 改為 orchestrator 專用的 worktree（ADR 0012 的修訂）。
+- 每次 run 和 wake 結束前會看自己的排隊（ADR 0007 的修訂），有空位就認領並開下一輪；同時 3 張的上限不變。

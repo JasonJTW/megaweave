@@ -5,13 +5,17 @@
 #   bash .agents/skills/contribute/scripts/prepare.sh          # start of a run or wake
 #   bash .agents/skills/contribute/scripts/prepare.sh --e2e    # after switching branches or editing server/db/
 #
-# Exit 0: the clone is on the latest origin/main (detached), dependencies and the E2E
-# database match it, Docker is up, and worktrees of merged claims are gone. Exit 3: skip
-# this run (the reason is printed).
+# The run works from the orchestrator's own worktree, `<main checkout>-worktrees/orchestrator`
+# (created here), detached on the latest origin/main. The checkout this is called from is only
+# read, so a person can work in it. The last line printed is `clone: <path>`: every later
+# command and file of the run is taken from there.
+#
+# Exit 0: that worktree is on origin/main, dependencies and the E2E database match it, Docker
+# is up, and worktrees of merged claims are gone. Exit 3: skip this run (the reason is printed).
 #
 # Runs on origin/main so the skill, scripts and hooks that drive the run are always the
-# ones on main, never a stale copy left on the last agent/ branch. T3 runs the thread's
-# turns one at a time, so no lock is needed here.
+# ones on main, never a stale copy. T3 runs the thread's turns one at a time, so no lock is
+# needed here.
 set -uo pipefail
 
 repo="$(cd "$(dirname "$0")/../../../.." && pwd)"
@@ -36,26 +40,35 @@ if [ "${1:-}" = --e2e ]; then
   exit
 fi
 
-if [ "${CONTRIBUTE_PREPARE_STAGE:-1}" = 1 ]; then
-  # A run cut off mid-way leaves uncommitted work on its agent/ branch: stash it under the
-  # branch name, and the resumed run pops it. Uncommitted work anywhere else is a human's.
-  branch="$(git branch --show-current)"
-  if [ -n "$(git status --porcelain)" ]; then
-    case "$branch" in
-      agent/*)
-        git stash push --include-untracked -m "contribute-wip $branch" >/dev/null || exit 1
-        note "stashed interrupted work on $branch"
-        ;;
-      *) skip "uncommitted changes on ${branch:-a detached HEAD} (not an agent branch); keep manual work in another clone" ;;
-    esac
-  fi
+main="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"
+clone="$main-worktrees/orchestrator"
+
+if [ "${CONTRIBUTE_PREPARE_ON_MAIN:-}" != 1 ]; then
   git fetch origin --prune --quiet || skip "git fetch failed"
-  git switch --quiet --detach origin/main || exit 1
-  note "on origin/main $(git rev-parse --short HEAD)"
+  if [ -e "$clone/.git" ]; then
+    # Agents only read here. A branch means a person took it over; stray edits and commits are
+    # kept, in the stash and on a branch.
+    [ -z "$(git -C "$clone" branch --show-current)" ] || skip "$clone is on a branch; it belongs to the orchestrator, so move that work elsewhere"
+    if [ -n "$(git -C "$clone" status --porcelain)" ]; then
+      git -C "$clone" stash push --include-untracked -m "contribute-orchestrator" >/dev/null || exit 1
+      note "stashed stray changes in $clone"
+    fi
+    if ! git -C "$clone" merge-base --is-ancestor HEAD origin/main; then
+      stray="contribute-stray-$(git -C "$clone" rev-parse --short HEAD)"
+      git branch --force "$stray" "$(git -C "$clone" rev-parse HEAD)" || exit 1
+      note "kept stray commits of $clone on $stray"
+    fi
+    git -C "$clone" switch --quiet --detach origin/main || exit 1
+  else
+    git worktree prune
+    git worktree add --quiet --detach "$clone" origin/main || exit 1
+    note "created $clone"
+  fi
   # Continue with main's copy of this script, which may be newer than the one running.
-  CONTRIBUTE_PREPARE_STAGE=2 exec bash "$repo/.agents/skills/contribute/scripts/prepare.sh"
+  CONTRIBUTE_PREPARE_ON_MAIN=1 exec bash "$clone/.agents/skills/contribute/scripts/prepare.sh"
 fi
 
+note "on origin/main $(git rev-parse --short HEAD)"
 git submodule update --init --quiet || exit 1
 
 # Dependencies follow main's lockfiles; a stale node_modules fails typecheck in the hooks.
@@ -63,14 +76,12 @@ deps="$(cat pnpm-lock.yaml client/pnpm-lock.yaml server/pnpm-lock.yaml | git has
 # Clones set up before the switch from npm have no pnpm, and the hooks need it on PATH too.
 command -v pnpm >/dev/null || { note "installing pnpm"; npm install --global --silent pnpm@12; } || exit 1
 # The stamp exists only while node_modules is a finished install of its lockfiles: a failed
-# or cut-off one is retried. (`contribute-deps` is the name from the npm days; the new one
-# makes every clone clean out npm's packages once.)
-# In this checkout's own git dir: each worktree has its own node_modules.
-stamp="$(git rev-parse --git-dir)/contribute-pnpm-deps"
+# or cut-off one is retried. It is in this worktree's own git dir, as worktree.sh's are.
+stamp="$(git rev-parse --git-dir)/contribute-deps"
 if [ "$(cat "$stamp" 2>/dev/null)" != "$deps" ]; then
-  note "installing dependencies: running pnpm install --frozen-lockfile"
+  note "installing dependencies"
   rm -f "$stamp"
-  { bash scripts/drop-npm-modules.sh . client server && pnpm install --frozen-lockfile --silent && pnpm -C client install --frozen-lockfile --silent && pnpm -C server install --frozen-lockfile --silent; } || exit 1
+  bash scripts/setup-worktree.sh >/dev/null || exit 1
   echo "$deps" >"$stamp"
 fi
 
@@ -82,3 +93,4 @@ e2e_schema || exit 1
 bash .agents/skills/contribute/scripts/worktree.sh prune || exit 1
 
 note "ready"
+echo "clone: $repo"

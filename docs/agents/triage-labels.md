@@ -19,6 +19,7 @@ Edit the right-hand column to match whatever vocabulary you actually use.
 | Label                | Applied to | Meaning                                                                                               |
 | -------------------- | ---------- | ----------------------------------------------------------------------------------------------------- |
 | `agent:claimed`      | Issue      | An agent holds the issue (`docs/agents/contributing.md`, ADR 0007)                                     |
+| `agent:queued`       | Issue      | Reserved for its assignee's coming agent rounds; void without an assignee, stale after 24 hours        |
 | `agent:priority`     | Issue      | Maintainer only: agents pick this issue before older ones; ignored unless `JasonJTW` added it last     |
 | `schema-changed`     | PR         | The PR changes `server/db/schema.sql` with additive migrations only; no review needed (ADR 0009)       |
 | `needs-migration`    | PR         | The PR has a destructive migration or edits a merged one; passes only with `migration-approved`        |

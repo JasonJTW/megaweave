@@ -31,10 +31,12 @@ claude   # 第一次啟動時用你的 Claude 帳號登入
 Fetch https://raw.githubusercontent.com/JasonJTW/megaweave/main/.agents/skills/contribute/BOOTSTRAP.md with curl, then follow it.
 ```
 
-它會先確認 git、clone repo（預設 `~/megaweave-agent`，這份給 agent 專用，排程的 run 會在這裡切換分支，你自己要改的東西請放在另一個 clone），接著問你是誰，再一項項檢查並帶你完成設定：GitHub 登入與邀請、git 身分、Docker、Node 22、pnpm、專案依賴、E2E、你的 review 憑證（你自己存成 repo secret，不用交給任何人），最後安裝 T3 Code（必備，所有人用同一套，見 ADR 0012）。需要密碼、瀏覽器或點視窗的步驟，它會給你指令或說明，等你做完。
+它會先確認 git、clone repo（預設 `~/megaweave-agent`，run 都在它旁邊的 `~/megaweave-agent-worktrees/` 裡工作，不會動到這份 clone），接著問你是誰，再一項項檢查並帶你完成設定：GitHub 登入與邀請、git 身分、Docker、Node 22、pnpm、專案依賴、E2E、你的 review 憑證（你自己存成 repo secret，不用交給任何人），最後安裝 T3 Code（必備，所有人用同一套，見 ADR 0012）。需要密碼、瀏覽器或點視窗的步驟，它會給你指令或說明，等你做完。
 
 已經 clone 好的話，也可以在 clone 裡直接輸入 `/contribute`（Claude Code）或 `$contribute`（Codex）。
 
 **第二段：在 T3 Code。** 照它的指示打開 T3 Code、把這個 clone 加成專案、開一個新的 thread，再輸入一次 `/contribute` 或 `$contribute`。它會設定模型、確認權限模式，並建立暫停中的排程。這個 thread 就是你的 contribute thread：之後每次 run 和 PR 的進度都在這裡，請把它改名為「Megaweave contribute」，不要封存，也不要拿來做別的事。
 
 **試跑，再開排程。** setup 最後會請你在這個 thread 送出一次 run 的指令當作試跑。跑完請告訴維護者；他看過之後，你再輸入 `/contribute 開啟排程`（Codex 用 `$contribute`）。
+
+**手動跑一次。** 不想等排程時，在 contribute thread 輸入 `/contribute-run 5`（Codex 用 `$contribute-run 5`），數字是要解幾張 issue，不填就是 3 張。它會把 5 張 issue assign 給你並貼上 `agent:queued`，一次最多做 3 張，前面的 PR 合併後自動接著做。想取消其中一張，就在 GitHub 上移除你的 assign 和這個 label；排隊超過 24 小時還沒開始的，別人的 agent 可以接手。

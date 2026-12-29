@@ -83,24 +83,52 @@ function sandbox({ dockerUp = true } = {}) {
     git(other, "commit", "-qam", `change ${path}`);
     git(other, "push", "-q", "origin", "main");
   };
-  return { root, repo, git: (...a) => git(repo, ...a), gitIn: git, run, runIn, worktree, called, clearCalls, failPnpm, pushToMain };
+  const clone = join(realpathSync(root), "repo-worktrees", "orchestrator");
+  return { root, repo, clone, git: (...a) => git(repo, ...a), gitIn: git, run, runIn, worktree, called, clearCalls, failPnpm, pushToMain };
 }
 
 describe("prepare.sh", () => {
-  it("detaches onto the latest origin/main and installs dependencies once", () => {
+  it("creates the orchestrator's worktree on the latest origin/main, installs once, and prints it", () => {
     const s = sandbox();
     s.pushToMain("README.md", "newer\n");
     const r = s.run();
     assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.equal(s.git("branch", "--show-current").trim(), "");
-    assert.equal(s.git("rev-parse", "HEAD"), s.git("rev-parse", "origin/main"));
-    assert.match(s.called(), /pnpm install --frozen-lockfile --silent\npnpm -C client install --frozen-lockfile --silent\npnpm -C server install --frozen-lockfile --silent\n/);
+    assert.equal(r.stdout.trim().split("\n").at(-1), `clone: ${s.clone}`);
+    assert.equal(s.gitIn(s.clone, "branch", "--show-current").trim(), "");
+    assert.equal(s.gitIn(s.clone, "rev-parse", "HEAD"), s.git("rev-parse", "origin/main"));
+    assert.match(s.called(), /pnpm install --frozen-lockfile\npnpm -C client install --frozen-lockfile\npnpm -C server install --frozen-lockfile\n/);
     assert.match(s.called(), /make e2e-reset/);
-    assert.match(r.stdout, /\[prepare\] ready/);
 
     s.clearCalls();
     assert.equal(s.run().status, 0);
-    assert.equal(s.called(), "", "nothing changed, so no pnpm install --frozen-lockfile and no reset");
+    assert.equal(s.called(), "", "nothing changed, so no install and no reset");
+  });
+
+  it("leaves the checkout it is called from alone: branch, commits and uncommitted work", () => {
+    const s = sandbox();
+    s.run();
+    s.git("switch", "-q", "--detach");
+    s.git("commit", "-q", "--allow-empty", "-m", "only on this HEAD");
+    appendFileSync(join(s.repo, "README.md"), "manual edit\n");
+    const before = [s.git("rev-parse", "HEAD"), s.git("status", "--porcelain")];
+    s.pushToMain("server/db/schema.sql", "CREATE TABLE b (id INT);\n");
+    assert.equal(s.run().status, 0);
+    assert.deepEqual([s.git("rev-parse", "HEAD"), s.git("status", "--porcelain")], before);
+    assert.equal(s.git("stash", "list"), "");
+    assert.equal(s.gitIn(s.clone, "rev-parse", "HEAD"), s.git("rev-parse", "origin/main"));
+  });
+
+  it("gives the same worktree when run from the orchestrator's own or a claim's", () => {
+    const s = sandbox();
+    s.run();
+    const claim = s.worktree("agent/ziyi/7-x").stdout.trim();
+    s.gitIn(claim, "commit", "-q", "--allow-empty", "-m", "work");
+    for (const from of [s.clone, claim]) {
+      const r = s.runIn(from);
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+      assert.equal(r.stdout.trim().split("\n").at(-1), `clone: ${s.clone}`);
+    }
+    assert.equal(s.gitIn(claim, "branch", "--show-current").trim(), "agent/ziyi/7-x");
   });
 
   it("reinstalls when main changes a lockfile and resets E2E when main changes the schema", () => {
@@ -112,35 +140,6 @@ describe("prepare.sh", () => {
     assert.equal(s.run().status, 0);
     assert.match(s.called(), /pnpm install --frozen-lockfile/);
     assert.match(s.called(), /make e2e-reset/);
-  });
-
-  it("installs in a linked worktree even after the main checkout did", () => {
-    const s = sandbox();
-    assert.equal(s.run().status, 0);
-    s.git("worktree", "add", "-q", "--detach", join(s.root, "run"), "origin/main");
-    s.clearCalls();
-    const r = s.runIn(join(s.root, "run"));
-    assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.match(s.called(), /pnpm install --frozen-lockfile/);
-  });
-
-  it("replaces node_modules that npm installed, once, and only where it reinstalls", () => {
-    const s = sandbox();
-    const modules = (dir, marker) => {
-      const path = join(s.repo, dir, "node_modules");
-      mkdirSync(path, { recursive: true });
-      writeFileSync(join(path, marker), "{}\n");
-      return path;
-    };
-    const npm = modules("client", ".package-lock.json");
-    const pnpm = modules("server", ".modules.yaml");
-    const mobile = modules("mobile", ".package-lock.json"); // prepare.sh does not install mobile
-    const r = s.run();
-    assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.ok(!existsSync(npm));
-    assert.ok(existsSync(pnpm));
-    assert.ok(existsSync(mobile));
-    assert.match(s.called(), /pnpm -C client install --frozen-lockfile/);
   });
 
   it("retries a failed install on the next run, even back on the lockfiles installed before", () => {
@@ -164,22 +163,34 @@ describe("prepare.sh", () => {
     assert.match(r.stdout, /ready from main/);
   });
 
-  it("stashes an interrupted run's work on its agent branch", () => {
+  it("keeps stray edits and commits of the orchestrator's worktree in the stash and on a branch", () => {
     const s = sandbox();
-    s.git("switch", "-q", "-c", "agent/ziyi/7-x");
-    writeFileSync(join(s.repo, "wip.txt"), "half done\n");
+    s.run();
+    s.gitIn(s.clone, "commit", "-q", "--allow-empty", "-m", "stray");
+    const stray = s.gitIn(s.clone, "rev-parse", "HEAD").trim();
+    writeFileSync(join(s.clone, "wip.txt"), "x\n");
     assert.equal(s.run().status, 0);
-    assert.match(s.git("stash", "list"), /contribute-wip agent\/ziyi\/7-x/);
-    assert.equal(s.git("status", "--porcelain"), "");
+    assert.match(s.git("stash", "list"), /contribute-orchestrator/);
+    assert.match(s.git("branch", "--contains", stray), /contribute-stray-/);
+    assert.equal(s.gitIn(s.clone, "status", "--porcelain"), "");
   });
 
-  it("skips (exit 3) and leaves the checkout alone when a human's work is uncommitted", () => {
+  it("skips (exit 3) when a person put the orchestrator's worktree on a branch", () => {
     const s = sandbox();
-    appendFileSync(join(s.repo, "README.md"), "manual edit\n");
+    s.run();
+    s.gitIn(s.clone, "switch", "-q", "-c", "feat/mine");
     const r = s.run();
     assert.equal(r.status, 3);
-    assert.match(r.stdout, /not an agent branch/);
-    assert.equal(s.git("branch", "--show-current").trim(), "main");
+    assert.match(r.stdout, /is on a branch/);
+    assert.equal(s.gitIn(s.clone, "branch", "--show-current").trim(), "feat/mine");
+  });
+
+  it("creates the worktree again after its folder was deleted", () => {
+    const s = sandbox();
+    s.run();
+    rmSync(s.clone, { recursive: true });
+    assert.equal(s.run().status, 0);
+    assert.ok(existsSync(join(s.clone, "README.md")));
   });
 
   it("skips (exit 3) when Docker is not running", () => {
@@ -263,8 +274,9 @@ describe("worktree.sh", () => {
     const s = sandbox();
     s.git("switch", "-q", "-c", "agent/ziyi/9-old");
     writeFileSync(join(s.repo, "half.txt"), "half done\n");
-    assert.equal(s.run().status, 0);
-    assert.match(s.git("stash", "list"), /contribute-wip agent\/ziyi\/9-old/);
+    // As prepare.sh did when runs worked in the clone itself.
+    s.git("stash", "push", "-q", "--include-untracked", "-m", "contribute-wip agent/ziyi/9-old");
+    s.git("switch", "-q", "--detach", "origin/main");
 
     const r = s.worktree("agent/ziyi/9-old");
     assert.equal(r.status, 0, r.stderr);

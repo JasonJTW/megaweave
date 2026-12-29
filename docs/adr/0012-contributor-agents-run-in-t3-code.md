@@ -19,3 +19,9 @@ ADR 0007 的貢獻者 agent 原本由系統的 launchd／cron 呼叫 `run.sh`，
 ## 修訂（2026-12）
 
 一次 run 不再只解一張 issue：run 的 thread 當 orchestrator，最多同時處理 3 張認領，每張一個 worktree 與 implementer subagent，見 ADR 0013。clone 本身仍只由這個 thread 依序操作。
+
+## 修訂（2026-12-30）
+
+- run 不再切換 contribute thread 所在 checkout 的分支。`prepare.sh` 在旁邊維護一個 orchestrator 專用的 worktree（`<clone>-worktrees/orchestrator`），停在最新的 `origin/main`，所有 run 和 wake 都從那裡執行；人可以放心在原本的 checkout 工作。
+- 每次 run 和 wake 會核對 thread 的 `runtimeMode` 是 `auto`，不是就停下（RUN.md 第 1 步），權限模式不再只靠 SETUP 時確認。
+- 手動的 run 也只在 contribute thread 裡跑。

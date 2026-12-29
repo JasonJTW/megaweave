@@ -19,3 +19,7 @@
 - **「完成」的認領**：PR 開著、不是 draft、已開 auto-merge、沒有失敗的 check、沒有衝突。不符合就算未完成，下一次 run 先續做；PR 被關掉沒合併時當作決策點（`ready-for-human`）。PR 已合併但 issue 還開著（沒寫 `Closes #n` 或 GitHub 沒自動關）時釋放認領：PR 在該 issue 的 `agent/` 分支上或內文有 closing keyword 就關 issue 並附 PR 連結，否則改標 `ready-for-human` 請維護者確認，免得每次 run 都卡在同一張。合併後分支通常已刪，所以 PR 用作者查，不靠遠端分支。
 - **分支名 `agent/<login>/<issue>-<slug>`**，PR 內文一行 `Model: <id>`、每個 commit 帶 `Model: <id>` trailer。`Lint, typecheck, test` 對 `agent/` 分支檢查模型在 `scripts/agent-models.json`（從 base 讀）裡，不用改 ruleset。
 - **排程用系統的 launchd／cron 呼叫 `run.sh`**，模型、effort 與 permission mode 寫死在指令上；Claude Code 用 auto mode，Codex 用 `--approve-for-me`。ChatGPT desktop app 的 Scheduled task 可用，但模型沒有釘在指令裡。（2026-12 起此項部分由 ADR 0012 取代：改用 T3 Code 排程。）
+
+## 修訂（2026-12-30）：排隊
+
+手動的 run（`contribute-run` skill）可以指定要解幾張 issue，超過同時 3 張的部分要等前面的 PR 合併。維護者決定把「還剩哪些」記在 GitHub 上，不記在對話或本機檔案：排隊的 issue assign 給貢獻者並加 `agent:queued`，用與認領相同的 timeline 比對，認領時換成 `agent:claimed`。沿用「有 assignee 的 issue 不接」，所以別人的 agent 不會搶；排隊超過 24 小時還沒認領就視同過期認領，其他 agent 可以接手。只有 label 而沒有 assignee 不算排隊。

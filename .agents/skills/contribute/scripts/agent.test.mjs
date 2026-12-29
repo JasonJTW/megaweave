@@ -18,7 +18,6 @@ import {
   next,
   oldestFirst,
   parseGhOutput,
-  parseNextArgs,
   ownOpenAgentPrs,
   priorityAddedBy,
   priorityFirst,
@@ -798,104 +797,24 @@ describe("next", () => {
     assert.equal(result.reason, "capacity");
   });
 
-  it("claims only up to --limit, and never past the capacity of 3", () => {
-    const run = (limit) => {
-      const numbers = [201, 202, 203, 204, 205];
-      const { routes, onWrite } = claimable(numbers);
-      const { gh } = fakeGh({
-        routes: { ...routes, [issuesPath]: numbers.map((n) => issue({ number: n })) },
-        onWrite,
-      });
-      const { items, reason } = next({ gh, now: NOW, limit });
-      return [items.map((i) => i.issue), reason];
-    };
-    assert.deepEqual(run(1), [[201], "limit"]);
-    assert.deepEqual(run(2), [[201, 202], "limit"]);
-    assert.deepEqual(run(3), [[201, 202, 203], "capacity"]);
-    assert.deepEqual(run(5), [[201, 202, 203], "capacity"]);
-  });
-
-  it("returns at most 3 items, a closed-pr one included, with or without a higher --limit", () => {
-    for (const limit of [undefined, 5]) {
-      const mine = issue({ number: 77, labels: [{ name: "agent:claimed" }], assignees: [{ login: "imcyrusss" }] });
-      const [merged] = fixture("pr-list-merged.json");
-      const numbers = [201, 202, 203];
-      const { routes, onWrite } = claimable(numbers);
-      const { gh } = fakeGh({
-        routes: {
-          ...routes,
-          [claimsPath]: [mine],
-          [`paginate:repos/${REPO}/issues/77/timeline`]: [],
-          "pr-list": [{ ...merged, number: 90, state: "CLOSED", headRefName: "agent/imcyrusss/77-x", isCrossRepository: false }],
-          [issuesPath]: numbers.map((n) => issue({ number: n })),
-        },
-        onWrite,
-      });
-      const { items, reason } = next({ gh, now: NOW, limit });
-      assert.deepEqual(items.map((i) => [i.action, i.issue]), [["closed-pr", 77], ["work", 201], ["work", 202]]);
-      assert.equal(reason, "capacity");
-    }
-  });
-
-  it("leaves --exclude issues alone while their claims still hold slots", () => {
-    // 77 and 78 are claims without a PR that this run already worked on (blocked).
-    const held = [77, 78].map((n) =>
-      issue({ number: n, labels: [{ name: "agent:claimed" }], assignees: [{ login: "imcyrusss" }] }),
-    );
-    const { routes, onWrite } = claimable([202, 203]);
+  it("returns at most 3 items, a closed-pr one included", () => {
+    const mine = issue({ number: 77, labels: [{ name: "agent:claimed" }], assignees: [{ login: "imcyrusss" }] });
+    const [merged] = fixture("pr-list-merged.json");
+    const numbers = [201, 202, 203];
+    const { routes, onWrite } = claimable(numbers);
     const { gh } = fakeGh({
       routes: {
         ...routes,
-        [claimsPath]: held,
-        ...Object.fromEntries(held.map((h) => [`paginate:repos/${REPO}/issues/${h.number}/timeline`, []])),
-        [issuesPath]: [201, 202, 203].map((n) => issue({ number: n })),
+        [claimsPath]: [mine],
+        [`paginate:repos/${REPO}/issues/77/timeline`]: [],
+        "pr-list": [{ ...merged, number: 90, state: "CLOSED", headRefName: "agent/imcyrusss/77-x", isCrossRepository: false }],
+        [issuesPath]: numbers.map((n) => issue({ number: n })),
       },
       onWrite,
     });
-    const result = next({ gh, now: NOW, limit: 2, exclude: [77, 78, 201] });
-    assert.deepEqual(result.items.map((i) => i.issue), [202]);
-    assert.equal(result.reason, "capacity");
-    assert.equal(result.deferred, undefined);
-  });
-
-  it("does not take back an excluded issue whose decision was answered", () => {
-    const { gh, writes } = fakeGh({
-      routes: {
-        [`paginate:repos/${REPO}/pulls?state=open`]: [openPr(266, 13)],
-        [`api repos/${REPO}/issues/13`]: issue({ number: 13 }),
-        [issuesPath]: [issue({ number: 13 })],
-      },
-    });
-    assert.deepEqual(next({ gh, now: NOW, exclude: [13] }), { items: [], reason: "no-eligible-issue", parked: [266] });
-    assert.deepEqual(writes, []);
-  });
-
-  it("counts resumed claims toward --limit and defers the rest", () => {
-    const held = [77, 78].map((n) =>
-      issue({ number: n, labels: [{ name: "agent:claimed" }], assignees: [{ login: "imcyrusss" }] }),
-    );
-    const { gh, writes } = fakeGh({
-      routes: {
-        [claimsPath]: held,
-        ...Object.fromEntries(held.map((h) => [`paginate:repos/${REPO}/issues/${h.number}/timeline`, []])),
-        [issuesPath]: [issue({ number: 201 })],
-      },
-    });
-    const result = next({ gh, now: NOW, limit: 1 });
-    assert.deepEqual(result.items.map((i) => i.issue), [77]);
-    assert.equal(result.reason, "limit");
-    assert.deepEqual(result.deferred, [78]);
-    assert.deepEqual(writes, []);
-  });
-});
-
-describe("parseNextArgs", () => {
-  it("reads --limit and --exclude, and rejects anything else", () => {
-    assert.deepEqual(parseNextArgs([]), {});
-    assert.deepEqual(parseNextArgs(["--limit", "2", "--exclude", "77,78"]), { limit: 2, exclude: [77, 78] });
-    for (const bad of [["--limit", "0"], ["--limit", "x"], ["--limit"], ["--exclude", "7,x"], ["--exclude", ""], ["5"]]) {
-      assert.equal(parseNextArgs(bad), null, bad.join(" "));
-    }
+    const { items, reason } = next({ gh, now: NOW });
+    assert.deepEqual(items.map((i) => [i.action, i.issue]), [["closed-pr", 77], ["work", 201], ["work", 202]]);
+    assert.equal(reason, "capacity");
   });
 });
 

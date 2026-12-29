@@ -5,7 +5,7 @@ Rules for agents that contributors run on their own Claude or ChatGPT subscripti
 ## Vocabulary
 
 - **Contributor**: a collaborator who lends their subscription to run agents on this repo.
-- **Agent run**: one unattended session that works up to three claims in parallel, started by the schedule or by hand (`contribute-run` skill), or a wake that continues one PR.
+- **Agent run**: one scheduled, unattended session that works up to three claims in parallel, or a wake that continues one PR.
 - **Orchestrator** and **implementer**: in an Agent run, the contribute thread is the orchestrator; it claims, gives each claim to an implementer subagent in its own git worktree, and ships what they build. Only the orchestrator writes to GitHub; implementers only commit (ADR 0013).
 - **Contribute thread**: the one T3 Code thread per contributor where the scheduled runs and PR-watch wakes run, one at a time (ADR 0012).
 - **Claim**: an agent's hold on an issue: it is assigned to the contributor and labelled `agent:claimed`.
@@ -24,7 +24,7 @@ Rules for agents that contributors run on their own Claude or ChatGPT subscripti
 
 ## Model floor
 
-`scripts/agent-models.json` is the one place that sets the **floor models**: one for Claude Code (`claude`), one for Codex (`codex`), each with its reasoning effort and, for Codex, the oldest CLI that runs it (`minCli`). Either one is accepted for any agent work: a scheduled run, a run by hand, or finishing a PR the other began. When the subscription cannot afford its model, skip the run; never fall back to a smaller one.
+`scripts/agent-models.json` is the one place that sets the **floor models**: one for Claude Code (`claude`), one for Codex (`codex`), each with its reasoning effort and, for Codex, the oldest CLI that runs it (`minCli`). Either one is accepted for any agent work: on a schedule, started by a person, or finishing a PR the other began. When the subscription cannot afford its model, skip the run; never fall back to a smaller one.
 
 State the model as a line `Model: <id>` in the PR body and as a `Model: <id>` trailer on every commit, each commit naming the model that wrote it. For a head branch starting with `agent/`, the `Lint, typecheck, test` check fails unless the body has exactly one such line with an id in `models`, and every non-merge commit carries one id from `models` or `previous` (`scripts/check-agent-pr.mjs`; it reads the file from the base branch, so a new model is allowed by a PR of its own).
 

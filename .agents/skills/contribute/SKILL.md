@@ -13,14 +13,12 @@ Pick the mode from the prompt:
 - **run**: the prompt says it is a scheduled contribute run, or it is a T3 Code PR-watch wake ("Update on pull request …", "… was merged …") about a PR on an `agent/` branch. Read [RUN.md](RUN.md) and follow it.
 - **setup**: anything else, typically a person typing `/contribute` or `$contribute` in a fresh clone (in a terminal, then again in T3 Code), or asking to turn the schedule on or off. Read [SETUP.md](SETUP.md) and follow it with them. On a machine without the clone, [BOOTSTRAP.md](BOOTSTRAP.md) clones it first.
 
-To start a run by hand for a chosen number of issues, a person types `/contribute-run <n>` (Codex: `$contribute-run <n>`).
-
 Files:
 
 | Path | What it does |
 | --- | --- |
 | [IMPLEMENTER.md](IMPLEMENTER.md) | What each implementer subagent of a run does in its worktree (RUN.md, step 3) |
-| `scripts/agent.mjs` | `next` (the claims a run works on, at most `--limit <n>`, never an `--exclude`d one: resumes, releasing claims whose PR merged, capacity, pick (`agent:priority` from the maintainer first), claim with the race check), `show <n>` (an issue or PR with collaborator comments only), `release <n> <label>` (Decision points) |
+| `scripts/agent.mjs` | `next` (the claims a run works on: resumes, releasing claims whose PR merged, capacity, pick (`agent:priority` from the maintainer first), claim with the race check), `show <n>` (an issue or PR with collaborator comments only), `release <n> <label>` (Decision points) |
 | `scripts/worktree.sh` | `<branch>`: create or reuse a claim's worktree beside the clone and install its dependencies; `prune`: remove worktrees whose PR merged |
 | `scripts/prepare.sh` | Step 0 of every run and wake: stash an interrupted run, detach onto the latest `origin/main`, `pnpm install --frozen-lockfile` when lockfiles changed (installing pnpm and removing npm's `node_modules` first where needed), Docker, E2E reset when the schema changed, prune merged worktrees (`--e2e`: only the reset check) |
 | `scripts/*.test.mjs` | `node --test .agents/skills/contribute/scripts/*.test.mjs` (CI runs them) |

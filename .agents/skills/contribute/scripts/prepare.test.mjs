@@ -189,16 +189,28 @@ describe("prepare.sh", () => {
     assert.match(r.stdout, /ready from main/);
   });
 
-  it("keeps stray edits and commits of the orchestrator's worktree in the stash and on a branch", () => {
+  it("keeps stray edits of the orchestrator's worktree in the stash", () => {
     const s = sandbox();
     s.run();
-    s.gitIn(s.clone, "commit", "-q", "--allow-empty", "-m", "stray");
-    const stray = s.gitIn(s.clone, "rev-parse", "HEAD").trim();
     writeFileSync(join(s.clone, "wip.txt"), "x\n");
     assert.equal(s.run().status, 0);
     assert.match(s.git("stash", "list"), /contribute-orchestrator/);
-    assert.match(s.git("branch", "--contains", stray), /contribute-stray-/);
     assert.equal(s.gitIn(s.clone, "status", "--porcelain"), "");
+  });
+
+  it("skips (exit 3) when the orchestrator's worktree has commits main lacks, touching nothing", () => {
+    const s = sandbox();
+    s.run();
+    s.gitIn(s.clone, "commit", "-q", "--allow-empty", "-m", "stray");
+    writeFileSync(join(s.clone, "wip.txt"), "x\n");
+    const before = [s.gitIn(s.clone, "rev-parse", "HEAD"), s.git("branch", "--list")];
+    s.pushToMain("README.md", "newer\n");
+    const r = s.run();
+    assert.equal(r.status, 3);
+    assert.match(r.stdout, new RegExp(`not on main \\(${s.gitIn(s.clone, "rev-parse", "--short", "HEAD").trim()}\\)`));
+    assert.deepEqual([s.gitIn(s.clone, "rev-parse", "HEAD"), s.git("branch", "--list")], before);
+    assert.equal(s.git("stash", "list"), "");
+    assert.ok(existsSync(join(s.clone, "wip.txt")));
   });
 
   it("skips (exit 3) when a person put the orchestrator's worktree on a branch", () => {

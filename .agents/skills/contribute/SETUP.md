@@ -77,7 +77,7 @@ The schedule is T3 Code scheduled tasks bound to this thread. Binding them here 
    ```
 
 2. Explain what happens: three runs a day (when the maintainer raises the floor model, a run updates this thread by itself); each works up to three issues at once, one subagent per issue in its own git worktree beside the clone (`<clone>-worktrees/`), opens a PR for each and watches it until it merges; the transcript in this thread is the log.
-3. On their explicit yes, call `schedule_task` once per time: `title` "Megaweave contribute HH:MM", the prompt above, `schedule: {type: "fixed_time", timeOfDay: "HH:MM"}`, `bindToCurrentThread: true`, `freshSession: true`, `enabled: false`.
+3. When "Megaweave contribute" tasks already exist (`list_scheduled_tasks`), first give each the prompt above with `schedule_task` and its `scheduledTaskId`, leaving `enabled` and the times alone; an older prompt can switch the branch of this checkout. For the times still missing, on their explicit yes, call `schedule_task` once per time: `title` "Megaweave contribute HH:MM", the prompt above, `schedule: {type: "fixed_time", timeOfDay: "HH:MM"}`, `bindToCurrentThread: true`, `freshSession: true`, `enabled: false`.
 4. **Trial run**: ask them to send that prompt as their next message in this thread, and to tell the maintainer when it ends. End your turn.
 
 ### Turning it on and off

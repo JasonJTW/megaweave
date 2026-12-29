@@ -53,17 +53,14 @@ if [ "${CONTRIBUTE_PREPARE_ON_MAIN:-}" != 1 ]; then
     # Only ever change, or run a script from, a worktree of this very repository.
     [ "$(git -C "$clone" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" = "$(git rev-parse --path-format=absolute --git-common-dir)" ] ||
       skip "$clone is another repository; the orchestrator's worktree goes there, so move it elsewhere"
-    # Agents only read here. A branch means a person took it over; stray edits and commits are
-    # kept, in the stash and on a branch.
+    # Agents only read here. A branch means a person took it over; stray edits go to the stash.
     [ -z "$(git -C "$clone" branch --show-current)" ] || skip "$clone is on a branch; it belongs to the orchestrator, so move that work elsewhere"
+    # Switching away would leave these commits on no branch: a person decides what they are.
+    git -C "$clone" merge-base --is-ancestor HEAD origin/main ||
+      skip "$clone has commits that are not on main ($(git -C "$clone" rev-parse --short HEAD)); put them on a branch or run: git -C '$clone' switch --detach origin/main"
     if [ -n "$(git -C "$clone" status --porcelain)" ]; then
       git -C "$clone" stash push --include-untracked -m "contribute-orchestrator" >/dev/null || exit 1
       note "stashed stray changes in $clone"
-    fi
-    if ! git -C "$clone" merge-base --is-ancestor HEAD origin/main; then
-      stray="contribute-stray-$(git -C "$clone" rev-parse --short HEAD)"
-      git branch --force "$stray" "$(git -C "$clone" rev-parse HEAD)" || exit 1
-      note "kept stray commits of $clone on $stray"
     fi
     git -C "$clone" switch --quiet --detach origin/main || exit 1
   else

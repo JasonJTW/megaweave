@@ -663,6 +663,8 @@
     "signUpFailed": "Sign up failed",
     "googleFailed": "Google sign in failed. Please try again.",
     "googleUnavailable": "Google sign-in couldn't load. Refresh and try again, or sign in another way.",
+    "googleInLine": "LINE's own browser can't open the Google sign-in window. Open this page in Safari or Chrome to sign in.",
+    "openInBrowser": "Open in browser",
     "facebookNotReady": "Facebook is not ready yet. Please try again.",
     "facebookNoToken": "Facebook login failed: no access token received",
     "facebookNotAuthorized": "Facebook login failed: app not authorized",

@@ -9,7 +9,8 @@
 //      scripts/agent-models.json (read from the base commit in CI, so a PR cannot
 //      allow its own model);
 //   2. every non-merge commit on the branch carries the trailer `Model: <id>` with the
-//      same id, or a former floor model's (`previous`), for a PR begun before the floor rose;
+//      same id, a former floor model's (`previous`), for a PR begun before the floor rose, or
+//      one the declared model may take over from (`continues`);
 //   3. the PR changes nothing under `.github/`: workflows run on the maintainer's
 //      self-hosted production runner and hold the CI secrets, so agents never touch them.
 // Other branches pass.
@@ -39,15 +40,20 @@ export function isAgentBranch(ref) {
   return typeof ref === "string" && ref.startsWith(AGENT_BRANCH_PREFIX);
 }
 
-/** Parses scripts/agent-models.json: `{ "models": ["<id>", ...], "previous"?: [...] }`. */
+/**
+ * Parses scripts/agent-models.json: `{ "models": ["<id>", ...], "previous"?: [...],
+ * "continues"?: { "<id>": ["<id>", ...] } }`.
+ */
 export function parseAllowlist(text) {
   const parsed = JSON.parse(text);
   const isIds = (ids) => Array.isArray(ids) && ids.every((m) => typeof m === "string" && m);
-  const { models, previous = [] } = parsed;
-  if (!isIds(models) || !isIds(previous)) {
-    throw new Error(`${MODELS_FILE} must be {"models": ["<id>", ...], "previous": ["<id>", ...]}`);
+  const { models, previous = [], continues = {} } = parsed;
+  if (!isIds(models) || !isIds(previous) || !Object.values(continues).every(isIds)) {
+    throw new Error(
+      `${MODELS_FILE} must be {"models": ["<id>", ...], "previous": ["<id>", ...], "continues": {"<id>": ["<id>", ...]}}`,
+    );
   }
-  return { models, previous };
+  return { models, previous, continues };
 }
 
 /** The `Model: <id>` lines of a PR body, ids in order (empty id when the line has none). */
@@ -89,7 +95,7 @@ export function forbiddenChanges(files) {
  */
 export function checkAgentPr({ headRef, body, commits, allowlist, files = [] }) {
   if (!isAgentBranch(headRef)) return [];
-  const { models, previous } = allowlist;
+  const { models, previous, continues = {} } = allowlist;
   const errors = forbiddenChanges(files);
   const declared = bodyModels(body);
   if (declared.length !== 1) {
@@ -104,11 +110,12 @@ export function checkAgentPr({ headRef, body, commits, allowlist, files = [] }) 
       `\`Model: ${model}\` is not an allowed model. Allowed ids (${MODELS_FILE}): ${models.join(", ")}.`,
     );
   }
+  const accepted = [model, ...previous, ...(continues[model] ?? [])];
   for (const commit of commits) {
     if (commit.parents > 1) continue;
     const trailers = trailerModels(commit.message);
     const subject = (commit.message ?? "").split("\n")[0];
-    if (trailers.length !== 1 || ![model, ...previous].includes(trailers[0])) {
+    if (trailers.length !== 1 || !accepted.includes(trailers[0])) {
       errors.push(
         `Commit ${commit.sha.slice(0, 12)} ("${subject}") needs the trailer \`Model: ${model}\` in its last paragraph (found: ${trailers.join(", ") || "none"}).`,
       );

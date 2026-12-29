@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
+import FacebookSdk from "@/components/FacebookSdk";
 import { Eye, EyeClosed } from "lucide-react";
 import { siFacebook, siGoogle } from "simple-icons";
 import { GoogleLogin, CredentialResponse } from "@react-oauth/google";
@@ -169,6 +170,7 @@ export default function Signup() {
 
   return (
     <>
+      <FacebookSdk />
       <div className="fixed inset-0 -z-10 bg-gradient-to-br from-stone-800 to-primary"></div>
       <div className="flex min-h-screen items-center justify-center">
         <motion.div

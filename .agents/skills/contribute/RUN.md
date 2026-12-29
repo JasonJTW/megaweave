@@ -16,11 +16,13 @@ The scheduled prompt has you run `bash .agents/skills/contribute/scripts/prepare
 
 Your model must be the floor model: listed in `scripts/agent-models.json` and, on a scheduled run, the id after `Model:` in the prompt. Check it against what your harness reports (system prompt, a fallback or usage-limit notice). Otherwise do no work on this run, writing nothing to GitHub: the run happens on the floor model or not at all.
 
+On the floor model, also compare this thread's reasoning effort (`t3_thread_configure` with no arguments) with `docs/agents/contributing.md` (Model floor). When it differs, set it with `modelSelection`, keeping the `instanceId` and model, print the change and carry on; it applies from the next run.
+
 When the reason is that main raised the floor since this contributor's setup (the prompt or this thread still names a model that is no longer in `models`), move the setup to the new floor, then end the run; the next scheduled run works on it. Only these steps, in this order:
 
 1. **Codex only**: `codex --version` is at least the version in `docs/agents/contributing.md` (Model floor); otherwise run `codex update`.
 2. `orchestrator_capabilities` with `refresh: true` and `search: "<floor id>"` lists the floor model for this harness. When it does not, change nothing else, print that the contributor must restart T3 Code (a Codex update takes effect then) or, if it is still missing, ask the maintainer because their plan lacks the model, and end the run.
-3. `t3_thread_configure` with `modelSelection`: the same `instanceId`, the floor model, reasoning effort high. Read it back with no arguments.
+3. `t3_thread_configure` with `modelSelection`: the same `instanceId`, the floor model, and the reasoning effort in `docs/agents/contributing.md` (Model floor). Read it back with no arguments.
 4. `list_scheduled_tasks`, then for each "Megaweave contribute" task `schedule_task` with its `scheduledTaskId` and `prompt`: the same prompt with only the id after `Model:` changed. Leave `enabled` and the times alone.
 5. Print the old id, the new id and each task's next run time.
 

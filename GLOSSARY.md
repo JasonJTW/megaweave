@@ -190,6 +190,12 @@ _Avoid_: Subscription, Endpoint, Token
 使用者可個別開關的推播類別：私訊、交織、留言、按讚、物流與訂單、組織，以及不可關閉的系統公告。只決定要不要推播，不影響 Notification。
 _Avoid_: Notification Type, Channel, 通知類型
 
+### 營運
+
+**Incident (事故)**:
+正式環境裡由同一個原因造成的一組錯誤或異常。同一個原因不論發生幾次都是同一件；修好後又因同一個原因出現，算原本那件復發，不是新的一件。
+_Avoid_: Error, Alert, Issue, 故障, 告警
+
 ## zh-TW 用語
 
 zh-TW 翻譯（`client/messages/zh-TW.json`、`server/src/messages/zh-TW.json`）稱呼使用者一律用「您／您的」，不用「你」。只有不是稱呼使用者的「你」（例如引述別人說的話）可以例外，並列入兩邊翻譯測試的 allowlist。

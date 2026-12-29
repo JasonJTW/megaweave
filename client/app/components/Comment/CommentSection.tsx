@@ -4,6 +4,7 @@ import { useRouter } from "@/i18n/navigation";
 
 import React, { useState, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
+import useSWR, { useSWRConfig } from "swr";
 import { motion, AnimatePresence } from "framer-motion";
 import { Post } from "../../types/schema";
 import User from "../../types/user";
@@ -15,7 +16,8 @@ import { useAppDispatch } from "@/app/store/hooks";
 import { openChat } from "@/app/store/chatPopupSlice";
 import {
   Comment,
-  getComments,
+  CommentsResponse,
+  commentsKey,
   getCommentCounts,
 } from "@/services/commentService";
 import { signinUrlForCurrentPage } from "@/lib/returnTo";
@@ -37,9 +39,18 @@ const CommentSection: React.FC<CommentSectionProps> = ({ post, user }) => {
   const displayName = useDisplayName();
   const apiErrorMessage = useApiErrorMessage();
   const [activeItemKey, setActiveItemKey] = useState<ItemKey | null>(null);
-  const [comments, setComments] = useState<Record<string, Comment[]>>({});
   const [counts, setCounts] = useState<Record<string, number>>({});
-  const [isLoading, setIsLoading] = useState(false);
+  const { mutate } = useSWRConfig();
+  //* 每個 item 各自一個 key：晚到的回應只會更新自己的 item，不會蓋掉目前打開的
+  const { data, isLoading } = useSWR<CommentsResponse>(
+    activeItemKey === null ? null : commentsKey(post.id, activeItemKey),
+    {
+      revalidateOnFocus: false,
+      shouldRetryOnError: false, // 每次重試失敗都會再跳一次 toast
+      onError: (err: unknown) =>
+        toast.error(apiErrorMessage(err, t("fetchFailed"))),
+    },
+  );
   const dispatch = useAppDispatch();
 
   const handleWeavingMessage = async (item: {
@@ -101,33 +112,10 @@ const CommentSection: React.FC<CommentSectionProps> = ({ post, user }) => {
     }
   }, [post.id]);
 
-  // 取得特定 item 的留言
-  const fetchCommentsByItem = useCallback(
-    async (itemKey: ItemKey) => {
-      try {
-        setIsLoading(true);
-        const res = await getComments(post.id, itemKey);
-        setComments(res.comments);
-      } catch (err: unknown) {
-        toast.error(apiErrorMessage(err, t("fetchFailed")));
-      } finally {
-        setIsLoading(false);
-      }
-    },
-    [post.id, t, apiErrorMessage],
-  );
-
   // 初始載入留言數量
   useEffect(() => {
     fetchCounts();
   }, [fetchCounts]);
-
-  // 當 activeItemKey 改變時，載入該 item 的留言
-  useEffect(() => {
-    if (activeItemKey !== null) {
-      fetchCommentsByItem(activeItemKey);
-    }
-  }, [activeItemKey, fetchCommentsByItem]);
 
   // Deep linking logic
   useEffect(() => {
@@ -173,7 +161,7 @@ const CommentSection: React.FC<CommentSectionProps> = ({ post, user }) => {
         }, 300); // delay after render
       }
     }
-  }, [isLoading, comments, activeItemKey]);
+  }, [isLoading, data, activeItemKey]);
 
   // 處理 item 點擊
   const handleItemClick = (itemKey: ItemKey) => {
@@ -185,17 +173,15 @@ const CommentSection: React.FC<CommentSectionProps> = ({ post, user }) => {
   };
 
   // 新增留言成功後重新載入
-  const handleCommentSuccess = () => {
+  const handleCommentSuccess = (itemKey: ItemKey) => {
     fetchCounts();
-    if (activeItemKey !== null) {
-      fetchCommentsByItem(activeItemKey);
-    }
+    void mutate(commentsKey(post.id, itemKey));
   };
 
   // 取得特定 item 的留言列表
   const getItemComments = (itemKey: ItemKey): Comment[] => {
     const key = itemKey === "all" ? "all" : `item_${itemKey}`;
-    return comments[key] || [];
+    return data?.comments[key] || [];
   };
 
   // 取得特定 item 的留言數
@@ -247,7 +233,7 @@ const CommentSection: React.FC<CommentSectionProps> = ({ post, user }) => {
                         ? t("writeComment")
                         : t("commentOnItem", { title: item.title })
                     }
-                    onSuccess={handleCommentSuccess}
+                    onSuccess={() => handleCommentSuccess(item.key)}
                   />
 
                   {/* 留言列表 */}
@@ -269,7 +255,9 @@ const CommentSection: React.FC<CommentSectionProps> = ({ post, user }) => {
                             comment={comment}
                             postId={post.id}
                             user={user}
-                            onReplySuccess={handleCommentSuccess}
+                            onReplySuccess={() =>
+                              handleCommentSuccess(item.key)
+                            }
                           />
                         ))}
                       </div>

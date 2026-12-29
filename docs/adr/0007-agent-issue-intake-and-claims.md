@@ -24,4 +24,4 @@
 
 手動的 run（`contribute-run` skill）可以指定要解幾張 issue，超過同時 3 張的部分要等前面的 PR 合併。維護者決定把「還剩哪些」記在 GitHub 上，不記在對話或本機檔案：排隊的 issue assign 給貢獻者並加 `agent:queued`，用與認領相同的 timeline 比對，認領時換成 `agent:claimed`。沿用「有 assignee 的 issue 不接」，所以別人的 agent 不會搶；排隊超過 24 小時還沒認領就視同過期認領，其他 agent 可以接手。只有 label 而沒有 assignee 不算排隊。
 
-因為認領與排隊會搶同一張 issue，兩者都先貼 `agent:queued`、再 assign，重讀確認搶到之後，認領的才換成 `agent:claimed`（原本 assign 與 `agent:claimed` 一起寫）。輸的一方留下的 label 因此不會把贏家的排隊變成認領；中途斷掉也只留下一筆排隊，由自己的下一次 run 處理，或在 24 小時後過期。過期時間從 label 與現任 assignee 的 assign 兩者較晚的算起，接手後重新計 24 小時；接手前會重讀 issue，確認持有者沒有剛開始做。
+因為認領與排隊會搶同一張 issue，兩者都先貼 `agent:queued`、再 assign，重讀確認搶到之後，認領的才換成 `agent:claimed`（原本 assign 與 `agent:claimed` 一起寫）。輸的一方留下的 label 因此不會把贏家的排隊變成認領；中途斷掉也只留下一筆排隊，由自己的下一次 run 處理，或在 24 小時後過期。排隊只收沒人持有的 issue，過期的只有認領時才接手。過期時間從 label 與現任 assignee 的 assign 較晚的算起，接手後重新計 24 小時；接手前會重讀 issue，確認持有者沒有剛開始做。

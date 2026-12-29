@@ -72,9 +72,10 @@ export default withSentryConfig(withNextIntl(nextConfig), {
   // For all available options, see:
   // https://docs.sentry.io/platforms/javascript/guides/nextjs/manual-setup/
 
+  // `disable` turns off uploads, releases and telemetry together. The top-level options can't
+  // turn off the plugin's `releases set-commits` call.
   sourcemaps: { disable: !sentryEnabled },
-  release: { create: sentryEnabled },
-  telemetry: sentryEnabled,
+  webpack: { unstable_sentryWebpackPluginOptions: { disable: !sentryEnabled } },
 
   // Upload a larger set of source maps for prettier stack traces (increases build time)
   widenClientFileUpload: true,

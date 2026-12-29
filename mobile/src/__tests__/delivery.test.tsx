@@ -356,13 +356,14 @@ describe("the payment", () => {
   });
 
   it.each([
-    ["PAYMENT_FAILED", "Payment not completed"],
-    ["REFUNDING", "Delivery booking failed"],
-    ["REFUNDED", "Fully refunded"],
-  ])("explains %s, from a notification", async (name, title) => {
+    ["PAYMENT_FAILED", "Payment not completed", /have not been charged/],
+    ["REFUNDING", "Refund in progress", /was cancelled or couldn't be booked/],
+    ["REFUNDED", "Fully refunded", /NT\$98 has been refunded/],
+  ])("explains %s, from a notification", async (name, title, body) => {
     outcome(name);
     await open("/delivery/payment-result?MerchantTradeNo=MW1");
     expect(await screen.findByText(title)).toBeOnTheScreen();
+    expect(screen.getAllByText(body).length).toBeGreaterThan(0);
     expect(WebBrowser.openBrowserAsync).not.toHaveBeenCalled();
   });
 

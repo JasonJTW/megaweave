@@ -723,6 +723,22 @@ describe("signed in", () => {
     await waitFor(() => expect(callsTo("/api/me")).toHaveLength(2));
   });
 
+  it.each([
+    [undefined, "無法查看此貼文"],
+    ["en" as const, "This post is unavailable"],
+  ])(
+    "says that a Weave's post is no longer visible (locale: %s)",
+    async (locale, text) => {
+      me.weaves = [
+        { ...weave, post: { ...weave.post, title: "", content: "" } },
+      ];
+      await renderSignedIn(locale);
+
+      const card = within(await screen.findByTestId("weave-31"));
+      expect(card.getByText(text)).toBeOnTheScreen();
+    },
+  );
+
   it("shows the Weave a notification leads to first, even one newer than the page", async () => {
     mockParams.highlightWeaveId = "40";
     me.weaves = [weave];

@@ -6,6 +6,8 @@
 import type { RowDataPacket } from "mysql2/promise";
 import type { Server } from "socket.io";
 import dbPool from "../../utils/db";
+import { withTransaction } from "../../utils/transaction";
+import { changePostTier } from "../orgTierService";
 import { closeDatabase, resetDb } from "../../testUtils/db/reset";
 import {
   addMember,
@@ -579,6 +581,208 @@ describe("requestWeave", () => {
       [post.id],
     );
     expect(rows).toHaveLength(0);
+  });
+});
+
+describe("Weave post visibility", () => {
+  async function demotedWeave() {
+    const org = await createOrg("Office");
+    const unitId = await createUnit(org, "Ops");
+    const lister = await createUser("lister");
+    const outsider = await createUser("outsider");
+    await addMember(org, lister, { admin: true, contactOf: [unitId] });
+    const post = await createPost(lister, {
+      org: { orgId: org.id, unitId },
+      imageKeys: ["desk.jpg"],
+    });
+    const [location] = await dbPool.execute<import("mysql2").ResultSetHeader>(
+      "INSERT INTO locations (place_id, full_address, lat, lng) VALUES (?, 'Room 42', 25, 121)",
+      [post.publicId],
+    );
+    await dbPool.execute(
+      "UPDATE posts SET content = 'Desk', location_id = ?, tags = 'office', view_count = 7 WHERE id = ?",
+      [location.insertId, post.id],
+    );
+    const weaveId = await seedWeave(post, lister, outsider);
+    await withTransaction((connection) =>
+      changePostTier(connection, {
+        orgId: org.id,
+        postPublicId: post.publicId,
+        toTier: "internal",
+        actor: { type: "user", userId: lister.id },
+      }),
+    );
+    return { org, post, weaveId, lister, outsider };
+  }
+
+  it("keeps the auto-declined Weave in the outsider's list with only the post stub", async () => {
+    const { org, post, weaveId, outsider } = await demotedWeave();
+    await dbPool.execute(
+      "UPDATE posts SET title = 'Internal title' WHERE id = ?",
+      [post.id],
+    );
+    const personal = await createPost(outsider, { imageKeys: ["chair.jpg"] });
+    await seedWeave(personal, outsider, await createUser("receiver"));
+    const [rows] = await dbPool.execute<WeaveOutput[]>(
+      `${WEAVE_QUERY_BASE} WHERE w.giver_id = ? OR w.receiver_id = ? GROUP BY w.id ORDER BY w.id`,
+      [outsider.id, outsider.id],
+    );
+    const [weave, visible] = await processWeaveRows(rows, {
+      viewerUserId: outsider.id,
+    });
+    expect(visible.post.s3_keys).toBe("chair.jpg");
+    expect(weave).toMatchObject({
+      id: weaveId,
+      status: "declined",
+      giver_name: "Office",
+      giver_id: null,
+    });
+    expect(weave.post).toEqual({
+      public_id: post.publicId,
+      title: "",
+      org_id: org.id,
+      content: "",
+      s3_keys: "",
+      location: null,
+      full_address: "",
+      place_id: null,
+      location_name: null,
+      location_url: null,
+      province: null,
+      city: null,
+      route: null,
+      zip_code: null,
+      lat: null,
+      lng: null,
+      tags: null,
+      view_count: 0,
+      likes_count: 0,
+      comment_count: 0,
+    });
+  });
+
+  it("hides edits made after demotion in detail while the Unit Contact sees the full post", async () => {
+    const { post, weaveId, lister, outsider } = await demotedWeave();
+    await dbPool.execute(
+      "UPDATE posts SET title = 'Internal title', content = 'Internal update' WHERE id = ?",
+      [post.id],
+    );
+    await dbPool.execute(
+      "UPDATE items SET title = 'Internal item' WHERE id = ?",
+      [post.itemIds[0]],
+    );
+    const [rows] = await dbPool.execute<WeaveOutput[]>(
+      `${WEAVE_QUERY_BASE} WHERE w.id = ? GROUP BY w.id`,
+      [weaveId],
+    );
+    const [visible] = await processWeaveRows(rows, { viewerUserId: lister.id });
+    expect(visible.post).toMatchObject({
+      public_id: post.publicId,
+      title: "Internal title",
+      content: "Internal update",
+      s3_keys: "desk.jpg",
+      location: "Room 42",
+      tags: "office",
+      view_count: 7,
+    });
+    expect(visible.item_title).toBe("Internal item");
+    const [hidden] = await processWeaveRows(rows, {
+      viewerUserId: outsider.id,
+    });
+    expect(hidden.post).toMatchObject({ title: "", content: "" });
+    expect(hidden.items).toMatchObject([{ title: null, quantity: 1 }]);
+    expect(hidden.item_title).toBeNull();
+  });
+
+  it("keeps the org_id of an approved Weave's post after the receiver leaves the organization", async () => {
+    const org = await createOrg("Office");
+    const unitId = await createUnit(org, "Ops");
+    const lister = await createUser("lister");
+    const member = await createUser("member");
+    await addMember(org, lister, { contactOf: [unitId] });
+    await addMember(org, member);
+    const post = await createPost(lister, {
+      org: { orgId: org.id, unitId },
+      audienceTier: "members",
+    });
+    const weaveId = await seedWeave(post, lister, member, {
+      status: "approved",
+    });
+    await dbPool.execute("DELETE FROM org_memberships WHERE user_id = ?", [
+      member.id,
+    ]);
+    const [rows] = await dbPool.execute<WeaveOutput[]>(
+      `${WEAVE_QUERY_BASE} WHERE w.id = ? GROUP BY w.id`,
+      [weaveId],
+    );
+    const [weave] = await processWeaveRows(rows, { viewerUserId: member.id });
+    expect(weave).toMatchObject({
+      status: "approved",
+      post: { title: "", org_id: org.id },
+    });
+  });
+
+  it("keeps a deleted post for the two parties, who may still have to hand it over", async () => {
+    const w = await personalWeave("share", "approved");
+    await dbPool.execute("UPDATE posts SET deleted_at = NOW() WHERE id = ?", [
+      w.post.id,
+    ]);
+    const [rows] = await dbPool.execute<WeaveOutput[]>(
+      `${WEAVE_QUERY_BASE} WHERE w.id = ? GROUP BY w.id`,
+      [w.weaveId],
+    );
+    const [weave] = await processWeaveRows(rows, {
+      viewerUserId: w.receiver.id,
+    });
+    expect(weave.post.title).toBe("share post");
+  });
+
+  it("does not reveal an Internal edit if the post goes Public between reads", async () => {
+    const { post, weaveId, outsider } = await demotedWeave();
+    await dbPool.execute("UPDATE posts SET content = 'Internal' WHERE id = ?", [
+      post.id,
+    ]);
+    const [rows] = await dbPool.execute<WeaveOutput[]>(
+      `${WEAVE_QUERY_BASE} WHERE w.id = ? GROUP BY w.id`,
+      [weaveId],
+    );
+    await dbPool.execute(
+      "UPDATE posts SET content = 'Published', audience_tier = 'public' WHERE id = ?",
+      [post.id],
+    );
+    const [weave] = await processWeaveRows(rows, { viewerUserId: outsider.id });
+    expect(weave.post.content).toBe("");
+  });
+});
+
+describe("read model receiving unit", () => {
+  it("shows the unit the item flows to, and none for a personal request", async () => {
+    const org = await createOrg("Office");
+    const ownerUnit = await createUnit(org, "Ops");
+    const receivingUnit = await createUnit(org, "IT");
+    const lister = await createUser("lister");
+    const contact = await createUser("contact");
+    await addMember(org, lister, { contactOf: [ownerUnit] });
+    await addMember(org, contact, { contactOf: [receivingUnit] });
+    const post = await createPost(lister, {
+      org: { orgId: org.id, unitId: ownerUnit },
+      audienceTier: "internal",
+    });
+    await seedWeave(post, lister, contact, { receiverUnitId: receivingUnit });
+    await seedWeave(post, lister, contact);
+    const [rows] = await dbPool.execute<WeaveOutput[]>(
+      `${WEAVE_QUERY_BASE} WHERE w.post_id = ? GROUP BY w.id ORDER BY w.id`,
+      [post.id],
+    );
+    const [forUnit, personal] = await processWeaveRows(rows, {
+      viewerUserId: contact.id,
+    });
+    expect(forUnit).toMatchObject({
+      receiver_id: contact.id,
+      receiver_org_unit: { id: receivingUnit, name: "IT" },
+      post: { title: "share post" },
+    });
+    expect(personal.receiver_org_unit).toBeNull();
   });
 });
 

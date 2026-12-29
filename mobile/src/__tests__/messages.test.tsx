@@ -691,6 +691,29 @@ describe("Weave card", () => {
     expect(screen.getByText("已同意請求！交織進行中。")).toBeOnTheScreen();
   });
 
+  it.each([
+    ["zh-TW", "無法查看此貼文", "查看貼文 →"],
+    ["en", "This post is unavailable", "View Post Detail →"],
+  ])(
+    "says in %s that the viewer can no longer see the post",
+    async (locale, text, link) => {
+      jest.mocked(SecureStore.getItem).mockReturnValue(locale);
+      routes[WEAVE] = () => ({
+        weave: weave({
+          status: "approved",
+          items: [{ item_id: 3, title: null, quantity: 2 }],
+          post_title: undefined,
+          post: { public_id: "post-1", title: "", org_id: 9 },
+        }),
+      });
+      await open("/messages/5");
+
+      expect(await screen.findByText(text)).toBeOnTheScreen();
+      expect(screen.queryByText(link)).toBeNull();
+      expect(screen.queryByText("Get Quote")).toBeNull();
+    },
+  );
+
   it("asks before declining, and says when it failed", async () => {
     routes[STATUS] = () => failure(500);
     await open("/messages/5");

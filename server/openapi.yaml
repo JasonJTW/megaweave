@@ -4464,7 +4464,9 @@ components:
         giver_confirmed: { type: boolean }
         receiver_confirmed: { type: boolean }
         conversation_id: { type: integer }
-        post: { $ref: "#/components/schemas/Post" }
+        post:
+          $ref: "#/components/schemas/Post"
+          description: When the viewer loses access, or in the public history the post was deleted, only public_id and org_id retain their values. Title, content, images, location and tags are empty, counts are zero and item titles are null.
         viewer: { $ref: "#/components/schemas/WeaveViewer" }
     WeaveCommand:
       type: string

@@ -61,13 +61,15 @@ function sandbox({ dockerUp = true } = {}) {
   const failPnpm = (fail) => (fail ? writeFileSync(pnpmDown, "") : rmSync(pnpmDown));
   fake("make", `printf '%s\\n' "make $*" >> '${calls}'`);
 
-  const runScript = (script, ...args) =>
-    spawnSync("bash", [join(repo, script), ...args], {
+  const runScriptIn = (checkout, script, ...args) =>
+    spawnSync("bash", [join(checkout, script), ...args], {
       cwd: root,
       encoding: "utf8",
       env: { PATH: `${bin}:${process.env.PATH}`, HOME: root },
     });
+  const runScript = (script, ...args) => runScriptIn(repo, script, ...args);
   const run = (...args) => runScript(SCRIPT, ...args);
+  const runIn = (checkout) => runScriptIn(checkout, SCRIPT);
   const worktree = (...args) => runScript(".agents/skills/contribute/scripts/worktree.sh", ...args);
   const called = () => (existsSync(calls) ? readFileSync(calls, "utf8") : "");
   const clearCalls = () => writeFileSync(calls, "");
@@ -81,7 +83,7 @@ function sandbox({ dockerUp = true } = {}) {
     git(other, "commit", "-qam", `change ${path}`);
     git(other, "push", "-q", "origin", "main");
   };
-  return { root, repo, git: (...a) => git(repo, ...a), gitIn: git, run, worktree, called, clearCalls, failPnpm, pushToMain };
+  return { root, repo, git: (...a) => git(repo, ...a), gitIn: git, run, runIn, worktree, called, clearCalls, failPnpm, pushToMain };
 }
 
 describe("prepare.sh", () => {
@@ -110,6 +112,16 @@ describe("prepare.sh", () => {
     assert.equal(s.run().status, 0);
     assert.match(s.called(), /pnpm install --frozen-lockfile/);
     assert.match(s.called(), /make e2e-reset/);
+  });
+
+  it("installs in a linked worktree even after the main checkout did", () => {
+    const s = sandbox();
+    assert.equal(s.run().status, 0);
+    s.git("worktree", "add", "-q", "--detach", join(s.root, "run"), "origin/main");
+    s.clearCalls();
+    const r = s.runIn(join(s.root, "run"));
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(s.called(), /pnpm install --frozen-lockfile/);
   });
 
   it("replaces node_modules that npm installed, once, and only where it reinstalls", () => {

@@ -38,3 +38,5 @@ Fetch https://raw.githubusercontent.com/JasonJTW/megaweave/main/.agents/skills/c
 **第二段：在 T3 Code。** 照它的指示打開 T3 Code、把這個 clone 加成專案、開一個新的 thread，再輸入一次 `/contribute` 或 `$contribute`。它會設定模型、確認權限模式，並建立暫停中的排程。這個 thread 就是你的 contribute thread：之後每次 run 和 PR 的進度都在這裡，請把它改名為「Megaweave contribute」，不要封存，也不要拿來做別的事。
 
 **試跑，再開排程。** setup 最後會請你在這個 thread 送出一次 run 的指令當作試跑。跑完請告訴維護者；他看過之後，你再輸入 `/contribute 開啟排程`（Codex 用 `$contribute`）。
+
+**手動跑一次。** 不想等排程時，在 contribute thread 輸入 `/contribute-run 5`（Codex 用 `$contribute-run 5`），數字是要解幾張 issue，不填就是 3 張。每一輪最多 3 張，超過的會等前面的 PR 合併後自動接著做。

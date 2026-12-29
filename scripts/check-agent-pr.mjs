@@ -5,12 +5,12 @@
 //   PR_BODY="$(cat body.md)" HEAD_REF=agent/<login>/<n>-<slug> node scripts/check-agent-pr.mjs
 //
 // For a head branch that starts with `agent/`:
-//   1. the PR body has exactly one line `Model: <id>`, and <id> is in the allowlist
+//   1. the PR body has exactly one line `Model: <id>`, and <id> is one of the `models` in
 //      scripts/agent-models.json (read from the base commit in CI, so a PR cannot
 //      allow its own model);
-//   2. every non-merge commit on the branch carries the trailer `Model: <id>` with the
-//      same id, a former floor model's (`previous`), for a PR begun before the floor rose, or
-//      one the declared model may take over from (`continues`);
+//   2. every non-merge commit on the branch carries one trailer `Model: <id>` with any id in
+//      `models` (either model may finish what the other began) or `previous` (a PR begun
+//      before the models changed);
 //   3. the PR changes nothing under `.github/`: workflows run on the maintainer's
 //      self-hosted production runner and hold the CI secrets, so agents never touch them.
 // Other branches pass.
@@ -41,19 +41,20 @@ export function isAgentBranch(ref) {
 }
 
 /**
- * Parses scripts/agent-models.json: `{ "models": ["<id>", ...], "previous"?: [...],
- * "continues"?: { "<id>": ["<id>", ...] } }`.
+ * Reads scripts/agent-models.json, one model per harness plus the former ones:
+ * `{ "models": { "claude": { "id", "effort" }, "codex": {...} }, "previous"?: ["<id>", ...] }`.
+ * Returns the ids: `{ models: [...], previous: [...] }`.
  */
 export function parseAllowlist(text) {
-  const parsed = JSON.parse(text);
-  const isIds = (ids) => Array.isArray(ids) && ids.every((m) => typeof m === "string" && m);
-  const { models, previous = [], continues = {} } = parsed;
-  if (!isIds(models) || !isIds(previous) || !Object.values(continues).every(isIds)) {
+  const { models, previous = [] } = JSON.parse(text);
+  const isText = (value) => typeof value === "string" && value !== "";
+  const entries = [models?.claude, models?.codex];
+  if (!entries.every((m) => isText(m?.id) && isText(m.effort)) || !Array.isArray(previous) || !previous.every(isText)) {
     throw new Error(
-      `${MODELS_FILE} must be {"models": ["<id>", ...], "previous": ["<id>", ...], "continues": {"<id>": ["<id>", ...]}}`,
+      `${MODELS_FILE} must be {"models": {"claude": {"id", "effort"}, "codex": {"id", "effort"}}, "previous": ["<id>", ...]}`,
     );
   }
-  return { models, previous, continues };
+  return { models: entries.map((m) => m.id), previous };
 }
 
 /** The `Model: <id>` lines of a PR body, ids in order (empty id when the line has none). */
@@ -95,7 +96,7 @@ export function forbiddenChanges(files) {
  */
 export function checkAgentPr({ headRef, body, commits, allowlist, files = [] }) {
   if (!isAgentBranch(headRef)) return [];
-  const { models, previous, continues = {} } = allowlist;
+  const { models, previous } = allowlist;
   const errors = forbiddenChanges(files);
   const declared = bodyModels(body);
   if (declared.length !== 1) {
@@ -110,14 +111,14 @@ export function checkAgentPr({ headRef, body, commits, allowlist, files = [] }) 
       `\`Model: ${model}\` is not an allowed model. Allowed ids (${MODELS_FILE}): ${models.join(", ")}.`,
     );
   }
-  const accepted = [model, ...previous, ...(continues[model] ?? [])];
+  const accepted = [...models, ...previous];
   for (const commit of commits) {
     if (commit.parents > 1) continue;
     const trailers = trailerModels(commit.message);
     const subject = (commit.message ?? "").split("\n")[0];
     if (trailers.length !== 1 || !accepted.includes(trailers[0])) {
       errors.push(
-        `Commit ${commit.sha.slice(0, 12)} ("${subject}") needs the trailer \`Model: ${model}\` in its last paragraph (found: ${trailers.join(", ") || "none"}).`,
+        `Commit ${commit.sha.slice(0, 12)} ("${subject}") needs one trailer \`Model: <id>\` with an allowed id in its last paragraph (found: ${trailers.join(", ") || "none"}).`,
       );
     }
   }

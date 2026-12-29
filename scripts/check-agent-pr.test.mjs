@@ -32,23 +32,34 @@ describe("isAgentBranch", () => {
 });
 
 describe("parseAllowlist", () => {
-  it("reads the committed allowlist", () => {
-    const { models, previous } = parseAllowlist(readFileSync("scripts/agent-models.json", "utf8"));
-    assert.ok(models.includes("claude-opus-5-5"));
-    assert.ok(models.includes("claude-opus-5-6"));
-    assert.ok(models.includes("gpt-6.3-astra"));
+  const model = (id) => ({ id, effort: "high" });
+
+  it("reads one Claude and one Codex model from the committed file", () => {
+    const text = readFileSync("scripts/agent-models.json", "utf8");
+    assert.deepEqual(Object.keys(JSON.parse(text).models).sort(), ["claude", "codex"]);
+    const { models, previous } = parseAllowlist(text);
+    assert.equal(models.length, 2);
     assert.ok(!previous.some((id) => models.includes(id)));
   });
 
-  it("rejects a malformed file", () => {
-    assert.throws(() => parseAllowlist('{"models": "claude-opus-5-5"}'));
-    assert.throws(() => parseAllowlist('{"models": ["a"], "continues": {"a": "b"}}'));
-    assert.throws(() => parseAllowlist('{"models": [""]}'));
-    assert.throws(() => parseAllowlist('{"models": ["a"], "previous": "b"}'));
+  it("returns the ids, with no previous models by default", () => {
+    assert.deepEqual(parseAllowlist(JSON.stringify({ models: { claude: model("a"), codex: model("b") } })), {
+      models: ["a", "b"],
+      previous: [],
+    });
   });
 
-  it("reads a file without previous models", () => {
-    assert.deepEqual(parseAllowlist('{"models": ["a"]}'), { models: ["a"], previous: [], continues: {} });
+  it("rejects a malformed file", () => {
+    for (const bad of [
+      {},
+      { models: ["a", "b"] },
+      { models: { claude: model("a") } },
+      { models: { claude: model("a"), codex: model("") } },
+      { models: { claude: model("a"), codex: { id: "b" } } },
+      { models: { claude: model("a"), codex: model("b") }, previous: "c" },
+    ]) {
+      assert.throws(() => parseAllowlist(JSON.stringify(bad)), /must be/);
+    }
   });
 });
 
@@ -110,43 +121,34 @@ describe("checkAgentPr", () => {
     assert.match(errors[0], /not an allowed model/);
   });
 
-  it("lets a PR begun on a former floor model be finished on the current one", () => {
+  it("lets a PR begun on a previous model be finished on a current one", () => {
     const commits = [commit(signed("gpt-6.1-sol")), commit(signed("gpt-6.3-astra"))];
     const check = (model) => checkAgentPr({ headRef: "agent/a/1-x", body: body(model), commits, allowlist });
     assert.deepEqual(check("gpt-6.3-astra"), []);
     assert.match(check("gpt-6.1-sol")[0], /not an allowed model/);
   });
 
-  it("lets Opus 5.6 finish a PR begun on either floor model, and no other mix", () => {
-    const committed = parseAllowlist(readFileSync("scripts/agent-models.json", "utf8"));
-    const check = (model, begunOn) =>
-      checkAgentPr({
-        headRef: "agent/a/1-x",
-        body: body(model),
-        commits: [commit(signed(begunOn)), commit(signed("claude-opus-5-6"))],
-        allowlist: committed,
-      });
-    for (const floor of ["claude-opus-5-5", "gpt-6.3-astra"]) {
-      assert.deepEqual(check("claude-opus-5-6", floor), []);
-      assert.match(check(floor, floor)[0], /found: claude-opus-5-6/);
+  it("lets either current model finish a PR begun on the other", () => {
+    const commits = [commit(signed("gpt-6.3-astra")), commit(signed("claude-opus-5-5"))];
+    for (const model of allowlist.models) {
+      assert.deepEqual(checkAgentPr({ headRef: "agent/a/1-x", body: body(model), commits, allowlist }), []);
     }
-    assert.equal(check("gpt-6.3-astra", "claude-opus-5-5").length, 2);
   });
 
-  it("fails a commit whose trailer is missing or names another model", () => {
+  it("fails a commit whose trailer is missing or names a model outside the allowlist", () => {
     const errors = checkAgentPr({
       headRef: "agent/a/1-x",
       body: body("gpt-6.3-astra"),
       commits: [
         commit(signed("gpt-6.3-astra"), 1, "1".repeat(40)),
         commit("feat: no trailer", 1, "2".repeat(40)),
-        commit(signed("claude-opus-5-5"), 1, "3".repeat(40)),
+        commit(signed("claude-sonnet-5"), 1, "3".repeat(40)),
       ],
       allowlist,
     });
     assert.equal(errors.length, 2);
     assert.match(errors[0], /^Commit 222222222222 \("feat: no trailer"\).*found: none/);
-    assert.match(errors[1], /^Commit 333333333333 .*found: claude-opus-5-5/);
+    assert.match(errors[1], /^Commit 333333333333 .*found: claude-sonnet-5/);
   });
 });
 

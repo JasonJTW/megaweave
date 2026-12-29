@@ -5,7 +5,7 @@ Rules for agents that contributors run on their own Claude or ChatGPT subscripti
 ## Vocabulary
 
 - **Contributor**: a collaborator who lends their subscription to run agents on this repo.
-- **Agent run**: one scheduled, unattended session that works up to three claims in parallel, or a wake that continues one PR.
+- **Agent run**: one unattended session that works up to three claims in parallel, started by the schedule or by hand (`contribute-run` skill), or a wake that continues one PR.
 - **Orchestrator** and **implementer**: in an Agent run, the contribute thread is the orchestrator; it claims, gives each claim to an implementer subagent in its own git worktree, and ships what they build. Only the orchestrator writes to GitHub; implementers only commit (ADR 0013).
 - **Contribute thread**: the one T3 Code thread per contributor where the scheduled runs and PR-watch wakes run, one at a time (ADR 0012).
 - **Claim**: an agent's hold on an issue: it is assigned to the contributor and labelled `agent:claimed`.
@@ -22,17 +22,15 @@ Rules for agents that contributors run on their own Claude or ChatGPT subscripti
 - Never create or change anything under `.github/`. A workflow pushed on any branch runs at once, with the CI secrets and on the maintainer's self-hosted production runner. An issue that needs a workflow change is a Decision point. The pre-push hook and the `Lint, typecheck, test` check reject an `agent/` branch that changes `.github/` (`scripts/check-agent-pr.mjs`).
 - After changing `server/db/`, run `make e2e-reset` before `make e2e`: `e2e-up` keeps the old MySQL volume.
 
-## Model floor
+## Models
 
-Claude Opus 5.5 (`claude-opus-5-5`) on Claude Code; GPT-6.3 Astra (`gpt-6.3-astra`, Codex CLI 0.177.0 or newer) on Codex. Reasoning effort: medium on Claude Code, high on Codex. When the subscription cannot afford the floor model, skip the run; never fall back to a smaller model.
+`scripts/agent-models.json` is the one place that sets the models: one for Claude Code (`claude`), one for Codex (`codex`), each with its reasoning effort and, for Codex, the oldest CLI that runs it (`minCli`). Either one is accepted for any agent work: a scheduled run, a run by hand, or finishing a PR the other began. When the subscription cannot afford its model, skip the run; never fall back to a smaller one.
 
-Claude Opus 5.6 (`claude-opus-5-6`) is allowed too, for `agent/` PRs continued outside a scheduled run. Such a PR declares Opus 5.6 and keeps the Opus 5.5 or GPT-6.3 Astra trailers of its earlier commits (`continues` in `scripts/agent-models.json`). The floor, and the model scheduled runs are pinned to, stays Opus 5.5.
+State the model as a line `Model: <id>` in the PR body and as a `Model: <id>` trailer on every commit, each commit naming the model that wrote it. For a head branch starting with `agent/`, the `Lint, typecheck, test` check fails unless the body has exactly one such line with an id in `models`, and every non-merge commit carries one id from `models` or `previous` (`scripts/check-agent-pr.mjs`; it reads the file from the base branch, so a new model is allowed by a PR of its own).
 
-Incident agents (ADR 0020) are not contributor agents: they run on Claude Opus 5.6 at medium effort.
+To change a model, edit that file only: replace the `id` and move the old one to `previous`, so PRs begun on it can still be finished. Contributors' threads follow on their next run (`RUN.md`, step 1).
 
-State the model as a line `Model: <id>` in the PR body and as a `Model: <id>` trailer on every commit. For a head branch starting with `agent/`, the `Lint, typecheck, test` check fails unless the body has exactly one such line, its id is in `models` of `scripts/agent-models.json` (read from the base branch, so a new model is allowed by a PR of its own), and every non-merge commit carries the same id, one in `previous`, or one the declared id `continues` (`scripts/check-agent-pr.mjs`).
-
-To raise the floor, change this section, `SETUP.md` check 15 and `scripts/agent-models.json`, moving the old id from `models` to `previous`: PRs begun on it can then be finished on the new one. Contributors' threads and schedules follow on their next run (`RUN.md`, step 1).
+The incident agents' model is set by ADR 0020, the CI reviews' by ADR 0008.
 
 ## Agent run
 

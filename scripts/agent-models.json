@@ -1,5 +1,7 @@
 {
-  "models": ["claude-opus-5-5", "claude-opus-5-6", "gpt-6.3-astra"],
-  "previous": ["gpt-6.1-sol"],
-  "continues": { "claude-opus-5-6": ["claude-opus-5-5", "gpt-6.3-astra"] }
+  "models": {
+    "claude": { "id": "claude-opus-5-6", "effort": "medium" },
+    "codex": { "id": "gpt-6.3-astra", "effort": "high", "minCli": "0.177.0" }
+  },
+  "previous": ["claude-opus-5-5", "gpt-6.1-sol"]
 }

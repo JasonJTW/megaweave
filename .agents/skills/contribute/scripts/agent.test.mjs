@@ -796,6 +796,41 @@ describe("next", () => {
     assert.deepEqual(result.items.map((i) => i.issue), [201, 202, 203]);
     assert.equal(result.reason, "capacity");
   });
+
+  it("claims only up to --limit, and never past the capacity of 3", () => {
+    const run = (limit) => {
+      const numbers = [201, 202, 203, 204, 205];
+      const { routes, onWrite } = claimable(numbers);
+      const { gh } = fakeGh({
+        routes: { ...routes, [issuesPath]: numbers.map((n) => issue({ number: n })) },
+        onWrite,
+      });
+      const { items, reason } = next({ gh, now: NOW, limit });
+      return [items.map((i) => i.issue), reason];
+    };
+    assert.deepEqual(run(1), [[201], "limit"]);
+    assert.deepEqual(run(2), [[201, 202], "limit"]);
+    assert.deepEqual(run(3), [[201, 202, 203], "capacity"]);
+    assert.deepEqual(run(5), [[201, 202, 203], "capacity"]);
+  });
+
+  it("counts resumed claims toward --limit and defers the rest", () => {
+    const held = [77, 78].map((n) =>
+      issue({ number: n, labels: [{ name: "agent:claimed" }], assignees: [{ login: "imcyrusss" }] }),
+    );
+    const { gh, writes } = fakeGh({
+      routes: {
+        [claimsPath]: held,
+        ...Object.fromEntries(held.map((h) => [`paginate:repos/${REPO}/issues/${h.number}/timeline`, []])),
+        [issuesPath]: [issue({ number: 201 })],
+      },
+    });
+    const result = next({ gh, now: NOW, limit: 1 });
+    assert.deepEqual(result.items.map((i) => i.issue), [77]);
+    assert.equal(result.reason, "limit");
+    assert.deepEqual(result.deferred, [78]);
+    assert.deepEqual(writes, []);
+  });
 });
 
 describe("show", () => {

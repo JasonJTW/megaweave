@@ -7,7 +7,7 @@ Your branch may predate these instructions, so read every skill and run every co
 ## Never
 
 - Write to GitHub: no `git push`, no `gh` command that changes anything (issue or PR edits, comments, labels, `gh pr create`), no `A release`, no PR watch. Reading is fine (`A show`, `gh pr checks`, `gh run view`). The orchestrator does every write from your report.
-- Run the E2E suite or touch its stack (`make e2e`, `make e2e-up`, `make e2e-reset`, `prepare.sh`): every worktree shares one, and the orchestrator runs it on push.
+- Run the E2E suite or touch its stack (`make e2e`, `make e2e-up`, `make e2e-reset`, `prepare.sh`): every worktree shares one, and the orchestrator runs the affected specs before it pushes.
 - Touch anything outside your worktree, or anything under `.github/` (`docs/agents/contributing.md`, Environment).
 - Bypass a hook with `--no-verify`.
 
@@ -29,7 +29,7 @@ The step is done when you can state the acceptance criteria as tests you will wr
 
 On `resume`, first `git merge origin/main` (the orchestrator fetched it), then `bash <clone>/.agents/skills/contribute/scripts/worktree.sh <branch>`, which reinstalls the dependencies when the merge changed the lockfiles. When the merge conflicts, resolve it, run that script, and only then commit: the hooks need the new dependencies.
 
-Work test-first, following `AGENTS.md` and `<clone>/.agents/skills/tdd/SKILL.md`: each acceptance criterion becomes a test that goes red, then green. Verify with `make test`: in a worktree its DB tests use a database of their own (`server/src/testUtils/db/connection.ts`), so they do not collide with the other implementers'. When a criterion needs a Playwright test, write it; the orchestrator runs it on push.
+Work test-first, following `AGENTS.md` and `<clone>/.agents/skills/tdd/SKILL.md`: each acceptance criterion becomes a test that goes red, then green. Verify with `make test`: in a worktree its DB tests use a database of their own (`server/src/testUtils/db/connection.ts`), so they do not collide with the other implementers'. When a criterion needs a Playwright test, write it; the orchestrator runs it before it pushes.
 
 - **Schema changes** follow `docs/agents/contributing.md` (Migrations): `schema.sql` plus a new dbmate file `server/db/migrations/$(date -u +%Y%m%d%H%M%S)_<slug>.sql` (`-- migrate:up` ... empty `-- migrate:down`), additive only; `PR_LABELS='["schema-changed"]' node scripts/check-db-migrations.mjs`.
 - **Commits** are Conventional Commits in English, committed whenever the tests are green (the pre-commit hook runs typecheck and tests), so a run cut off by quota loses little. End every commit message with this trailer block, `<id>` being the run's model (a resumed branch keeps the older id on its earlier commits; never rewrite them):

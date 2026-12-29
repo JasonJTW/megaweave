@@ -45,9 +45,11 @@ pre-commit:
     typecheck:
       glob: &app "{client/**,server/**,docs/notes/data/**,Makefile,package.json,pnpm-lock.yaml,docker-compose.dev.yml,scripts/ensure-*.sh}"
       run: make typecheck
+    # Only the server tests that the staged files can affect (scripts/server-tests.mjs); the
+    # client suite takes 3 seconds. CI runs everything on the PR.
     test:
       glob: *app
-      run: make test-unit
+      run: node scripts/server-tests.mjs {staged_files} && pnpm -C client test
     # The DB tests load only server/ code, so a client-only commit skips them. CI runs them on
     # every PR.
     test-db:
@@ -81,6 +83,7 @@ pre-commit:
       glob: ".agents/skills/audit/scripts/**"
       run: node --test .agents/skills/audit/scripts/*.test.mjs
 
+# E2E runs in CI on the PR, not here (ADR 0006)
 pre-push:
   piped: true # stop at the first failure, in order
   jobs:
@@ -96,17 +99,3 @@ pre-push:
       # agent/ branch that changes .github/ is stopped before it reaches GitHub.
       use_stdin: true
       run: node scripts/check-agent-pr.mjs --pre-push
-    - name: e2e
-      # The E2E stack (docker-compose.e2e.yml) must be up; `make e2e-up` is idempotent.
-      # E2E_BUILD tests the production build, as CI does (see client/playwright.config.ts).
-      # Skipped when the branch changes nothing the stack loads (scripts/e2e-scope.mjs);
-      # anything but "skip" from it runs the suite. E2E_FORCE=1 git push always runs it.
-      use_stdin: true
-      run: |
-        scope=$(node scripts/e2e-scope.mjs)
-        case "$scope" in
-          skip*) echo "E2E $scope" ;;
-          # One hold of the E2E lock across both: another worktree's `make e2e-up` cannot
-          # recreate the stack between them or under the running suite
-          *) bash scripts/e2e-lock.sh sh -c 'make e2e-up && E2E_BUILD=1 make e2e' ;;
-        esac

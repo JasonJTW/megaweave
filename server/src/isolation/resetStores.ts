@@ -77,13 +77,15 @@ export async function resetIsolatedStores(
   await assertIsolatedDataStores(stores);
   if (queueRedis) await assertIsolatedRedis(queueRedis, "queue");
 
-  await dropPostVectorIndex(stores.vectorRedis);
-  await resetMysql(stores.mysql);
-  await resetRedis(stores.cacheRedis);
-  await resetRedis(stores.vectorRedis);
+  // Redis 先清、MySQL 後清：worker 可能已在執行，上一輪留下的 job 與 user:vector:dirty 若還在，
+  // vector flush 會在 TRUNCATE 之後把舊 user_id 寫回 user_profiles，seed 就會撞到 Duplicate entry
   if (queueRedis) {
     await queueRedis.flushdb();
     await queueRedis.set(ISOLATED_REDIS_MARKER_KEY, ISOLATED_MARKER_VALUE);
   }
+  await dropPostVectorIndex(stores.vectorRedis);
+  await resetRedis(stores.vectorRedis);
+  await resetRedis(stores.cacheRedis);
+  await resetMysql(stores.mysql);
   await createPostVectorIndex(stores.vectorRedis);
 }

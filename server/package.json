@@ -31,7 +31,7 @@
     "docker:redis:stop": "docker compose -f ../docker-compose.dev.yml down",
     "lint": "eslint src/ && pnpm run format:check",
     "lint:fix": "eslint src/ --fix && pnpm run format",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit --incremental --tsBuildInfoFile tsconfig.tsbuildinfo",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },

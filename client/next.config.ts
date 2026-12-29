@@ -54,6 +54,10 @@ const nextConfig: NextConfig = {
   },
 };
 
+// E2E builds turn Sentry off (client/e2e.env). Without this, a local one reads the token in
+// .env.sentry-build-plugin and uploads its source maps to the production project.
+const sentryEnabled = process.env.NEXT_PUBLIC_SENTRY_ENABLED !== "false";
+
 export default withSentryConfig(withNextIntl(nextConfig), {
   // For all available options, see:
   // https://www.npmjs.com/package/@sentry/webpack-plugin#options
@@ -67,6 +71,10 @@ export default withSentryConfig(withNextIntl(nextConfig), {
 
   // For all available options, see:
   // https://docs.sentry.io/platforms/javascript/guides/nextjs/manual-setup/
+
+  sourcemaps: { disable: !sentryEnabled },
+  release: { create: sentryEnabled },
+  telemetry: sentryEnabled,
 
   // Upload a larger set of source maps for prettier stack traces (increases build time)
   widenClientFileUpload: true,

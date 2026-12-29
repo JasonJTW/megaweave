@@ -16,6 +16,7 @@ import { useLocation } from "../../contexts/LocationContext";
 import type { Post, PostsResponse } from "../../types/schema";
 import TinderCard from "./TinderCard";
 import { DistanceRadiusOption } from "@/utils/tinderAlgorithm";
+import { deckState, hasMorePages } from "@/utils/tinderDeck";
 import {
   X,
   Heart,
@@ -109,12 +110,10 @@ export default function TinderFeed({
     [isReady, coords?.lat, coords?.lng, maxDistanceKm],
   );
 
-  const { data, setSize, isValidating, mutate } = useSWRInfinite<PostsResponse>(
-    getKey,
-    {
+  const { data, error, setSize, isValidating, mutate } =
+    useSWRInfinite<PostsResponse>(getKey, {
       revalidateFirstPage: false,
-    },
-  );
+    });
 
   // Flatten raw posts and deduplicate
   const rawPosts = useMemo(() => {
@@ -147,10 +146,23 @@ export default function TinderFeed({
     return rawPosts.filter((p) => !swipedIds.has(p.id));
   }, [rawPosts, swipedIds]);
 
-  const pagination = data ? data[data.length - 1]?.pagination : null;
-  const hasMore = pagination
-    ? pagination.currentPage < pagination.totalPages
-    : false;
+  const loadedPages = data?.length ?? 0;
+  const hasMore = hasMorePages(data?.[loadedPages - 1]);
+  const deck = deckState({
+    cardsLeft: availablePosts.length,
+    hasMore,
+    // A focus revalidation of a fully loaded feed brings no cards: not a load
+    isLoading: !isReady || (isValidating && (loadedPages === 0 || hasMore)),
+    loadFailed: error !== undefined,
+  });
+
+  // A page can hold only cards already swiped (e.g. after a radius change),
+  // so no swipe is left to trigger the next one
+  useEffect(() => {
+    if (deck === "load-more") {
+      setSize(loadedPages + 1);
+    }
+  }, [deck, loadedPages, setSize]);
 
   // Handle Swipe Action (Left = Pass / 不加分, Right = Like / 加分)
   const handleSwipe = useCallback(
@@ -165,7 +177,7 @@ export default function TinderFeed({
       // 立即歸零共享 MotionValue，避免新的底層卡片看到舊的 ±900 退出值而短暫 scale 到 1.0 再彈回
       topCardX.set(0);
 
-      // 當使用者實際滑動卡片，且原始候選庫存即將耗盡時，才安全地請求下一頁（避免半徑過小導致無限請求迴圈）
+      // 候選庫存即將耗盡時預先抓下一頁；卡片已經滑完的情況由上方的 effect 處理
       if (
         rawPosts.length - (history.length + 1) <= 4 &&
         hasMore &&
@@ -310,14 +322,13 @@ export default function TinderFeed({
   };
 
   const currentPost = availablePosts[0];
-  const isLoadingInitial = isValidating && (!data || data.length === 0);
-  const isOutOfCards = !isLoadingInitial && availablePosts.length === 0;
+  const hasNoCards = deck !== "cards";
 
   return (
     <div className="relative mx-auto flex h-[calc(100dvh-64px)] w-full max-w-md select-none flex-col items-center justify-between px-3 pb-4 sm:px-4 sm:pb-6">
       {/* ─── Card Stack Deck Area ─── */}
       <div className="relative flex h-full w-full flex-1 items-center justify-center overflow-visible">
-        {isLoadingInitial ? (
+        {deck === "wait" || deck === "load-more" ? (
           /* Loading Skeleton */
           <div className="relative flex h-full max-h-[640px] w-full animate-pulse flex-col justify-between overflow-hidden rounded-[28px] border border-stone-200 bg-[#1e231d] p-6 shadow-xl">
             <div className="flex justify-between">
@@ -335,7 +346,7 @@ export default function TinderFeed({
               <div className="h-4 w-1/2 rounded bg-stone-800" />
             </div>
           </div>
-        ) : isOutOfCards && isReady ? (
+        ) : deck === "caught-up" ? (
           /* All Caught Up / Empty State */
           <div className="relative flex h-full max-h-[640px] w-full flex-col items-center justify-center overflow-hidden rounded-[28px] border border-stone-200/60 bg-gradient-to-b from-white to-stone-50 p-8 text-center shadow-xl">
             <div className="mb-4 flex h-20 w-20 items-center justify-center rounded-full bg-emerald-50 text-emerald-600 shadow-inner">
@@ -405,7 +416,7 @@ export default function TinderFeed({
         {/* Pass / 不加分 (Left Swipe) */}
         <button
           onClick={() => triggerSwipe("left")}
-          disabled={isOutOfCards || isLoadingInitial}
+          disabled={hasNoCards}
           className="h-15 w-15 flex items-center justify-center rounded-full border border-rose-100 bg-white text-rose-500 shadow-lg transition-all duration-200 hover:scale-110 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100"
           aria-label={t("pass")}
         >
@@ -415,7 +426,7 @@ export default function TinderFeed({
         {/* Info / Detail Button */}
         <button
           onClick={() => currentPost && handleDetail(currentPost)}
-          disabled={isOutOfCards || isLoadingInitial}
+          disabled={hasNoCards}
           className="flex h-11 w-11 items-center justify-center rounded-full border border-sky-100 bg-white text-sky-600 shadow-md transition-all duration-200 hover:scale-110 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100"
           aria-label={t("postInfo")}
         >
@@ -425,7 +436,7 @@ export default function TinderFeed({
         {/* Like / 加分 (Right Swipe) */}
         <button
           onClick={() => triggerSwipe("right")}
-          disabled={isOutOfCards || isLoadingInitial}
+          disabled={hasNoCards}
           className="h-15 w-15 flex items-center justify-center rounded-full border border-emerald-100 bg-white text-emerald-500 shadow-lg transition-all duration-200 hover:scale-110 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100"
           aria-label={t("like")}
         >
@@ -435,7 +446,7 @@ export default function TinderFeed({
         {/* Message / Chat Button */}
         <button
           onClick={() => currentPost && handleMessage(currentPost)}
-          disabled={isOutOfCards || isLoadingInitial || isMessaging}
+          disabled={hasNoCards || isMessaging}
           className="flex h-11 w-11 items-center justify-center rounded-full border border-teal-100 bg-white text-teal-600 shadow-md transition-all duration-200 hover:scale-110 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100"
           aria-label={t("messageAuthor")}
         >

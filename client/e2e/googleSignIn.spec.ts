@@ -45,19 +45,23 @@ test.describe("inside LINE", () => {
       "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Safari Line/15.1.0",
   });
 
-  test("offers to open the page in the phone's browser, keeping the way back", async ({
+  test("passes the click on to Google like any browser, and reports where it was", async ({
     page,
   }) => {
-    await page.goto("/signin?returnTo=%2Fuser");
+    await page.route("https://accounts.google.com/**", (route) =>
+      route.abort(),
+    );
+    const report = page.waitForRequest(
+      (request) =>
+        request.url().endsWith("/api/signin/problem") &&
+        request.postDataJSON().problem === "in_app_browser",
+    );
+    await page.goto("/signin");
     await page
       .getByRole("button", { name: copy.logInWithGoogle, exact: true })
       .click();
 
-    await expect(
-      page.getByText(copy.googleInApp.replace("{app}", "LINE")),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("link", { name: copy.openInBrowser }),
-    ).toHaveAttribute("href", /returnTo=%2Fuser&openExternalBrowser=1/);
+    await report;
+    await expect(page.getByText(copy.googleUnavailable)).toBeVisible();
   });
 });

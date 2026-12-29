@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import { useTranslations } from "next-intl";
 import { GoogleLogin } from "@react-oauth/google";
 import { siGoogle } from "simple-icons";
@@ -32,13 +32,6 @@ async function reportProblem(
   }
 }
 
-//* LINE opens a link with this parameter in the phone's own browser
-function externalBrowserUrl(): string {
-  const url = new URL(window.location.href);
-  url.searchParams.set("openExternalBrowser", "1");
-  return url.href;
-}
-
 interface GoogleSignInButtonProps extends Omit<
   ButtonProps,
   "onClick" | "onError"
@@ -51,7 +44,7 @@ interface GoogleSignInButtonProps extends Omit<
 
 /**
  * Our own button in front of Google's, which can't be styled: a click is passed on to the hidden
- * one. Tells the user what to do where Google refuses to open: the browser built into another app.
+ * one. Says so when Google does not open, instead of doing nothing.
  */
 export function GoogleSignInButton({
   onCredential,
@@ -62,7 +55,6 @@ export function GoogleSignInButton({
   const t = useTranslations("Auth");
   const tErrors = useTranslations("Errors");
   const googleRef = useRef<HTMLDivElement>(null);
-  const [refusedIn, setRefusedIn] = useState<string | null>(null);
 
   const fail = async (problem: SignInProblem, message: string) => {
     const requestId = await reportProblem(problem);
@@ -72,12 +64,9 @@ export function GoogleSignInButton({
   };
 
   const handleClick = () => {
-    const app = inAppBrowserName(navigator.userAgent);
-    if (app) {
-      setRefusedIn(app);
+    //* Google does not support these, but some may work: the log shows which attempts got through
+    if (inAppBrowserName(navigator.userAgent))
       void reportProblem("in_app_browser");
-      return;
-    }
     const google =
       googleRef.current?.querySelector<HTMLElement>('[role="button"]');
     if (google) google.click();
@@ -98,24 +87,6 @@ export function GoogleSignInButton({
         </svg>
         {children}
       </Button>
-      {refusedIn && (
-        <div
-          role="alert"
-          className="rounded-2xl bg-primary-15 px-4 py-3 text-sm text-megaweave-forest-dark"
-        >
-          <p>{t("googleInApp", { app: refusedIn })}</p>
-          {refusedIn === "LINE" ? (
-            <a
-              href={externalBrowserUrl()}
-              className="mt-2 inline-block font-bold underline"
-            >
-              {t("openInBrowser")}
-            </a>
-          ) : (
-            <p className="mt-2 font-bold">{t("openInBrowserHow")}</p>
-          )}
-        </div>
-      )}
       <div className="hidden" ref={googleRef}>
         <GoogleLogin
           onSuccess={({ credential }) => {

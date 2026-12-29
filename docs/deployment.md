@@ -40,7 +40,7 @@ The API writes one JSON line for a request that fails and for each sign-in (`ser
 journalctl CONTAINER_NAME=megaweave-backend-api -o cat | grep '"requestId":"K7F3Q2"'
 ```
 
-A sign-in that fails before it reaches the API (Google's button did not load, or the page is open inside LINE or Facebook, where Google refuses to sign in) is reported by the browser as `signin.problem`.
+A sign-in that fails before it reaches the API (Google's button did not load, for example) is reported by the browser as `signin.problem`. `problem: in_app_browser` is only an attempt: someone clicked Google's button inside LINE or Facebook, and it worked if `auth.succeeded` follows.
 
 In Grafana: `{service="megaweave-backend-api"} |= "K7F3Q2"`. These lines never hold tokens, email addresses, query strings or what the user typed; a path segment that could be a secret reads `:value`.
 

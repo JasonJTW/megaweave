@@ -318,4 +318,15 @@ describe("worktree.sh", () => {
     assert.ok(existsSync(dirty));
     assert.equal(s.git("branch", "--list", "agent/ziyi/1-merged"), "");
   });
+
+  it("prune leaves a person's clean worktree alone, even fully on main and never pushed", () => {
+    const s = sandbox();
+    s.run();
+    s.worktree("agent/ziyi/1-x"); // creates the worktrees directory
+    const theirs = join(`${s.git("rev-parse", "--show-toplevel").trim()}-worktrees`, "mine");
+    s.git("worktree", "add", "-q", "--no-track", "-b", "feat/mine", theirs, "origin/main");
+    assert.equal(s.worktree("prune").status, 0);
+    assert.ok(existsSync(theirs));
+    assert.notEqual(s.git("branch", "--list", "feat/mine"), "");
+  });
 });

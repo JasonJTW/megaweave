@@ -8,9 +8,14 @@ disable-model-invocation: true
 
 The Agent run the schedule starts (`contribute` skill, `RUN.md`), started by a person, for **N** issues: the number they typed, 3 without one. It needs T3 Code, whose PR watches carry it past the first round; elsewhere, say so and stop.
 
-## 1. One run at a time
+## 1. The thread
 
-Two runs under one GitHub login resume each other's claims. Look for another contribute run with `t3_thread_list` (`titleContains: "contribute"`, statuses `running`, `queued`, `starting` and `waiting`, ignoring this thread). A title only makes a thread a candidate: `t3_thread_read` it to see whether it is carrying out a run or a PR wake. When one is, give its link and stop.
+Runs under one GitHub login resume each other's claims, so all of them, wakes included, take turns in one thread (ADR 0012). Go on only when this is that thread:
+
+- `list_scheduled_tasks` has an enabled "Megaweave contribute" task: its `boundThreadId` is the thread. When it is bound to none, ask the person to pause the task first.
+- No enabled task: this thread, unless another one (`t3_thread_list`, `titleContains: "contribute"`) is carrying out a run now, which `t3_thread_read` shows, or still watches an open `agent/` PR. Then that one is the thread.
+
+When it is another thread, give its link, ask them to type `/contribute-run <n>` there, and stop.
 
 ## 2. The clone
 
@@ -25,10 +30,10 @@ Start every command of the run, and of its later wakes, with `cd <clone> &&`.
 
 Run `bash .agents/skills/contribute/scripts/prepare.sh` in the clone; on exit 3, print its reason and stop. Then read the clone's `.agents/skills/contribute/RUN.md` and follow it from step 1, with one change: step 2 runs `A next --limit <left> --exclude <worked>`.
 
-- **Worked**: every issue `A next` has returned since the person's latest `/contribute-run` message, whatever became of it. Earlier runs in this thread do not count. Leave `--exclude` out while it is empty.
+- **Worked**: every issue this run's own `A next --limit` calls have returned, whatever became of it. Other runs in this thread, before or in between, do not count. Leave `--exclude` out while it is empty.
 - **Left**: N minus the number of worked issues.
 
-So each issue gets one attempt per run by hand; a blocked claim stays claimed for a later run. End every turn with the line `Run by hand: N <n>, worked #<n> #<n>`, which the wakes read back.
+So each issue gets one attempt per run by hand; a blocked claim stays claimed for a later run. End every turn of the run, wakes included, with its **state line**: `Run by hand: N <n>, worked #<n> #<n>`, plus `, finished` once left is 0 or the run stopped. A wake reads the latest one back (`t3_thread_read` when a scheduled run started a fresh session in between) and starts a round only when it is not finished.
 
 ## 4. Rounds
 

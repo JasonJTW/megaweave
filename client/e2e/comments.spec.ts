@@ -73,6 +73,13 @@ test.describe("comments of a post with several items", () => {
       .filter({ hasText: item })
       .getByRole("button", { name: copy.toggle });
 
+  /** Holds requests until `release`, so the order of the responses doesn't depend on timing */
+  const hold = () => {
+    let release = () => {};
+    const released = new Promise<void>((resolve) => (release = resolve));
+    return { released, release };
+  };
+
   // Commenting needs the session, which loads after the page
   const openPost = async (page: Page) => {
     const currentUser = page.waitForResponse(
@@ -85,10 +92,11 @@ test.describe("comments of a post with several items", () => {
   test("a slow response for one item leaves the comments of the next one open", async ({
     page,
   }) => {
+    const { released, release } = hold();
     await page.route(
       (url) => isCommentsOf(url, ITEM_A),
       async (route) => {
-        await new Promise((resolve) => setTimeout(resolve, 1500));
+        await released;
         await route.continue();
       },
     );
@@ -105,7 +113,10 @@ test.describe("comments of a post with several items", () => {
     await toggle(page, ITEM_B).click();
     await expect(page.getByText(COMMENT_B)).toBeVisible();
 
-    await (await responseA).finished();
+    release();
+    const lateResponse = await responseA;
+    expect(lateResponse.status()).toBe(200);
+    await lateResponse.finished();
     // Let the page handle the late response: a check right away would pass before it does
     await page.waitForTimeout(500);
     await expect(page.getByText(COMMENT_B)).toBeVisible();
@@ -124,11 +135,12 @@ test.describe("comments of a post with several items", () => {
     await expect(page.getByText(COMMENT_A)).toBeVisible();
 
     // The create request is still running when the other item opens
+    const { released, release } = hold();
     await page.route(
       (url) => url.pathname === "/api/comments",
       async (route) => {
         if (route.request().method() === "POST") {
-          await new Promise((resolve) => setTimeout(resolve, 500));
+          await released;
         }
         await route.fallback();
       },
@@ -144,6 +156,9 @@ test.describe("comments of a post with several items", () => {
       .fill(reply);
     await page.getByRole("button", { name: copy.submit, exact: true }).click();
     await toggle(page, ITEM_B).click();
+    await expect(page.getByText(COMMENT_B)).toBeVisible();
+
+    release();
     expect((await sent).status()).toBe(201);
     // Let the page refresh the first item: it must not replace the open one's comments
     await page.waitForTimeout(500);

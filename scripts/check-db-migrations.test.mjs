@@ -216,6 +216,7 @@ describe("DBMATE_IMAGE", () => {
   it("only the migration tools load the account that may change the schema", () => {
     const compose = readFileSync(new URL("../docker-compose.yml", import.meta.url), "utf8");
     const holders = compose
+      .replace(/^\s*#.*\n/gm, "")
       .split(/^ {2}(?=[a-z][a-z0-9-]*:$)/m)
       .slice(1)
       .filter((block) => block.includes(".env.migration"))

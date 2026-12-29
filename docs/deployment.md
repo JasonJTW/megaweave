@@ -58,7 +58,13 @@ GRANT SHOW_ROUTINE ON *.* TO 'megaweave_migrate'@'172.16.0.0/255.240.0.0';
 SET PERSIST log_bin_trust_function_creators = ON;
 ```
 
-Existing triggers run as the account that created them (`DEFINER`). Before you drop or rename an account, look for it in `information_schema.triggers`: when a trigger's definer is gone, every write that fires the trigger fails.
+Triggers run as the account that created them (`DEFINER`), and MySQL checks that account's rights each time one fires: it must exist and hold `TRIGGER` on the table, plus the rights the trigger body uses. Otherwise every write that fires the trigger fails. So before you drop, rename or **reduce the rights of** an account, list the triggers it owns:
+
+```sql
+SELECT trigger_name, event_object_table, definer FROM information_schema.triggers WHERE trigger_schema = '<db>';
+```
+
+If it owns any, either leave it `TRIGGER` on the database besides `SELECT, INSERT, UPDATE, DELETE`, or first recreate those triggers as `megaweave_migrate`. Afterwards, make a write that fires each trigger.
 
 ### Turning on automatic migrations
 

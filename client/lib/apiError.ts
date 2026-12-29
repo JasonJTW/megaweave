@@ -1,7 +1,7 @@
 import type { useTranslations } from "next-intl";
 import type zhTW from "@/messages/zh-TW.json";
 
-//* server 錯誤回應 `{ code, errorMessage, params? }`（code 清單見 server/src/utils/errorCodes.ts）
+//* server 錯誤回應 `{ code, errorMessage, params?, requestId? }`（code 清單見 server/src/utils/errorCodes.ts）
 //* 使用者看到的文字一律依 `code` 查 Errors namespace；`errorMessage` 是給 log 的英文，不直接顯示
 export type ErrorsTranslator = ReturnType<typeof useTranslations<"Errors">>;
 type ErrorKey = keyof (typeof zhTW)["Errors"];
@@ -20,6 +20,16 @@ export class ApiError extends Error {
   }
 }
 
+//* 使用者自己解決不了、會來回報的錯誤：附上問題代碼，用它能在 server log 找到原因
+//* 其他錯誤（格式不對、密碼錯誤…）訊息本身就說明了怎麼辦，不附
+const REPORTABLE = new Set([
+  "INTERNAL_ERROR",
+  "SERVICE_UNAVAILABLE",
+  "INVALID_REQUEST",
+  "INVALID_SOCIAL_TOKEN",
+  "DELIVERY_PROVIDER_ERROR",
+]);
+
 //* 有 code：翻譯（未知 code 顯示通用訊息）
 //* 沒有 code（網路錯誤、非 JSON 回應、res.ok 但 success: false…）：用 fallback，沒給就顯示通用訊息
 export function translateApiError(
@@ -28,8 +38,18 @@ export function translateApiError(
   fallback?: string,
 ): string {
   const body = error instanceof ApiError ? error.body : error;
-  const { code, params } = (body ?? {}) as { code?: unknown; params?: unknown };
+  const { code, params, requestId } = (body ?? {}) as {
+    code?: unknown;
+    params?: unknown;
+    requestId?: unknown;
+  };
   if (typeof code !== "string") return fallback ?? t("UNKNOWN");
-  if (!t.has(code as ErrorKey)) return t("UNKNOWN");
-  return t(code as ErrorKey, params as Record<string, string | number>);
+  const known = t.has(code as ErrorKey);
+  const message = known
+    ? t(code as ErrorKey, params as Record<string, string | number>)
+    : t("UNKNOWN");
+  if (typeof requestId !== "string" || (known && !REPORTABLE.has(code))) {
+    return message;
+  }
+  return t("WITH_REQUEST_ID", { message, requestId });
 }

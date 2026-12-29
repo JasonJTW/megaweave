@@ -11,6 +11,12 @@ import {
 } from "./rateLimiter";
 import { Options } from "express-rate-limit";
 import { cacheRedisClient } from "../utils/redis";
+import { logRequest } from "../utils/requestLog";
+
+jest.mock("../utils/requestLog", () => ({
+  ...jest.requireActual("../utils/requestLog"),
+  logRequest: jest.fn(),
+}));
 
 describe("Tiered Rate Limiting Middleware (Issue #8)", () => {
   let app: Express;
@@ -21,6 +27,7 @@ describe("Tiered Rate Limiting Middleware (Issue #8)", () => {
 
   beforeEach(() => {
     process.env = { ...originalEnv };
+    jest.mocked(logRequest).mockClear();
     // Force enable rate limiting in test environment
     process.env.NODE_ENV = "test";
     process.env.ENABLE_RATE_LIMIT_TEST = "true";
@@ -89,6 +96,17 @@ describe("Tiered Rate Limiting Middleware (Issue #8)", () => {
         code: "RATE_LIMITED",
         errorMessage: "Too many attempts from this IP",
       });
+
+      // A flood must not fill the log: only the first refusal of the window is written
+      await fetch(`${baseUrl}/test-limit`);
+      expect(logRequest).toHaveBeenCalledTimes(1);
+      expect(logRequest).toHaveBeenCalledWith(
+        "warn",
+        "request.rejected",
+        expect.anything(),
+        expect.anything(),
+        { status: 429, errorCode: "RATE_LIMITED", reason: "rl:test:core:" },
+      );
     });
 
     it("bypasses rate limiting when RATE_LIMIT_DISABLED=true", async () => {

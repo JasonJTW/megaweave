@@ -4062,6 +4062,10 @@ components:
           type: object
           description: Values for the translated message
           additionalProperties: true
+        requestId:
+          type: string
+          description: Reference of this request in the server log; the client shows it for errors a user can only report
+          examples: [K7F3Q2]
         errorDetails:
           type: array
           items: { type: object, additionalProperties: true }

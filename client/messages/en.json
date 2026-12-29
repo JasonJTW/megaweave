@@ -1104,6 +1104,7 @@
   },
   "Errors": {
     "UNKNOWN": "Something went wrong. Please try again.",
+    "WITH_REQUEST_ID": "{message} (Reference: {requestId})",
     "INTERNAL_ERROR": "Something went wrong on our end. Please try again.",
     "SERVICE_UNAVAILABLE": "The service is temporarily unavailable. Please try again later.",
     "VALIDATION_FAILED": "Some of the information you entered is invalid. Please check and try again.",

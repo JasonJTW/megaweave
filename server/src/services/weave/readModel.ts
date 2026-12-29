@@ -327,7 +327,10 @@ export async function processWeaveRows(
       item_title: null,
       post: {
         public_id: weave.post.public_id,
-        title: weave.post.title,
+        //* 即時標題可能是失去權限後才改的，client 以在地化文字代替空標題（#235）
+        title: "",
+        //* 保留 org_id：client 把沒有 org_id 的貼文當成個人貼文，會提供運費報價
+        org_id: weave.post.org_id,
         content: "",
         s3_keys: "",
         location: null,

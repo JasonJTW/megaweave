@@ -1060,6 +1060,7 @@
     "chatHeading": "{viewer, select, author {收到交織請求} other {已送出交織請求}}",
     "noImage": "沒有圖片",
     "fallbackTitle": "交織請求",
+    "unavailablePost": "無法查看此貼文",
     "allItems": "全部物品",
     "item": "物品",
     "chatSummary": {

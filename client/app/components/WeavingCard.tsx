@@ -169,14 +169,16 @@ const WeavingCard = ({
     );
   const statusLabel = statusKey ? t(`status.${statusKey}`) : null;
 
+  //* 看的人失去可見權限後，server 回傳空標題（#235）
   const cardTitle = isInChatWindow
-    ? activeWeave?.post_title ||
-      (inChatWindow.itemTitle && inChatWindow.itemTitle.toLowerCase() !== "all"
-        ? inChatWindow.itemTitle
-        : post?.title || t("fallbackTitle"))
-    : post
-      ? post.title
-      : "";
+    ? activeWeave?.post?.title === ""
+      ? t("unavailablePost")
+      : activeWeave?.post_title ||
+        (inChatWindow.itemTitle &&
+        inChatWindow.itemTitle.toLowerCase() !== "all"
+          ? inChatWindow.itemTitle
+          : post?.title || t("fallbackTitle"))
+    : post?.title || t("unavailablePost");
   const cardContent = isInChatWindow
     ? undefined
     : post

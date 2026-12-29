@@ -61,6 +61,8 @@ export function WeaveCard({
     ? { name: weave.receiver_name, avatar: weave.receiver_avatar }
     : { name: weave.giver_name, avatar: weave.giver_avatar };
   const name = displayName(viewer?.role ? other.name : post.username);
+  // The server empties the title once the viewer can no longer see the post.
+  const title = post.title || t("unavailablePost");
   const items = weave.items ?? [];
   const badge = view.statusKey && BADGE[view.statusKey];
 
@@ -91,7 +93,7 @@ export function WeaveCard({
           </View>
           <View style={styles.divider} />
           <Text style={styles.title} numberOfLines={1}>
-            {post.content ? `${post.title}: ${post.content}` : post.title}
+            {post.content ? `${title}: ${post.content}` : title}
           </Text>
           {items.slice(0, MAX_ITEMS).map((item, index) => (
             <View key={item.id ?? index} style={styles.item}>

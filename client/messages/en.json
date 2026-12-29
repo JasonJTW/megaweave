@@ -1060,6 +1060,7 @@
     "chatHeading": "{viewer, select, author {Weaving Request Received} other {Weaving Request Sent}}",
     "noImage": "No image",
     "fallbackTitle": "Weave Request",
+    "unavailablePost": "This post is unavailable",
     "allItems": "All items",
     "item": "Item",
     "chatSummary": {

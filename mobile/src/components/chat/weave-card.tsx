@@ -52,10 +52,12 @@ export function WeaveCard({
     view.statusKey ?? weaveStatusKey("requested", start.isPostAuthor);
   const role = weave?.viewer?.role ?? start.fallbackRole;
   const title =
-    weave?.post_title ||
-    (start.itemTitle && start.itemTitle.toLowerCase() !== "all"
-      ? start.itemTitle
-      : t("fallbackTitle"));
+    weave?.post?.title === ""
+      ? t("unavailablePost")
+      : weave?.post_title ||
+        (start.itemTitle && start.itemTitle.toLowerCase() !== "all"
+          ? start.itemTitle
+          : t("fallbackTitle"));
   const image = imageUrl(start.imageKey);
   const postId = weave?.post?.public_id;
 

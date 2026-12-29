@@ -41,7 +41,7 @@ export type WeaveItem = {
 /** The fields the app reads from GET /api/weaves/:id. */
 export type Weave = {
   id: number;
-  post_title: string;
+  post_title?: string;
   items: WeaveItem[];
   status: WeaveStatus;
   giver_confirmed: boolean;
@@ -52,7 +52,12 @@ export type Weave = {
   receiver_avatar: string | null;
   /** The unit the item goes to (ADR 0004); null on a personal Weave. */
   receiver_org_unit?: { id: number; name: string } | null;
-  post?: { public_id?: string; org_id?: number | null } | null;
+  post?: {
+    public_id?: string;
+    /** Empty once the viewer can no longer see the post. */
+    title?: string;
+    org_id?: number | null;
+  } | null;
   viewer?: WeaveViewer;
 };
 

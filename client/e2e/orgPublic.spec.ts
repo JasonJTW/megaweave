@@ -15,6 +15,8 @@ import zhTW from "../messages/zh-TW.json";
 // Going public needs a pickup location, expiry date and category like a regular post: the
 // fixture seeds them (there is no Google place picker in E2E), so the confirmation shows them
 // prefilled; a third item without them can't be sent.
+// #235: a member of the public requests the published item, then the admin takes it back to
+// Internal. Their Weave stays, and its cards say the post is unavailable instead of its title.
 const ORG_NAME = "E2E Public Org";
 const ITEM_TITLE = "E2E Org Public item";
 const ITEM_ASSET = "E2E-ASSET-140";
@@ -217,6 +219,55 @@ test.describe("Org Admin makes an item public", () => {
           ).text();
           expect(historyJson).toContain("還在");
           expect(historyJson).not.toContain(CONTACT_NAME);
+
+          // #235: they request the item, then lose access to it
+          const { post } = JSON.parse(
+            await (
+              await publicUser.get(
+                `${API_URL}/api/posts/${published!.public_id}`,
+              )
+            ).text(),
+          ) as { post: { id: number; items: Array<{ id: number }> } };
+          const requested = await publicUser.post(`${API_URL}/api/weaves`, {
+            data: {
+              postId: post.id,
+              items: [{ itemId: post.items[0].id, quantity: 1 }],
+            },
+          });
+          expect(requested.status(), await requested.text()).toBe(201);
+          const { weaveId } = (await requested.json()) as { weaveId: number };
+          const demoted = await page.request.patch(
+            `${API_URL}/api/orgs/${org!.id}/items/${published!.public_id}/tier`,
+            { data: { tier: "internal" } },
+          );
+          expect(demoted.ok(), await demoted.text()).toBeTruthy();
+
+          const requesterContext = await browser.newContext({
+            ignoreHTTPSErrors: true,
+            storageState: await publicUser.storageState(),
+          });
+          try {
+            await requesterContext.addInitScript(() => {
+              window.localStorage.setItem("megaweave_tour_seen", "true");
+            });
+            const requesterPage = await requesterContext.newPage();
+            const placeholder = requesterPage.getByText(
+              zhTW.WeaveCard.unavailablePost,
+            );
+            await requesterPage.goto(`/user?highlightWeaveId=${weaveId}`);
+            await expect(placeholder.first()).toBeVisible();
+            await expect(requesterPage.getByText(ITEM_TITLE)).toHaveCount(0);
+            await requesterPage.goto(
+              `/messages/${conversation!.id}?highlightWeaveId=${weaveId}`,
+            );
+            await expect(
+              requesterPage
+                .locator(`#weave-card-${weaveId}`)
+                .getByText(zhTW.WeaveCard.unavailablePost),
+            ).toBeVisible();
+          } finally {
+            await requesterContext.close();
+          }
         } finally {
           await publicUser.dispose();
           await contactApi.dispose();

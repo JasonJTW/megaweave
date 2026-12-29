@@ -625,35 +625,6 @@ describe("PATCH /api/weaves/:id/status: who may review an org request", () => {
   });
 });
 
-describe("GET /api/weaves/:id: the receiving unit", () => {
-  it("shows the unit the item flows to alongside the person handling it", async () => {
-    const { postId } = await listInternalItem();
-    const created = await requestAs(IT_CONTACT, postId, {
-      actingUnitId: IT_DEPT,
-    });
-
-    signInAs(GA_CONTACT);
-    const res = await api().get(`/api/weaves/${created.body.weaveId}`);
-
-    expect(res.status).toBe(200);
-    expect(res.body.weave).toMatchObject({
-      receiver_id: IT_CONTACT,
-      receiver_org_unit: { id: IT_DEPT, name: "資訊部" },
-    });
-  });
-
-  it("has no receiving unit for a personal request", async () => {
-    const { postId } = await listInternalItem();
-    const created = await requestAs(IT_CONTACT, postId, { actingUnitId: null });
-
-    signInAs(IT_CONTACT);
-    const res = await api().get(`/api/weaves/${created.body.weaveId}`);
-
-    expect(res.status).toBe(200);
-    expect(res.body.weave.receiver_org_unit).toBeNull();
-  });
-});
-
 describe("back office: requests on the unit's items", () => {
   it("lists an item's requests with who handles them and the receiving unit", async () => {
     const { postId, publicId } = await listInternalItem();

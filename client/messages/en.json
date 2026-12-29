@@ -803,6 +803,9 @@
     "fullSizeImageAlt": "Full size",
     "popupPlaceholder": "Hi! I'd like to ...",
     "placeholder": "Type a message...",
+    "attachImage": "Add photo",
+    "removeImage": "Remove this photo",
+    "send": "Send message",
     "postInfo": {
       "noImage": "No img",
       "selectedAll": "Selected: All",

@@ -4,7 +4,11 @@ import { randomUUID } from "crypto";
 import { signUp } from "./fixtures/accounts";
 import { API_URL, test, expect } from "./fixtures/auth";
 import zhTW from "../messages/zh-TW.json";
-import { PUSH_INVITATION_KEY, offerPushInvitation } from "./fixtures/base";
+import {
+  PUSH_INVITATION_KEY,
+  expectShownWithoutHover,
+  offerPushInvitation,
+} from "./fixtures/base";
 
 test.describe("chat popup", () => {
   let publicId: string;
@@ -67,12 +71,18 @@ test.describe("chat popup", () => {
     await composer
       .locator('input[type="file"]')
       .setInputFiles(path.join(__dirname, "fixtures/files/sample.jpg"));
+    await expectShownWithoutHover(
+      page.getByRole("button", { name: zhTW.Chat.removeImage }),
+    );
+    await expect(
+      composer.getByRole("button", { name: zhTW.Chat.attachImage }),
+    ).toBeVisible();
     const sent = page.waitForResponse(
       (res) =>
         new URL(res.url()).pathname === "/api/messages" &&
         res.request().method() === "POST",
     );
-    await composer.locator('button[type="submit"]').click();
+    await composer.getByRole("button", { name: zhTW.Chat.send }).click();
     const response = await sent;
     expect(response.status()).toBe(201);
     expect(response.request().postDataJSON().stagingKeys).toEqual([

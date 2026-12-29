@@ -290,7 +290,7 @@ export default function PostFormModal({
                 {existingImages.map((img, index) => {
                   const isDeleted = draft.deletedImageIds.includes(img.id);
                   return (
-                    <div key={`existing-${img.id}`} className="group relative">
+                    <div key={`existing-${img.id}`} className="relative">
                       <div
                         className={`aspect-square overflow-hidden rounded-lg bg-gray-100 ${
                           isDeleted ? "border-2 border-red-500 opacity-30" : ""
@@ -310,7 +310,7 @@ export default function PostFormModal({
                           type="button"
                           onClick={() => toggleExistingImageDeletion(img.id)}
                           aria-label={t("removeImage")}
-                          className="absolute -right-1 -top-1 rounded-full bg-red-600 p-0.5 text-white opacity-0 transition-opacity group-hover:opacity-100"
+                          className="absolute -right-1 -top-1 rounded-full bg-red-600 p-0.5 text-white"
                         >
                           <X className="h-3 w-3" />
                         </button>
@@ -331,7 +331,7 @@ export default function PostFormModal({
 
                 {/* 新選擇的圖片 */}
                 {newImages.map((_, index) => (
-                  <div key={`new-${index}`} className="group relative">
+                  <div key={`new-${index}`} className="relative">
                     <div className="aspect-square overflow-hidden rounded-lg border-2 border-dashed border-primary bg-gray-100">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
@@ -344,7 +344,7 @@ export default function PostFormModal({
                       type="button"
                       onClick={() => removeSelectedImage(index)}
                       aria-label={t("removeImage")}
-                      className="absolute -right-1 -top-1 rounded-full bg-red-600 p-0.5 text-white opacity-0 transition-opacity group-hover:opacity-100"
+                      className="absolute -right-1 -top-1 rounded-full bg-red-600 p-0.5 text-white"
                     >
                       <X className="h-3 w-3" />
                     </button>

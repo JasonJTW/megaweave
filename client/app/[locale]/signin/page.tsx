@@ -10,7 +10,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import FacebookSdk from "@/components/FacebookSdk";
 import { Eye, EyeClosed } from "lucide-react";
-import { siFacebook, siGoogle } from "simple-icons";
+import { siFacebook } from "simple-icons";
 import { useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
@@ -20,7 +20,7 @@ import {
   PASSWORD_REMOVED_PATH,
   type ProviderSignIn,
 } from "@/lib/returnTo";
-import { GoogleLogin, CredentialResponse } from "@react-oauth/google";
+import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import Image from "next/image";
 import toast from "react-hot-toast";
 import { useCallback, useRef } from "react";
@@ -77,19 +77,17 @@ function SigninForm() {
   }, [handleDismiss]);
 
   //* Google Sign in
-  const handleGoogleSignin = async (credentialResponse: CredentialResponse) => {
-    setLoading(true);
+  // Long enough to take a screenshot of the reference in the message
+  const showGoogleError = (message: string) =>
+    toast.error(message, { duration: 12_000 });
 
-    if (!credentialResponse.credential) {
-      toast.error(t("googleFailed"));
-      setLoading(false);
-      return;
-    }
+  const handleGoogleSignin = async (credential: string) => {
+    setLoading(true);
 
     try {
       const signIn = await api<ProviderSignIn>(`/api/signin/google`, {
         method: "POST",
-        body: { credential: credentialResponse.credential },
+        body: { credential },
       });
       passwordRemovedRef.current = Boolean(signIn.passwordRemoved);
 
@@ -97,7 +95,7 @@ function SigninForm() {
       handleSigninSignupSuccess();
     } catch (error) {
       console.error("Error during Google sign in:", error);
-      toast.error(apiErrorMessage(error, t("googleFailed")));
+      showGoogleError(apiErrorMessage(error, t("googleFailed")));
     } finally {
       setLoading(false);
     }
@@ -331,45 +329,15 @@ function SigninForm() {
             <div className="mb-2 h-[1px] w-full bg-megaweave-stone/20" />
 
             <div className="flex w-full flex-col gap-4 px-4">
-              <Button
+              <GoogleSignInButton
                 variant={"outline"}
                 className="type-button-b1 w-full border text-megaweave-forest-dark transition-all duration-200 hover:bg-gray-50 md:h-12 md:rounded-full md:border-gray-300"
                 disabled={loading}
-                onClick={() => {
-                  const container = document.getElementById(
-                    "hidden-google-signin",
-                  );
-                  const googleButton =
-                    container?.querySelector('[role="button"]');
-
-                  if (googleButton) {
-                    (googleButton as HTMLElement).click();
-                  } else {
-                    console.log("Google button not found");
-                  }
-                }}
+                onCredential={handleGoogleSignin}
+                onError={showGoogleError}
               >
-                <svg
-                  role="img"
-                  viewBox="0 0 24 24"
-                  className="mr-2 h-5 w-5"
-                  fill="currentColor"
-                >
-                  <path d={siGoogle.path} />
-                </svg>
                 {t("logInWithGoogle")}
-              </Button>
-              <div className="hidden">
-                <GoogleLogin
-                  containerProps={{ id: "hidden-google-signin" }}
-                  onSuccess={handleGoogleSignin}
-                  onError={() => {
-                    console.log("Signin with google Failed");
-                    toast.error(t("googleFailed"));
-                    setLoading(false);
-                  }}
-                />
-              </div>
+              </GoogleSignInButton>
               <Button
                 variant={"outline"}
                 className="type-button-b1 w-full border text-megaweave-forest-dark transition-all duration-200 hover:bg-gray-50 md:h-12 md:rounded-full md:border-gray-300"

@@ -6,8 +6,9 @@ import { SigninUserSchema } from "./validations";
 import { sendSession } from "./session";
 import { OAuth2Client } from "google-auth-library";
 import dotenv from "dotenv";
-import { authRateLimiter } from "./middleware/rateLimiter";
+import { authRateLimiter, createRateLimiter } from "./middleware/rateLimiter";
 import { HttpError } from "./utils/httpError";
+import { logRequest, requestIdOf } from "./utils/requestLog";
 import { signInNative, signInWithProvider } from "./services/accountService";
 import {
   verifyFacebookLimitedToken,
@@ -17,6 +18,34 @@ import { z } from "zod";
 dotenv.config();
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID;
 const router = Router();
+
+//* What went wrong before a request could be made: Google's window did not open, for example.
+//* A fixed list, because anyone can send this and it ends up in the log
+const problemSchema = z.object({
+  problem: z.enum(["in_app_browser", "google_button_missing", "google_error"]),
+});
+
+//* Its own limit, and so before the sign-in limiter below: whoever clicks a broken button a few
+//* times must still be able to sign in another way
+const problemLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  limit: 5,
+  prefix: "rl:signin-problem:",
+  errorMessage: "Too many reports, please try again later.",
+});
+
+router.post(
+  "/problem",
+  problemLimiter,
+  (req: Request, res: Response, next: NextFunction) => {
+    const report = problemSchema.safeParse(req.body);
+    if (!report.success) {
+      return next(new HttpError(400, "INVALID_REQUEST", "Unknown problem"));
+    }
+    logRequest("warn", "signin.problem", req, res, report.data);
+    return res.status(202).json({ requestId: requestIdOf(res) });
+  },
+);
 
 // Apply tiered strict rate limiting to all auth signin routes
 router.use(authRateLimiter);

@@ -40,6 +40,8 @@ The API writes one JSON line for a request that fails and for each sign-in (`ser
 journalctl CONTAINER_NAME=megaweave-backend-api -o cat | grep '"requestId":"K7F3Q2"'
 ```
 
+A sign-in that fails before it reaches the API (Google's button did not load, or the page is open inside LINE or Facebook, where Google refuses to sign in) is reported by the browser as `signin.problem`.
+
 In Grafana: `{service="megaweave-backend-api"} |= "K7F3Q2"`. These lines never hold tokens, email addresses, query strings or what the user typed; a path segment that could be a secret reads `:value`.
 
 A few refusals leave no line: visitors who are not signed in (`UNAUTHENTICATED`), every rate-limited request after the first in its window, and the ECPay and Lalamove callbacks, which answer in their provider's own format.

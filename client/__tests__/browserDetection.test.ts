@@ -1,6 +1,9 @@
 import { describe, it, afterEach } from "node:test";
 import assert from "node:assert";
-import { isChromiumSupported } from "../utils/browserDetection";
+import {
+  inAppBrowserName,
+  isChromiumSupported,
+} from "../utils/browserDetection";
 
 describe("browserDetection: isChromiumSupported", () => {
   const originalWindow = global.window;
@@ -200,5 +203,33 @@ describe("browserDetection: isChromiumSupported", () => {
       writable: true,
     });
     assert.strictEqual(isChromiumSupported(), true);
+  });
+});
+
+describe("browserDetection: inAppBrowserName", () => {
+  const ios =
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)";
+
+  it("names the app whose built-in browser this is", () => {
+    for (const [suffix, name] of [
+      ["Mobile/15E148 Safari Line/15.1.0", "LINE"],
+      ["Mobile/22H20 [FBAN/FBIOS;FBAV/540.0]", "Facebook"],
+      ["Mobile/22H20 [FBAN/MessengerForiOS;FBAV/540.0]", "Messenger"],
+      ["Mobile/22H20 Instagram 400.0.0", "Instagram"],
+      ["Mobile/22H20 Barcelona 400.0.0", "Threads"],
+      ["Mobile/22H20 Threads 400.0.0", "Threads"],
+    ]) {
+      assert.equal(inAppBrowserName(`${ios} ${suffix}`), name);
+    }
+  });
+
+  it("is null in a real browser and in the app opened from the home screen", () => {
+    for (const suffix of [
+      "Version/18.7 Mobile/15E148 Safari/604.1",
+      "CriOS/143.0 Mobile/15E148 Safari/604.1",
+      "Mobile/15E148",
+    ]) {
+      assert.equal(inAppBrowserName(`${ios} ${suffix}`), null);
+    }
   });
 });

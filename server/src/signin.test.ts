@@ -7,8 +7,9 @@ import { request } from "./testUtils/testApi";
 import { signInWithProvider } from "./services/accountService";
 import { sendSession } from "./session";
 import type { UserSession } from "./schema";
+import { authRateLimiter } from "./middleware/rateLimiter";
 import { errorMiddleware } from "./utils/errorHandler";
-import { logRequest } from "./utils/requestLog";
+import { assignRequestId, logRequest } from "./utils/requestLog";
 import {
   verifyFacebookLimitedToken,
   verifyFacebookToken,
@@ -45,8 +46,11 @@ jest.mock("./utils/requestLog", () => ({
 
 jest.mock("./middleware/rateLimiter", () => ({
   authRateLimiter: [
-    (_req: Request, _res: Response, next: NextFunction) => next(),
+    jest.fn((_req: Request, _res: Response, next: NextFunction) => next()),
   ],
+  createRateLimiter:
+    () => (_req: Request, _res: Response, next: NextFunction) =>
+      next(),
 }));
 
 const EMAIL = "user@example.com";
@@ -95,6 +99,67 @@ describe("POST /signin/google", () => {
         reason: "Wrong number of segments",
       },
     );
+  });
+});
+
+describe("POST /signin/problem", () => {
+  let app: express.Express;
+
+  beforeAll(async () => {
+    process.env.GOOGLE_CLIENT_ID =
+      process.env.GOOGLE_CLIENT_ID ?? "test-client-id";
+    const { default: signinRouter } = await import("./signin");
+    app = express();
+    app.use(assignRequestId, express.json());
+    app.use("/signin", signinRouter);
+    app.use(errorMiddleware);
+  });
+
+  beforeEach(() => jest.mocked(logRequest).mockClear());
+
+  it("logs the problem and answers with its reference", async () => {
+    const res = await request(app)
+      .post("/signin/problem")
+      .send({ problem: "google_button_missing", extra: "dropped" });
+
+    expect(res.status).toBe(202);
+    expect(res.body).toEqual({ requestId: expect.stringMatching(/^\w{6}$/) });
+    expect(logRequest).toHaveBeenCalledWith(
+      "warn",
+      "signin.problem",
+      expect.anything(),
+      expect.anything(),
+      { problem: "google_button_missing" },
+    );
+  });
+
+  it("does not use up sign-in attempts", async () => {
+    const [signInLimiter] = authRateLimiter as unknown as jest.Mock[];
+    signInLimiter.mockClear();
+
+    await request(app)
+      .post("/signin/problem")
+      .send({ problem: "google_error" });
+    expect(signInLimiter).not.toHaveBeenCalled();
+
+    await request(app).post("/signin/google").send({ credential: "x" });
+    expect(signInLimiter).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses text of the sender's own", async () => {
+    const res = await request(app)
+      .post("/signin/problem")
+      .send({ problem: "free text for the log" });
+
+    expect(res.status).toBe(400);
+    //* The refusal itself is logged, without what was sent
+    const [, , , , fields] = jest.mocked(logRequest).mock.calls[0];
+    expect(jest.mocked(logRequest)).toHaveBeenCalledTimes(1);
+    expect(fields).toEqual({
+      status: 400,
+      errorCode: "INVALID_REQUEST",
+      reason: "Unknown problem",
+    });
   });
 });
 

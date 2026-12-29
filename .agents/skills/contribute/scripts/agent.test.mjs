@@ -436,7 +436,10 @@ describe("next", () => {
       ],
       reason: "no-eligible-issue",
     });
-    assert.deepEqual(writes, [["edit", "12", "--add-assignee", "@me", "--add-label", "agent:claimed"]]);
+    assert.deepEqual(writes, [
+      ["edit", "12", "--add-assignee", "@me"],
+      ["edit", "12", "--add-label", "agent:claimed"],
+    ]);
   });
 
   it("backs off when another agent was assigned first, then picks the next issue", () => {
@@ -462,9 +465,10 @@ describe("next", () => {
     });
     assert.deepEqual(next({ gh, now: NOW }).items.map((i) => i.issue), [21]);
     assert.deepEqual(writes, [
-      ["edit", "20", "--add-assignee", "@me", "--add-label", "agent:claimed"],
+      ["edit", "20", "--add-assignee", "@me"],
       ["edit", "20", "--remove-assignee", "@me"],
-      ["edit", "21", "--add-assignee", "@me", "--add-label", "agent:claimed"],
+      ["edit", "21", "--add-assignee", "@me"],
+      ["edit", "21", "--add-label", "agent:claimed"],
     ]);
   });
 
@@ -662,7 +666,8 @@ describe("next", () => {
     ]);
     assert.equal(result.parked, undefined);
     assert.deepEqual(writes, [
-      ["edit", "13", "--add-assignee", "@me", "--add-label", "agent:claimed"],
+      ["edit", "13", "--add-assignee", "@me"],
+      ["edit", "13", "--add-label", "agent:claimed"],
       ["pr", "edit", "266", "--remove-label", "ready-for-human"],
     ]);
   });
@@ -832,48 +837,58 @@ describe("next", () => {
 });
 
 /** A small GitHub: issues whose labels and assignees follow the `issue edit` writes. */
-function world({ issues, pulls = [], login = "imcyrusss", timelines = {} }) {
+function world({ issues, pulls = [], timelines = {} }) {
+  const clock = { now: NOW };
+  const at = () => new Date(clock.now).toISOString();
   const byNumber = new Map(issues.map((i) => [i.number, structuredClone(i)]));
   const events = new Map(issues.map((i) => [i.number, [...(timelines[i.number] ?? [])]]));
   const names = (i) => i.labels.map((l) => l.name);
-  const { gh: base, writes } = fakeGh({
-    login,
-    onWrite: ([command, n, ...args]) => {
-      if (command !== "edit") return;
-      const target = byNumber.get(Number(n));
-      for (let i = 0; i < args.length; i += 2) {
-        const value = args[i + 1] === "@me" ? login : args[i + 1];
-        if (args[i] === "--add-label" && !names(target).includes(value)) target.labels.push({ name: value });
-        if (args[i] === "--remove-label") target.labels = target.labels.filter((l) => l.name !== value);
-        if (args[i] === "--remove-assignee") target.assignees = target.assignees.filter((a) => a.login !== value);
-        if (args[i] === "--add-assignee" && !target.assignees.some((a) => a.login === value)) {
-          target.assignees.push({ login: value });
-          events.get(target.number).push({ event: "assigned", assignee: { login: value } });
+  const writes = [];
+  const as = (login) => {
+    const { gh: base } = fakeGh({
+      login,
+      onWrite: ([command, n, ...args]) => {
+        writes.push([command, n, ...args]);
+        if (command !== "edit") return;
+        const target = byNumber.get(Number(n));
+        for (let i = 0; i < args.length; i += 2) {
+          const value = args[i + 1] === "@me" ? login : args[i + 1];
+          if (args[i] === "--add-label" && !names(target).includes(value)) {
+            target.labels.push({ name: value });
+            events.get(target.number).push({ event: "labeled", label: { name: value }, created_at: at() });
+          }
+          if (args[i] === "--remove-label") target.labels = target.labels.filter((l) => l.name !== value);
+          if (args[i] === "--remove-assignee") target.assignees = target.assignees.filter((a) => a.login !== value);
+          if (args[i] === "--add-assignee" && !target.assignees.some((a) => a.login === value)) {
+            target.assignees.push({ login: value });
+            events.get(target.number).push({ event: "assigned", assignee: { login: value }, created_at: at() });
+          }
         }
+      },
+    });
+    const gh = (args) => {
+      const path = args.at(-1);
+      if (args[0] !== "api" || path === "user") return base(args);
+      const one = /\/issues\/(\d+)(\/timeline)?/.exec(path);
+      if (one) {
+        const n = Number(one[1]);
+        return structuredClone(one[2] ? [events.get(n)] : byNumber.get(n));
       }
-    },
-  });
-  const gh = (args) => {
-    const path = args.at(-1);
-    if (args[0] !== "api" || path === "user") return base(args);
-    const one = /\/issues\/(\d+)(\/timeline)?/.exec(path);
-    if (one) {
-      const n = Number(one[1]);
-      return structuredClone(one[2] ? [events.get(n)] : byNumber.get(n));
-    }
-    if (path.includes("/pulls?")) return [pulls];
-    if (!path.includes("/issues?")) return base(args);
-    const query = new URL(`https://x/${path}`).searchParams;
-    return [
-      structuredClone([...byNumber.values()]).filter(
-        (i) =>
-          (!query.get("labels") || names(i).includes(query.get("labels"))) &&
-          (!query.get("assignee") || i.assignees.some((a) => a.login === query.get("assignee"))),
-      ),
-    ];
+      if (path.includes("/pulls?")) return [pulls];
+      if (!path.includes("/issues?")) return base(args);
+      const query = new URL(`https://x/${path}`).searchParams;
+      return [
+        structuredClone([...byNumber.values()]).filter(
+          (i) =>
+            (!query.get("labels") || names(i).includes(query.get("labels"))) &&
+            (!query.get("assignee") || i.assignees.some((a) => a.login === query.get("assignee"))),
+        ),
+      ];
+    };
+    return gh;
   };
   const merge = (n) => byNumber.delete(n);
-  return { gh, writes, merge, issue: (n) => byNumber.get(n) };
+  return { gh: as("imcyrusss"), as, clock, writes, merge, issue: (n) => byNumber.get(n) };
 }
 
 describe("queue / dequeue", () => {
@@ -937,6 +952,58 @@ describe("queue / dequeue", () => {
     assert.deepEqual(next({ gh: stale.gh, now: NOW }).items[0].takeover, ["coldsheepTW"]);
     assert.deepEqual(stale.issue(1).labels, [{ name: "agent:claimed" }]);
     assert.deepEqual(stale.issue(1).assignees, mine);
+  });
+
+  const old = (login, label) => [
+    { event: "labeled", label: { name: label }, created_at: new Date(NOW - 25 * 3600e3).toISOString() },
+    { event: "assigned", assignee: { login }, created_at: new Date(NOW - 25 * 3600e3).toISOString() },
+  ];
+
+  it("a takeover starts a new 24 hours, though the label was already there", () => {
+    for (const label of ["agent:queued", "agent:claimed"]) {
+      const theirs = issue({ number: 1, labels: [{ name: label }], assignees: [{ login: "coldsheepTW" }] });
+      const w = world({ issues: [theirs], timelines: { 1: old("coldsheepTW", label) } });
+      const take = (login) => (label === "agent:queued" ? queue(1, { gh: w.as(login), now: w.clock.now }).added : work(next({ gh: w.as(login), now: w.clock.now })));
+      assert.deepEqual(take("imcyrusss"), [1]);
+      w.clock.now += 3600e3;
+      assert.deepEqual(take("JasonJTW"), [], label);
+      assert.deepEqual(w.issue(1).assignees, mine);
+    }
+  });
+
+  it("queueing a stale claim makes it a queue entry, which holds no slot", () => {
+    const theirs = issue({ number: 1, labels: [{ name: "agent:claimed" }], assignees: [{ login: "coldsheepTW" }] });
+    const w = world({ issues: [theirs], pulls: [pull(91, 11), pull(92, 12), pull(93, 13)], timelines: { 1: old("coldsheepTW", "agent:claimed") } });
+    assert.deepEqual(queue(1, { gh: w.gh, now: NOW }), { queued: [1], added: [1], takeovers: [{ issue: 1, from: ["coldsheepTW"] }] });
+    assert.deepEqual(w.issue(1).labels, queued);
+  });
+
+  it("does not queue your own claim, however old", () => {
+    const own = issue({ number: 1, labels: [{ name: "agent:claimed" }], assignees: mine });
+    const w = world({ issues: [own], timelines: { 1: old("imcyrusss", "agent:claimed") } });
+    assert.deepEqual(queue(1, { gh: w.gh, now: NOW }).queued, []);
+    assert.deepEqual(w.writes, []);
+  });
+
+  it("when a queue and a claim race for an issue, the loser leaves the winner's label alone", () => {
+    const enqueue = (gh) => queue(1, { gh, now: NOW }).queued;
+    const claimNow = (gh) => work(next({ gh, now: NOW }));
+    for (const [winner, loser, label] of [[enqueue, claimNow, "agent:queued"], [claimNow, enqueue, "agent:claimed"]]) {
+      const w = world({ issues: [issue({ number: 1 })] });
+      // The loser listed the issue while it was free; the winner gets in just before its first write.
+      const late = w.as("coldsheepTW");
+      let raced = false;
+      const gh = (args) => {
+        if (args[1] === "edit" && !raced) {
+          raced = true;
+          assert.deepEqual(winner(w.gh), [1]);
+        }
+        return late(args);
+      };
+      assert.deepEqual(loser(gh), []);
+      assert.deepEqual(w.issue(1).assignees, mine);
+      assert.deepEqual(w.issue(1).labels, [{ name: label }]);
+    }
   });
 
   it("drops queued issues that lost their eligibility and frees them", () => {

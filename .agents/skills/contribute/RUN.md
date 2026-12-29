@@ -39,7 +39,7 @@ Each item is one of:
 - `resume`: your claim still needs work (`reasons` says why; `pr` is its PR or null). `reasons` starting with `decision answered` means `A next` claimed back the issue of a PR you parked: the maintainer's answer is on the issue, and the work continues on that PR.
 - `work`: you now hold a new claim. When `takeover` is non-empty, comment on the issue that you took over a stale claim from those logins.
 
-For each `resume` and `work` item, run `W <branch>` (the branch from `A next`, unchanged: the `Model:` check keys on `agent/`). It prints the worktree's path, creating it (dependencies included) or reusing the one a cut-off run left.
+For each `resume` and `work` item, run `W <branch>` (the branch from `A next`, unchanged: the `Model:` check keys on `agent/`). It prints the worktree's path, creating it (dependencies included) or reusing the one a cut-off run left. When it refuses because a person's checkout is on that branch, print its message and leave the claim for a later run; the other items go on.
 
 ## 3. Fan out
 

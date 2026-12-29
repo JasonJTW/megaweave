@@ -305,6 +305,17 @@ describe("worktree.sh", () => {
     assert.match(s.called(), /pnpm -C server install --frozen-lockfile/);
   });
 
+  it("refuses a branch checked out in a person's checkout, leaving their edits alone", () => {
+    const s = sandbox();
+    s.git("switch", "-q", "-c", "agent/ziyi/12-mine");
+    appendFileSync(join(s.repo, "README.md"), "unfinished\n");
+    const r = s.worktree("agent/ziyi/12-mine");
+    assert.equal(r.status, 2);
+    assert.equal(r.stdout, "");
+    assert.match(r.stderr, /is checked out in/);
+    assert.match(s.git("status", "--porcelain"), /README\.md/);
+  });
+
   it("refuses a branch outside agent/", () => {
     const s = sandbox();
     assert.equal(s.worktree("main").status, 2);

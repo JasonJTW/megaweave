@@ -51,6 +51,10 @@ case "$branch" in
 esac
 
 path="$(worktree_of "$branch")"
+case "$path" in
+  "" | "$base"/*) ;;
+  *) echo "worktree.sh: $branch is checked out in $path, where a person may be working; switch that checkout to another branch first" >&2; exit 2 ;;
+esac
 if [ -z "$path" ]; then
   path="$base/${branch##*/}"
   mkdir -p "$base"

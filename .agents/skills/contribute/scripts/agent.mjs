@@ -21,7 +21,7 @@
 //        `queued: [<issue>...]` (still waiting), `dropped?: [{issue, reason}]` (taken off the
 //        queue: not eligible any more) and the reason "queue-empty".
 //   node .agents/skills/contribute/scripts/agent.mjs queue <n>
-//        -> {queued: [<issue>...], added: [<issue>...], dropped?, skippedPriority?}
+//        -> {queued: [<issue>...], added: [<issue>...], takeovers?: [{issue, from: [<login>...]}], dropped?, skippedPriority?}
 //        fills your queue up to n issues, by the same pick rules as `next`. A queued issue is
 //        assigned to you and labelled `agent:queued`; after 24 hours others may take it.
 //   node .agents/skills/contribute/scripts/agent.mjs dequeue
@@ -92,9 +92,17 @@ export function hasOpenLinkedPr(timeline) {
   );
 }
 
-/** A claim, or with QUEUE_LABEL a queue entry, older than 24 hours with no open linked PR (ADR 0007). */
-export function isStaleClaim(timeline, now, label = CLAIM_LABEL) {
-  const at = claimedAt(timeline, label);
+/**
+ * A claim, or with QUEUE_LABEL a queue entry, older than 24 hours with no open linked PR
+ * (ADR 0007). Its age runs from the later of the label and a current assignee's assignment:
+ * a takeover finds the label already there, which leaves no new `labeled` event.
+ */
+export function isStaleClaim(timeline, now, label = CLAIM_LABEL, assignees = []) {
+  const labeled = claimedAt(timeline, label);
+  const assigned = timeline
+    .filter((e) => e.event === "assigned" && assignees.includes(e.assignee?.login) && e.created_at)
+    .map((e) => Date.parse(e.created_at));
+  const at = labeled === null ? null : Math.max(labeled, ...assigned);
   return at !== null && now - at > STALE_MS && !hasOpenLinkedPr(timeline);
 }
 
@@ -401,20 +409,25 @@ function findClaims(gh, ctx) {
 }
 
 /**
- * Step 4: claim (or queue), re-read, and keep the issue only if your assignment came first.
- * Claiming takes a queue entry's label off.
+ * Step 4: assign yourself, re-read, and keep the issue only if your assignment came first.
+ * Only the winner touches the labels, leaving just the one it wants: a loser that had already
+ * labelled the issue would turn the winner's queue entry into a claim, or the reverse.
  */
 function claim(gh, { login, repo }, issue, staleHolders, label = CLAIM_LABEL) {
   for (const holder of staleHolders) {
     gh(["issue", "edit", String(issue.number), "--remove-assignee", holder]);
   }
-  const unqueue = label === CLAIM_LABEL && labelNames(issue).includes(QUEUE_LABEL) ? ["--remove-label", QUEUE_LABEL] : [];
-  gh(["issue", "edit", String(issue.number), "--add-assignee", "@me", "--add-label", label, ...unqueue]);
+  gh(["issue", "edit", String(issue.number), "--add-assignee", "@me"]);
   for (let attempt = 0; attempt < 3; attempt++) {
     const current = gh(["api", `repos/${repo}/issues/${issue.number}`]);
     const assignees = current.assignees.map((a) => a.login);
     const result = claimWinner(timelineOf(gh, repo, issue.number), assignees, login);
-    if (result.won === true) return true;
+    if (result.won === true) {
+      const other = label === CLAIM_LABEL ? QUEUE_LABEL : CLAIM_LABEL;
+      const swap = labelNames(current).includes(other) ? ["--remove-label", other] : [];
+      gh(["issue", "edit", String(issue.number), "--add-label", label, ...swap]);
+      return true;
+    }
     if (result.won === false) {
       gh(["issue", "edit", String(issue.number), "--remove-assignee", "@me"]);
       return false;
@@ -510,9 +523,10 @@ function readQueue(gh, ctx, othersPrs, open) {
 function pick(gh, ctx, { count, label, skip, othersPrs, now }) {
   const taken = [];
   if (count <= 0) return { taken, skippedPriority: [] };
+  const isOwnClaim = (i) => labelNames(i).includes(CLAIM_LABEL) && i.assignees.some((a) => a.login === ctx.login);
   const { ordered, ignored, priority } = priorityFirst(
     pages(gh, `repos/${ctx.repo}/issues?state=open&sort=created&direction=asc&per_page=100`).filter(
-      (i) => !i.pull_request && !skip.has(i.number),
+      (i) => !i.pull_request && !skip.has(i.number) && !isOwnClaim(i),
     ),
     (n) => priorityAddedBy(timelineOf(gh, ctx.repo, n)),
   );
@@ -533,11 +547,12 @@ function pick(gh, ctx, { count, label, skip, othersPrs, now }) {
     }
     let takeover = [];
     if (verdict.needsStaleCheck) {
-      if (!isStaleClaim(timelineOf(gh, ctx.repo, issue.number), now, verdict.needsStaleCheck)) {
+      const holders = issue.assignees.map((a) => a.login);
+      if (!isStaleClaim(timelineOf(gh, ctx.repo, issue.number), now, verdict.needsStaleCheck, holders)) {
         pass("claimed by another agent");
         continue;
       }
-      takeover = issue.assignees.map((a) => a.login).filter((l) => l !== ctx.login);
+      takeover = holders.filter((l) => l !== ctx.login);
     }
     if (!claim(gh, ctx, issue, takeover, label)) {
       pass("claimed by another agent first");
@@ -572,6 +587,7 @@ export function queue(size, { gh = ghCli, now = Date.now() } = {}) {
   return {
     queued: [...waiting.map((i) => i.number), ...added],
     added,
+    ...unlessEmpty("takeovers", taken.filter((t) => t.takeover.length).map((t) => ({ issue: t.issue.number, from: t.takeover }))),
     ...unlessEmpty("dropped", dropped),
     ...unlessEmpty("skippedPriority", skippedPriority),
   };

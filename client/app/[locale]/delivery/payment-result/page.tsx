@@ -2,13 +2,7 @@
 
 import { useRouter } from "@/i18n/navigation";
 import { splitLocalePrefix } from "@/i18n/routing";
-import React, {
-  useEffect,
-  useState,
-  useCallback,
-  useRef,
-  Suspense,
-} from "react";
+import React, { useCallback, useEffect, useState, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import SandboxNotice from "@/app/components/Lalamove/SandboxNotice";
@@ -65,8 +59,6 @@ function PaymentResultContent() {
   );
   const [errorMessage, setErrorMessage] = useState<string>("");
   const [pollingExhausted, setPollingExhausted] = useState(false);
-  const pollCountRef = useRef(0);
-  const pollStartedAtRef = useRef<number | null>(null);
 
   useEffect(() => {
     const fromUrl = searchParams.get("MerchantTradeNo");
@@ -78,64 +70,79 @@ function PaymentResultContent() {
     setMerchantTradeNo(finalNo);
   }, [searchParams]);
 
-  // 向後端查詢真實付款與 Lalamove 派單狀態
-  const checkStatus = useCallback(async () => {
+  // 前往追蹤頁時才清除交易序號：若在自動跳轉前切換語言，重新掛載的頁面仍需讀取它
+  const goToTracking = useCallback(
+    (lalamoveOrderId: string) => {
+      sessionStorage.removeItem("lastMerchantTradeNo");
+      router.push(`/delivery/${lalamoveOrderId}`);
+    },
+    [router],
+  );
+
+  // 向後端輪詢真實付款與 Lalamove 派單狀態；離開頁面或切換語言時由 cleanup 停止輪詢與跳轉
+  useEffect(() => {
+    if (merchantTradeNo === null) return;
     if (!merchantTradeNo) {
       setLoading(false);
       return;
     }
-    pollStartedAtRef.current ??= Date.now();
 
-    try {
-      const data = await api<PaymentStatusResponse>(
-        `/api/payments/status/${encodeURIComponent(merchantTradeNo)}`,
-      );
-      if (!data.success) throw new ApiError(data);
+    let active = true;
+    // 下一次輪詢或成功後的跳轉，兩者不會同時存在
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let pollCount = 0;
+    const startedAt = Date.now();
 
-      setStatusData(data);
-      setLoading(false);
+    const checkStatus = async () => {
+      try {
+        const data = await api<PaymentStatusResponse>(
+          `/api/payments/status/${encodeURIComponent(merchantTradeNo)}`,
+        );
+        if (!active) return;
+        if (!data.success) throw new ApiError(data);
 
-      // 已建立 Lalamove 訂單 → 自動跳轉至外送即時追蹤頁
-      if (data.outcome === "DISPATCHED" && data.lalamoveOrderId) {
-        if (typeof window !== "undefined") {
-          sessionStorage.removeItem("lastMerchantTradeNo");
-        }
-        // 延遲 1.5 秒讓使用者看到成功畫面，隨後自動跳轉外送追蹤頁
-        setTimeout(() => {
-          router.push(`/delivery/${data.lalamoveOrderId}`);
-        }, 1500);
-        return;
-      }
+        setStatusData(data);
+        setLoading(false);
 
-      // 尚未付款完成或叫車中 → 繼續輪詢，直到結果確定或超過上限
-      if (PENDING_OUTCOMES.includes(data.outcome)) {
-        const elapsed = Date.now() - (pollStartedAtRef.current ?? Date.now());
-        if (elapsed >= MAX_POLL_DURATION_MS) {
-          setPollingExhausted(true);
+        // 已建立 Lalamove 訂單 → 自動跳轉至外送即時追蹤頁
+        if (data.outcome === "DISPATCHED" && data.lalamoveOrderId) {
+          // 延遲 1.5 秒讓使用者看到成功畫面，隨後自動跳轉外送追蹤頁
+          const orderId = data.lalamoveOrderId;
+          timer = setTimeout(() => goToTracking(orderId), 1500);
           return;
         }
-        pollCountRef.current += 1;
-        setTimeout(
-          checkStatus,
-          pollCountRef.current < FAST_POLLS ? FAST_POLL_MS : SLOW_POLL_MS,
-        );
-      }
-    } catch (err: unknown) {
-      console.error("Check payment status error:", err);
-      const msg = apiErrorMessage(err, t("checkFailed"));
-      setErrorMessage(msg);
-      setLoading(false);
-    }
-  }, [merchantTradeNo, router, t, apiErrorMessage]);
 
-  useEffect(() => {
-    if (merchantTradeNo !== null) {
-      checkStatus();
-    }
-  }, [merchantTradeNo, checkStatus]);
+        // 尚未付款完成或叫車中 → 繼續輪詢，直到結果確定或超過上限
+        if (PENDING_OUTCOMES.includes(data.outcome)) {
+          if (Date.now() - startedAt >= MAX_POLL_DURATION_MS) {
+            setPollingExhausted(true);
+            return;
+          }
+          pollCount += 1;
+          timer = setTimeout(
+            () => void checkStatus(),
+            pollCount < FAST_POLLS ? FAST_POLL_MS : SLOW_POLL_MS,
+          );
+        }
+      } catch (err: unknown) {
+        if (!active) return;
+        console.error("Check payment status error:", err);
+        const msg = apiErrorMessage(err, t("checkFailed"));
+        setErrorMessage(msg);
+        setLoading(false);
+      }
+    };
+
+    void checkStatus();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [merchantTradeNo, goToTracking, t, apiErrorMessage]);
 
   const outcome = statusData?.outcome;
   const amount = statusData?.amount ?? 0;
+  const lalamoveOrderId = statusData?.lalamoveOrderId;
 
   const tradeNoBadge = merchantTradeNo && (
     <p className="rounded-lg bg-gray-100 px-4 py-1.5 font-mono text-xs text-gray-600">
@@ -218,9 +225,7 @@ function PaymentResultContent() {
         </div>
         <button
           type="button"
-          onClick={() =>
-            router.push(`/delivery/${statusData?.lalamoveOrderId}`)
-          }
+          onClick={() => lalamoveOrderId && goToTracking(lalamoveOrderId)}
           className="flex w-full items-center justify-center gap-2 rounded-xl bg-orange-500 py-3 text-sm font-bold text-white shadow-md shadow-orange-500/25 transition-all hover:bg-orange-600"
         >
           {t("goTracking")}

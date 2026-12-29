@@ -44,6 +44,27 @@ router.post(
 
 const googleClient = new OAuth2Client(GOOGLE_CLIENT_ID);
 
+//* Why google-auth-library refused a token. Its messages quote the token or its payload, so only
+//* these fixed beginnings of them are ever logged
+const GOOGLE_REJECTIONS = [
+  "Token used too late",
+  "Token used too early",
+  "Wrong recipient",
+  "Invalid token signature",
+  "Invalid issuer",
+  "Wrong number of segments",
+  "No pem found",
+  "Failed to retrieve verification certificates",
+];
+
+function googleRejection(error: unknown): string {
+  const message = error instanceof Error ? error.message : "";
+  return (
+    GOOGLE_REJECTIONS.find((known) => message.startsWith(known)) ??
+    "Google token not accepted"
+  );
+}
+
 async function verifyGoogleCredential(credential: string) {
   try {
     const ticket = await googleClient.verifyIdToken({
@@ -51,13 +72,14 @@ async function verifyGoogleCredential(credential: string) {
       audience: GOOGLE_CLIENT_ID,
     });
     return ticket.getPayload();
-  } catch {
-    //* An invalid or expired credential is expected, so 401 as for Facebook. The library's
-    //* errors quote the token, so they are never logged.
+  } catch (error) {
+    //* An invalid or expired credential is expected, so 401 as for Facebook
     throw new HttpError(
       401,
       "INVALID_SOCIAL_TOKEN",
       "Invalid Google credential",
+      undefined,
+      googleRejection(error),
     );
   }
 }

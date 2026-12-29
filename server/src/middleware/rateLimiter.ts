@@ -10,6 +10,7 @@ import { RedisStore } from "rate-limit-redis";
 import { Request, Response, NextFunction } from "express";
 import { cacheRedisClient } from "../utils/redis";
 import { ErrorCode } from "../utils/errorCodes";
+import { logRequest, requestIdOf } from "../utils/requestLog";
 
 /**
  * Resilient Redis Store for express-rate-limit.
@@ -213,8 +214,22 @@ export function createRateLimiter(
       code: "RATE_LIMITED" satisfies ErrorCode,
       errorMessage: options.errorMessage,
     },
-    handler: (_req: Request, res: Response, _next: NextFunction, opts) => {
-      res.status(opts.statusCode).json(opts.message);
+    handler: (req: Request, res: Response, _next: NextFunction, opts) => {
+      //* Once per window: whoever sends too many requests must not fill the log as well
+      const { rateLimit: usage } = req as Request & {
+        rateLimit?: { used: number; limit: number };
+      };
+      if (!usage || usage.used === usage.limit + 1) {
+        logRequest("warn", "request.rejected", req, res, {
+          status: opts.statusCode,
+          errorCode: "RATE_LIMITED",
+          reason: options.prefix,
+        });
+      }
+      const requestId = requestIdOf(res);
+      res
+        .status(opts.statusCode)
+        .json({ ...opts.message, ...(requestId && { requestId }) });
     },
     skip: () => {
       if (process.env.RATE_LIMIT_DISABLED === "true") {

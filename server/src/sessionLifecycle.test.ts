@@ -17,10 +17,16 @@ import {
 } from "./session";
 import { optionalAuth, requireAuth } from "./middleware/auth";
 import { errorMiddleware } from "./utils/errorHandler";
+import { logRequest } from "./utils/requestLog";
 import currentUserRouter from "./currentUser";
 import userprofileRouter from "./userprofile";
 import dbPool from "./utils/db";
 import type { UserSession } from "./schema";
+
+jest.mock("./utils/requestLog", () => ({
+  ...jest.requireActual("./utils/requestLog"),
+  logRequest: jest.fn(),
+}));
 
 jest.mock("./utils/redis", () => {
   const { FakeSessionRedis: Fake } = jest.requireActual(
@@ -565,5 +571,22 @@ describe("同時帶 cookie 和 bearer：HTTP 和 Socket.IO 都以 cookie 為準"
       userId: alice.userId,
     });
     await expect(getUserFromHandshake({}, "not-a-session")).resolves.toBeNull();
+  });
+});
+
+describe("the log of a sign-in", () => {
+  it("names the account and the provider, and neither the session nor the email", async () => {
+    jest.mocked(logRequest).mockClear();
+
+    await request(makeApp()).post("/login");
+
+    expect(logRequest).toHaveBeenCalledTimes(1);
+    expect(logRequest).toHaveBeenCalledWith(
+      "info",
+      "auth.succeeded",
+      expect.anything(),
+      expect.anything(),
+      { userId: signingIn.userId, provider: signingIn.provider },
+    );
   });
 });

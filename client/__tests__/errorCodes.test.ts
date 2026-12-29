@@ -13,11 +13,11 @@ const serverErrorCodes = new URL(
 ).href;
 
 describe("API error code translations", () => {
-  it("translates every server error code, plus the generic fallback, in every locale", async () => {
+  it("translates every server error code, plus the messages of its own, in every locale", async () => {
     const { ERROR_CODES } = (await import(serverErrorCodes)) as {
       ERROR_CODES: readonly string[];
     };
-    const expected = [...ERROR_CODES, "UNKNOWN"].sort();
+    const expected = [...ERROR_CODES, "UNKNOWN", "WITH_REQUEST_ID"].sort();
     for (const [locale, catalog] of Object.entries(catalogs)) {
       const errors: Record<string, unknown> = catalog.Errors ?? {};
       assert.deepEqual(

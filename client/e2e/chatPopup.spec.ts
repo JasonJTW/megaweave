@@ -4,7 +4,11 @@ import { randomUUID } from "crypto";
 import { signUp } from "./fixtures/accounts";
 import { API_URL, test, expect } from "./fixtures/auth";
 import zhTW from "../messages/zh-TW.json";
-import { PUSH_INVITATION_KEY, offerPushInvitation } from "./fixtures/base";
+import {
+  PUSH_INVITATION_KEY,
+  expectShownWithoutHover,
+  offerPushInvitation,
+} from "./fixtures/base";
 
 test.describe("chat popup", () => {
   let publicId: string;
@@ -67,13 +71,9 @@ test.describe("chat popup", () => {
     await composer
       .locator('input[type="file"]')
       .setInputFiles(path.join(__dirname, "fixtures/files/sample.jpg"));
-    // Touch screens have no hover, so the button has to show without one
-    // (toBeVisible alone accepts opacity 0)
-    const removeImage = page.getByRole("button", {
-      name: zhTW.Chat.removeImage,
-    });
-    await expect(removeImage).toBeVisible();
-    await expect(removeImage).toHaveCSS("opacity", "1");
+    await expectShownWithoutHover(
+      page.getByRole("button", { name: zhTW.Chat.removeImage }),
+    );
     await expect(
       composer.getByRole("button", { name: zhTW.Chat.attachImage }),
     ).toBeVisible();

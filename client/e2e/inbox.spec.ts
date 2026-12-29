@@ -2,7 +2,12 @@ import path from "path";
 import type { Browser, Page } from "@playwright/test";
 import { signUp, type Account } from "./fixtures/accounts";
 import { API_URL } from "./fixtures/auth";
-import { expect, prepareContext, test as base } from "./fixtures/base";
+import {
+  expect,
+  expectShownWithoutHover,
+  prepareContext,
+  test as base,
+} from "./fixtures/base";
 import { controlLiveSocket } from "./fixtures/liveSocket";
 import zhTW from "../messages/zh-TW.json";
 
@@ -202,8 +207,7 @@ test("a wrongly picked photo can be removed on the full chat page", async ({
   await expect(send).toBeEnabled();
 
   const remove = page.getByRole("button", { name: zhTW.Chat.removeImage });
-  // toBeVisible accepts opacity 0, which a touch screen could never hover away
-  await expect(remove).toHaveCSS("opacity", "1");
+  await expectShownWithoutHover(remove);
   await remove.click();
   await expect(page.getByAltText(zhTW.Chat.previewAlt)).toHaveCount(0);
   await expect(send).toBeDisabled();

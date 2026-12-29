@@ -1,4 +1,9 @@
-import { test as base, type BrowserContext } from "@playwright/test";
+import {
+  test as base,
+  expect,
+  type BrowserContext,
+  type Locator,
+} from "@playwright/test";
 
 /**
  * Third-party requests E2E must never make: ads and analytics add noise and
@@ -64,6 +69,15 @@ export async function offerPushInvitation(
   }, PUSH_INVITATION_KEY);
 }
 
+/**
+ * A touch screen has no hover, so the control has to show without one. `toBeVisible`
+ * alone accepts opacity 0.
+ */
+export async function expectShownWithoutHover(control: Locator): Promise<void> {
+  await expect(control).toBeVisible();
+  await expect(control).toHaveCSS("opacity", "1");
+}
+
 /** `test` for every spec: blocks third parties and skips first-visit overlays. */
 export const test = base.extend({
   context: async ({ context }, provide) => {
@@ -72,4 +86,4 @@ export const test = base.extend({
   },
 });
 
-export { expect } from "@playwright/test";
+export { expect };

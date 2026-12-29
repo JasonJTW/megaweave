@@ -1,6 +1,7 @@
 import path from "path";
 import type { Page } from "@playwright/test";
 import { API_URL, test, expect } from "./fixtures/auth";
+import { expectShownWithoutHover } from "./fixtures/base";
 import {
   pickPlace,
   STORED_PLACE,
@@ -30,6 +31,8 @@ for (const { locale, home, messages, heading } of LOCALES) {
       page,
       request,
     }, testInfo) => {
+      // The photo poll below can take 20s of it
+      test.setTimeout(60_000);
       const copy = messages.PostForm;
       // Unique per locale, project and retry so parallel runs never collide
       const title = `E2E ${locale} ${testInfo.project.name} ${Date.now()}`;
@@ -50,10 +53,9 @@ for (const { locale, home, messages, heading } of LOCALES) {
       expect(copy.titleShare).toBe(heading);
       const form = page.getByRole("dialog", { name: heading });
       await form.locator("#image-upload").setInputFiles(SAMPLE_IMAGE);
-      const removeNew = form.getByRole("button", { name: copy.removeImage });
-      await expect(removeNew).toBeVisible();
-      // toBeVisible accepts opacity 0, which a touch screen could never hover away
-      await expect(removeNew).toHaveCSS("opacity", "1");
+      await expectShownWithoutHover(
+        form.getByRole("button", { name: copy.removeImage }),
+      );
 
       await form
         .getByRole("combobox")
@@ -151,11 +153,11 @@ for (const { locale, home, messages, heading } of LOCALES) {
         .filter({ visible: true })
         .first()
         .click();
-      const removeStored = page
-        .getByRole("dialog", { name: copy.titleEdit })
-        .getByRole("button", { name: copy.removeImage });
-      await expect(removeStored).toBeVisible();
-      await expect(removeStored).toHaveCSS("opacity", "1");
+      await expectShownWithoutHover(
+        page
+          .getByRole("dialog", { name: copy.titleEdit })
+          .getByRole("button", { name: copy.removeImage }),
+      );
     });
   });
 }

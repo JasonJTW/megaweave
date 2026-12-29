@@ -185,10 +185,13 @@ export async function processWeaveRows(
   const weaveIds = weaveRows.map((r) => r.id);
 
   //* 和 Item 一起批次檢查可見性。整篇申請可能沒有 weave_items，仍須檢查貼文。
+  //* 已刪除的貼文只留給兩造：交織可能還在進行，交接需要地點；公開個人頁不給內容。
   const visibility = await viewerVisibility(dbPool, viewerUserId);
+  const notDeleted =
+    viewerUserId === undefined ? "p.deleted_at IS NULL AND " : "";
   const [itemsRows] = await dbPool.query<RowDataPacket[]>(
     `SELECT wi.id, w.id AS weave_id, wi.item_id, wi.quantity, i.title,
-            p.audience_tier, ${visibility.sql} AS post_visible
+            p.audience_tier, (${notDeleted}${visibility.sql}) AS post_visible
      FROM weaves w
      JOIN posts p ON p.id = w.post_id
      LEFT JOIN weave_items wi ON wi.weave_id = w.id

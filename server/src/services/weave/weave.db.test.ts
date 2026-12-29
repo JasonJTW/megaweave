@@ -722,6 +722,21 @@ describe("Weave post visibility", () => {
     });
   });
 
+  it("keeps a deleted post for the two parties, who may still have to hand it over", async () => {
+    const w = await personalWeave("share", "approved");
+    await dbPool.execute("UPDATE posts SET deleted_at = NOW() WHERE id = ?", [
+      w.post.id,
+    ]);
+    const [rows] = await dbPool.execute<WeaveOutput[]>(
+      `${WEAVE_QUERY_BASE} WHERE w.id = ? GROUP BY w.id`,
+      [w.weaveId],
+    );
+    const [weave] = await processWeaveRows(rows, {
+      viewerUserId: w.receiver.id,
+    });
+    expect(weave.post.title).toBe("share post");
+  });
+
   it("does not reveal an Internal edit if the post goes Public between reads", async () => {
     const { post, weaveId, outsider } = await demotedWeave();
     await dbPool.execute("UPDATE posts SET content = 'Internal' WHERE id = ?", [

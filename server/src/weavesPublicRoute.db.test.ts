@@ -84,6 +84,19 @@ describe("GET /api/weaves/public/:uuid", () => {
     ).toEqual(["org-public", "personal"]);
   });
 
+  it("shows nothing of a deleted post", async () => {
+    await dbPool.execute(
+      "UPDATE posts SET deleted_at = NOW(), content = 'Blue chair' WHERE title = 'personal'",
+    );
+    const res = await publicWeaves();
+    expect(
+      res.body.weaves
+        .map((w: { post: { title: string } }) => w.post.title)
+        .sort(),
+    ).toEqual(["", "org-public"]);
+    expect(JSON.stringify(res.body)).not.toContain("Blue chair");
+  });
+
   it("does not return the weave notes or the conversation id", async () => {
     const res = await publicWeaves();
     expect(res.body.weaves).toHaveLength(2);

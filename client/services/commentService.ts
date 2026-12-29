@@ -65,22 +65,11 @@ export async function createComment(
 }
 
 /**
- * 取得留言列表
- * @param postId - 文章 ID
- * @param itemId - "all" = "All" 的留言, 數字 = 特定 item, 不傳 = 全部留言
+ * 留言列表的 SWR key（CommentsResponse）
+ * @param itemId - "all" = "All" 的留言, 數字 = 特定 item
  */
-export async function getComments(
-  postId: number,
-  itemId?: number | "all", //
-): Promise<CommentsResponse> {
-  let path: ApiPath = `/api/comments?post_id=${postId}`;
-
-  if (itemId !== undefined) {
-    path = `${path}&item_id=${itemId}`;
-  }
-  // undefined = 不加參數，取全部留言
-
-  return api<CommentsResponse>(path);
+export function commentsKey(postId: number, itemId: number | "all"): ApiPath {
+  return `/api/comments?post_id=${postId}&item_id=${itemId}`;
 }
 
 /**

@@ -24,15 +24,13 @@ Rules for agents that contributors run on their own Claude or ChatGPT subscripti
 
 ## Model floor
 
-Claude Opus 5.5 (`claude-opus-5-5`) on Claude Code; GPT-6.3 Astra (`gpt-6.3-astra`, Codex CLI 0.177.0 or newer) on Codex. Reasoning effort: medium on Claude Code, high on Codex. When the subscription cannot afford the floor model, skip the run; never fall back to a smaller model.
+`scripts/agent-models.json` is the one place that sets the **floor models**: one for Claude Code (`claude`), one for Codex (`codex`), each with its reasoning effort and, for Codex, the oldest CLI that runs it (`minCli`). Either one is accepted for any agent work: on a schedule, started by a person, or finishing a PR the other began. When the subscription cannot afford its model, skip the run; never fall back to a smaller one.
 
-Claude Opus 5.6 (`claude-opus-5-6`) is allowed too, for `agent/` PRs continued outside a scheduled run. Such a PR declares Opus 5.6 and keeps the Opus 5.5 or GPT-6.3 Astra trailers of its earlier commits (`continues` in `scripts/agent-models.json`). The floor, and the model scheduled runs are pinned to, stays Opus 5.5.
+State the model as a line `Model: <id>` in the PR body and as a `Model: <id>` trailer on every commit, each commit naming the model that wrote it. For a head branch starting with `agent/`, the `Lint, typecheck, test` check fails unless the body has exactly one such line with an id in `models`, and every non-merge commit carries one id from `models` or `previous` (`scripts/check-agent-pr.mjs`; it reads the file from the base branch, so a new model is allowed by a PR of its own).
 
-Incident agents (ADR 0020) are not contributor agents: they run on Claude Opus 5.6 at medium effort.
+To raise a floor, edit that file only: replace the `id` and move the old one to `previous`, so PRs begun on it can still be finished. Contributors' threads follow on their next run (`RUN.md`, step 1).
 
-State the model as a line `Model: <id>` in the PR body and as a `Model: <id>` trailer on every commit. For a head branch starting with `agent/`, the `Lint, typecheck, test` check fails unless the body has exactly one such line, its id is in `models` of `scripts/agent-models.json` (read from the base branch, so a new model is allowed by a PR of its own), and every non-merge commit carries the same id, one in `previous`, or one the declared id `continues` (`scripts/check-agent-pr.mjs`).
-
-To raise the floor, change this section, `SETUP.md` check 15 and `scripts/agent-models.json`, moving the old id from `models` to `previous`: PRs begun on it can then be finished on the new one. Contributors' threads and schedules follow on their next run (`RUN.md`, step 1).
+The incident agents' model is set by ADR 0020, the CI reviews' by ADR 0008.
 
 ## Agent run
 

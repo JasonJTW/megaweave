@@ -796,6 +796,26 @@ describe("next", () => {
     assert.deepEqual(result.items.map((i) => i.issue), [201, 202, 203]);
     assert.equal(result.reason, "capacity");
   });
+
+  it("returns at most 3 items, a closed-pr one included", () => {
+    const mine = issue({ number: 77, labels: [{ name: "agent:claimed" }], assignees: [{ login: "imcyrusss" }] });
+    const [merged] = fixture("pr-list-merged.json");
+    const numbers = [201, 202, 203];
+    const { routes, onWrite } = claimable(numbers);
+    const { gh } = fakeGh({
+      routes: {
+        ...routes,
+        [claimsPath]: [mine],
+        [`paginate:repos/${REPO}/issues/77/timeline`]: [],
+        "pr-list": [{ ...merged, number: 90, state: "CLOSED", headRefName: "agent/imcyrusss/77-x", isCrossRepository: false }],
+        [issuesPath]: numbers.map((n) => issue({ number: n })),
+      },
+      onWrite,
+    });
+    const { items, reason } = next({ gh, now: NOW });
+    assert.deepEqual(items.map((i) => [i.action, i.issue]), [["closed-pr", 77], ["work", 201], ["work", 202]]);
+    assert.equal(reason, "capacity");
+  });
 });
 
 describe("show", () => {

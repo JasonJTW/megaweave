@@ -65,7 +65,8 @@ command -v pnpm >/dev/null || { note "installing pnpm"; npm install --global --s
 # The stamp exists only while node_modules is a finished install of its lockfiles: a failed
 # or cut-off one is retried. (`contribute-deps` is the name from the npm days; the new one
 # makes every clone clean out npm's packages once.)
-stamp="$state/contribute-pnpm-deps"
+# In this checkout's own git dir: each worktree has its own node_modules.
+stamp="$(git rev-parse --git-dir)/contribute-pnpm-deps"
 if [ "$(cat "$stamp" 2>/dev/null)" != "$deps" ]; then
   note "installing dependencies: running pnpm install --frozen-lockfile"
   rm -f "$stamp"

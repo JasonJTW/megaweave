@@ -1,6 +1,6 @@
 # Run mode
 
-One Agent run in the contributor's T3 Code contribute thread, nobody watching. It starts from a T3 scheduled task (the prompt names a `Model:`) or from a T3 PR-watch wake on one of your PRs (see Wake).
+One Agent run in the contributor's T3 Code contribute thread, nobody watching. It starts from a T3 scheduled task or from a T3 PR-watch wake on one of your PRs (see Wake).
 
 A scheduled run works up to three claims at once (ADR 0013). You are the **orchestrator**: you claim, hand each claim to an **implementer subagent** working in its own git worktree, and ship what comes back. You are the only one who writes to GitHub (push, comment, label, PR, watch); implementers only commit. Keep your own context small: pass implementers pointers (issue number, branch, worktree path), not issue text.
 
@@ -14,17 +14,16 @@ The scheduled prompt has you run `bash .agents/skills/contribute/scripts/prepare
 
 ## 1. Check the model
 
-Your model must be the floor model: listed in `scripts/agent-models.json` and, on a scheduled run, the id after `Model:` in the prompt. Check it against what your harness reports (system prompt, a fallback or usage-limit notice). Otherwise do no work on this run, writing nothing to GitHub: the run happens on the floor model or not at all.
+`scripts/agent-models.json` sets one floor model per harness. Yours, as your harness reports it (system prompt, a fallback or usage-limit notice), must be one of the two ids in `models`; that id is this run's `Model:`. Ignore an id named in the prompt: older schedules carry one.
 
-On the floor model, also compare this thread's reasoning effort (`t3_thread_configure` with no arguments) with `docs/agents/contributing.md` (Model floor). When it differs, set it with `modelSelection`, keeping the `instanceId` and model, print the change and carry on; it applies from the next run.
+On a floor model, compare this thread's reasoning effort (`t3_thread_configure` with no arguments) with the file's. When it differs, set it with `modelSelection`, keeping the `instanceId` and model, print the change and carry on; it applies from the next run.
 
-When the reason is that main raised the floor since this contributor's setup (the prompt or this thread still names a model that is no longer in `models`), move the setup to the new floor, then end the run; the next scheduled run works on it. Only these steps, in this order:
+On any other model, do no work on this run and write nothing to GitHub. When the thread is already set to your harness's entry, the harness fell back: print that and end the run. Otherwise move the thread to that entry, then end the run; the next one works on it:
 
-1. **Codex only**: `codex --version` is at least the version in `docs/agents/contributing.md` (Model floor); otherwise run `codex update`.
-2. `orchestrator_capabilities` with `refresh: true` and `search: "<floor id>"` lists the floor model for this harness. When it does not, change nothing else, print that the contributor must restart T3 Code (a Codex update takes effect then) or, if it is still missing, ask the maintainer because their plan lacks the model, and end the run.
-3. `t3_thread_configure` with `modelSelection`: the same `instanceId`, the floor model, and the reasoning effort in `docs/agents/contributing.md` (Model floor). Read it back with no arguments.
-4. `list_scheduled_tasks`, then for each "Megaweave contribute" task `schedule_task` with its `scheduledTaskId` and `prompt`: the same prompt with only the id after `Model:` changed. Leave `enabled` and the times alone.
-5. Print the old id, the new id and each task's next run time.
+1. **Codex only**: `codex --version` is at least the entry's `minCli`; otherwise run `codex update`.
+2. `orchestrator_capabilities` with `refresh: true` and `search: "<id>"` lists the model for this harness. When it does not, change nothing else, print that the contributor must restart T3 Code (a Codex update takes effect then) or, if it is still missing, ask the maintainer because their plan lacks the model, and end the run.
+3. `t3_thread_configure` with `modelSelection`: the same `instanceId`, the entry's id and effort. Read it back with no arguments.
+4. Print the old id and the new one. When this thread was opened by a schedule that is not bound to it (`list_scheduled_tasks`: `boundThreadId` null), also print that the next run opens on T3 Code's default model, which the contributor changes in its settings.
 
 ## 2. Get the work
 
@@ -40,7 +39,7 @@ For each `resume` and `work` item, run `W <branch>` (the branch from `A next`, u
 
 ## 3. Fan out
 
-Start one implementer subagent per `resume` and `work` item, all at once, on the floor model, without the harness's own worktree isolation (the worktree already exists). Claude Code: one `Agent` call per item, all in the same message, `model: "opus"`. Codex: `spawn_agent` per item, then wait for all of them.
+Start one implementer subagent per `resume` and `work` item, all at once, on this run's model, without the harness's own worktree isolation (the worktree already exists). Claude Code: one `Agent` call per item, all in the same message, leaving `model` out so they inherit yours. Codex: `spawn_agent` per item, then wait for all of them.
 
 Each implementer's prompt is only this, filled in:
 
@@ -49,7 +48,7 @@ You are a contribute implementer. Read <clone>/.agents/skills/contribute/IMPLEME
 Clone: <clone>
 Worktree: <worktree>
 Item: <the item's JSON from A next>
-Model: <id>
+Model: <this run's id>
 ```
 
 Each reports `done`, `decision` or `blocked` (IMPLEMENTER.md, Report). Wait for every one before shipping.

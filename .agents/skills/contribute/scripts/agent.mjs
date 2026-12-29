@@ -477,7 +477,8 @@ export function next({ gh = ghCli, now = Date.now() } = {}) {
   const counted = open.filter((p) => !waiting.has(p.number));
   const pending = items.filter((i) => i.action === "resume" && i.pr === null).length;
   const slots = new Set(counted.map((p) => agentBranchIssue(p.head.ref) ?? `pr:${p.number}`)).size;
-  let free = MAX_OPEN_PRS - slots - pending;
+  // One run takes at most MAX_OPEN_PRS items (ADR 0013), closed-pr ones included, which hold no slot.
+  let free = Math.min(MAX_OPEN_PRS - slots - pending, MAX_OPEN_PRS - items.length);
   let listed = null;
   const prs = () => (listed ??= ownPrs(gh, ctx.login, "open"));
   for (const back of answered) {

@@ -3,7 +3,7 @@
 # sharing a checkout (RUN.md, ADR 0013). The clone itself stays detached on origin/main.
 #
 #   bash .agents/skills/contribute/scripts/worktree.sh <branch>   # create or reuse; prints its path
-#   bash .agents/skills/contribute/scripts/worktree.sh prune      # remove worktrees whose PR merged
+#   bash .agents/skills/contribute/scripts/worktree.sh prune      # remove agent/ worktrees whose PR merged
 #
 # Worktrees live next to the clone, in `<clone>-worktrees/<issue>-<slug>`: inside the clone,
 # tools that walk the tree (Jest, ESLint, tsc) would pick up every other worktree's files.
@@ -29,7 +29,7 @@ if [ "${1:-}" = prune ]; then
   git worktree prune
   git worktree list --porcelain | awk -v base="$base/" '
     /^worktree / { path = substr($0, 10) }
-    /^branch refs\/heads\// && index(path, base) == 1 { print path "\t" substr($0, 19) }' |
+    /^branch refs\/heads\/agent\// && index(path, base) == 1 { print path "\t" substr($0, 19) }' |
     while IFS=$'\t' read -r path branch; do
       # Done when the PR merged: everything is on origin/main and its branch is gone.
       [ -z "$(git -C "$path" status --porcelain)" ] || continue

@@ -17,6 +17,8 @@ Runs under one GitHub login resume each other's claims, so all of them, wakes in
 
 When it is another thread, give its link, ask them to type `/contribute-run <n>` there, and stop.
 
+Then check its permission mode: `t3_thread_configure` with no arguments shows `runtimeMode`. On `full-access`, stop and ask the person to pick the mode in SETUP.md check 16 from T3 Code's mode menu and type the command again: a run reads issue text others wrote, so it never has full access (ADR 0012).
+
 ## 2. The clone
 
 `RUN.md` moves its clone onto `origin/main`, so the clone is never a checkout someone works in:

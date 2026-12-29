@@ -17,6 +17,7 @@ import orgItemsRouter from "./orgItems";
 import * as sessionModule from "./session";
 import { errorMiddleware } from "./utils/errorHandler";
 import { runAutoRelease } from "./services/orgAutoReleaseService";
+import { actOnWeave, requestWeave } from "./services/weave";
 import type { RowDataPacket } from "mysql2/promise";
 import dbPool from "./utils/db";
 import { createNotification } from "./utils/notificationService";
@@ -101,14 +102,14 @@ function api() {
 }
 
 /** 總務部窗口在第 0 天上架一件 Internal 物品 */
-async function listItem(title = "27 吋螢幕") {
+async function listItem(title = "27 吋螢幕", quantity = 1) {
   signInAs(GA_CONTACT);
   const res = await api().post(`/api/orgs/${ORG}/items`).send({
     unitId: GENERAL_AFFAIRS,
     title,
     content: "",
     orgCategory: "display",
-    quantity: 1,
+    quantity,
     unitWeightKg: 5,
     conditionLevel: 2,
   });
@@ -123,6 +124,32 @@ async function listItem(title = "27 吋螢幕") {
     postId,
   ]);
   return { postId, publicId: String(res.body.item.id) };
+}
+
+/** 資訊部窗口申請 quantity 件，總務部窗口核可，雙方確認完成：庫存由 Weave module 扣除 */
+async function giveAway(postId: number, quantity: number) {
+  const [items] = await dbPool.execute<RowDataPacket[]>(
+    "SELECT id FROM items WHERE post_id = ?",
+    [postId],
+  );
+  const receiver = { id: IT_CONTACT, name: "it-contact" };
+  const giver = { id: GA_CONTACT, name: "ga-contact" };
+  const { weaveId } = await requestWeave(
+    {
+      postId,
+      items: [{ itemId: Number(items[0].id), quantity }],
+      actingUnitId: IT_DEPT,
+      initiator: { ...receiver, publicId: `u-${IT_CONTACT}` },
+    },
+    null,
+  );
+  await actOnWeave({ weaveId, command: "approve", actor: giver }, null);
+  await actOnWeave({ weaveId, command: "confirm", actor: giver }, null);
+  const { fullyCompleted } = await actOnWeave(
+    { weaveId, command: "confirm", actor: receiver },
+    null,
+  );
+  expect(fullyCompleted).toBe(true);
 }
 
 async function tierOf(postId: number) {
@@ -320,6 +347,30 @@ describe("the Auto Release job", () => {
 
     expect(await tierOf(inactive.postId)).toBe("internal");
     expect(await tierOf(deleted.postId)).toBe("internal");
+  });
+
+  it("does not release a fully claimed item", async () => {
+    const { postId } = await listItem("27 吋螢幕", 2);
+    await giveAway(postId, 2);
+
+    const result = await runAutoRelease(new Date(Date.now() + 31 * DAY_MS));
+
+    expect(result).toEqual({ checked: 0, released: 0 });
+    expect(await tierOf(postId)).toBe("internal");
+    const [events] = await dbPool.execute<RowDataPacket[]>(
+      "SELECT id FROM org_post_tier_events WHERE post_id = ?",
+      [postId],
+    );
+    expect(events).toHaveLength(0);
+  });
+
+  it("releases a partly claimed item, which still has some left", async () => {
+    const { postId } = await listItem("27 吋螢幕", 2);
+    await giveAway(postId, 1);
+
+    await runAutoRelease(new Date(Date.now() + 31 * DAY_MS));
+
+    expect(await tierOf(postId)).toBe("members");
   });
 });
 

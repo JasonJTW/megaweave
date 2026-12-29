@@ -64,7 +64,7 @@ Triggers run as the account that created them (`DEFINER`), and MySQL checks that
 SELECT trigger_name, event_object_table, definer FROM information_schema.triggers WHERE trigger_schema = '<db>';
 ```
 
-If it owns any, either leave it `TRIGGER` on the database besides `SELECT, INSERT, UPDATE, DELETE`, or first recreate those triggers as `megaweave_migrate`. Afterwards, make a write that fires each trigger.
+If it owns any, keep the account and its name, and leave it `TRIGGER` on the database besides `SELECT, INSERT, UPDATE, DELETE`. Afterwards, make a write that fires each trigger.
 
 ### Turning on automatic migrations
 

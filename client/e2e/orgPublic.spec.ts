@@ -260,11 +260,14 @@ test.describe("Org Admin makes an item public", () => {
             await requesterPage.goto(
               `/messages/${conversation!.id}?highlightWeaveId=${weaveId}`,
             );
+            const chatCard = requesterPage.locator(`#weave-card-${weaveId}`);
             await expect(
-              requesterPage
-                .locator(`#weave-card-${weaveId}`)
-                .getByText(zhTW.WeaveCard.unavailablePost),
+              chatCard.getByText(zhTW.WeaveCard.unavailablePost),
             ).toBeVisible();
+            // The post would answer 404
+            await expect(
+              chatCard.getByText(zhTW.WeaveCard.viewPost),
+            ).toHaveCount(0);
           } finally {
             await requesterContext.close();
           }

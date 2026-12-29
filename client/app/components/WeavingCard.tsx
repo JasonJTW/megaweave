@@ -170,8 +170,9 @@ const WeavingCard = ({
   const statusLabel = statusKey ? t(`status.${statusKey}`) : null;
 
   //* 看的人失去可見權限後，server 回傳空標題（#235）
+  const isPostUnavailable = activeWeave?.post?.title === "";
   const cardTitle = isInChatWindow
-    ? activeWeave?.post?.title === ""
+    ? isPostUnavailable
       ? t("unavailablePost")
       : activeWeave?.post_title ||
         (inChatWindow.itemTitle &&
@@ -355,7 +356,7 @@ const WeavingCard = ({
                     });
                   })()}
                 </span>
-                {activeWeave?.post?.public_id && (
+                {activeWeave?.post?.public_id && !isPostUnavailable && (
                   <Link
                     // href={`/user?highlightWeaveId=${inChatWindow.weaveId}`}
                     href={`/item/${activeWeave.post.public_id}`}

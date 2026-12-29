@@ -51,13 +51,14 @@ export function WeaveCard({
   const statusKey =
     view.statusKey ?? weaveStatusKey("requested", start.isPostAuthor);
   const role = weave?.viewer?.role ?? start.fallbackRole;
-  const title =
-    weave?.post?.title === ""
-      ? t("unavailablePost")
-      : weave?.post_title ||
-        (start.itemTitle && start.itemTitle.toLowerCase() !== "all"
-          ? start.itemTitle
-          : t("fallbackTitle"));
+  // The server empties the title once the viewer can no longer see the post.
+  const isPostUnavailable = weave?.post?.title === "";
+  const title = isPostUnavailable
+    ? t("unavailablePost")
+    : weave?.post_title ||
+      (start.itemTitle && start.itemTitle.toLowerCase() !== "all"
+        ? start.itemTitle
+        : t("fallbackTitle"));
   const image = imageUrl(start.imageKey);
   const postId = weave?.post?.public_id;
 
@@ -93,7 +94,7 @@ export function WeaveCard({
           </Text>
           <View style={styles.quantityRow}>
             <ItemSummary weave={weave} start={start} role={role} />
-            {postId && (
+            {postId && !isPostUnavailable && (
               <Pressable
                 accessibilityRole="link"
                 hitSlop={8}

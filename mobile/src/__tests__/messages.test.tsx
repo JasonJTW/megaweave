@@ -692,11 +692,11 @@ describe("Weave card", () => {
   });
 
   it.each([
-    ["zh-TW", "無法查看此貼文"],
-    ["en", "This post is unavailable"],
+    ["zh-TW", "無法查看此貼文", "查看貼文 →"],
+    ["en", "This post is unavailable", "View Post Detail →"],
   ])(
     "says in %s that the viewer can no longer see the post",
-    async (locale, text) => {
+    async (locale, text, link) => {
       jest.mocked(SecureStore.getItem).mockReturnValue(locale);
       routes[WEAVE] = () => ({
         weave: weave({
@@ -709,6 +709,7 @@ describe("Weave card", () => {
       await open("/messages/5");
 
       expect(await screen.findByText(text)).toBeOnTheScreen();
+      expect(screen.queryByText(link)).toBeNull();
       expect(screen.queryByText("Get Quote")).toBeNull();
     },
   );

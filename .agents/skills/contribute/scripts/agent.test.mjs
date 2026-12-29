@@ -437,8 +437,9 @@ describe("next", () => {
       reason: "no-eligible-issue",
     });
     assert.deepEqual(writes, [
+      ["edit", "12", "--add-label", "agent:queued"],
       ["edit", "12", "--add-assignee", "@me"],
-      ["edit", "12", "--add-label", "agent:claimed"],
+      ["edit", "12", "--add-label", "agent:claimed", "--remove-label", "agent:queued"],
     ]);
   });
 
@@ -465,10 +466,12 @@ describe("next", () => {
     });
     assert.deepEqual(next({ gh, now: NOW }).items.map((i) => i.issue), [21]);
     assert.deepEqual(writes, [
+      ["edit", "20", "--add-label", "agent:queued"],
       ["edit", "20", "--add-assignee", "@me"],
       ["edit", "20", "--remove-assignee", "@me"],
+      ["edit", "21", "--add-label", "agent:queued"],
       ["edit", "21", "--add-assignee", "@me"],
-      ["edit", "21", "--add-label", "agent:claimed"],
+      ["edit", "21", "--add-label", "agent:claimed", "--remove-label", "agent:queued"],
     ]);
   });
 
@@ -563,6 +566,7 @@ describe("next", () => {
     const { gh, writes } = fakeGh({
       routes: {
         [issuesPath]: [held],
+        [`api repos/${REPO}/issues/31`]: held,
         [`paginate:repos/${REPO}/issues/31/timeline`]: fixture("timeline-stale-claim.json"),
       },
     });
@@ -666,8 +670,9 @@ describe("next", () => {
     ]);
     assert.equal(result.parked, undefined);
     assert.deepEqual(writes, [
+      ["edit", "13", "--add-label", "agent:queued"],
       ["edit", "13", "--add-assignee", "@me"],
-      ["edit", "13", "--add-label", "agent:claimed"],
+      ["edit", "13", "--add-label", "agent:claimed", "--remove-label", "agent:queued"],
       ["pr", "edit", "266", "--remove-label", "ready-for-human"],
     ]);
   });
@@ -978,6 +983,44 @@ describe("queue / dequeue", () => {
     assert.deepEqual(w.issue(1).labels, queued);
   });
 
+  it("a claim cut off at any write leaves an entry the next run picks up, or a free issue", () => {
+    for (const writesDone of [0, 1, 2]) {
+      const w = world({ issues: [issue({ number: 1 })] });
+      let left = writesDone;
+      const cut = (args) => {
+        if (args[1] === "edit" && left-- === 0) throw new Error("cut off");
+        return w.gh(args);
+      };
+      assert.throws(() => next({ gh: cut, now: NOW }), /cut off/);
+      assert.deepEqual(work(next({ gh: w.gh, now: NOW })), [1], `after ${writesDone} writes`);
+      assert.deepEqual(w.issue(1).labels, [{ name: "agent:claimed" }]);
+    }
+  });
+
+  it("does not take over a stale entry its holder started on after the list was read", () => {
+    const theirs = issue({ number: 1, labels: queued, assignees: [{ login: "coldsheepTW" }] });
+    const w = world({ issues: [theirs], timelines: { 1: old("coldsheepTW", "agent:queued") } });
+    let started = false;
+    const gh = (args) => {
+      const result = w.gh(args);
+      if (args.at(-1).includes("&sort=created") && !started) {
+        started = true;
+        assert.deepEqual(work(dequeue({ gh: w.as("coldsheepTW"), now: NOW })), [1]);
+      }
+      return result;
+    };
+    assert.deepEqual(next({ gh, now: NOW }).items, []);
+    assert.deepEqual(w.issue(1).assignees, [{ login: "coldsheepTW" }]);
+  });
+
+  it("next --queue resumes claims with an empty queue, and picks nothing new", () => {
+    const own = issue({ number: 1, labels: [{ name: "agent:claimed" }], assignees: mine });
+    const w = world({ issues: [own, issue({ number: 2 })] });
+    const result = next({ gh: w.gh, now: NOW, fresh: false });
+    assert.deepEqual(result.items.map((i) => [i.action, i.issue]), [["resume", 1]]);
+    assert.deepEqual([result.reason, result.queued], ["queue-empty", []]);
+  });
+
   it("does not queue your own claim, however old", () => {
     const own = issue({ number: 1, labels: [{ name: "agent:claimed" }], assignees: mine });
     const w = world({ issues: [own], timelines: { 1: old("imcyrusss", "agent:claimed") } });
@@ -1002,7 +1045,8 @@ describe("queue / dequeue", () => {
       };
       assert.deepEqual(loser(gh), []);
       assert.deepEqual(w.issue(1).assignees, mine);
-      assert.deepEqual(w.issue(1).labels, [{ name: label }]);
+      // A leftover agent:queued beside agent:claimed means nothing; the reverse would.
+      assert.equal(w.issue(1).labels.some((l) => l.name === "agent:claimed"), label === "agent:claimed");
     }
   });
 

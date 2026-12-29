@@ -3,7 +3,7 @@
 // resume, capacity, pick, claim with the timeline race check, and reading an issue with
 // only collaborator comments. Every command prints one JSON object on stdout.
 //
-//   node .agents/skills/contribute/scripts/agent.mjs next
+//   node .agents/skills/contribute/scripts/agent.mjs next [--queue]
 //        -> {items: [<item>...], reason: "capacity" | "no-eligible-issue" | "queue-empty", openPrs?, finished?, parked?, deferred?}
 //        where each item is one claim this run works on (at most MAX_OPEN_PRS in all):
 //           {action: "resume", issue, title, branch, branchExists, pr, reasons}
@@ -19,7 +19,8 @@
 //        over (not eligible, label added by someone else, another agent got there first).
 //        While you have a queue (below), new claims come from it alone, and the result adds
 //        `queued: [<issue>...]` (still waiting), `dropped?: [{issue, reason}]` (taken off the
-//        queue: not eligible any more) and the reason "queue-empty".
+//        queue: not eligible any more) and the reason "queue-empty". `--queue` (a run by hand)
+//        keeps to the queue even when it is empty: resumes, but no other new claims.
 //   node .agents/skills/contribute/scripts/agent.mjs queue <n>
 //        -> {queued: [<issue>...], added: [<issue>...], takeovers?: [{issue, from: [<login>...]}], dropped?, skippedPriority?}
 //        fills your queue up to n issues, by the same pick rules as `next`. A queued issue is
@@ -410,22 +411,26 @@ function findClaims(gh, ctx) {
 
 /**
  * Step 4: assign yourself, re-read, and keep the issue only if your assignment came first.
- * Only the winner touches the labels, leaving just the one it wants: a loser that had already
- * labelled the issue would turn the winner's queue entry into a claim, or the reverse.
+ * Both a claim and a queue entry go in as `agent:queued`, label before assignee, and only the
+ * winner makes it a claim. So a run cut off on the way leaves a queue entry, which its next run
+ * works or 24 hours free, and a loser's leftover label never turns the winner's entry into a claim.
  */
 function claim(gh, { login, repo }, issue, staleHolders, label = CLAIM_LABEL) {
   for (const holder of staleHolders) {
     gh(["issue", "edit", String(issue.number), "--remove-assignee", holder]);
   }
+  gh(["issue", "edit", String(issue.number), "--add-label", QUEUE_LABEL]);
   gh(["issue", "edit", String(issue.number), "--add-assignee", "@me"]);
   for (let attempt = 0; attempt < 3; attempt++) {
     const current = gh(["api", `repos/${repo}/issues/${issue.number}`]);
     const assignees = current.assignees.map((a) => a.login);
     const result = claimWinner(timelineOf(gh, repo, issue.number), assignees, login);
     if (result.won === true) {
-      const other = label === CLAIM_LABEL ? QUEUE_LABEL : CLAIM_LABEL;
-      const swap = labelNames(current).includes(other) ? ["--remove-label", other] : [];
-      gh(["issue", "edit", String(issue.number), "--add-label", label, ...swap]);
+      if (label === CLAIM_LABEL) {
+        gh(["issue", "edit", String(issue.number), "--add-label", CLAIM_LABEL, "--remove-label", QUEUE_LABEL]);
+      } else if (labelNames(current).includes(CLAIM_LABEL)) {
+        gh(["issue", "edit", String(issue.number), "--remove-label", CLAIM_LABEL]);
+      }
       return true;
     }
     if (result.won === false) {
@@ -532,7 +537,8 @@ function pick(gh, ctx, { count, label, skip, othersPrs, now }) {
   );
   const skippedPriority = [...ignored];
   let lost = 0;
-  for (const issue of ordered) {
+  for (const listed of ordered) {
+    let issue = listed;
     const pass = (reason) => {
       if (priority.has(issue.number)) skippedPriority.push({ issue: issue.number, reason });
     };
@@ -540,7 +546,12 @@ function pick(gh, ctx, { count, label, skip, othersPrs, now }) {
       pass("another contributor's open agent PR");
       continue;
     }
-    const verdict = screen(issue);
+    let verdict = screen(issue);
+    if (verdict.needsStaleCheck) {
+      // Its holder may have moved on since the list was read: decide on the issue as it is now.
+      issue = gh(["api", `repos/${ctx.repo}/issues/${listed.number}`]);
+      verdict = screen(issue);
+    }
     if (!verdict.eligible) {
       pass(verdict.reason);
       continue;
@@ -594,12 +605,13 @@ export function queue(size, { gh = ghCli, now = Date.now() } = {}) {
 }
 
 /** Claims issues off your queue into the free slots, and nothing else. */
-export const dequeue = (options = {}) => next({ ...options, queueOnly: true });
+export const dequeue = (options = {}) => next({ ...options, resume: false, fresh: false });
 
-export function next({ gh = ghCli, now = Date.now(), queueOnly = false } = {}) {
+/** `resume`: also your unfinished claims and answered PRs. `fresh`: also new picks, when you have no queue. */
+export function next({ gh = ghCli, now = Date.now(), resume = true, fresh = true } = {}) {
   const ctx = context(gh);
   const { items: claims, finished, held } = findClaims(gh, ctx);
-  const items = queueOnly ? [] : claims;
+  const items = resume ? claims : [];
   const done = finished.length ? { finished } : {};
 
   const pulls = openPulls(gh, ctx);
@@ -618,7 +630,7 @@ export function next({ gh = ghCli, now = Date.now(), queueOnly = false } = {}) {
   let free = Math.min(MAX_OPEN_PRS - slots - pending, MAX_OPEN_PRS - items.length);
   let listed = null;
   const prs = () => (listed ??= ownPrs(gh, ctx.login, "open"));
-  for (const back of queueOnly ? [] : answered) {
+  for (const back of resume ? answered : []) {
     if (free <= 0) break;
     // A second open PR for an issue already taken back stays parked for the maintainer to close.
     if (held.has(back.issue.number)) continue;
@@ -648,7 +660,7 @@ export function next({ gh = ghCli, now = Date.now(), queueOnly = false } = {}) {
     items.push(work(issue, []));
     free--;
   }
-  if (hasQueue || queueOnly) done.queued = line.map((i) => i.number);
+  if (hasQueue || !fresh) done.queued = line.map((i) => i.number);
   if (dropped.length) done.dropped = dropped;
   if (free <= 0) {
     // Claims kept from a higher cap can outnumber the slots: resume only as many as the cap
@@ -658,7 +670,7 @@ export function next({ gh = ghCli, now = Date.now(), queueOnly = false } = {}) {
     return { items: items.slice(0, MAX_OPEN_PRS), reason: "capacity", openPrs: counted.map((p) => p.number), ...done };
   }
 
-  if (hasQueue || queueOnly) return { items, reason: "queue-empty", ...done };
+  if (hasQueue || !fresh) return { items, reason: "queue-empty", ...done };
 
   const { taken, skippedPriority } = pick(gh, ctx, { count: free, label: CLAIM_LABEL, skip: held, othersPrs, now });
   items.push(...taken.map((t) => work(t.issue, t.takeover)));
@@ -734,13 +746,13 @@ function main(argv) {
   const [command, arg, label] = argv;
   const number = Number(arg);
   let result;
-  if (command === "next") result = next();
+  if (command === "next" && [undefined, "--queue"].includes(arg)) result = next({ fresh: arg !== "--queue" });
   else if (command === "dequeue") result = dequeue();
   else if (command === "queue" && Number.isInteger(number) && number > 0) result = queue(number);
   else if (command === "show" && Number.isInteger(number) && number > 0) result = show(number);
   else if (command === "release" && Number.isInteger(number) && number > 0) result = release(number, label);
   else {
-    console.error("usage: agent.mjs next | queue <n> | dequeue | show <number> | release <number> needs-info|ready-for-human");
+    console.error("usage: agent.mjs next [--queue] | queue <n> | dequeue | show <number> | release <number> needs-info|ready-for-human");
     process.exitCode = 2;
     return;
   }

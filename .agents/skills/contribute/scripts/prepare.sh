@@ -46,6 +46,9 @@ clone="$main-worktrees/orchestrator"
 if [ "${CONTRIBUTE_PREPARE_ON_MAIN:-}" != 1 ]; then
   git fetch origin --prune --quiet || skip "git fetch failed"
   if [ -e "$clone/.git" ]; then
+    # Only ever change, or run a script from, a worktree of this very repository.
+    [ "$(git -C "$clone" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" = "$(git rev-parse --path-format=absolute --git-common-dir)" ] ||
+      skip "$clone is another repository; the orchestrator's worktree goes there, so move it elsewhere"
     # Agents only read here. A branch means a person took it over; stray edits and commits are
     # kept, in the stash and on a branch.
     [ -z "$(git -C "$clone" branch --show-current)" ] || skip "$clone is on a branch; it belongs to the orchestrator, so move that work elsewhere"

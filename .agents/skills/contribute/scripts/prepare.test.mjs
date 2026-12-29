@@ -185,6 +185,17 @@ describe("prepare.sh", () => {
     assert.equal(s.gitIn(s.clone, "branch", "--show-current").trim(), "feat/mine");
   });
 
+  it("skips (exit 3) when another repository sits at the orchestrator's path, touching nothing in it", () => {
+    const s = sandbox();
+    s.gitIn(s.root, "clone", "-q", join(s.root, "origin.git"), s.clone);
+    s.gitIn(s.clone, "switch", "-q", "--detach");
+    writeFileSync(join(s.clone, "theirs.txt"), "x\n");
+    const r = s.run();
+    assert.equal(r.status, 3);
+    assert.match(r.stdout, /is another repository/);
+    assert.match(s.gitIn(s.clone, "status", "--porcelain"), /theirs\.txt/);
+  });
+
   it("creates the worktree again after its folder was deleted", () => {
     const s = sandbox();
     s.run();

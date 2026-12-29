@@ -13,6 +13,7 @@ const WORKTREE = new URL("./worktree.sh", import.meta.url).pathname;
 const SETUP_WORKTREE = new URL("../../../../scripts/setup-worktree.sh", import.meta.url).pathname;
 const DROP_NPM_MODULES = new URL("../../../../scripts/drop-npm-modules.sh", import.meta.url).pathname;
 const ENSURE_DOCKER = new URL("../../../../scripts/ensure-docker.sh", import.meta.url).pathname;
+const SETUP = new URL("../SETUP.md", import.meta.url).pathname;
 const SCRIPT = ".agents/skills/contribute/scripts/prepare.sh";
 
 function sandbox({ dockerUp = true } = {}) {
@@ -63,7 +64,7 @@ function sandbox({ dockerUp = true } = {}) {
 
   const runScriptIn = (checkout, script, ...args) =>
     spawnSync("bash", [join(checkout, script), ...args], {
-      cwd: root,
+      cwd: checkout,
       encoding: "utf8",
       env: { PATH: `${bin}:${process.env.PATH}`, HOME: root },
     });
@@ -83,8 +84,13 @@ function sandbox({ dockerUp = true } = {}) {
     git(other, "commit", "-qam", `change ${path}`);
     git(other, "push", "-q", "origin", "main");
   };
+  /** The command the schedule's prompt gives (SETUP.md), typed in a checkout. */
+  const launch = () => {
+    const [, command] = /First run `([^`]*prepare\.sh[^`]*)`/.exec(readFileSync(SETUP, "utf8"));
+    return spawnSync("bash", ["-c", command], { cwd: repo, encoding: "utf8", env: { PATH: `${bin}:${process.env.PATH}`, HOME: root } });
+  };
   const clone = join(realpathSync(root), "repo-worktrees", "orchestrator");
-  return { root, repo, clone, git: (...a) => git(repo, ...a), gitIn: git, run, runIn, worktree, called, clearCalls, failPnpm, pushToMain };
+  return { root, repo, clone, launch, git: (...a) => git(repo, ...a), gitIn: git, run, runIn, worktree, called, clearCalls, failPnpm, pushToMain };
 }
 
 describe("prepare.sh", () => {
@@ -116,6 +122,17 @@ describe("prepare.sh", () => {
     assert.deepEqual([s.git("rev-parse", "HEAD"), s.git("status", "--porcelain")], before);
     assert.equal(s.git("stash", "list"), "");
     assert.equal(s.gitIn(s.clone, "rev-parse", "HEAD"), s.git("rev-parse", "origin/main"));
+  });
+
+  it("the scheduled prompt's command runs main's copy, not an older one on the checkout's branch", () => {
+    const s = sandbox();
+    s.git("switch", "-q", "-c", "feat/older");
+    writeFileSync(join(s.repo, SCRIPT), "git switch --quiet --detach origin/main; exit 9\n");
+    s.git("commit", "-qam", "an older prepare.sh");
+    const r = s.launch();
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(r.stdout.trim().split("\n").at(-1), `clone: ${s.clone}`);
+    assert.equal(s.git("branch", "--show-current").trim(), "feat/older");
   });
 
   it("gives the same worktree when run from the orchestrator's own or a claim's", () => {

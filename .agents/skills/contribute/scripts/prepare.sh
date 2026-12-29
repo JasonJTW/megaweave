@@ -2,7 +2,8 @@
 # First step of every contribute run and PR-watch wake (RUN.md step 0). The agent runs it
 # itself in the contributor's T3 Code contribute thread:
 #
-#   bash .agents/skills/contribute/scripts/prepare.sh          # start of a run or wake
+#   git fetch -q origin main && bash <(git show origin/main:.agents/skills/contribute/scripts/prepare.sh)
+#                                                                # start of a run or wake
 #   bash .agents/skills/contribute/scripts/prepare.sh --e2e    # after switching branches or editing server/db/
 #
 # The run works from the orchestrator's own worktree, `<main checkout>-worktrees/orchestrator`
@@ -13,12 +14,15 @@
 # Exit 0: that worktree is on origin/main, dependencies and the E2E database match it, Docker
 # is up, and worktrees of merged claims are gone. Exit 3: skip this run (the reason is printed).
 #
+# It is started from origin/main's copy, not the checkout's: that one may sit on a branch with
+# an older script, which switched the checkout itself.
+#
 # Runs on origin/main so the skill, scripts and hooks that drive the run are always the
 # ones on main, never a stale copy. T3 runs the thread's turns one at a time, so no lock is
 # needed here.
 set -uo pipefail
 
-repo="$(cd "$(dirname "$0")/../../../.." && pwd)"
+repo="$(git rev-parse --show-toplevel)" # the current directory's, so main's copy can be piped in
 cd "$repo" || exit 1
 state="$(git rev-parse --git-common-dir)"
 note() { echo "[prepare] $*"; }
@@ -68,6 +72,7 @@ if [ "${CONTRIBUTE_PREPARE_ON_MAIN:-}" != 1 ]; then
     note "created $clone"
   fi
   # Continue with main's copy of this script, which may be newer than the one running.
+  cd "$clone" || exit 1
   CONTRIBUTE_PREPARE_ON_MAIN=1 exec bash "$clone/.agents/skills/contribute/scripts/prepare.sh"
 fi
 

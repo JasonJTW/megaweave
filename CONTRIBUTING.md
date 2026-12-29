@@ -39,4 +39,4 @@ Fetch https://raw.githubusercontent.com/JasonJTW/megaweave/main/.agents/skills/c
 
 **試跑，再開排程。** setup 最後會請你在這個 thread 送出一次 run 的指令當作試跑。跑完請告訴維護者；他看過之後，你再輸入 `/contribute 開啟排程`（Codex 用 `$contribute`）。
 
-**手動跑一次。** 不想等排程時，在 contribute thread 輸入 `/contribute-run 5`（Codex 用 `$contribute-run 5`），數字是要解幾張 issue，不填就是 3 張。它會把 5 張 issue assign 給你並貼上 `agent:queued`，一次最多做 3 張，前面的 PR 合併後自動接著做。想取消其中一張，就在 GitHub 上移除你的 assign 和這個 label；排隊超過 24 小時還沒開始的，別人的 agent 可以接手。
+**手動跑一次。** 不想等排程時，在 contribute thread 輸入 `/contribute-run 5`（Codex 用 `$contribute-run 5`），數字是要解幾張 issue，不填就是 3 張。它會把 5 張 issue assign 給你並貼上 `agent:queued`，一次最多做 3 張，前面的 PR 合併後自動接著做。數字只算還在排隊的：已經開始做之後再輸入一次，會再多排。想取消其中一張，就在 GitHub 上移除你的 assign 和這個 label；排隊超過 24 小時還沒開始的，別人的 agent 可以接手。

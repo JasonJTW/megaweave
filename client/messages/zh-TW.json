@@ -168,6 +168,18 @@
     "settings": {
       "title": "設定",
       "description": "選擇介面與通知使用的語言。"
+    },
+    "verifyEmail": {
+      "title": "驗證信箱",
+      "description": "確認登入用的信箱是您的。"
+    },
+    "forgotPassword": {
+      "title": "忘記密碼",
+      "description": "用信箱收取設定新密碼的連結。"
+    },
+    "resetPassword": {
+      "title": "設定新密碼",
+      "description": "為您的帳號設定新密碼。"
     }
   },
   "Lalamove": {
@@ -1100,7 +1112,12 @@
     "ACCOUNT_EXISTS": "這個 Email 已經註冊過了。",
     "INVALID_SOCIAL_TOKEN": "社群帳號驗證失敗，請重新登入。",
     "USE_SOCIAL_SIGNIN": "這個 Email 是用 {providers} 註冊的，請改用 {providers} 登入。",
+    "PROVIDER_SIGNIN_REQUIRED": "請先用 Google 或 Facebook 重新登入，再於 10 分鐘內設定密碼。",
     "EMAIL_NOT_REGISTERED": "這個 Email 還沒有註冊帳號，請對方先註冊。",
+    "EMAIL_NOT_VERIFIED": "請先驗證信箱：打開我們寄給您的信，點裡面的連結。",
+    "EMAIL_LINK_INVALID": "這個連結已經失效，或不是寄給您現在登入的帳號。",
+    "RESET_LINK_INVALID": "這個連結已經失效或用過了，請重新申請。",
+    "ORG_MEMBER_EMAIL_NOT_VERIFIED": "這個帳號還沒驗證信箱，請對方先登入大量交織完成驗證。",
     "PUSH_DEVICE_NOT_FOUND": "這台裝置已不再接收推播，請關閉再重新開啟推播後重試。",
     "POST_NOT_FOUND": "找不到這則貼文，可能已被刪除。",
     "USER_NOT_FOUND": "找不到這位使用者。",
@@ -1626,6 +1643,16 @@
     }
   },
   "Settings": {
+    "password": {
+      "title": "密碼",
+      "removed": "為了保護您的帳號，原本的密碼已停用，其他裝置也已登出。您可以在這裡設定新密碼，也可以之後都用 {provider} 登入。",
+      "hint": "設定密碼後，也能用 Email 登入。基於安全，請在用 {provider} 登入後的 10 分鐘內設定。",
+      "label": "新密碼",
+      "placeholder": "至少 8 個字元",
+      "save": "儲存密碼",
+      "saved": "密碼已儲存",
+      "failed": "密碼儲存失敗"
+    },
     "title": "設定",
     "language": "語言",
     "currentLanguage": "目前語言：{language}",
@@ -1673,5 +1700,40 @@
     "later": "稍後再說",
     "enabled": "已在這台裝置開啟推播。",
     "enableFailed": "無法開啟推播，請再試一次。"
+  },
+  "VerifyEmail": {
+    "label": "驗證信箱",
+    "restricted": "我們寄了一封驗證信到 {email}。點信裡的連結後，就能貼文、留言、按讚、傳訊息和交織。",
+    "reminder": "請驗證您的信箱 {email}，之後加入組織時會需要。",
+    "notVerified": "{email} 還沒驗證。我們會寄一封信，點信裡的連結就完成了。",
+    "sendAgain": "重新寄送",
+    "send": "寄驗證信",
+    "later": "稍後再說",
+    "sent": "驗證信已寄到 {email}",
+    "sendFailed": "無法寄出驗證信，請稍後再試。",
+    "verifying": "正在驗證信箱…",
+    "verifiedTitle": "信箱驗證完成",
+    "verifiedBody": "現在可以貼文、留言、按讚、傳訊息和交織了。",
+    "failedTitle": "無法驗證信箱",
+    "failedBody": "請稍後再打開一次連結。",
+    "home": "回首頁"
+  },
+  "ResetPassword": {
+    "forgotTitle": "忘記密碼？",
+    "forgotBody": "請輸入您帳號的 Email，我們會寄一個連結讓您設定新密碼。",
+    "send": "寄出連結",
+    "sendAgain": "重新寄送",
+    "sendFailed": "無法寄出信件，請稍後再試。",
+    "sentTitle": "請查看您的信箱",
+    "sentBody": "如果 {email} 有註冊帳號，我們已經寄出連結，1 小時內有效。沒收到的話，請看看垃圾信件匣。",
+    "backToSignIn": "回到登入",
+    "newTitle": "設定新密碼",
+    "newBody": "設定後，您在所有裝置上都會登出，請再用新密碼登入。",
+    "savedTitle": "密碼已更新",
+    "savedBody": "請用新密碼登入。",
+    "signIn": "前往登入",
+    "invalidTitle": "這個連結不能使用",
+    "invalidBody": "連結已經失效或用過了。如果您剛重新整理過這個頁面，請再點一次信裡的連結。",
+    "askAgain": "重新申請連結"
   }
 }

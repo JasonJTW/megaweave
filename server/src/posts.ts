@@ -7,6 +7,7 @@ import path from "path";
 import { randomUUID } from "crypto";
 import {
   requireAuth,
+  requireVerifiedEmail,
   requireRole,
   AuthenticatedRequest,
 } from "./middleware/auth";
@@ -150,6 +151,7 @@ router.get(
 router.post(
   "/presigned-urls",
   requireAuth,
+  requireVerifiedEmail,
   asyncHandler(
     async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
       try {
@@ -183,6 +185,7 @@ router.post(
 router.post(
   "/",
   requireAuth,
+  requireVerifiedEmail,
   asyncHandler(
     async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
       const userId = req.user!.userId;

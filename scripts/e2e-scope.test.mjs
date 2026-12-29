@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { ciDecision, e2eDecision, touchesE2E } from "./e2e-scope.mjs";
+import { e2eDecision, touchesE2E } from "./e2e-scope.mjs";
 
 describe("touchesE2E", () => {
   it("ignores docs, workflows, the mobile app, agent files and the repo's own scripts", () => {
@@ -62,64 +62,31 @@ describe("e2eDecision", () => {
     git(cwd, "checkout", "-qb", "feature");
     return cwd;
   };
-  const push = (sha) => `refs/heads/feature ${sha} refs/heads/feature ${"0".repeat(40)}\n`;
 
-  it("skips a branch that only changes docs and workflows", () => {
+  // The pull_request checkout: a merge commit of the PR branch into main
+  const prMerge = (prFile, mainFile) => {
     const cwd = repo();
+    commit(cwd, prFile);
+    git(cwd, "checkout", "-q", "main");
+    if (mainFile) commit(cwd, mainFile);
+    git(cwd, "-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "--no-ff", "-m", "merge", "feature");
+    return cwd;
+  };
+
+  it("skips a docs-only PR even when main moved app code since it branched", () => {
+    const cwd = prMerge("docs/notes.md", "server/src/server.ts");
+    assert.match(e2eDecision({ cwd }), /^skip: /);
+  });
+
+  it("runs a PR that changes app code", () => {
+    const cwd = prMerge("client/app/page.tsx");
+    assert.equal(e2eDecision({ cwd }), "run");
+  });
+
+  it("throws without the merge commit's parent, so the CLI runs E2E", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "e2e-scope-"));
+    git(cwd, "init", "-q");
     commit(cwd, "docs/notes.md");
-    const sha = commit(cwd, ".github/workflows/ci.yml");
-    assert.match(e2eDecision(push(sha), { base: "main", cwd, env: {} }), /^skip: /);
-  });
-
-  it("runs when any commit on the branch changes app code, even if the last one is docs", () => {
-    const cwd = repo();
-    commit(cwd, "server/src/server.ts");
-    const sha = commit(cwd, "docs/notes.md");
-    assert.equal(e2eDecision(push(sha), { base: "main", cwd, env: {} }), "run");
-  });
-
-  it("runs when E2E_FORCE=1", () => {
-    const cwd = repo();
-    const sha = commit(cwd, "docs/notes.md");
-    assert.equal(e2eDecision(push(sha), { base: "main", cwd, env: { E2E_FORCE: "1" } }), "run");
-  });
-
-  it("skips a push that only deletes a branch", () => {
-    assert.match(e2eDecision(`(delete) ${"0".repeat(40)} refs/heads/feature abc\n`, { env: {} }), /^skip: /);
-  });
-
-  it("throws when the diff cannot be read, so the CLI runs E2E", () => {
-    const cwd = repo();
-    const sha = commit(cwd, "docs/notes.md");
-    assert.throws(() => e2eDecision(push(sha), { base: "no-such-ref", cwd, env: {} }));
-  });
-
-  describe("ciDecision", () => {
-    // The pull_request checkout: a merge commit of the PR branch into main
-    const prMerge = (prFile, mainFile) => {
-      const cwd = repo();
-      commit(cwd, prFile);
-      git(cwd, "checkout", "-q", "main");
-      if (mainFile) commit(cwd, mainFile);
-      git(cwd, "-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "--no-ff", "-m", "merge", "feature");
-      return cwd;
-    };
-
-    it("skips a docs-only PR even when main moved app code since it branched", () => {
-      const cwd = prMerge("docs/notes.md", "server/src/server.ts");
-      assert.match(ciDecision({ cwd, env: {} }), /^skip: /);
-    });
-
-    it("runs a PR that changes app code", () => {
-      const cwd = prMerge("client/app/page.tsx");
-      assert.equal(ciDecision({ cwd, env: {} }), "run");
-    });
-
-    it("throws without the merge commit's parent, so the CLI runs E2E", () => {
-      const cwd = mkdtempSync(join(tmpdir(), "e2e-scope-"));
-      git(cwd, "init", "-q");
-      commit(cwd, "docs/notes.md");
-      assert.throws(() => ciDecision({ cwd, env: {} }));
-    });
+    assert.throws(() => e2eDecision({ cwd }));
   });
 });

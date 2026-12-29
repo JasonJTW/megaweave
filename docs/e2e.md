@@ -9,7 +9,7 @@ make e2e      # run Playwright (client/playwright.config.ts)
 
 `make e2e` needs nothing else running. Playwright:
 
-1. Starts the OpenAI mock, API, worker, and client (reusing any that are already running locally).
+1. Starts the OpenAI and Resend mocks, API, worker, and client (reusing any that are already running locally).
 2. Runs `pnpm run e2e:seed` to wipe all data and create the test account (`seed` project).
 3. Signs in once through the API and saves the session (`setup` project).
 4. Runs the specs in Desktop Chrome, Mobile Chrome, and Mobile Safari.
@@ -20,6 +20,7 @@ To run a piece by hand:
 cd server
 pnpm run e2e:seed         # reset data + test account
 pnpm run e2e:mock-openai  # OpenAI embeddings mock on 127.0.0.1:28090
+pnpm run e2e:mock-resend  # keeps the emails sent, 127.0.0.1:28091 (GET /emails?to=<address>)
 pnpm run e2e:api          # API on https://localhost:8543
 pnpm run e2e:worker       # BullMQ worker
 cd ../client
@@ -27,7 +28,7 @@ pnpm run dev:e2e          # client on https://localhost:3100 (build dir .next-e2
 pnpm run build:e2e && pnpm run start:e2e  # production build, served over HTTPS by e2e/serve-https.mjs
 ```
 
-Every worktree uses this same stack (fixed ports, one database), so `make e2e` and `pnpm run test:e2e` hold a lock (`scripts/e2e-lock.sh`, in the git common dir): a second run waits for the first instead of wiping its data with its own seed. `make e2e-up`, `e2e-down` and `e2e-reset` wait for it too: from another worktree, `e2e-up` recreates MySQL (its mounts point at that worktree) and would stop a running suite mid-test. Running `pnpm exec playwright test` directly skips the lock. Locally Playwright uses 3 workers; more do not finish sooner, because the suite waits on the servers and the queue worker, and they only add browser CPU load. The E2E server processes run `ts-node --transpile-only`: `make typecheck` and CI check the types, so each of the four processes skips its own type check (about 3 times faster to start, half the memory).
+Every worktree uses this same stack (fixed ports, one database), so `make e2e` and `pnpm run test:e2e` hold a lock (`scripts/e2e-lock.sh`, in the git common dir): a second run waits for the first instead of wiping its data with its own seed. `make e2e-up`, `e2e-down` and `e2e-reset` wait for it too: from another worktree, `e2e-up` recreates MySQL (its mounts point at that worktree) and would stop a running suite mid-test. Running `pnpm exec playwright test` directly skips the lock. Playwright uses 5 workers locally (about 20% faster than 3 on a 10-core M1 Max) and 2 in CI. The E2E server processes run `ts-node --transpile-only`: `make typecheck` and CI check the types, so each of these processes skips its own type check (about 3 times faster to start, half the memory).
 
 Locally the client runs `next dev`. With `CI` set, Playwright builds and serves the production build instead (`CI=1 pnpm exec playwright test` reproduces the CI run).
 
@@ -67,6 +68,8 @@ In the browser, `client/e2e/fixtures/base.ts` blocks ads, analytics, Google Maps
 
 ## Writing specs
 
+Tag a describe block `{ tag: "@one-browser" }` when its result cannot depend on the browser or the screen size (routing, metadata, page copy, a device emulated in script). Only Desktop Chrome runs it; everything else runs in all three projects.
+
 | Import `test` from | When |
 | --- | --- |
 | `e2e/fixtures/base` | Guest pages |
@@ -86,15 +89,15 @@ Retrying does not help: each retry starts a new WebKit GPU process, which adds t
 
 ## CI
 
-`.github/workflows/e2e.yml` runs the full suite on every pull request to `main`, on GitHub-hosted runners: it generates a throwaway localhost certificate, runs `make e2e-up`, then `pnpm exec playwright test`. The HTML report and failure traces are uploaded as the `playwright-report` artifact for 7 days.
+`.github/workflows/e2e.yml` runs the full suite on every pull request to `main`, on GitHub-hosted runners. This is the only automatic run: no git hook runs E2E (ADR 0006), so run the specs for the flow you changed before pushing. The workflow generates a throwaway localhost certificate, runs `make e2e-up`, then `pnpm exec playwright test`. The HTML report and failure traces are uploaded as the `playwright-report` artifact for 7 days.
 
-A pull request that changes only files the E2E stack never loads (docs, workflows, agent skills, the mobile app, the repo's own scripts) skips the suite: the `E2E scope` job runs `node scripts/e2e-scope.mjs --ci` on the PR's merge commit, and `E2E (Playwright)` shows as skipped, which counts as passing (ADR 0006, amendment 2026-12). A change to `e2e.yml` or `e2e-scope.mjs` itself always runs it. To run the suite anyway, start the workflow by hand (Actions → E2E → Run workflow).
+A pull request that changes only files the E2E stack never loads (docs, workflows, agent skills, the mobile app, the repo's own scripts) skips the suite: the `E2E scope` job runs `node scripts/e2e-scope.mjs` on the PR's merge commit, and `E2E (Playwright)` shows as skipped, which counts as passing (ADR 0006, amendment 2026-12). A change to `e2e.yml` or `e2e-scope.mjs` itself always runs it. To run the suite anyway, start the workflow by hand (Actions → E2E → Run workflow).
 
 `E2E (Playwright)` is a required check (`scripts/main-ruleset.json`).
 
 ## Remote targets
 
-Set `E2E_BASE_URL`, `E2E_API_URL`, `E2E_USER_EMAIL`, and `E2E_USER_PASSWORD` to run the specs against a deployed environment. Playwright then starts no servers, skips the data reset, and does not block `megaweaving.net`.
+Set `E2E_BASE_URL`, `E2E_API_URL`, `E2E_USER_EMAIL`, and `E2E_USER_PASSWORD` to run the specs against a deployed environment. Playwright then starts no servers, skips the data reset, and does not block `megaweaving.net`. Specs that sign up new accounts (`e2e/fixtures/accounts.ts`) read the emails to them from the Resend mock, so they are skipped there.
 
 ## Safety gates
 

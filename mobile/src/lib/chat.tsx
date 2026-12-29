@@ -57,6 +57,11 @@ type MessagePage = {
   messages: Message[];
   hasMore: boolean;
   conversation?: Conversation | null;
+  /**
+   * The newest message of the last fetch: from the oldest one here up to it, none is missing.
+   * Newer ones came over the socket or were sent from here, perhaps with some missed between.
+   */
+  completeTo?: number;
 };
 
 const LIST_KEY = "/api/messages/conversations";
@@ -219,17 +224,13 @@ export function useMessages(conversationId: number) {
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
   /** Resolves false when the request failed; the next scroll to the top retries. */
   const loadOlder = async (): Promise<boolean> => {
-    const oldest = messages.findLast((m) => !isTemp(m));
-    if (!data?.hasMore || !oldest || loadingOlder.current) return true;
+    const oldestId = data?.hasMore ? oldestMessageId(data) : undefined;
+    if (oldestId === undefined || loadingOlder.current) return true;
     loadingOlder.current = true;
     setIsLoadingOlder(true);
     try {
-      const older = await apiGet<MessagePage>(`${key}?before_id=${oldest.id}`);
-      updateCached<MessagePage>(key, (current) => ({
-        ...current,
-        messages: sorted([...current.messages, ...older.messages]),
-        hasMore: older.hasMore,
-      }));
+      const older = await apiGet<MessagePage>(`${key}?before_id=${oldestId}`);
+      updateCached(key, addOlder(oldestId, older));
       return true;
     } catch (failure) {
       console.warn("Could not load older messages", failure);
@@ -250,14 +251,11 @@ export function useMessages(conversationId: number) {
       is_read: false,
       created_at: new Date().toISOString(),
     };
-    const replaceTemp = (current: MessagePage, sent: Message[]) => ({
+    const withoutTemp = (current: MessagePage): MessagePage => ({
       ...current,
-      messages: sorted([
-        ...sent,
-        ...current.messages.filter((m) => m.id !== temp.id),
-      ]),
+      messages: current.messages.filter((m) => m.id !== temp.id),
     });
-    updateCached<MessagePage>(key, (current) => replaceTemp(current, [temp]));
+    updateCached<MessagePage>(key, (current) => withAdded(current, temp));
     try {
       const { message } = await apiPost<{ message: Message }>("/api/messages", {
         recipient_public_id: conversation.other_public_id,
@@ -265,16 +263,13 @@ export function useMessages(conversationId: number) {
         ...intent,
       });
       updateCached<MessagePage>(key, (current) =>
-        // The socket may have brought it first, perhaps already read.
-        replaceTemp(
-          current,
-          current.messages.some((m) => m.id === message.id) ? [] : [message],
-        ),
+        // The socket may have brought it first, perhaps already read: that one stays.
+        withAdded(withoutTemp(current), message),
       );
       // The "start weaving" message comes over the socket, which may be away.
       if (intent) await mutate();
     } catch (failure) {
-      updateCached<MessagePage>(key, (current) => replaceTemp(current, []));
+      updateCached(key, withoutTemp);
       throw failure;
     }
   };
@@ -379,13 +374,10 @@ const addMessage =
         m.content === message.content &&
         m.sender_public_id === message.sender_public_id,
     );
-    return {
-      ...current,
-      messages: sorted([
-        ...current.messages.filter((m) => m !== temp),
-        message,
-      ]),
-    };
+    return withAdded(
+      { ...current, messages: current.messages.filter((m) => m !== temp) },
+      message,
+    );
   };
 
 const clearUnread =
@@ -410,24 +402,61 @@ function sorted(messages: Message[]): Message[] {
   return [...byId.values()].sort((a, b) => rank(b) - rank(a));
 }
 
+/** The id of the oldest message on the page, to ask for what comes before it. */
+const oldestMessageId = (page: MessagePage) =>
+  page.messages.findLast((m) => !isTemp(m))?.id;
+
 /**
- * A refetch brings only the newest page. Keep the older pages the user scrolled to, unless
- * so much was missed that there would be a hole between them.
+ * Puts one message in its place, unless the page already has it. One older than everything here
+ * (its request was slow, and a refetch replaced the history meanwhile) belongs to a page not
+ * loaded yet: it comes with that page, and adding it now would skip what is in between.
+ */
+function withAdded(page: MessagePage, message: Message): MessagePage {
+  const oldestId = page.hasMore ? oldestMessageId(page) : undefined;
+  return oldestId !== undefined && Number(message.id) < Number(oldestId)
+    ? page
+    : { ...page, messages: sorted([...page.messages, message]) };
+}
+
+/**
+ * Adds the page that was asked for before the message `beforeId`. A refetch may have replaced
+ * the history meanwhile; when that message is no longer the oldest, the page would leave a
+ * hole and is ignored, so the next scroll asks again.
+ */
+const addOlder =
+  (beforeId: Message["id"], older: MessagePage) =>
+  (current: MessagePage): MessagePage =>
+    oldestMessageId(current) === beforeId
+      ? {
+          ...current,
+          messages: sorted([...current.messages, ...older.messages]),
+          hasMore: older.hasMore,
+        }
+      : current;
+
+/**
+ * A refetch brings only the newest page. Keeps the messages being sent, and the older pages
+ * the user scrolled to when the new page reaches back to what was fetched before. Anything in
+ * between may have been missed while the socket was away, whatever live or sent messages the
+ * cache holds by then, so otherwise the older pages go and are loaded again on demand.
  */
 function keepOlder(
-  page: MessagePage,
+  fresh: MessagePage,
   cached: MessagePage | undefined,
 ): MessagePage {
-  if (!cached) return page;
-  const pending = cached.messages.filter(isTemp);
-  const oldest = page.messages.at(-1);
-  const ids = new Set(page.messages.map((m) => m.id));
-  if (!oldest || !cached.messages.some((m) => ids.has(m.id))) {
-    return { ...page, messages: [...pending, ...page.messages] };
-  }
+  const pending = cached?.messages.filter(isTemp) ?? [];
+  const oldest = fresh.messages.at(-1);
+  if (!oldest) return { ...fresh, messages: pending };
+  const page: MessagePage = {
+    ...fresh,
+    messages: [...pending, ...fresh.messages],
+    completeTo: Number(fresh.messages[0].id),
+  };
+  if (!cached || Number(oldest.id) > (cached.completeTo ?? 0)) return page;
+
   // Reading covers everything before it too.
   const readSenders = new Set(
-    page.messages.filter((m) => m.is_read).map((m) => m.sender_public_id),
+    fresh.messages.filter((m) => m.is_read).map((m) => m.sender_public_id),
   );
   const older = cached.messages
     .filter((m) => !isTemp(m) && Number(m.id) < Number(oldest.id))
@@ -436,7 +465,7 @@ function keepOlder(
     );
   return {
     ...page,
-    messages: [...pending, ...page.messages, ...older],
-    hasMore: older.length > 0 ? cached.hasMore : page.hasMore,
+    messages: [...page.messages, ...older],
+    hasMore: older.length > 0 ? cached.hasMore : fresh.hasMore,
   };
 }

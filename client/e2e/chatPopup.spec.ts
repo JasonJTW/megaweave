@@ -1,7 +1,7 @@
 import path from "path";
 import type { APIRequestContext } from "@playwright/test";
 import { randomUUID } from "crypto";
-import { request as playwrightRequest } from "@playwright/test";
+import { signUp } from "./fixtures/accounts";
 import { API_URL, test, expect } from "./fixtures/auth";
 import zhTW from "../messages/zh-TW.json";
 import { PUSH_INVITATION_KEY, offerPushInvitation } from "./fixtures/base";
@@ -15,22 +15,10 @@ test.describe("chat popup", () => {
   // from a freshly signed-up author.
   test.beforeEach(async () => {
     const unique = randomUUID().slice(0, 8);
-    authorName = `e2e-author-${unique}`;
-
-    const author = await playwrightRequest.newContext({
-      ignoreHTTPSErrors: true,
-    });
+    const author = await signUp("e2e-author");
+    authorName = author.name;
     try {
-      const signup = await author.post(`${API_URL}/api/signup`, {
-        data: {
-          username: authorName,
-          email: `${authorName}@megaweave.test`,
-          password: "e2e-password-123",
-        },
-      });
-      expect(signup.ok(), await signup.text()).toBeTruthy();
-
-      const res = await author.post(`${API_URL}/api/posts`, {
+      const res = await author.api.post(`${API_URL}/api/posts`, {
         data: {
           title: `E2E Chat ${unique}`,
           content: "Created by Playwright",
@@ -49,9 +37,9 @@ test.describe("chat popup", () => {
       });
       expect(res.ok(), await res.text()).toBeTruthy();
       ({ public_id: publicId } = (await res.json()).post);
-      recipientState = await author.storageState();
+      recipientState = await author.api.storageState();
     } finally {
-      await author.dispose();
+      await author.api.dispose();
     }
   });
 

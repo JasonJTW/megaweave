@@ -54,11 +54,11 @@ Each reports `done`, `decision` or `blocked` (IMPLEMENTER.md, Report). Wait for 
 
 ## 4. Ship
 
-Ship the items one at a time: each push runs the E2E suite in the pre-push hook, and every worktree shares one E2E stack. For each item, in its worktree (`cd <worktree> &&` on every command):
+Ship the items one at a time: every worktree shares one E2E stack. CI runs the full E2E suite on the PR. For each item, in its worktree (`cd <worktree> &&` on every command):
 
-1. `bash .agents/skills/contribute/scripts/prepare.sh --e2e`: it resets the E2E database when this branch's `schema.sql` differs from the one it was built from.
+1. `bash .agents/skills/contribute/scripts/prepare.sh --e2e`: it resets the E2E database when this branch's `schema.sql` differs from the one it was built from. Then, when the branch adds or changes a spec, or changes a flow a spec in `client/e2e/` covers, run those specs: `bash scripts/e2e-lock.sh sh -c 'make e2e-up && cd client && E2E_BUILD=1 pnpm run test:e2e e2e/<name>.spec.ts'`.
 2. When the item has a PR whose body names another model, change its `Model:` line to this run's id first (`gh pr edit <pr> --body-file <file>`): CI reads the body at the push.
-3. If the branch has commits, `git push -u origin <branch>` and let the hook finish. When it fails, fix the cause yourself in that worktree (the same rules as IMPLEMENTER.md), commit, and push again; when you cannot, treat the item as `blocked`. Never bypass a hook.
+3. If the branch has commits, `git push -u origin <branch>`. When a spec or the push hook fails, fix the cause yourself in that worktree (the same rules as IMPLEMENTER.md), commit, and try again; when you cannot, treat the item as `blocked`. Never bypass a hook.
 4. Then by the report:
    - **`done`, `pr` null**: check the PR body the implementer wrote (its report gives the path): `HEAD_REF=<branch> PR_BODY="$(cat <file>)" node <clone>/scripts/check-agent-pr.mjs` must pass. `gh pr create --base main --head <branch> --title "<conventional commit title>" --body-file <file>`, adding `--label schema-changed` for a schema change. Then `gh pr merge --auto --merge <pr>` and `watch_pull_request` with the PR's URL and `until: "merged"`.
    - **`done`, with a PR**: mark a draft ready (`gh pr ready <pr>`), enable auto-merge if it is off, and make sure you watch it.

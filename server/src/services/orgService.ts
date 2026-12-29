@@ -10,6 +10,11 @@ import type {
 import dbPool from "../utils/db";
 import { HttpError } from "../utils/httpError";
 import { withTransaction } from "../utils/transaction";
+import {
+  EMAIL_PROOF_COLUMNS,
+  isEmailProven,
+  type EmailProof,
+} from "./emailOwnership";
 import type { AccessLevel } from "./postVisibility";
 
 export const PUBLISHER_DISPLAYS = ["org", "org_unit", "anonymous"] as const;
@@ -71,20 +76,10 @@ const SETTING_COLUMNS: Record<keyof OrgSettings, string> = {
   autoReleaseDays: "auto_release_days",
 };
 
-/** 依登入 email 找已註冊帳號；`users.email` 的 collation 不分大小寫 */
-export async function findUserIdByEmail(
-  db: Queryable,
-  email: string,
-): Promise<number | null> {
-  const [rows] = await db.execute<RowDataPacket[]>(
-    "SELECT id FROM users WHERE email = ? LIMIT 1",
-    [email.trim()],
-  );
-  return rows.length > 0 ? Number(rows[0].id) : null;
-}
-
 /**
- * 以 email 把已註冊帳號加入組織。未註冊回 400 EMAIL_NOT_REGISTERED；
+ * 以登入 email 把已註冊帳號加入組織（`users.email` 的 collation 不分大小寫）。未註冊回 400
+ * EMAIL_NOT_REGISTERED；還沒證明信箱是本人的回 400 ORG_MEMBER_EMAIL_NOT_VERIFIED，因為註冊的
+ * 人可能不是這個 email 的主人（ADR 0017）；
  * 已是成員時 MySQL 的 unique key 擋下（ER_DUP_ENTRY → DUPLICATE_ENTRY）。
  * 在呼叫端的交易裡執行，失敗時由呼叫端 rollback。
  */
@@ -94,14 +89,25 @@ export async function addMembershipByEmail(
   email: string,
   grant: MembershipGrant,
 ): Promise<{ membershipId: number; userId: number }> {
-  const userId = await findUserIdByEmail(db, email);
-  if (userId === null) {
+  const [rows] = await db.execute<(EmailProof & RowDataPacket)[]>(
+    `SELECT u.id, ${EMAIL_PROOF_COLUMNS} FROM users u WHERE u.email = ? LIMIT 1`,
+    [email.trim()],
+  );
+  if (rows.length === 0) {
     throw new HttpError(
       400,
       "EMAIL_NOT_REGISTERED",
       "No registered account uses this email",
     );
   }
+  if (!isEmailProven(rows[0])) {
+    throw new HttpError(
+      400,
+      "ORG_MEMBER_EMAIL_NOT_VERIFIED",
+      "This account has not verified its email",
+    );
+  }
+  const userId = Number(rows[0].id);
   const [result] = await db.execute<ResultSetHeader>(
     "INSERT INTO org_memberships (org_id, user_id, access_level, org_role) VALUES (?, ?, ?, ?)",
     [orgId, userId, grant.accessLevel, grant.orgRole],

@@ -10,6 +10,7 @@ import { requireAuth } from "./middleware/auth";
 import _ from "lodash";
 import Router from "express";
 import { HttpError } from "./utils/httpError";
+import { findEmailStatus } from "./services/emailOwnership";
 
 const router = Router();
 
@@ -41,7 +42,13 @@ router.get(
         );
       }
 
-      return res.status(200).json({ user: req.user });
+      //* A verified email stays verified; until then the user may have opened the link since this
+      //* session began, so the database answers. Its sessions need no update that could fail
+      const email_status =
+        req.user.email_status === "verified"
+          ? "verified"
+          : await findEmailStatus(req.user.userId);
+      return res.status(200).json({ user: { ...req.user, email_status } });
     } catch (error) {
       return next(toSessionHttpError(error));
     }

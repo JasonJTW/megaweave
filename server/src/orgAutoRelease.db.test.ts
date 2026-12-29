@@ -19,6 +19,7 @@ import { errorMiddleware } from "./utils/errorHandler";
 import { runAutoRelease } from "./services/orgAutoReleaseService";
 import type { RowDataPacket } from "mysql2/promise";
 import dbPool from "./utils/db";
+import { createNotification } from "./utils/notificationService";
 import { closeDatabase, resetDb } from "./testUtils/db/reset";
 import {
   addMember,
@@ -27,6 +28,7 @@ import {
   createUnit,
   createUser,
   createWeave,
+  type TestOrg,
 } from "./testUtils/db/fixtures";
 
 const vectorScopes = new Map<string, string>();
@@ -55,6 +57,7 @@ jest.mock("./utils/notificationService", () => ({
   createNotification: jest.fn().mockResolvedValue(true),
 }));
 
+let org: TestOrg;
 let ORG: string;
 let orgId: number;
 let ORG_ADMIN: number;
@@ -72,6 +75,10 @@ const day = (n: number) => new Date(T0 + n * DAY_MS);
 function makeApp() {
   const app = express();
   app.use(express.json());
+  app.use((_req, res, next) => {
+    res.locals.io = { to: () => ({ emit: jest.fn() }) };
+    next();
+  });
   app.use("/api/org-admin", orgAdminRouter);
   app.use("/api/orgs", orgItemsRouter);
   app.use(errorMiddleware);
@@ -146,7 +153,7 @@ beforeEach(async () => {
   jest.clearAllMocks();
   vectorScopes.clear();
   await resetDb();
-  const org = await createOrg("甲公司");
+  org = await createOrg("甲公司");
   ORG = org.publicId;
   orgId = org.id;
   const admin = await createUser("org-admin");
@@ -167,6 +174,56 @@ beforeEach(async () => {
 afterAll(closeDatabase);
 
 describe("the Auto Release job", () => {
+  it("releases a due item beyond a full batch of lower IDs that are not due", async () => {
+    const approved = await listItem();
+    await createWeave({
+      postId: approved.postId,
+      giverId: GA_CONTACT,
+      receiverId: IT_CONTACT,
+      receiverUnitId: IT_DEPT,
+      status: "approved",
+      createdAt: day(1),
+      updatedAt: day(1),
+    });
+    const demoted = await listItem();
+    await createTierEvent({
+      postId: demoted.postId,
+      orgId,
+      fromTier: "members",
+      toTier: "internal",
+      actorUserId: ORG_ADMIN,
+      createdAt: day(20),
+    });
+    const due = await listItem();
+
+    const result = await runAutoRelease(day(30), 1);
+
+    expect(await tierOf(due.postId)).toBe("members");
+    expect(result).toEqual({ checked: 1, released: 1 });
+  });
+
+  it("checks every page even when the first page releases nothing", async () => {
+    const paused = await listItem();
+    await createWeave({
+      postId: paused.postId,
+      giverId: GA_CONTACT,
+      receiverId: IT_CONTACT,
+      receiverUnitId: IT_DEPT,
+      status: "withdrawn",
+      createdAt: day(10),
+      updatedAt: day(15),
+    });
+    const second = await listItem();
+    const third = await listItem();
+
+    const result = await runAutoRelease(day(30), 1);
+
+    expect(result).toEqual({ checked: 3, released: 2 });
+    expect(await tierOf(paused.postId)).toBe("internal");
+    expect(await tierOf(second.postId)).toBe("members");
+    expect(await tierOf(third.postId)).toBe("members");
+  });
+
   it("promotes an Internal item nobody requested for 30 days to Members, as the system", async () => {
     const { postId } = await listItem();
 
@@ -267,6 +324,85 @@ describe("the Auto Release job", () => {
 });
 
 describe("the timer pauses while someone has a request on the item", () => {
+  it.each(["Unit Contact", "Org Admin"])(
+    "%s demotion declines the personal Internal request and resumes Auto Release",
+    async (role) => {
+      const user = await createUser("requester");
+      const memberId = await addMember(
+        org,
+        user,
+        role === "Org Admin" ? { admin: true } : { contactOf: [IT_DEPT] },
+      );
+      const members = await listItem();
+      await runAutoRelease(day(30));
+      const internal = await listItem();
+      const parties = { giverId: GA_CONTACT, receiverId: user.id };
+      const visible = await createWeave({ ...parties, postId: members.postId });
+      const hidden = await createWeave({ ...parties, postId: internal.postId });
+
+      signInAs(ORG_ADMIN);
+      const res = await api()
+        .patch(`/api/org-admin/orgs/${ORG}/members/${memberId}`)
+        .send({ role: "member", unitIds: [] });
+      expect(res.status).toBe(200);
+
+      const [requests] = await dbPool.execute<RowDataPacket[]>(
+        "SELECT id, status FROM weaves WHERE id IN (?, ?) ORDER BY id",
+        [visible, hidden],
+      );
+      expect(requests).toEqual([
+        { id: visible, status: "requested" },
+        { id: hidden, status: "declined" },
+      ]);
+      expect(createNotification).toHaveBeenCalledTimes(1);
+      expect(createNotification).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          type: "WEAVE_DECLINED",
+          recipient_id: user.id,
+          link: `/user?highlightWeaveId=${hidden}`,
+        }),
+      );
+
+      await runAutoRelease(new Date(Date.now() + 31 * DAY_MS));
+      expect(await tierOf(internal.postId)).toBe("members");
+    },
+  );
+
+  it.each(["demotion", "removal"])(
+    "keeps a Platform Admin's personal request on %s",
+    async (change) => {
+      const user = await createUser("platform-admin", { role: "admin" });
+      const memberId = await addMember(org, user, { contactOf: [IT_DEPT] });
+      const { postId } = await listItem();
+      const request = { postId, giverId: GA_CONTACT, receiverId: user.id };
+      const personal = await createWeave(request);
+      const unit = await createWeave({ ...request, receiverUnitId: IT_DEPT });
+
+      signInAs(ORG_ADMIN);
+      const path = `/api/org-admin/orgs/${ORG}/members/${memberId}`;
+      if (change === "removal") {
+        await api().delete(path).expect(204);
+      } else {
+        await api()
+          .patch(path)
+          .send({ role: "member", unitIds: [] })
+          .expect(200);
+      }
+
+      const [requests] = await dbPool.execute<RowDataPacket[]>(
+        "SELECT id, status FROM weaves WHERE id IN (?, ?) ORDER BY id",
+        [personal, unit],
+      );
+      expect(requests).toEqual([
+        { id: personal, status: "requested" },
+        { id: unit, status: "declined" },
+      ]);
+      await runAutoRelease(new Date(Date.now() + 31 * DAY_MS));
+      expect(await tierOf(postId)).toBe("internal");
+    },
+  );
+
   it("does not release an item with a request still waiting for review", async () => {
     const { postId } = await listItem();
     await createWeave({

@@ -9,6 +9,7 @@ import {
 import { CookieOptions, Request, Response } from "express";
 import { sessionSchema } from "./schema";
 import { COMPARE_AND_SET_SCRIPT } from "./utils/sessionScripts";
+import { getSocketIO, userConnectionsRoom } from "./utils/socket";
 import dotenv from "dotenv";
 dotenv.config();
 
@@ -23,8 +24,9 @@ const REDIS_SESSION_KEY = process.env.REDIS_SESSION_KEY || "session";
 const ROLE_SESSION_KEY = process.env.ROLE_SESSION_KEY || "user-role";
 const COOKIE_DOMAIN = process.env.COOKIE_DOMAIN!;
 
-//* userId → 這個 user 所有 sessionId 的 Redis Set，讓改 role 這類操作不用 SCAN 整個 Redis。
-//* 成員可能指向已過期的 session，讀的時候順手清掉。
+//* userId → 這個 user 所有 sessionId 的 Redis Set。session 只有列在這裡才有效（readSession），
+//* 所以刪掉整個 Set 就等於登出所有裝置，Redis 因記憶體不足丟掉它時也只會讓人重新登入。
+//* 成員可能指向已過期的 session，改 role 時順手清掉。
 const userSessionsKey = (userId: number) => `user-sessions:${userId}`;
 
 if (
@@ -157,6 +159,9 @@ function requestedTransport(req: Request): SessionTransport {
 const sessionMetaSchema = z.object({
   createdAt: z.number(),
   renewedAt: z.number(),
+  //* When Google or Facebook confirmed who is signing in; written only then. The user field
+  //* `provider` can't prove it, because updates may overwrite it
+  providerSignInAt: z.number().optional(),
 });
 type SessionMeta = z.infer<typeof sessionMetaSchema>;
 type StoredSession = UserSession & SessionMeta;
@@ -216,6 +221,16 @@ export async function updateSessionsForUser(
   return updated;
 }
 
+/**
+ * Signs a user out everywhere: every session, cookie or bearer, and the sockets opened with
+ * them, which are only checked when they connect.
+ */
+export async function revokeSessionsForUser(userId: number): Promise<void> {
+  await ensureRedisConnection();
+  await redisClient.del(userSessionsKey(userId));
+  getSocketIO()?.in(userConnectionsRoom(userId)).disconnectSockets(true);
+}
+
 const MAX_UPDATE_ATTEMPTS = 5;
 
 //* 讀 → 合併 → compare-and-set，到期時間不變；寫回前被別的請求改過就重讀再合併。
@@ -266,16 +281,20 @@ async function ensureRedisConnection(): Promise<void> {
   }
 }
 
+/** Ends one session: its data and its place in the user's index. */
+export async function deleteSession(sessionId: string): Promise<void> {
+  const stored = await readSession(sessionId);
+  await redisClient.del(`${REDIS_SESSION_KEY}:${sessionId}`);
+  if (stored) {
+    await redisClient.sRem(userSessionsKey(stored.user.userId), sessionId);
+  }
+}
+
 /**
- * Starts a session for `user`. A browser gets it as cookies and this returns null; a client
- * that sent `X-Session-Transport: bearer` gets no cookies and this returns the token, which
- * the route must put in its response body.
+ * Opens a session for `user` and returns its id. Nobody can use it until sendSession hands the
+ * id to the client, so what must be saved together with the sign-in is saved in between.
  */
-export async function createUserSession(
-  user: UserSession,
-  req: Request,
-  res: Response,
-): Promise<string | null> {
+export async function createUserSession(user: UserSession): Promise<string> {
   try {
     // ✅ 檢查 Redis 連線
     await ensureRedisConnection();
@@ -286,6 +305,9 @@ export async function createUserSession(
       ...sessionSchema.parse(user),
       createdAt: now,
       renewedAt: now,
+      ...((user.provider === "google" || user.provider === "facebook") && {
+        providerSignInAt: now,
+      }),
     } satisfies StoredSession);
 
     //* Store session data in Redis with an expiration time
@@ -294,12 +316,8 @@ export async function createUserSession(
       IDLE_TIMEOUT_SECONDS,
       sessionData,
     );
-
     await addToUserIndex(user.userId, sessionId);
-
-    if (requestedTransport(req) === "bearer") return sessionId;
-    setSessionCookies(res, sessionId, user.role, IDLE_TIMEOUT_SECONDS);
-    return null;
+    return sessionId;
   } catch (error) {
     console.error("Error creating user session:", error);
 
@@ -317,6 +335,24 @@ export async function createUserSession(
       "CREATE_SESSION_ERROR",
     );
   }
+}
+
+/** A session that was opened and not yet handed to the client. */
+export type OpenedSession = { sessionId: string; user: UserSession };
+
+/**
+ * Signs the client in. A browser gets the session as cookies and this returns null; a client
+ * that sent `X-Session-Transport: bearer` gets no cookies and this returns the token, which
+ * the route must put in its response body.
+ */
+export function sendSession(
+  { sessionId, user }: OpenedSession,
+  req: Request,
+  res: Response,
+): string | null {
+  if (requestedTransport(req) === "bearer") return sessionId;
+  setSessionCookies(res, sessionId, user.role, IDLE_TIMEOUT_SECONDS);
+  return null;
 }
 
 const clearCookieOptions: CookieOptions = {
@@ -343,8 +379,7 @@ export async function removeUserSession(req: Request, res: Response) {
     if (sessionId) {
       // ✅ 檢查 Redis 連線
       await ensureRedisConnection();
-      const result = await redisClient.del(`${REDIS_SESSION_KEY}:${sessionId}`);
-      console.log("Delete session from redis result:", result);
+      await deleteSession(sessionId);
     }
 
     // ✅ 清除所有相關 Cookies
@@ -357,59 +392,43 @@ export async function removeUserSession(req: Request, res: Response) {
   }
 }
 
-export async function getUserSessionFromRedis(
-  sessionId: string,
-): Promise<UserSession | null> {
-  try {
-    // ✅ 檢查 Redis 連線
-    await ensureRedisConnection();
-
-    const rawUser = await redisClient.get(`${REDIS_SESSION_KEY}:${sessionId}`);
-
-    if (!rawUser) {
-      return null;
-    }
-
-    const parsedUser = JSON.parse(rawUser);
-    const { success, data: user } = sessionSchema.safeParse(parsedUser);
-
-    if (!success) {
-      console.error("Invalid session data format in Redis");
-      console.error("rawUser: ", rawUser);
-      console.error("parsedUser: ", parsedUser);
-      return null;
-    }
-
-    // console.log("Redis session user:", user);
-    return user;
-  } catch (error) {
-    console.error("Error retrieving user session:", error);
-
-    // ✅ Redis 連線錯誤時返回 null，讓上層處理
-    if (error instanceof RedisConnectionError) {
-      console.error("Redis connection failed, treating as no session");
-      return null;
-    }
-
-    return null;
-  }
+/**
+ * When a Google or Facebook sign-in opened the request's session (epoch ms); null when it was
+ * opened another way or that is unknown.
+ */
+export async function providerSignInAt(req: Request): Promise<number | null> {
+  const session = readSessionId(req);
+  if (!session) return null;
+  await ensureRedisConnection();
+  return (await readSession(session.sessionId))?.meta.providerSignInAt ?? null;
 }
 
-//* Read-only lookup (no renewal, no cookie writes) from the cookie or the bearer header
+//* Read-only lookup (no renewal, no cookie writes) from the cookie or the bearer header. Null
+//* when Redis fails too: its callers only show more to who is signed in
 export async function getUserFromRequest(
   req: Request,
 ): Promise<UserSession | null> {
   const session = readSessionId(req);
-  return session ? getUserSessionFromRedis(session.sessionId) : null;
+  if (!session) return null;
+  try {
+    await ensureRedisConnection();
+    return (await readSession(session.sessionId))?.user ?? null;
+  } catch (error) {
+    console.error("Error retrieving user session:", error);
+    return null;
+  }
 }
 
-//* Socket.IO handshake: browsers send the session cookie, native apps `auth: { token }`
+//* Socket.IO handshake: browsers send the session cookie, native apps `auth: { token }`.
+//* Rejects when Redis fails, which says nothing about the session
 export async function getUserFromHandshake(
   cookies: Record<string, string | undefined> | undefined,
   token: unknown,
 ): Promise<UserSession | null> {
   const session = selectSessionId(cookies?.[COOKIE_SESSION_KEY], token);
-  return session ? getUserSessionFromRedis(session.sessionId) : null;
+  if (!session) return null;
+  await ensureRedisConnection();
+  return (await readSession(session.sessionId))?.user ?? null;
 }
 
 /**
@@ -433,17 +452,13 @@ export async function authenticateRequest(
   //* Redis 連不上時往上丟 RedisConnectionError，不清 cookie：暫時故障不該把所有人登出
   await ensureRedisConnection();
   try {
-    const raw = await redisClient.get(key);
-    const stored = raw === null ? null : parseStoredSession(raw);
-    if (raw === null || !stored) {
+    const stored = await readSession(sessionId);
+    if (!stored) {
       if (usesCookies) clearSessionCookies(res);
       return null;
     }
 
-    const { user, meta, legacy } = stored;
-    if (legacy) {
-      await addToUserIndex(user.userId, sessionId);
-    }
+    const { user, meta, raw } = stored;
     const now = Date.now();
     const renew = now - meta.renewedAt >= RENEW_AFTER_MS;
     const expiresAt = Math.min(
@@ -482,18 +497,35 @@ export async function authenticateRequest(
   }
 }
 
+//* Every check of who is signed in reads through here. Null when the session is gone, invalid,
+//* or not in its user's index, which is how revokeSessionsForUser ends it
+async function readSession(
+  sessionId: string,
+): Promise<{ user: UserSession; meta: SessionMeta; raw: string } | null> {
+  const raw = await redisClient.get(`${REDIS_SESSION_KEY}:${sessionId}`);
+  if (raw === null) return null;
+  const stored = parseStoredSession(raw);
+  if (!stored) {
+    console.error("Invalid session data in Redis");
+    return null;
+  }
+  const isListed = await redisClient.sIsMember(
+    userSessionsKey(stored.user.userId),
+    sessionId,
+  );
+  return isListed ? { ...stored, raw } : null;
+}
+
 function parseStoredSession(
   raw: string,
-): { user: UserSession; meta: SessionMeta; legacy: boolean } | null {
+): { user: UserSession; meta: SessionMeta } | null {
   try {
     const json = JSON.parse(raw);
     const user = sessionSchema.safeParse(json);
-    const meta = sessionMetaSchema.partial().safeParse(json);
+    //* 沒有時間戳的是 2026-11-10 以前的格式，壽命 7 天，早已全部過期：一律無效
+    const meta = sessionMetaSchema.safeParse(json);
     if (!user.success || !meta.success) return null;
-    //* 部署前建立的舊 session 沒有時間戳：當作現在登入，並讓 renewedAt = 0 立刻觸發續期把時間戳寫回去
-    const legacy = meta.data.createdAt === undefined;
-    const { createdAt = Date.now(), renewedAt = 0 } = meta.data;
-    return { user: user.data, meta: { createdAt, renewedAt }, legacy };
+    return { user: user.data, meta: meta.data };
   } catch {
     return null;
   }

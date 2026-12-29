@@ -12,8 +12,13 @@ import { Eye, EyeClosed } from "lucide-react";
 import { siFacebook, siGoogle } from "simple-icons";
 import { useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
+import { Link } from "@/i18n/navigation";
 import { localizePath } from "@/i18n/routing";
-import { getSafeReturnTo } from "@/lib/returnTo";
+import {
+  getSafeReturnTo,
+  PASSWORD_REMOVED_PATH,
+  type ProviderSignIn,
+} from "@/lib/returnTo";
 import { GoogleLogin, CredentialResponse } from "@react-oauth/google";
 import Image from "next/image";
 import toast from "react-hot-toast";
@@ -34,7 +39,8 @@ function SigninForm() {
   const [mode, setMode] = useState<"login" | "register">("login");
   const searchParams = useSearchParams();
   const returnTo = searchParams.get("returnTo");
-  const home = localizePath(useLocale(), "/");
+  const locale = useLocale();
+  const home = localizePath(locale, "/");
   const t = useTranslations("Auth");
   const apiErrorMessage = useApiErrorMessage();
 
@@ -42,14 +48,17 @@ function SigninForm() {
   // Both the submit handlers and the `user` effect below call this; navigating
   // twice cancels the first load midway, so only the first call wins.
   const navigatingRef = useRef(false);
+  const passwordRemovedRef = useRef(false);
   const handleSigninSignupSuccess = useCallback(() => {
     if (navigatingRef.current) return;
     navigatingRef.current = true;
     // 使用 window.location.href 強制完整頁面跳轉
     // 確保瀏覽器在新請求時帶上已設置的 session Cookie
     // returnTo 來自 URL，必須限制為站內路徑，避免 javascript: XSS 與 open redirect
-    window.location.href = getSafeReturnTo(returnTo, home);
-  }, [returnTo, home]);
+    window.location.href = passwordRemovedRef.current
+      ? localizePath(locale, PASSWORD_REMOVED_PATH)
+      : getSafeReturnTo(returnTo, home);
+  }, [returnTo, home, locale]);
 
   //* Dismiss overlay → always return home
   const handleDismiss = useCallback(() => {
@@ -77,10 +86,11 @@ function SigninForm() {
     }
 
     try {
-      await api(`/api/signin/google`, {
+      const signIn = await api<ProviderSignIn>(`/api/signin/google`, {
         method: "POST",
         body: { credential: credentialResponse.credential },
       });
+      passwordRemovedRef.current = Boolean(signIn.passwordRemoved);
 
       await mutate(); // Update global user context
       handleSigninSignupSuccess();
@@ -177,10 +187,11 @@ function SigninForm() {
 
   const sendToYourBackend = async (accessToken: string) => {
     try {
-      await api(`/api/signin/facebook`, {
+      const signIn = await api<ProviderSignIn>(`/api/signin/facebook`, {
         method: "POST",
         body: { accessToken },
       });
+      passwordRemovedRef.current = Boolean(signIn.passwordRemoved);
 
       await mutate(); // Update global user context
       handleSigninSignupSuccess();
@@ -215,6 +226,7 @@ function SigninForm() {
       username: username,
       email: email,
       password: password,
+      locale, // for the emails to the new account
     };
 
     try {
@@ -573,12 +585,12 @@ function SigninForm() {
               </form>
             )}
             <div className="mt-5 flex justify-center text-[12px] md:text-sm">
-              <a
-                href=""
+              <Link
+                href="/forgot-password"
                 className="items-center font-bold text-primary hover:text-emerald-700 md:text-megaweave-forest-dark"
               >
                 {t("forgotPassword")}
-              </a>
+              </Link>
             </div>
           </div>
         </motion.div>

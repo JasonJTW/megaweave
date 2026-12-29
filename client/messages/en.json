@@ -168,6 +168,18 @@
     "settings": {
       "title": "Settings",
       "description": "Choose the language for your interface and notifications."
+    },
+    "verifyEmail": {
+      "title": "Verify email",
+      "description": "Confirm that your login email is yours."
+    },
+    "forgotPassword": {
+      "title": "Forgot password",
+      "description": "Get an email with a link that sets a new password."
+    },
+    "resetPassword": {
+      "title": "Set a new password",
+      "description": "Set a new password for your account."
     }
   },
   "Lalamove": {
@@ -1100,7 +1112,12 @@
     "ACCOUNT_EXISTS": "An account with this email already exists.",
     "INVALID_SOCIAL_TOKEN": "We couldn't verify your social account. Please try again.",
     "USE_SOCIAL_SIGNIN": "This email is registered with {providers}. Please sign in with {providers}.",
+    "PROVIDER_SIGNIN_REQUIRED": "Sign in with Google or Facebook again, then set the password within 10 minutes.",
     "EMAIL_NOT_REGISTERED": "No account is registered with this email. Ask them to sign up first.",
+    "EMAIL_NOT_VERIFIED": "Verify your email first: open the mail we sent you and follow its link.",
+    "EMAIL_LINK_INVALID": "This link has expired, or was sent to a different account than the one you are signed in to.",
+    "RESET_LINK_INVALID": "This link has expired or was already used. Ask for a new one.",
+    "ORG_MEMBER_EMAIL_NOT_VERIFIED": "This account hasn't verified its email yet. Ask them to sign in to MegaWeaving and verify it first.",
     "PUSH_DEVICE_NOT_FOUND": "This device no longer receives Push. Turn Push off and on again, then retry.",
     "POST_NOT_FOUND": "This post couldn't be found. It may have been deleted.",
     "USER_NOT_FOUND": "This user couldn't be found.",
@@ -1626,6 +1643,16 @@
     }
   },
   "Settings": {
+    "password": {
+      "title": "Password",
+      "removed": "To protect your account, your old password no longer works and your other devices are signed out. You can set a new password here, or keep signing in with {provider}.",
+      "hint": "With a password you can also sign in with your email. For your security, set it within 10 minutes of signing in with {provider}.",
+      "label": "New password",
+      "placeholder": "At least 8 characters",
+      "save": "Save password",
+      "saved": "Password saved",
+      "failed": "The password could not be saved"
+    },
     "title": "Settings",
     "language": "Language",
     "currentLanguage": "Current language: {language}",
@@ -1673,5 +1700,40 @@
     "later": "Later",
     "enabled": "Push is on for this device.",
     "enableFailed": "Couldn't turn on Push. Please try again."
+  },
+  "VerifyEmail": {
+    "label": "Verify your email",
+    "restricted": "We sent a verification link to {email}. Open it to post, comment, like, message and weave.",
+    "reminder": "Please verify your email {email}. You will need it to join an organization.",
+    "notVerified": "{email} is not verified yet. We will send you a link that verifies it.",
+    "sendAgain": "Send again",
+    "send": "Send link",
+    "later": "Later",
+    "sent": "Verification email sent to {email}",
+    "sendFailed": "Couldn't send the email. Please try again later.",
+    "verifying": "Verifying your email…",
+    "verifiedTitle": "Your email is verified",
+    "verifiedBody": "You can post, comment, like, message and weave now.",
+    "failedTitle": "Couldn't verify your email",
+    "failedBody": "Please open the link again in a moment.",
+    "home": "Go to the home page"
+  },
+  "ResetPassword": {
+    "forgotTitle": "Forgot your password?",
+    "forgotBody": "Enter the email of your account. We will send you a link that sets a new password.",
+    "send": "Send link",
+    "sendAgain": "Send again",
+    "sendFailed": "Couldn't send the email. Please try again later.",
+    "sentTitle": "Check your inbox",
+    "sentBody": "If {email} has an account, the link is on its way. It works for 1 hour. Not there? Look in your spam folder.",
+    "backToSignIn": "Back to sign in",
+    "newTitle": "Set a new password",
+    "newBody": "You will be signed out on all your devices, and can then sign in with the new password.",
+    "savedTitle": "Your password is changed",
+    "savedBody": "Please sign in with your new password.",
+    "signIn": "Sign in",
+    "invalidTitle": "This link doesn't work",
+    "invalidBody": "It has expired or was already used. If you reloaded this page, open the link in the email again.",
+    "askAgain": "Send a new link"
   }
 }

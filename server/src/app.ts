@@ -8,6 +8,7 @@ import cookieParser from "cookie-parser";
 import cors from "cors";
 import apiRoutes from "./api";
 import { errorMiddleware } from "./utils/errorHandler";
+import { requireAllowedOrigin } from "./middleware/allowedOrigin";
 import { globalRateLimiter } from "./middleware/rateLimiter";
 import {
   getBenchmarkHealthFields,
@@ -84,6 +85,7 @@ export function createApp({
     next();
   });
 
+  app.use(["/api/signin", "/api/signup"], requireAllowedOrigin(corsOrigins));
   app.use("/api", apiRoutes);
 
   //* 必須掛在所有路由之後

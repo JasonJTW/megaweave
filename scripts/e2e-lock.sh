@@ -11,7 +11,7 @@ set -euo pipefail
 common_dir=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || echo "${TMPDIR:-/tmp}")
 lock="$common_dir/megaweave-e2e.lock"
 
-# A command started under the lock (the pre-push hook holds it across `make e2e-up` and
+# A command started under the lock (one hold across `make e2e-up` and
 # `make e2e`) runs straight away instead of waiting for its own holder
 if [[ ${E2E_LOCK_HELD:-} == "$common_dir" ]]; then
   exec "$@"

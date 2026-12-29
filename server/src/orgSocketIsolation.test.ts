@@ -129,6 +129,8 @@ jest.mock("./middleware/auth", () => ({
     req.user = { ...VIEWER, role: "user" };
     next();
   },
+  requireVerifiedEmail: (_req: unknown, _res: unknown, next: () => void) =>
+    next(),
 }));
 jest.mock("./session", () => ({ getUserFromRequest: jest.fn() }));
 jest.mock("./queue/queues", () => ({

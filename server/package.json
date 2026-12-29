@@ -26,11 +26,12 @@
     "e2e:api": "dotenv -o -e e2e.env -v APP_ROLE=api -- ts-node --transpile-only src/server.ts",
     "e2e:worker": "dotenv -o -e e2e.env -v APP_ROLE=worker -- ts-node --transpile-only src/worker.ts",
     "e2e:mock-openai": "dotenv -o -e e2e.env -- ts-node --transpile-only src/scripts/e2eMockOpenAi.ts",
+    "e2e:mock-resend": "dotenv -o -e e2e.env -- ts-node --transpile-only src/scripts/e2eMockResend.ts",
     "docker:redis": "docker compose -f ../docker-compose.dev.yml up -d",
     "docker:redis:stop": "docker compose -f ../docker-compose.dev.yml down",
     "lint": "eslint src/ && pnpm run format:check",
     "lint:fix": "eslint src/ --fix && pnpm run format",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit --incremental --tsBuildInfoFile tsconfig.tsbuildinfo",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },

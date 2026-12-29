@@ -16,7 +16,7 @@ import Animated, {
   withSpring,
 } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useTranslations } from "use-intl";
+import { useLocale, useTranslations } from "use-intl";
 
 import { WebIcon } from "@/components/icons/web-icon";
 import { LanguageSwitcher } from "@/components/language-switcher";
@@ -26,6 +26,7 @@ import { BottomTabInset } from "@/constants/theme";
 import { useApiErrorMessage } from "@/i18n/display";
 import { ApiError } from "@/lib/api";
 import { USERNAME_MAX_LENGTH, useAuth } from "@/lib/auth";
+import { openWeb } from "@/lib/open-web";
 import {
   ProviderNotSetUpError,
   type SocialProvider,
@@ -43,6 +44,7 @@ export function SignInScreen({
 }) {
   const { signIn, signUp, signInWith } = useAuth();
   const t = useTranslations("Auth");
+  const locale = useLocale();
   const errorMessage = useSignInErrorMessage();
   const [mode, setMode] = useState<Mode>("login");
   const [username, setUsername] = useState("");
@@ -80,7 +82,7 @@ export function SignInScreen({
     void run(() =>
       mode === "login"
         ? signIn(email.trim(), password)
-        : signUp(username.trim(), email.trim(), password),
+        : signUp(username.trim(), email.trim(), password, locale),
     );
   }
 
@@ -224,6 +226,17 @@ export function SignInScreen({
                     : t("signUp")}
               </Text>
             </Pressable>
+            {mode === "login" && (
+              <Pressable
+                accessibilityRole="link"
+                // The website sends the link, which opens in the browser too (ADR 0018)
+                onPress={() => void openWeb("/forgot-password", locale)}
+                hitSlop={8}
+                style={styles.forgot}
+              >
+                <Text style={styles.forgotLabel}>{t("forgotPassword")}</Text>
+              </Pressable>
+            )}
           </View>
           <UpdateVersion color={Brand.forestDark} />
         </ScrollView>
@@ -467,5 +480,13 @@ const styles = StyleSheet.create({
     fontFamily: DDin.bold,
     fontSize: 20,
     color: Brand.white,
+  },
+  forgot: {
+    alignSelf: "center",
+  },
+  forgotLabel: {
+    fontFamily: DDin.bold,
+    fontSize: 16,
+    color: Brand.forestDark,
   },
 });

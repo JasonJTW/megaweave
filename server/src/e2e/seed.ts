@@ -35,13 +35,13 @@ export function resolveE2eUser(env: NodeJS.ProcessEnv = process.env): E2eUser {
   };
 }
 
-/** 與 signup.ts 相同的寫入方式建立 native 登入帳號 */
+/** 建立已驗證信箱的 native 登入帳號 */
 export async function seedE2eUser(mysql: Pool, user: E2eUser): Promise<number> {
   const salt = generateSalt();
   const hashedPassword = await hashPassword(user.password, salt);
   const [result] = await mysql.query<ResultSetHeader>(
-    `INSERT INTO users (username, email, password, salt, providers, role, public_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO users (username, email, password, salt, providers, role, public_id, email_verified_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       user.username,
       user.email,
@@ -50,6 +50,7 @@ export async function seedE2eUser(mysql: Pool, user: E2eUser): Promise<number> {
       JSON.stringify(["native"]),
       "user",
       randomUUID(),
+      new Date(),
     ],
   );
   await mysql.query(

@@ -184,6 +184,8 @@ describe("Middleware Route Guard & Route Taxonomy", () => {
       for (const [path, signIn] of [
         ["/settings?from=notifications", "/signin"],
         ["/en/settings?from=notifications", "/en/signin"],
+        // The link in a verification email comes back after signing in
+        ["/verify-email?token=abc", "/signin"],
       ]) {
         const guest = await middleware(createMockRequest(path));
         assert.equal(guest.status, 307);
@@ -198,6 +200,19 @@ describe("Middleware Route Guard & Route Taxonomy", () => {
         );
         assert.equal(signedIn.status, 200);
         assert.equal(signedIn.headers.get("location"), null);
+      }
+    });
+
+    it("opens a password reset link whoever is signed in", async () => {
+      for (const path of ["/forgot-password", "/en/reset-password"]) {
+        for (const cookies of [
+          undefined,
+          { "session-id": "valid-session", "user-role": "user" },
+        ]) {
+          const res = await middleware(createMockRequest(path, { cookies }));
+          assert.equal(res.status, 200);
+          assert.equal(res.headers.get("location"), null);
+        }
       }
     });
 

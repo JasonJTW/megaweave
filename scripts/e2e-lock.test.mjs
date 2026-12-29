@@ -50,7 +50,7 @@ describe("e2e-lock.sh", () => {
     assert.equal(existsSync(lock), false, "the lock was not released");
   });
 
-  // The pre-push hook's shape: `make e2e-up` and `make e2e` both take the lock inside one hold
+  // `make e2e-up` and `make e2e` both take the lock inside one hold
   it("keeps the lock across nested setup and suite, so a competing stack change waits for both", async () => {
     const { cwd, lock, log } = repo();
     writeFileSync(log, "");

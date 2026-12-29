@@ -9,7 +9,11 @@ import { errorMiddleware } from "./utils/errorHandler";
 import { closeDatabase, resetDb } from "./testUtils/db/reset";
 
 jest.mock("./session", () => ({
-  createUserSession: jest.fn().mockResolvedValue(null),
+  createUserSession: jest.fn().mockResolvedValue("session-1"),
+  sendSession: jest.fn(() => null),
+}));
+jest.mock("./queue/queues", () => ({
+  enqueueSendEmail: jest.fn().mockResolvedValue(undefined),
 }));
 jest.mock("./middleware/rateLimiter", () => ({
   authRateLimiter: [

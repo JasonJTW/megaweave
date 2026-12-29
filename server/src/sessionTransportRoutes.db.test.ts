@@ -1,19 +1,25 @@
-// The routes that start a session hand the bearer token from createUserSession to the
+// The routes that start a session hand the bearer token from sendSession to the
 // client: in the body for `X-Session-Transport: bearer`, never for a cookie (web) request.
 // Real MySQL for the account lookups; the session store and the identity providers are
 // mocked at their module interfaces (ADR 0011).
 import express, { NextFunction, Request, Response } from "express";
 import { request } from "./testUtils/testApi";
 import dbPool from "./utils/db";
-import { createUserSession } from "./session";
+import { sendSession } from "./session";
 import { generateSalt, hashPassword } from "./passwordHasher";
 import { verifyFacebookToken } from "./services/facebookAuth";
 import { errorMiddleware } from "./utils/errorHandler";
 import { closeDatabase, resetDb } from "./testUtils/db/reset";
 
-jest.mock("./session", () => ({ createUserSession: jest.fn() }));
+jest.mock("./session", () => ({
+  createUserSession: jest.fn().mockResolvedValue("session-1"),
+  sendSession: jest.fn(),
+}));
 jest.mock("./services/facebookAuth", () => ({
   verifyFacebookToken: jest.fn(),
+}));
+jest.mock("./queue/queues", () => ({
+  enqueueSendEmail: jest.fn().mockResolvedValue(undefined),
 }));
 jest.mock("./middleware/rateLimiter", () => ({
   authRateLimiter: [
@@ -53,8 +59,8 @@ afterAll(closeDatabase);
 //* Stands in for session.ts: a bearer request gets a token, a cookie request gets null
 function sessionIssuesTokenFor(token: string) {
   jest
-    .mocked(createUserSession)
-    .mockImplementation(async (_user, req) =>
+    .mocked(sendSession)
+    .mockImplementation((_session, req) =>
       req.get("X-Session-Transport") === "bearer" ? token : null,
     );
 }

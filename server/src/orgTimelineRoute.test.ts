@@ -41,6 +41,11 @@ jest.mock("./session", () =>
   jest.requireActual("./testUtils/mockSessionModule").mockSessionModule(),
 );
 
+// Whether an account may act at all is emailVerificationRoute.db.test.ts's subject
+jest.mock("./services/emailOwnership", () => ({
+  ...jest.requireActual("./services/emailOwnership"),
+  assertMayInteract: jest.fn(),
+}));
 jest.mock("./queue/queues", () => ({
   enqueuePostUploadImages: jest.fn().mockResolvedValue(undefined),
   enqueuePostEmbedding: jest.fn().mockResolvedValue(undefined),

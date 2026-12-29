@@ -33,7 +33,9 @@ Run `bash .agents/skills/contribute/scripts/prepare.sh` in the clone; on exit 3,
 - **Worked**: every issue this run's own `A next --limit` calls have returned, whatever became of it. Other runs in this thread, before or in between, do not count. Leave `--exclude` out while it is empty.
 - **Left**: N minus the number of worked issues.
 
-So each issue gets one attempt per run by hand; a blocked claim stays claimed for a later run. End every turn of the run, wakes included, with its **state line**: `Run by hand: N <n>, worked #<n> #<n>`, plus `, finished` once left is 0 or the run stopped. A wake reads the latest one back (`t3_thread_read` when a scheduled run started a fresh session in between) and starts a round only when it is not finished.
+So each issue gets one attempt per run by hand; a blocked claim stays claimed for a later run. End every turn of the run, wakes included, with its **state line**: `Run by hand: N <n>, clone <path>, worked #<n> #<n>`, plus `, finished` once left is 0 or the run stopped. Every wake reads the latest one back (`RUN.md`, Wake).
+
+One run by hand at a time: when the thread's latest state line is not finished, a new `/contribute-run <n>` extends that run. Add the new number to its N and keep its worked issues.
 
 ## 4. Rounds
 

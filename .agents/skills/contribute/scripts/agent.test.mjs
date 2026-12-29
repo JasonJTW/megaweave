@@ -815,6 +815,28 @@ describe("next", () => {
     assert.deepEqual(run(5), [[201, 202, 203], "capacity"]);
   });
 
+  it("returns at most 3 items, a closed-pr one included, with or without a higher --limit", () => {
+    for (const limit of [undefined, 5]) {
+      const mine = issue({ number: 77, labels: [{ name: "agent:claimed" }], assignees: [{ login: "imcyrusss" }] });
+      const [merged] = fixture("pr-list-merged.json");
+      const numbers = [201, 202, 203];
+      const { routes, onWrite } = claimable(numbers);
+      const { gh } = fakeGh({
+        routes: {
+          ...routes,
+          [claimsPath]: [mine],
+          [`paginate:repos/${REPO}/issues/77/timeline`]: [],
+          "pr-list": [{ ...merged, number: 90, state: "CLOSED", headRefName: "agent/imcyrusss/77-x", isCrossRepository: false }],
+          [issuesPath]: numbers.map((n) => issue({ number: n })),
+        },
+        onWrite,
+      });
+      const { items, reason } = next({ gh, now: NOW, limit });
+      assert.deepEqual(items.map((i) => [i.action, i.issue]), [["closed-pr", 77], ["work", 201], ["work", 202]]);
+      assert.equal(reason, "capacity");
+    }
+  });
+
   it("leaves --exclude issues alone while their claims still hold slots", () => {
     // 77 and 78 are claims without a PR that this run already worked on (blocked).
     const held = [77, 78].map((n) =>

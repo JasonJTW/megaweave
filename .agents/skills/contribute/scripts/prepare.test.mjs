@@ -4,7 +4,7 @@ import "../../../../scripts/git-test-env.mjs";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -135,6 +135,14 @@ describe("prepare.sh", () => {
     assert.equal(s.git("branch", "--show-current").trim(), "feat/older");
   });
 
+  it("the scheduled prompt's command fails when main's copy cannot be read", () => {
+    const s = sandbox();
+    s.git("rm", "-q", SCRIPT);
+    s.git("commit", "-qm", "gone");
+    s.git("push", "-q", "origin", "main");
+    assert.notEqual(s.launch().status, 0);
+  });
+
   it("gives the same worktree when run from the orchestrator's own or a claim's", () => {
     const s = sandbox();
     s.run();
@@ -232,6 +240,21 @@ describe("prepare.sh", () => {
     assert.equal(r.status, 3);
     assert.match(r.stdout, /is another repository/);
     assert.match(s.gitIn(s.clone, "status", "--porcelain"), /theirs\.txt/);
+  });
+
+  it("skips (exit 3) when the orchestrator's path is a link to a person's checkout, touching nothing", () => {
+    const s = sandbox();
+    s.git("switch", "-q", "--detach");
+    appendFileSync(join(s.repo, "README.md"), "unfinished\n");
+    mkdirSync(join(s.root, "repo-worktrees"));
+    symlinkSync(s.repo, s.clone);
+    s.pushToMain("client/pnpm-lock.yaml", '{"v":2}\n');
+    const head = s.git("rev-parse", "HEAD");
+    const r = s.run();
+    assert.equal(r.status, 3);
+    assert.match(r.stdout, /leads to another checkout/);
+    assert.equal(s.git("rev-parse", "HEAD"), head);
+    assert.match(s.git("status", "--porcelain"), /README\.md/);
   });
 
   it("creates the worktree again after its folder was deleted", () => {

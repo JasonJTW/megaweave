@@ -2,7 +2,7 @@
 # First step of every contribute run and PR-watch wake (RUN.md step 0). The agent runs it
 # itself in the contributor's T3 Code contribute thread:
 #
-#   git fetch -q origin main && bash <(git show origin/main:.agents/skills/contribute/scripts/prepare.sh)
+#   git fetch -q origin main && script="$(git show origin/main:.agents/skills/contribute/scripts/prepare.sh)" && bash -c "$script"
 #                                                                # start of a run or wake
 #   bash .agents/skills/contribute/scripts/prepare.sh --e2e    # after switching branches or editing server/db/
 #
@@ -53,6 +53,9 @@ if [ "${CONTRIBUTE_PREPARE_ON_MAIN:-}" != 1 ]; then
     # Only ever change, or run a script from, a worktree of this very repository.
     [ "$(git -C "$clone" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" = "$(git rev-parse --path-format=absolute --git-common-dir)" ] ||
       skip "$clone is another repository; the orchestrator's worktree goes there, so move it elsewhere"
+    # Nor from a checkout that a symlink here leads to.
+    [ "$(git -C "$clone" rev-parse --show-toplevel)" = "$clone" ] ||
+      skip "$clone leads to another checkout; the orchestrator's worktree goes there, so remove the link"
     # Agents only read here. A branch means a person took it over; stray edits go to the stash.
     [ -z "$(git -C "$clone" branch --show-current)" ] || skip "$clone is on a branch; it belongs to the orchestrator, so move that work elsewhere"
     # Switching away would leave these commits on no branch: a person decides what they are.

@@ -79,7 +79,7 @@ The schedule is T3 Code scheduled tasks bound to this thread. Binding them here 
 1. Preview the tasks. Default times are their row's Schedule in the Contributors table (someone else: 09:00, 14:00, 20:00), staggered so two contributors' runs do not claim at the same minute. Each task's prompt is exactly:
 
    ```
-   Scheduled contribute run. First run `git fetch -q origin main && bash <(git show origin/main:.agents/skills/contribute/scripts/prepare.sh)`; if it exits 3, print its reason and end the run. Then read .agents/skills/contribute/RUN.md under the path it prints as `clone:` and follow it exactly.
+   Scheduled contribute run. First run `git fetch -q origin main && script="$(git show origin/main:.agents/skills/contribute/scripts/prepare.sh)" && bash -c "$script"`; if it exits 3, print its reason and end the run. Then read .agents/skills/contribute/RUN.md under the path it prints as `clone:` and follow it exactly.
    ```
 
 2. Explain what happens: three runs a day (when the maintainer raises the floor model, a run updates this thread by itself); each works up to three issues at once, one subagent per issue in its own git worktree beside the clone (`<clone>-worktrees/`), opens a PR for each and watches it until it merges; the transcript in this thread is the log.

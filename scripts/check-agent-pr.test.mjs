@@ -33,6 +33,7 @@ describe("isAgentBranch", () => {
 
 describe("parseAllowlist", () => {
   const model = (id) => ({ id, effort: "high" });
+  const codex = (id, minCli = "0.177.0") => ({ ...model(id), minCli });
 
   it("reads one Claude and one Codex model from the committed file", () => {
     const text = readFileSync("scripts/agent-models.json", "utf8");
@@ -43,7 +44,7 @@ describe("parseAllowlist", () => {
   });
 
   it("returns the ids, with no previous models by default", () => {
-    assert.deepEqual(parseAllowlist(JSON.stringify({ models: { claude: model("a"), codex: model("b") } })), {
+    assert.deepEqual(parseAllowlist(JSON.stringify({ models: { claude: model("a"), codex: codex("b") } })), {
       models: ["a", "b"],
       previous: [],
     });
@@ -54,9 +55,12 @@ describe("parseAllowlist", () => {
       {},
       { models: ["a", "b"] },
       { models: { claude: model("a") } },
-      { models: { claude: model("a"), codex: model("") } },
-      { models: { claude: model("a"), codex: { id: "b" } } },
-      { models: { claude: model("a"), codex: model("b") }, previous: "c" },
+      { models: { claude: model("a"), codex: codex("") } },
+      { models: { claude: model("a"), codex: { id: "b", minCli: "0.177.0" } } },
+      { models: { claude: model("a"), codex: model("b") } },
+      { models: { claude: model("a"), codex: codex("b", 0.177) } },
+      { models: { claude: model("a"), codex: codex("b", "latest") } },
+      { models: { claude: model("a"), codex: codex("b") }, previous: "c" },
     ]) {
       assert.throws(() => parseAllowlist(JSON.stringify(bad)), /must be/);
     }

@@ -42,16 +42,21 @@ export function isAgentBranch(ref) {
 
 /**
  * Reads scripts/agent-models.json, one model per harness plus the former ones:
- * `{ "models": { "claude": { "id", "effort" }, "codex": {...} }, "previous"?: ["<id>", ...] }`.
+ * `{ "models": { "claude": { "id", "effort" }, "codex": { "id", "effort", "minCli" } }, "previous"?: ["<id>", ...] }`.
  * Returns the ids: `{ models: [...], previous: [...] }`.
  */
 export function parseAllowlist(text) {
   const { models, previous = [] } = JSON.parse(text);
   const isText = (value) => typeof value === "string" && value !== "";
   const entries = [models?.claude, models?.codex];
-  if (!entries.every((m) => isText(m?.id) && isText(m.effort)) || !Array.isArray(previous) || !previous.every(isText)) {
+  const valid =
+    entries.every((m) => isText(m?.id) && isText(m.effort)) &&
+    /^\d+\.\d+\.\d+$/.test(models.codex.minCli) &&
+    Array.isArray(previous) &&
+    previous.every(isText);
+  if (!valid) {
     throw new Error(
-      `${MODELS_FILE} must be {"models": {"claude": {"id", "effort"}, "codex": {"id", "effort"}}, "previous": ["<id>", ...]}`,
+      `${MODELS_FILE} must be {"models": {"claude": {"id", "effort"}, "codex": {"id", "effort", "minCli": "x.y.z"}}, "previous": ["<id>", ...]}`,
     );
   }
   return { models: entries.map((m) => m.id), previous };

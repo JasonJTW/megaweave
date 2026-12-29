@@ -5,6 +5,8 @@
 //* - 暫停：申請從送出（weaves.created_at）到結束都不算；Requested／Approved 仍在進行就一直暫停，
 //*   所以有 Approved 的 Weave 時不升級。結束時間：completed 用 completed_at，
 //*   declined／withdrawn／cancelled 用 updated_at（結束後不再改這列，ON UPDATE 停在結束那一刻）
+//* - 可申請數量（items.quantity - reserved_quantity）加總為 0 的物品不升級：已經沒有東西可以給下一層；
+//*   沒有 items 列的照常升級，與組織頁照常列出一致（orgItemService.listOrgPagePosts）
 //* - 設定：單件覆寫（org_post_details.auto_release_override）優先，否則跟組織（organizations.auto_release_*）
 //* - 不提供時間快轉或測試用觸發；排程每小時跑一次（queue/queues.ts initOrgAutoReleaseCron）
 import type { RowDataPacket } from "mysql2/promise";
@@ -47,6 +49,9 @@ const CANDIDATE_SQL = `SELECT p.id, p.public_id, p.org_id, o.name AS org_name,
     AND (d.auto_release_override = 'auto' OR (d.auto_release_override IS NULL AND o.auto_release_enabled = 1))
     AND NOT EXISTS (
       SELECT 1 FROM weaves w WHERE w.post_id = p.id AND w.status IN ('requested', 'approved')
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM items it WHERE it.post_id = p.id HAVING SUM(it.quantity - it.reserved_quantity) <= 0
     )`;
 
 async function loadCandidates(
@@ -54,7 +59,7 @@ async function loadCandidates(
   now: Date,
   scope: { afterId: number; batchSize: number } | { postId: number },
 ): Promise<Candidate[]> {
-  //* SQL 先排除在目前層級天數不足、仍有申請的物品；已結束申請的重疊時間交給 isDue 扣除。
+  //* SQL 先排除在目前層級天數不足、仍有申請、沒有剩餘數量的物品；已結束申請的重疊時間交給 isDue 扣除。
   const [rows] = await db.query<RowDataPacket[]>(
     `${CANDIDATE_SQL} AND p.id ${"postId" in scope ? "=" : ">"} ?
      HAVING tier_entered_at <= ? - INTERVAL release_days DAY

@@ -1,3 +1,8 @@
+# The host's journal keeps these logs after a deploy replaces the container; the homelab copies
+# them from there (ADR 0019). `docker logs` still works.
+x-app-logging: &app-logging
+  driver: journald
+
 services:
   # 1. 快取實例：Session, Socket.IO, 防刷冷卻, Trending 排行榜
   redis-cache:
@@ -40,6 +45,7 @@ services:
 
   backend-api:
     container_name: megaweave-backend-api
+    logging: *app-logging
     image: ghcr.io/jasonjtw/megaweaving-backend:latest
     command: ["node", "dist/server.js"]
     ports:
@@ -60,6 +66,7 @@ services:
 
   backend-worker:
     container_name: megaweave-backend-worker
+    logging: *app-logging
     image: ghcr.io/jasonjtw/megaweaving-backend:latest
     command: ["node", "dist/worker.js"]
     env_file:
@@ -78,6 +85,7 @@ services:
 
   frontend:
     container_name: megaweave-frontend
+    logging: *app-logging
     image: ghcr.io/jasonjtw/megaweaving-frontend:latest
     ports:
       - "3000:3000"

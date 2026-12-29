@@ -372,6 +372,15 @@ describe("the Auto Release job", () => {
 
     expect(await tierOf(postId)).toBe("members");
   });
+
+  it("releases an item with no stock rows, which the org page still lists", async () => {
+    const { postId } = await listItem();
+    await dbPool.execute("DELETE FROM items WHERE post_id = ?", [postId]);
+
+    await runAutoRelease(day(30));
+
+    expect(await tierOf(postId)).toBe("members");
+  });
 });
 
 describe("the timer pauses while someone has a request on the item", () => {

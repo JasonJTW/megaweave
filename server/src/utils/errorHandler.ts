@@ -111,6 +111,11 @@ export function errorMiddleware(
           statusCode = 400;
           code = "DUPLICATE_ENTRY";
           errorMessage = "Duplicate entry";
+          //* 訊息會引用重複的值（使用者輸入的），只留下是哪個 key
+          errorDetails = errorDetails.replace(
+            error.message,
+            `Duplicate entry for key ${/for key '([^']*)'$/.exec(error.message)?.[1]}`,
+          );
           break;
         case "ER_ACCESS_DENIED_ERROR":
           statusCode = 500;

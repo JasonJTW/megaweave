@@ -125,6 +125,42 @@ describe("a failed request", () => {
     expect(JSON.stringify(lines)).not.toContain("secret");
   });
 
+  it("answers 400 to a path that can't be decoded, without repeating it", async () => {
+    const app = express();
+    app.use(assignRequestId);
+    app.get("/api/posts/:id", (_req, res) => res.json({}));
+    app.use(errorMiddleware);
+
+    const res = await request(app).get("/api/posts/%E0%A4%A");
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({
+      code: "INVALID_REQUEST",
+      errorMessage: "The request could not be read",
+      requestId: lines[0].requestId,
+    });
+    expect(lines).toEqual([
+      expect.objectContaining({
+        level: "warn",
+        event: "request.rejected",
+        path: "/api/posts/:value",
+        reason: "URIError",
+      }),
+    ]);
+  });
+
+  it("names the key of a duplicate, not the value", async () => {
+    const duplicate = Object.assign(
+      new Error("Duplicate entry '7-Bob's unit' for key 'org_units.name'"),
+      { code: "ER_DUP_ENTRY" },
+    );
+
+    await request(appThatFailsWith(duplicate)).get("/boom");
+
+    expect(lines[0].error).toContain("Duplicate entry for key org_units.name");
+    expect(JSON.stringify(lines)).not.toContain("Bob");
+  });
+
   it("does not blame the caller for another service's 4xx", async () => {
     const upstream = Object.assign(new Error("Incorrect API key"), {
       status: 401,

@@ -27,6 +27,7 @@ const REPORTABLE = new Set([
   "SERVICE_UNAVAILABLE",
   "INVALID_REQUEST",
   "INVALID_SOCIAL_TOKEN",
+  "DELIVERY_PROVIDER_ERROR",
 ]);
 
 //* 有 code：翻譯（未知 code 顯示通用訊息）

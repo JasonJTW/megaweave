@@ -101,6 +101,16 @@ describe("translateApiError", () => {
     );
   });
 
+  it("adds the reference when the delivery provider fails", () => {
+    assert.match(
+      translateApiError(tEn, {
+        code: "DELIVERY_PROVIDER_ERROR",
+        requestId: "K7F3Q2",
+      }),
+      / \(Reference: K7F3Q2\)$/,
+    );
+  });
+
   it("leaves the reference out when the message says what to do", () => {
     assert.equal(
       translateApiError(tEn, { code: "COMMENT_EMPTY", requestId: "K7F3Q2" }),

@@ -142,8 +142,9 @@ jobs:
 
           if [ $USAGE -gt 85 ]; then
             echo "⚠️  磁碟使用率超過 85%，開始深度清理..."
-            docker system prune -af --volumes || true
-            sudo journalctl --vacuum-time=3d 2>/dev/null || true
+            # 只刪沒在用的映像檔：system prune 會連剛好停著的容器一起刪掉。
+            # journal 是正式環境的 log，自己有容量上限，不在這裡清（docs/deployment.md）
+            docker image prune -af || true
             sudo apt-get clean 2>/dev/null || true
             echo "✅ 深度清理完成"
             df -h /

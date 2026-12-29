@@ -47,8 +47,8 @@ describe("pre-commit DB tests", () => {
     }
   });
 
-  it("splits `make test` between the two hook commands", () => {
-    assert.equal(hookCommand("test").run, "make test-unit");
+  it("runs the affected unit tests and all DB tests", () => {
+    assert.match(hookCommand("test").run, /^node scripts\/server-tests\.mjs \{staged_files\} && pnpm -C client test$/);
     assert.equal(hookCommand("test-db").run, "make test-db");
   });
 });

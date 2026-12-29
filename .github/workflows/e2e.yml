@@ -37,7 +37,7 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
             decision=run
           else
-            decision=$(node scripts/e2e-scope.mjs --ci) || decision=run
+            decision=$(node scripts/e2e-scope.mjs) || decision=run
           fi
           echo "$decision"
           case "$decision" in

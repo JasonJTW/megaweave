@@ -301,6 +301,14 @@ jobs:
             exit 1
           fi
 
+          # migration 專用的 DB 帳號，只有 dbmate 和 db-tools 讀（docker-compose.yml）
+          if [ -f ~/megaweave/server/.env.migration ]; then
+            install -m 600 ~/megaweave/server/.env.migration server/.env.migration
+            echo "✅ server/.env.migration copied"
+          else
+            echo "::warning title=No migration account::~/megaweave/server/.env.migration not found; migrations use DB_USER (docs/deployment.md)."
+          fi
+
           # 寫入 workbench.env (從 WORKBENCH_ENV_PRODUCTION 密鑰建立)
           if [ -n "$WORKBENCH_ENV" ]; then
             printf "%s\n" "$WORKBENCH_ENV" > workbench.env
@@ -403,6 +411,11 @@ jobs:
           else
             echo "❌ client/.env.production not found at ~/megaweave/client/"
             exit 1
+          fi
+
+          # 這個 job 的 checkout 會刪掉 deploy-server 複製的檔案；手動備份與 dbmate 從這個目錄執行時要用
+          if [ -f ~/megaweave/server/.env.migration ]; then
+            install -m 600 ~/megaweave/server/.env.migration server/.env.migration
           fi
 
           # 寫入 workbench.env (從 WORKBENCH_ENV_PRODUCTION 密鑰建立)

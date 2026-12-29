@@ -116,6 +116,10 @@ services:
     entrypoint: []
     env_file:
       - ./server/.env.production
+      # MIGRATION_DB_USER / MIGRATION_DB_PASSWORD, which may change the schema. Only these tools
+      # get them, never the api or the worker (docs/deployment.md)
+      - path: ./server/.env.migration
+        required: false
     volumes:
       - ./scripts:/scripts:ro
     extra_hosts:
@@ -132,6 +136,10 @@ services:
     entrypoint: ["sh", "/scripts/dbmate.sh"]
     env_file:
       - ./server/.env.production
+      # MIGRATION_DB_USER / MIGRATION_DB_PASSWORD, which may change the schema. Only these tools
+      # get them, never the api or the worker (docs/deployment.md)
+      - path: ./server/.env.migration
+        required: false
     volumes:
       - ./scripts:/scripts:ro
       - ./server/db/migrations:/migrations:ro

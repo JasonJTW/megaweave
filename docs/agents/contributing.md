@@ -24,9 +24,11 @@ Rules for agents that contributors run on their own Claude or ChatGPT subscripti
 
 ## Model floor
 
-Claude Opus 5.5 (`claude-opus-5-5`) on Claude Code; GPT-6.3 Astra (`gpt-6.3-astra`, Codex CLI 0.177.0 or newer) on Codex; reasoning effort high. When the subscription cannot afford the floor model, skip the run; never fall back to a smaller model.
+Claude Opus 5.5 (`claude-opus-5-5`) on Claude Code; GPT-6.3 Astra (`gpt-6.3-astra`, Codex CLI 0.177.0 or newer) on Codex. Reasoning effort: medium on Claude Code, high on Codex. When the subscription cannot afford the floor model, skip the run; never fall back to a smaller model.
 
 Claude Opus 5.6 (`claude-opus-5-6`) is allowed too, for `agent/` PRs continued outside a scheduled run. Such a PR declares Opus 5.6 and keeps the Opus 5.5 or GPT-6.3 Astra trailers of its earlier commits (`continues` in `scripts/agent-models.json`). The floor, and the model scheduled runs are pinned to, stays Opus 5.5.
+
+Incident agents (ADR 0020) are not contributor agents: they run on Claude Opus 5.6 at medium effort.
 
 State the model as a line `Model: <id>` in the PR body and as a `Model: <id>` trailer on every commit. For a head branch starting with `agent/`, the `Lint, typecheck, test` check fails unless the body has exactly one such line, its id is in `models` of `scripts/agent-models.json` (read from the base branch, so a new model is allowed by a PR of its own), and every non-merge commit carries the same id, one in `previous`, or one the declared id `continues` (`scripts/check-agent-pr.mjs`).
 

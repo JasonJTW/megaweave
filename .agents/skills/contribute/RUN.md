@@ -20,7 +20,7 @@ When the reason is that main raised the floor since this contributor's setup (th
 
 1. **Codex only**: `codex --version` is at least the version in `docs/agents/contributing.md` (Model floor); otherwise run `codex update`.
 2. `orchestrator_capabilities` with `refresh: true` and `search: "<floor id>"` lists the floor model for this harness. When it does not, change nothing else, print that the contributor must restart T3 Code (a Codex update takes effect then) or, if it is still missing, ask the maintainer because their plan lacks the model, and end the run.
-3. `t3_thread_configure` with `modelSelection`: the same `instanceId`, the floor model, reasoning effort high. Read it back with no arguments.
+3. `t3_thread_configure` with `modelSelection`: the same `instanceId`, the floor model, and the reasoning effort in `docs/agents/contributing.md` (Model floor). Read it back with no arguments.
 4. `list_scheduled_tasks`, then for each "Megaweave contribute" task `schedule_task` with its `scheduledTaskId` and `prompt`: the same prompt with only the id after `Model:` changed. Leave `enabled` and the times alone.
 5. Print the old id, the new id and each task's next run time.
 

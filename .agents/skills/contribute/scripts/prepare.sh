@@ -80,7 +80,7 @@ note "on origin/main $(git rev-parse --short HEAD)"
 git submodule update --init --quiet || exit 1
 
 # Dependencies follow main's lockfiles; a stale node_modules fails typecheck in the hooks.
-deps="$(cat pnpm-lock.yaml client/pnpm-lock.yaml server/pnpm-lock.yaml | git hash-object --stdin)"
+deps="$(git ls-files -s -- pnpm-lock.yaml '*/pnpm-lock.yaml' | git hash-object --stdin)"
 # Clones set up before the switch from npm have no pnpm, and the hooks need it on PATH too.
 command -v pnpm >/dev/null || { note "installing pnpm"; npm install --global --silent pnpm@12; } || exit 1
 # The stamp exists only while node_modules is a finished install of its lockfiles: a failed

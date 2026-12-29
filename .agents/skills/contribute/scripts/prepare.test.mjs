@@ -32,13 +32,13 @@ function sandbox({ dockerUp = true } = {}) {
   git(sub, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "sub");
   git(repo, "config", "user.email", "t@example.com");
   git(repo, "config", "user.name", "t");
-  for (const dir of [".agents/skills/contribute/scripts", "scripts", "client", "server/db"]) mkdirSync(join(repo, dir), { recursive: true });
+  for (const dir of [".agents/skills/contribute/scripts", "scripts", "client", "mobile", "server/db"]) mkdirSync(join(repo, dir), { recursive: true });
   copyFileSync(PREPARE, join(repo, SCRIPT));
   copyFileSync(ENSURE_DOCKER, join(repo, "scripts/ensure-docker.sh"));
   copyFileSync(WORKTREE, join(repo, ".agents/skills/contribute/scripts/worktree.sh"));
   copyFileSync(SETUP_WORKTREE, join(repo, "scripts/setup-worktree.sh"));
   copyFileSync(DROP_NPM_MODULES, join(repo, "scripts/drop-npm-modules.sh"));
-  for (const lock of ["pnpm-lock.yaml", "client/pnpm-lock.yaml", "server/pnpm-lock.yaml"]) writeFileSync(join(repo, lock), "{}\n");
+  for (const lock of ["pnpm-lock.yaml", "client/pnpm-lock.yaml", "server/pnpm-lock.yaml", "mobile/pnpm-lock.yaml"]) writeFileSync(join(repo, lock), "{}\n");
   writeFileSync(join(repo, "server/db/schema.sql"), "CREATE TABLE a (id INT);\n");
   writeFileSync(join(repo, "README.md"), "x\n");
   writeFileSync(join(repo, ".gitignore"), ".env*\nnode_modules\n");
@@ -157,6 +157,15 @@ describe("prepare.sh", () => {
     assert.equal(s.run().status, 0);
     assert.match(s.called(), /pnpm install --frozen-lockfile/);
     assert.match(s.called(), /make e2e-reset/);
+  });
+
+  it("reinstalls when only mobile's lockfile changes", () => {
+    const s = sandbox();
+    s.run();
+    s.clearCalls();
+    s.pushToMain("mobile/pnpm-lock.yaml", '{"v":2}\n');
+    assert.equal(s.run().status, 0);
+    assert.match(s.called(), /pnpm -C mobile install --frozen-lockfile/);
   });
 
   it("retries a failed install on the next run, even back on the lockfiles installed before", () => {

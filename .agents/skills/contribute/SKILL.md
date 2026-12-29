@@ -20,7 +20,7 @@ Files:
 | Path | What it does |
 | --- | --- |
 | [IMPLEMENTER.md](IMPLEMENTER.md) | What each implementer subagent of a run does in its worktree (RUN.md, step 3) |
-| `scripts/agent.mjs` | `next` (the claims a run works on: resumes, releasing claims whose PR merged, capacity, pick (`agent:priority` from the maintainer first), claim with the race check), `next --queue` (the same without new picks outside the queue), `queue <n>` (fill your queue: issues reserved for your coming rounds), `dequeue` (claim from the queue into free slots), `show <n>` (an issue or PR with collaborator comments only), `release <n> <label>` (Decision points) |
+| `scripts/agent.mjs` | `next` (the claims a run works on, at most three, or `--count <n>`: resumes, releasing claims whose PR merged, capacity, pick (`agent:priority` from the maintainer first), claim with the race check), `show <n>` (an issue or PR with collaborator comments only), `release <n> <label>` (Decision points) |
 | `scripts/worktree.sh` | `<branch>`: create or reuse a claim's worktree beside the clone and install its dependencies; `prune`: remove worktrees whose PR merged |
 | `scripts/prepare.sh` | Step 0 of every run and wake: put the orchestrator's worktree (`<clone>-worktrees/orchestrator`) on the latest `origin/main` and print its path, install dependencies when lockfiles changed (installing pnpm first where needed), Docker, E2E reset when the schema changed, prune merged worktrees (`--e2e`: only the reset check) |
 | `scripts/*.test.mjs` | `node --test .agents/skills/contribute/scripts/*.test.mjs` (CI runs them) |

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { GoogleLogin } from "@react-oauth/google";
 import { siGoogle } from "simple-icons";
@@ -32,6 +32,13 @@ async function reportProblem(
   }
 }
 
+//* LINE opens a link with this parameter in the phone's own browser
+function externalBrowserUrl(): string {
+  const url = new URL(window.location.href);
+  url.searchParams.set("openExternalBrowser", "1");
+  return url.href;
+}
+
 interface GoogleSignInButtonProps extends Omit<
   ButtonProps,
   "onClick" | "onError"
@@ -44,7 +51,7 @@ interface GoogleSignInButtonProps extends Omit<
 
 /**
  * Our own button in front of Google's, which can't be styled: a click is passed on to the hidden
- * one. Says so when Google does not open, instead of doing nothing.
+ * one. Says what to do when Google can't open, instead of doing nothing.
  */
 export function GoogleSignInButton({
   onCredential,
@@ -55,6 +62,7 @@ export function GoogleSignInButton({
   const t = useTranslations("Auth");
   const tErrors = useTranslations("Errors");
   const googleRef = useRef<HTMLDivElement>(null);
+  const [insideLine, setInsideLine] = useState(false);
 
   const fail = async (problem: SignInProblem, message: string) => {
     const requestId = await reportProblem(problem);
@@ -64,9 +72,14 @@ export function GoogleSignInButton({
   };
 
   const handleClick = () => {
-    //* Google does not support these, but some may work: count the attempts, to compare with the sign-ins
-    if (inAppBrowserName(navigator.userAgent))
-      void reportProblem("in_app_browser");
+    const app = inAppBrowserName(navigator.userAgent);
+    if (app) void reportProblem("in_app_browser");
+    //* LINE has no second window: Google replaces our page, and with it the window it hands the
+    //* sign-in to, and ends on an empty page. The other apps are not checked yet, so they may try
+    if (app === "LINE") {
+      setInsideLine(true);
+      return;
+    }
     const google =
       googleRef.current?.querySelector<HTMLElement>('[role="button"]');
     if (google) google.click();
@@ -87,6 +100,20 @@ export function GoogleSignInButton({
         </svg>
         {children}
       </Button>
+      {insideLine && (
+        <div
+          role="alert"
+          className="rounded-2xl bg-primary-15 px-4 py-3 text-sm text-megaweave-forest-dark"
+        >
+          <p>{t("googleInLine")}</p>
+          <a
+            href={externalBrowserUrl()}
+            className="mt-2 inline-block font-bold underline"
+          >
+            {t("openInBrowser")}
+          </a>
+        </div>
+      )}
       <div className="hidden" ref={googleRef}>
         <GoogleLogin
           onSuccess={({ credential }) => {

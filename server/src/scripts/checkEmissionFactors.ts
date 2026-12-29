@@ -2,7 +2,7 @@
 // 對照環境部碳足跡排放係數資料庫（CFP_P_02）開放資料 API，檢查 factorTable.ts 引用的
 // 環境部記錄是否仍存在、數值未變，並列出同名但公告年較新的記錄（審查 SOP 要求優先引用較新係數）。
 //
-//   cd server && MOENV_API_KEY=<key> npm run check:emission-factors
+//   cd server && MOENV_API_KEY=<key> pnpm run check:emission-factors
 //
 // API key 在 https://data.moenv.gov.tw 註冊會員後申請；每日呼叫上限 5000 次（共用 key 常被用完）。
 // 結束碼：0 = 全部一致；1 = 有記錄消失或數值改變；有較新記錄只警告不失敗。

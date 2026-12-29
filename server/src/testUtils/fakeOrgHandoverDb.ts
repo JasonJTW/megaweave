@@ -1,6 +1,7 @@
 //* 測試用的記憶體 MySQL：在 fakeOrgWeavesDb 之上加 org_handover_events，
 //* 只認得 orgHandoverService 送出的語句；不認得的交給下一層，最底層丟錯
 //* users.public_id：假資料的帳號沒有這欄，一律由 id 推出一個固定的 UUID（publicIdOf）
+import { fakePostVisible } from "./fakePostVisibility";
 import { createFakeOrgWeavesDb, FakeOrgWeavesDb } from "./fakeOrgWeavesDb";
 
 export interface FakeHandoverEventRow {
@@ -29,7 +30,7 @@ export const publicIdOf = (userId: number) =>
   `00000000-0000-4000-8000-${String(userId).padStart(12, "0")}`;
 
 const DECLINE_REMOVED_SQL =
-  "SELECT w.id, w.post_id, w.giver_id, w.receiver_id FROM weaves w JOIN posts p ON p.id = w.post_id WHERE p.org_id = ? AND w.receiver_id = ? AND w.status = 'requested' AND (p.audience_tier <> 'public' OR w.receiver_org_unit_id IS NOT NULL) FOR UPDATE";
+  "SELECT w.id, w.post_id, w.giver_id, w.receiver_id FROM weaves w JOIN posts p ON p.id = w.post_id WHERE p.org_id = ? AND w.receiver_id = ? AND w.status = 'requested' AND (w.receiver_org_unit_id IS NOT NULL OR NOT (";
 
 const DECLINE_ON_BEHALF_SQL =
   "SELECT w.id, w.post_id, w.giver_id, w.receiver_id FROM weaves w JOIN posts p ON p.id = w.post_id WHERE p.org_id = ? AND w.receiver_id = ? AND w.status = 'requested' AND w.receiver_org_unit_id IN (?) FOR UPDATE";
@@ -72,7 +73,7 @@ export function createFakeOrgHandoverDb<
     const sql = normalize(String(rawSql));
     const params = (rawParams ?? []) as unknown[];
 
-    if (sql === DECLINE_REMOVED_SQL) {
+    if (sql.startsWith(DECLINE_REMOVED_SQL)) {
       const [orgId, userId] = params;
       const rows = base.weaves
         .filter((w) => {
@@ -81,7 +82,8 @@ export function createFakeOrgHandoverDb<
             post.org_id === orgId &&
             w.receiver_id === userId &&
             w.status === "requested" &&
-            (post.audience_tier !== "public" || w.receiver_org_unit_id !== null)
+            (!fakePostVisible(post, params.slice(2)) ||
+              w.receiver_org_unit_id !== null)
           );
         })
         .map((w) => ({

@@ -1,5 +1,6 @@
 import { GlassView, isLiquidGlassAvailable } from "expo-glass-effect";
 import { Pressable, StyleSheet } from "react-native";
+import { useTranslations } from "use-intl";
 
 import { WebIcon } from "@/components/icons/web-icon";
 
@@ -11,10 +12,11 @@ export function SearchButton({
   onPress: () => void;
   bottom: number;
 }) {
+  const t = useTranslations("HomeFeed");
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel="開啟搜尋與篩選"
+      accessibilityLabel={t("openFilters")}
       onPress={onPress}
       style={[styles.position, { bottom }]}
     >

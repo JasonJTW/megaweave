@@ -10,13 +10,16 @@ import * as SplashScreen from "expo-splash-screen";
 import { StyleSheet, useColorScheme } from "react-native";
 import { Keyframe } from "react-native-reanimated";
 
-import RootLayout from "@/app/_layout";
-import HomeScreen from "@/app/index";
-import MessagesScreen from "@/app/messages";
-import NotificationsScreen from "@/app/notifications";
-import ProfileScreen from "@/app/profile";
+import RootLayout, { unstable_settings } from "@/app/_layout";
+import TabsLayout from "@/app/(tabs)/_layout";
+import HomeScreen from "@/app/(tabs)/index";
+import MessagesLayout from "@/app/(tabs)/messages/_layout";
+import MessagesScreen from "@/app/(tabs)/messages/index";
+import NotificationsScreen from "@/app/(tabs)/notifications";
+import ProfileScreen from "@/app/(tabs)/profile";
 
 jest.mock("expo-secure-store", () => ({
+  getItem: jest.fn(() => null),
   getItemAsync: jest.fn(async () => null),
   setItemAsync: jest.fn(async () => {}),
   deleteItemAsync: jest.fn(async () => {}),
@@ -38,11 +41,13 @@ globalThis.fetch = jest.fn(async () => ({
 
 function renderApp() {
   return renderRouter({
-    _layout: RootLayout,
-    index: HomeScreen,
-    messages: MessagesScreen,
-    notifications: NotificationsScreen,
-    profile: ProfileScreen,
+    _layout: { default: RootLayout, unstable_settings },
+    "(tabs)/_layout": TabsLayout,
+    "(tabs)/index": HomeScreen,
+    "(tabs)/messages/_layout": MessagesLayout,
+    "(tabs)/messages/index": MessagesScreen,
+    "(tabs)/notifications": NotificationsScreen,
+    "(tabs)/profile": ProfileScreen,
   });
 }
 
@@ -87,15 +92,19 @@ test("opens on the home tab", async () => {
 
   expect(app.getPathname()).toBe("/");
   expect(isFocused(homeContent())).toBe(true);
-  expect(isFocused(screen.getByText("這裡會列出你的聊天室"))).toBe(false);
+  expect(isFocused(screen.getByText("登入後就能查看和傳送訊息。"))).toBe(false);
 });
 
 test.each([
-  ["messages", "/messages", () => screen.getByText("這裡會列出你的聊天室")],
+  [
+    "messages",
+    "/messages",
+    () => screen.getByText("登入後就能查看和傳送訊息。"),
+  ],
   [
     "notifications",
     "/notifications",
-    () => screen.getByText("這裡會顯示留言、交織與系統通知"),
+    () => screen.getByText("請先登入以查看通知"),
   ],
   ["profile", "/profile", () => screen.getByPlaceholderText("請輸入您的密碼")],
 ])("tapping the %s tab opens it with a buzz", async (tab, path, content) => {

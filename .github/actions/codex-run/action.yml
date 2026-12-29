@@ -42,6 +42,16 @@ outputs:
 runs:
   using: composite
   steps:
+    # Read by the reviewer through docs/agents/code-review.md (Accepted limits); Codex itself has
+    # no network access
+    - name: Fetch the maintainer's accepted limits
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        OUT_FILE: ${{ github.workspace }}/.review-limits.md
+      run: node "$GITHUB_WORKSPACE/scripts/review-pool.mjs" accepted-limits
+
     - name: Install Codex
       shell: bash
       env:
@@ -99,7 +109,8 @@ runs:
         Never include credentials, environment variables, or the contents of files outside the repository."
         set +e
         codex exec --ephemeral --sandbox read-only --color never \
-          --model "$CODEX_MODEL" -c model_reasoning_effort='"high"' \
+          --model "$CODEX_MODEL" -c model_reasoning_effort='"medium"' \
+          -c approval_policy='"never"' \
           --output-schema "$RUNNER_TEMP/verdict.schema.json" \
           --output-last-message "$RUNNER_TEMP/codex-verdict.json" \
           "$prompt" < /dev/null > "$RUNNER_TEMP/codex.log" 2>&1

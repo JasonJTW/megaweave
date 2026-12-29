@@ -41,6 +41,7 @@ export const PROTECTED_ROUTES = [
   "/delivery",
   "/notifications",
   "/settings",
+  "/verify-email",
   "/org-admin",
   "/org",
 ] as const;
@@ -122,7 +123,7 @@ export async function middleware(request: NextRequest) {
     return i18nResponse;
   }
 
-  // 6. Protected routes (/messages, /user, /history, /posts, /delivery, /notifications, /settings, /org-admin, /org)
+  // 6. Protected routes (/messages, /user, /history, /posts, /delivery, /notifications, /settings, /verify-email, /org-admin, /org)
   if (matchesAnyRoute(normalizedPath, PROTECTED_ROUTES)) {
     if (!isAuthenticated) {
       return NextResponse.redirect(signInUrl(), { status: 307 });

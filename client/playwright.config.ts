@@ -14,6 +14,7 @@ const baseURL = process.env.E2E_BASE_URL ?? "https://localhost:3100";
 // Shared with the fixtures, which run in worker processes that load this config too
 process.env.E2E_API_URL ??= `https://localhost:${e2eEnv.PORT}`;
 if (!isRemote) {
+  process.env.E2E_MAIL_URL ??= e2eEnv.RESEND_BASE_URL;
   process.env.E2E_USER_EMAIL ??= e2eEnv.E2E_USER_EMAIL;
   process.env.E2E_USER_PASSWORD ??= e2eEnv.E2E_USER_PASSWORD;
   process.env.E2E_ORG_VIEWER_EMAIL ??= e2eEnv.E2E_ORG_VIEWER_EMAIL;
@@ -26,6 +27,10 @@ const reuseExistingServer = !process.env.CI;
 // build files ("Unexpected end of JSON input"), failing most of the suite.
 const useBuild = Boolean(process.env.CI || process.env.E2E_BUILD);
 
+// Tests tagged with this check routing, metadata or copy, or emulate the device in script, so
+// a second browser or screen size runs the same code again: only Desktop Chrome runs them.
+const ONE_BROWSER = /@one-browser/;
+
 // E2E tests live in ./e2e and use *.spec.ts to stay separate from
 // the node:test unit tests in ./__tests__ (*.test.ts).
 export default defineConfig({
@@ -34,9 +39,9 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
-  // Locally the suite waits on the servers and the async worker, not the CPU: 3 workers
-  // finish as fast as the default (half the cores) while the browsers use a third less CPU
-  workers: process.env.CI ? 1 : 3,
+  // Measured on a 10-core M1 Max: 5 workers finish about 20% sooner than 3. CI runners have
+  // 4 cores, which the servers, the containers and the browsers share.
+  workers: process.env.CI ? 2 : 5,
   reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : "html",
   use: {
     baseURL,
@@ -73,6 +78,7 @@ export default defineConfig({
     },
     {
       name: "Mobile Chrome",
+      grepInvert: ONE_BROWSER,
       use: { ...devices["Pixel 7"] },
       dependencies: ["setup"],
     },
@@ -84,6 +90,7 @@ export default defineConfig({
     },
     {
       name: "Mobile Safari",
+      grepInvert: ONE_BROWSER,
       use: { ...devices["iPhone 14"] },
       dependencies: ["setup", "webkit preflight"],
     },
@@ -94,14 +101,21 @@ export default defineConfig({
     : [
         {
           name: "openai-mock",
-          command: "npm run e2e:mock-openai",
+          command: "pnpm run e2e:mock-openai",
           cwd: serverDir,
           port: Number(new URL(e2eEnv.OPENAI_BASE_URL).port),
           reuseExistingServer,
         },
         {
+          name: "resend-mock",
+          command: "pnpm run e2e:mock-resend",
+          cwd: serverDir,
+          port: Number(new URL(e2eEnv.RESEND_BASE_URL).port),
+          reuseExistingServer,
+        },
+        {
           name: "api",
-          command: "npm run e2e:api",
+          command: "pnpm run e2e:api",
           cwd: serverDir,
           url: `${process.env.E2E_API_URL}/health`,
           ignoreHTTPSErrors: true,
@@ -110,7 +124,7 @@ export default defineConfig({
         },
         {
           name: "worker",
-          command: "npm run e2e:worker",
+          command: "pnpm run e2e:worker",
           cwd: serverDir,
           wait: { stdout: /Worker service is running/ },
           timeout: 120_000,
@@ -119,8 +133,8 @@ export default defineConfig({
           name: "client",
           // The production build is stable; the dev server starts faster for local runs
           command: useBuild
-            ? "npm run build:e2e && npm run start:e2e"
-            : "npm run dev:e2e",
+            ? "pnpm run build:e2e && pnpm run start:e2e"
+            : "pnpm run dev:e2e",
           url: baseURL,
           ignoreHTTPSErrors: true,
           // Never reuse a running dev server when the build is what should be tested

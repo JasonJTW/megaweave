@@ -166,6 +166,12 @@ _Avoid_: Auto Publish
 **Pending Public (待公開)**:
 Org Admin 按下升級到 Public 後的 10 分鐘緩衝期，期間可一鍵取消，不進排行、不發通知。
 
+### 帳號
+
+**Unproven Account (未證明的帳號)**:
+用 Email 註冊、沒點過驗證信連結、沒用信裡的連結重設過密碼，也從沒連結過 Google 或 Facebook 的帳號，所以不能確定註冊的人擁有這個 email。第一個連上的社群登入會接管它，舊密碼與所有登入同時失效（ADR 0016）。新註冊的在證明之前不能貼文、留言、按讚、傳訊息、交織；兩者都不能被加入組織（ADR 0017）。
+_Avoid_: Unverified User, 未驗證使用者, 假帳號
+
 ### 通知
 
 **Notification (通知)**:
@@ -173,7 +179,7 @@ Org Admin 按下升級到 Public 後的 10 分鐘緩衝期，期間可一鍵取�
 _Avoid_: Alert, Message, 訊息
 
 **Push (推播)**:
-送到使用者裝置系統通知列的提醒，App 沒開著也收得到。來源是一筆 Notification 或一則真人寫的私訊（對話裡的系統訊息不推播）；是額外的送達管道，不是另一種紀錄。
+送到使用者裝置系統通知列的提醒，App 沒開著也收得到。來源是一筆 Notification 或一則真人寫的私訊（對話裡的系統訊息不推播）；是額外的送達管道，不是另一種紀錄。例外是使用者在設定頁要求的測試推播：只送到這台 Push Device，不是 Notification，也不看 Push Category。
 _Avoid_: Push Notification, 推送, 手機通知
 
 **Push Device (推播裝置)**:

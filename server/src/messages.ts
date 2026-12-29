@@ -1,6 +1,6 @@
 import { MAX_IMAGE_UPLOAD_BYTES } from "./queue/concurrency";
 import Router, { Request, Response, NextFunction } from "express";
-import { requireAuth } from "./middleware/auth";
+import { requireAuth, requireVerifiedEmail } from "./middleware/auth";
 import { messageService } from "./utils/messageService";
 import { Server } from "socket.io";
 import {
@@ -73,6 +73,7 @@ const router = Router();
 router.post(
   "/presigned-urls",
   requireAuth,
+  requireVerifiedEmail,
   asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     const parsed = z
       .object({
@@ -188,6 +189,7 @@ router.get(
 router.post(
   "/",
   requireAuth,
+  requireVerifiedEmail,
   asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     const senderId = req.user!.userId;
     const senderPublicId = req.user!.public_id;
@@ -393,6 +395,7 @@ function schedulePush(messageId: number, recipientId: number): void {
 router.post(
   "/start",
   requireAuth,
+  requireVerifiedEmail,
   asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     const senderId = req.user!.userId;
     const recipientPublicId = RecipientIdSchema.safeParse(

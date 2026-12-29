@@ -5,7 +5,7 @@ import {
 import { test, expect } from "./fixtures/base";
 import { API_URL, AUTH_FILE } from "./fixtures/auth";
 
-// `npm run e2e:seed` creates one org with an Internal, a Members and a Public post,
+// `pnpm run e2e:seed` creates one org with an Internal, a Members and a Public post,
 // plus a personal post, all sharing one embedding (server/src/e2e/orgIsolationFixture.ts).
 // The viewer is an Internal-access Unit Contact of that org whose interest vector
 // matches the fixture, so every recommendation path ranks the fixture posts first.

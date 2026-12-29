@@ -1,7 +1,8 @@
 name: CI
 
-# Lint, typecheck and unit tests for client and server on every PR, the same checks
-# the pre-commit hook runs (lefthook.yml). megaweaving-cicd.yaml repeats them before deploy.
+# Lint, typecheck and unit tests for client, server and mobile on every PR, the same checks
+# the pre-commit hook runs (lefthook.yml). megaweaving-cicd.yaml repeats the client and
+# server ones before deploy.
 # No `paths` filter: "Lint, typecheck, test" is a required check, and a required check
 # that never reports blocks the PR.
 # `edited` re-runs the job when a PR body changes, so a corrected `Model:` line
@@ -27,7 +28,7 @@ jobs:
     name: Lint, typecheck, test
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # server 的 *.db.test.ts（npm run test:db）用 schema.sql 在這裡建測試庫
+    # server 的 *.db.test.ts（pnpm run test:db）用 schema.sql 在這裡建測試庫
     services:
       mysql:
         image: mysql:8.0
@@ -43,24 +44,31 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      # Reads the version from the root package.json; setup-node's cache needs pnpm on PATH
+      - uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
+        with:
+          install: false
+
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: 22
-          cache: npm
+          cache: pnpm
           cache-dependency-path: |
-            client/package-lock.json
-            server/package-lock.json
+            client/pnpm-lock.yaml
+            server/pnpm-lock.yaml
+            mobile/pnpm-lock.yaml
 
       - name: Install dependencies
         run: |
-          npm ci --prefix client
-          npm ci --prefix server
+          pnpm -C client install --frozen-lockfile
+          pnpm -C server install --frozen-lockfile
+          pnpm -C mobile install --frozen-lockfile
 
       # Fails on high/critical advisories in production dependencies
       - name: Audit dependencies
         run: |
-          npm audit --prefix client --omit=dev --audit-level=high
-          npm audit --prefix server --omit=dev --audit-level=high
+          pnpm -C client audit --prod --audit-level=high
+          pnpm -C server audit --prod --audit-level=high
 
       - name: Lint
         run: make lint
@@ -74,6 +82,14 @@ jobs:
           TEST_DB_HOST: 127.0.0.1
           TEST_DB_PORT: "3306"
           TEST_DB_PASSWORD: test-root
+
+      # On every PR, not only mobile/ ones: the app imports client/messages/ and a server module,
+      # so a client or server change can break it
+      - name: Mobile lint, typecheck and tests
+        run: |
+          pnpm -C mobile run lint
+          pnpm -C mobile run typecheck
+          pnpm -C mobile test --silent
 
       # The contribute skill's issue picking and claiming (docs/agents/contributing.md)
       - name: Contributor agent script tests

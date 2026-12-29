@@ -20,7 +20,7 @@ export async function requireWorkers(
     .map(([name]) => name);
   if (missing.length > 0) {
     throw new Error(
-      `No worker is consuming ${missing.join(", ")}; start one with npm run benchmark:worker before running this profile`,
+      `No worker is consuming ${missing.join(", ")}; start one with pnpm run benchmark:worker before running this profile`,
     );
   }
   return counts;

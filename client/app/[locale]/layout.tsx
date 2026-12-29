@@ -20,6 +20,7 @@ import StoreProvider from "@/app/store/StoreProvider";
 import { ChatPopup } from "@/app/components/Chat/ChatPopup";
 import PushServiceWorker from "@/app/components/PushServiceWorker";
 import PushInvitationCard from "@/app/components/PushInvitationCard";
+import VerifyEmailBanner from "@/app/components/VerifyEmailBanner";
 import { LocationProvider } from "@/app/contexts/LocationContext";
 
 dotenv.config();
@@ -201,6 +202,7 @@ export default async function RootLayout({
                     <NotificationProvider>
                       <StoreProvider>
                         <Navbar />
+                        <VerifyEmailBanner />
                         <ChatPopup />
                         <PushServiceWorker />
                         <PushInvitationCard />

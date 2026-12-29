@@ -364,7 +364,7 @@ const handleCancelOrder = asyncHandler(
 
     //* 還沒向 Lalamove 下單（例如還在等付款）：本機取消即可，沒有款要退
     if (!lalamoveOrderId) {
-      await transitionDeliveryOrder(
+      const transition = await transitionDeliveryOrder(
         dbPool,
         { id: Number(orderRecord.id) },
         "CANCELLED",
@@ -374,6 +374,15 @@ const handleCancelOrder = asyncHandler(
           io,
         },
       );
+      if (!transition.applied) {
+        return next(
+          new HttpError(
+            400,
+            "ORDER_NOT_CANCELLABLE",
+            "Order can no longer be cancelled",
+          ),
+        );
+      }
       res.json({ success: true, result: { success: true, orderId } });
       return;
     }

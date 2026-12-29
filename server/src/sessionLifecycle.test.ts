@@ -9,6 +9,7 @@ import type { Response as TestResponse } from "./testUtils/testApi";
 import { FakeSessionRedis } from "./testUtils/fakeSessionRedis";
 import {
   createUserSession,
+  sendSession,
   getUserFromHandshake,
   removeUserSession,
   updateSessionsForUser,
@@ -60,6 +61,7 @@ const alice: UserSession = {
   email: "alice@example.com",
   public_id: "pub-alice",
   joined_at: new Date("2025-01-01T00:00:00Z"),
+  email_status: "verified",
 };
 
 //* 依 Set-Cookie 更新、並依 Max-Age 自動過期的瀏覽器 cookie jar
@@ -119,7 +121,8 @@ function makeApp() {
     "/login",
     asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
       try {
-        const token = await createUserSession(alice, req, res);
+        const sessionId = await createUserSession(signingIn);
+        const token = sendSession({ sessionId, user: signingIn }, req, res);
         return token ? res.json({ token }) : res.sendStatus(204);
       } catch (error) {
         return next(error);
@@ -171,7 +174,11 @@ async function send(
   return res;
 }
 
-async function signedInBrowser() {
+//* The user the fake /login signs in
+let signingIn = alice;
+
+async function signedInBrowser(user = alice) {
+  signingIn = user;
   const jar = new CookieJar();
   await send(jar, "post", "/login");
   return jar;
@@ -180,6 +187,7 @@ async function signedInBrowser() {
 beforeEach(() => {
   jest.clearAllMocks();
   now = START;
+  signingIn = alice;
   redis.down = false;
   for (const key of redis.keys("")) void redis.del(key);
 });
@@ -197,6 +205,21 @@ describe("session 在 Redis 消失時", () => {
     expect(jar.get("user-role")).toBeUndefined();
   });
 
+  //* Redis 記憶體不足時可能先丟掉 userId 索引。「登出所有裝置」靠它，所以沒列在上面的 session 不算數
+  it("userId 索引被 Redis 丟掉時，HTTP 和 Socket.IO 都要重新登入，之後的新 session 可以用", async () => {
+    const jar = await signedInBrowser();
+    const cookies = { "session-id": jar.get("session-id") };
+    expect(await getUserFromHandshake(cookies, null)).not.toBe(null);
+    await redis.del(`user-sessions:${alice.userId}`);
+
+    const again = await signedInBrowser();
+
+    expect(await getUserFromHandshake(cookies, null)).toBe(null);
+    expect((await send(jar, "get", "/me")).status).toBe(401);
+    expect(jar.get("session-id")).toBeUndefined();
+    expect((await send(again, "get", "/me")).status).toBe(200);
+  });
+
   it("Redis 連線失敗：回 503，cookie 保留，Redis 恢復後原本的 session 還能用", async () => {
     const jar = await signedInBrowser();
     redis.down = true;
@@ -204,6 +227,10 @@ describe("session 在 Redis 消失時", () => {
     const outage = await send(jar, "get", "/me");
 
     expect(outage.status).toBe(503);
+    //* Not null: the socket has to know that this says nothing about the session
+    await expect(
+      getUserFromHandshake({ "session-id": jar.get("session-id") }, null),
+    ).rejects.toThrow();
     expect(outage.body.code).toBe("SERVICE_UNAVAILABLE");
     expect(jar.get("session-id")).toBeDefined();
     expect(jar.get("user-role")).toBe("user");
@@ -289,40 +316,17 @@ describe("更新 session 內容（例如改暱稱）", () => {
   });
 });
 
-describe("部署前就存在的舊 session（沒有續期時間戳）", () => {
-  async function legacyBrowser() {
-    //* 舊版 createUserSession 寫進 Redis 的格式：只有 user 欄位，TTL 7 天
-    await redis.setEx(
-      "session:legacy-sid",
-      7 * 24 * 60 * 60,
-      JSON.stringify(alice),
-    );
-    const jar = new CookieJar();
-    jar.set("session-id", "legacy-sid");
-    jar.set("user-role", "user");
-    return jar;
-  }
+//* 2026-11-10 以前的格式
+it("沒有時間戳的 session 視為無效，HTTP 和 Socket.IO 都一樣", async () => {
+  await redis.setEx("session:abc123", 60, JSON.stringify(alice));
+  await redis.sAdd(`user-sessions:${alice.userId}`, "abc123");
+  const jar = new CookieJar();
+  jar.set("session-id", "abc123");
 
-  it("第一次使用時補上時間戳：不會被登出，並改用 14 天閒置規則", async () => {
-    const jar = await legacyBrowser();
-
-    const first = await send(jar, "get", "/me");
-    expect(first.status).toBe(200);
-    expect(jar.daysLeft("session-id")).toBe(14);
-
-    advanceDays(10); // 超過舊版的 7 天
-    expect((await send(jar, "get", "/me")).status).toBe(200);
-  });
-
-  it("第一次使用後加進 userId 索引，之後 updateSessionsForUser 找得到它", async () => {
-    const jar = await legacyBrowser();
-    await send(jar, "get", "/me");
-
-    expect(await updateSessionsForUser(alice.userId, { role: "admin" })).toBe(
-      1,
-    );
-    expect((await send(jar, "get", "/me")).body.user.role).toBe("admin");
-  });
+  expect(await getUserFromHandshake({ "session-id": "abc123" }, null)).toBe(
+    null,
+  );
+  expect((await send(jar, "get", "/me")).status).toBe(401);
 });
 
 describe("user-role cookie 跟著 session 走", () => {
@@ -429,6 +433,21 @@ describe("暱稱：MySQL 是正式來源，session 是快取", () => {
     expect(rename.status).toBe(200);
     const me = await send(phone, "get", "/api/currentUser");
     expect(me.body.user.username).toBe("Alice Chen");
+  });
+
+  it("改成兩個字的暱稱後，現有 session 會同步，也能重新登入", async () => {
+    (dbPool.query as jest.Mock).mockResolvedValue([{ affectedRows: 1 }]);
+    const jar = await signedInBrowser();
+
+    await send(jar, "post", "/api/userprofile/custom_name", {
+      custom_name: "語歡",
+    });
+    const me = await send(jar, "get", "/api/currentUser");
+    expect(me.body.user.username).toBe("語歡");
+
+    const again = await signedInBrowser({ ...alice, username: "語歡" });
+    const meAgain = await send(again, "get", "/api/currentUser");
+    expect(meAgain.body.user.username).toBe("語歡");
   });
 
   it("/api/currentUser 只讀 session，不查 MySQL", async () => {

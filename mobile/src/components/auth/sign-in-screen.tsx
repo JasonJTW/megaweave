@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -16,12 +16,17 @@ import Animated, {
   withSpring,
 } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { useLocale, useTranslations } from "use-intl";
 
 import { WebIcon } from "@/components/icons/web-icon";
+import { LanguageSwitcher } from "@/components/language-switcher";
+import { UpdateVersion } from "@/components/update-version";
 import { Brand, DDin } from "@/constants/brand";
 import { BottomTabInset } from "@/constants/theme";
+import { useApiErrorMessage } from "@/i18n/display";
 import { ApiError } from "@/lib/api";
-import { useAuth } from "@/lib/auth";
+import { USERNAME_MAX_LENGTH, useAuth } from "@/lib/auth";
+import { openWeb } from "@/lib/open-web";
 import {
   ProviderNotSetUpError,
   type SocialProvider,
@@ -31,15 +36,23 @@ type Mode = "login" | "register";
 
 // Sign in or register, laid out like the web's mobile /signin page: the logo, a big
 // title, the login/register switch, Google and Facebook, then the email form.
-export function SignInScreen() {
+export function SignInScreen({
+  header,
+}: {
+  /** The top of the screen, below the status bar, when it is a page of its own. */
+  header?: ReactNode;
+}) {
   const { signIn, signUp, signInWith } = useAuth();
+  const t = useTranslations("Auth");
+  const locale = useLocale();
+  const errorMessage = useSignInErrorMessage();
   const [mode, setMode] = useState<Mode>("login");
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   // The disabled button doesn't stop the keyboard's return key; a ref (unlike state)
   // blocks a second submit even before the next render.
   const inFlight = useRef(false);
@@ -57,7 +70,7 @@ export function SignInScreen() {
     try {
       await action();
     } catch (e) {
-      setError(signInErrorMessage(e));
+      setError(e);
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -69,7 +82,7 @@ export function SignInScreen() {
     void run(() =>
       mode === "login"
         ? signIn(email.trim(), password)
-        : signUp(username.trim(), email.trim(), password),
+        : signUp(username.trim(), email.trim(), password, locale),
     );
   }
 
@@ -78,7 +91,8 @@ export function SignInScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.screen} edges={["top"]}>
+    <SafeAreaView style={styles.screen} edges={header ? [] : ["top"]}>
+      {header}
       <KeyboardAvoidingView
         style={styles.screen}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -87,9 +101,12 @@ export function SignInScreen() {
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
         >
+          <View style={styles.language}>
+            <LanguageSwitcher />
+          </View>
           <WebIcon name="weaving" color={Brand.forest} width={150} />
           <Text style={styles.title} accessibilityRole="header">
-            {mode === "register" ? "註冊" : "登入"}
+            {mode === "register" ? t("register") : t("logIn")}
           </Text>
 
           <ModeSwitch
@@ -104,27 +121,28 @@ export function SignInScreen() {
           <View style={styles.group}>
             <OutlineButton
               icon="google"
-              label="使用 Google 帳戶登入"
+              label={t("logInWithGoogle")}
               onPress={() => socialSignIn("google")}
               disabled={busy}
             />
             <OutlineButton
               icon="facebook"
-              label="使用 Facebook 帳戶登入"
+              label={t("logInWithFacebook")}
               onPress={() => socialSignIn("facebook")}
               disabled={busy}
             />
           </View>
-          <Text style={styles.or}>或</Text>
+          <Text style={styles.or}>{t("or")}</Text>
 
           <View style={styles.group}>
             {mode === "register" && (
-              <Field label="使用者名稱">
+              <Field label={t("username")}>
                 <TextInput
                   style={styles.input}
                   value={username}
                   onChangeText={setUsername}
-                  placeholder="請輸入您的使用者名稱"
+                  maxLength={USERNAME_MAX_LENGTH}
+                  placeholder={t("usernamePlaceholder")}
                   placeholderTextColor={Brand.primary75}
                   autoCapitalize="none"
                   autoComplete="username-new"
@@ -132,12 +150,12 @@ export function SignInScreen() {
                 />
               </Field>
             )}
-            <Field label="電子郵件">
+            <Field label={t("email")}>
               <TextInput
                 style={styles.input}
                 value={email}
                 onChangeText={setEmail}
-                placeholder="請輸入您的電子郵件"
+                placeholder={t("emailPlaceholder")}
                 placeholderTextColor={Brand.primary75}
                 autoCapitalize="none"
                 autoComplete="email"
@@ -145,13 +163,13 @@ export function SignInScreen() {
                 textContentType="username"
               />
             </Field>
-            <Field label="密碼">
+            <Field label={t("password")}>
               <View>
                 <TextInput
                   style={[styles.input, styles.passwordInput]}
                   value={password}
                   onChangeText={setPassword}
-                  placeholder="請輸入您的密碼"
+                  placeholder={t("passwordPlaceholder")}
                   placeholderTextColor={Brand.primary75}
                   secureTextEntry={!showPassword}
                   autoCapitalize="none"
@@ -165,7 +183,9 @@ export function SignInScreen() {
                 />
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={showPassword ? "隱藏密碼" : "顯示密碼"}
+                  accessibilityLabel={
+                    showPassword ? t("hidePassword") : t("showPassword")
+                  }
                   onPress={() => setShowPassword((shown) => !shown)}
                   hitSlop={8}
                   style={styles.eye}
@@ -179,7 +199,11 @@ export function SignInScreen() {
               </View>
             </Field>
 
-            {error && <Text style={styles.error}>{error}</Text>}
+            {error != null && (
+              <Text accessibilityRole="alert" style={styles.error}>
+                {errorMessage(error, mode)}
+              </Text>
+            )}
 
             <Pressable
               accessibilityRole="button"
@@ -195,14 +219,26 @@ export function SignInScreen() {
               <Text style={styles.submitLabel}>
                 {mode === "login"
                   ? busy
-                    ? "登入中⋯"
-                    : "登入"
+                    ? t("loggingIn")
+                    : t("logIn")
                   : busy
-                    ? "註冊中⋯"
-                    : "註冊"}
+                    ? t("signingUp")
+                    : t("signUp")}
               </Text>
             </Pressable>
+            {mode === "login" && (
+              <Pressable
+                accessibilityRole="link"
+                // The website sends the link, which opens in the browser too (ADR 0018)
+                onPress={() => void openWeb("/forgot-password", locale)}
+                hitSlop={8}
+                style={styles.forgot}
+              >
+                <Text style={styles.forgotLabel}>{t("forgotPassword")}</Text>
+              </Pressable>
+            )}
           </View>
+          <UpdateVersion color={Brand.forestDark} />
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -217,6 +253,7 @@ function ModeSwitch({
   mode: Mode;
   onChange: (mode: Mode) => void;
 }) {
+  const t = useTranslations("Auth");
   const [half, setHalf] = useState(0);
   const offset = useSharedValue(0);
   useEffect(() => {
@@ -252,7 +289,7 @@ function ModeSwitch({
               { color: mode === option ? Brand.white : Brand.forestDark },
             ]}
           >
-            {option === "login" ? "登入" : "註冊"}
+            {option === "login" ? t("logIn") : t("register")}
           </Text>
         </Pressable>
       ))}
@@ -303,33 +340,23 @@ function Field({
   );
 }
 
-// The server's error codes (server/src/utils/errorCodes.ts), worded like the web's Errors
-// translations; never errorMessage.
-export function signInErrorMessage(error: unknown): string {
-  if (!(error instanceof ApiError)) {
-    if (error instanceof ProviderNotSetUpError) {
-      return "這個版本還沒設定好這個登入方式";
+// What each failed way of signing in says, in the current language.
+function useSignInErrorMessage() {
+  const t = useTranslations("Auth");
+  const tApp = useTranslations("App");
+  const apiErrorMessage = useApiErrorMessage();
+
+  return (error: unknown, mode: Mode): string => {
+    if (error instanceof ProviderNotSetUpError) return tApp("providerNotSetUp");
+    // The form can't mark the field, so say what the server requires of each.
+    if (error instanceof ApiError && error.code === "VALIDATION_FAILED") {
+      return tApp("profile.credentialRules");
     }
-    return "連不到 server，請稍後再試";
-  }
-  switch (error.code) {
-    case "INVALID_CREDENTIALS":
-      return "Email 或密碼錯誤。";
-    case "VALIDATION_FAILED":
-      return "輸入的資料格式不正確：使用者名稱至少 3 個字，密碼至少 8 個字元。";
-    case "ACCOUNT_EXISTS":
-      return "這個 Email 已經註冊過了，請直接登入。";
-    case "USE_SOCIAL_SIGNIN":
-      return "這個 Email 是用 Google 或 Facebook 註冊的，請改用那個方式登入。";
-    case "INVALID_SOCIAL_TOKEN":
-      return "社群帳號驗證失敗，請重新登入。";
-    case "SERVICE_UNAVAILABLE":
-      return "服務暫時無法使用，請稍後再試。";
-    case "RATE_LIMITED":
-      return "操作太頻繁，請稍後再試。";
-    default:
-      return `登入失敗（${error.code ?? error.status}）`;
-  }
+    return apiErrorMessage(
+      error,
+      mode === "login" ? t("signInFailed") : t("signUpFailed"),
+    );
+  };
 }
 
 const styles = StyleSheet.create({
@@ -340,9 +367,13 @@ const styles = StyleSheet.create({
   content: {
     alignItems: "center",
     paddingHorizontal: 32,
-    paddingTop: 32,
+    paddingTop: 16,
     paddingBottom: BottomTabInset + 48,
     gap: 24,
+  },
+  language: {
+    alignSelf: "stretch",
+    alignItems: "flex-end",
   },
   title: {
     fontFamily: DDin.bold,
@@ -449,5 +480,13 @@ const styles = StyleSheet.create({
     fontFamily: DDin.bold,
     fontSize: 20,
     color: Brand.white,
+  },
+  forgot: {
+    alignSelf: "center",
+  },
+  forgotLabel: {
+    fontFamily: DDin.bold,
+    fontSize: 16,
+    color: Brand.forestDark,
   },
 });

@@ -1,15 +1,20 @@
-import { Image } from "expo-image";
-import { memo, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Fragment, memo, useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useFormatter, useTranslations } from "use-intl";
 
+import { Avatar } from "@/components/avatar";
+import { FallbackImage } from "@/components/fallback-image";
 import { WebIcon } from "@/components/icons/web-icon";
 import { Brand, DDin } from "@/constants/brand";
+import { useDisplayName } from "@/i18n/display";
 import { imageUrl, postImageKeys } from "@/lib/images";
+import { locationParts, type LocationPart } from "@/lib/post";
 
 // The feed's post fields the card shows (server/openapi.yaml Post; the feed joins the
 // author and location columns).
 export type FeedPost = {
   id: number;
+  public_id: string;
   title: string;
   content: string;
   type: "share" | "wish";
@@ -26,38 +31,54 @@ export type FeedPost = {
   full_address?: string | null;
 };
 
-const dateFormat = new Intl.DateTimeFormat("zh-TW", {
-  year: "numeric",
-  month: "numeric",
-  day: "numeric",
-});
+type Props = {
+  post: FeedPost;
+  onOpen: (post: FeedPost) => void;
+  onPlacePress: (part: LocationPart) => void;
+};
 
-// One post in the home feed, laid out like the web's mobile PostCard.
-export const PostCard = memo(function PostCard({ post }: { post: FeedPost }) {
+// One post in the home feed, laid out like the web's mobile PostCard. Memoised: pass
+// stable callbacks.
+export const PostCard = memo(function PostCard({
+  post,
+  onOpen,
+  onPlacePress,
+}: Props) {
+  const t = useTranslations("PostCard");
+  const formatter = useFormatter();
+  const displayName = useDisplayName();
   const expired = post.expires_at
     ? new Date(post.expires_at) < new Date()
     : false;
   const [key] = postImageKeys(post);
-  const location = locationText(post);
+  const places = locationParts(post);
+  const open = () => onOpen(post);
 
   return (
-    <View
+    // Not one accessible element, or a screen reader could not reach the places inside;
+    // the title is the link.
+    <Pressable
+      accessible={false}
+      onPress={open}
       testID={`post-${post.id}`}
       style={[styles.card, expired && { backgroundColor: Brand.secondary }]}
     >
       <View style={styles.imageFrame}>
         <PostImage
-          primary={imageUrl(key, "medium")}
-          fallback={imageUrl(key, "original")}
+          sources={[imageUrl(key, "medium"), imageUrl(key, "original")]}
           expired={expired}
         />
         {expired && (
           <View style={styles.overlay} pointerEvents="none">
-            <Text style={styles.overdue}>已過期</Text>
+            <Text style={styles.overdue}>{t("overdue")}</Text>
           </View>
         )}
         <View style={styles.imageFooter}>
-          <Avatar name={post.username} url={post.avatar_url} />
+          <Avatar
+            name={displayName(post.username)}
+            url={post.avatar_url}
+            style={styles.avatar}
+          />
           {post.view_count > 0 && (
             <View style={styles.views}>
               <WebIcon name="eyes" width={22} />
@@ -83,7 +104,12 @@ export const PostCard = memo(function PostCard({ post }: { post: FeedPost }) {
         />
       </View>
 
-      <Text style={styles.title} numberOfLines={1}>
+      <Text
+        accessibilityRole="link"
+        onPress={open}
+        style={styles.title}
+        numberOfLines={1}
+      >
         {post.title}
       </Text>
       <View style={styles.body}>
@@ -91,11 +117,23 @@ export const PostCard = memo(function PostCard({ post }: { post: FeedPost }) {
           {post.content}
         </Text>
         <View style={styles.meta}>
-          {location && (
+          {(places.length > 0 || post.full_address) && (
             <View style={styles.metaRow}>
               <WebIcon name="location" color={Brand.primary} width={18} />
               <Text style={styles.metaText} numberOfLines={1}>
-                {location}
+                {places.length === 0
+                  ? post.full_address
+                  : places.map((place, i) => (
+                      <Fragment key={place.field}>
+                        {i > 0 && ", "}
+                        <Text
+                          accessibilityRole="link"
+                          onPress={() => onPlacePress(place)}
+                        >
+                          {place.value}
+                        </Text>
+                      </Fragment>
+                    ))}
               </Text>
             </View>
           )}
@@ -103,76 +141,37 @@ export const PostCard = memo(function PostCard({ post }: { post: FeedPost }) {
             <View style={styles.metaRow}>
               <WebIcon name="clock" color={Brand.primary} width={18} />
               <Text style={styles.metaText}>
-                {dateFormat.format(new Date(post.created_at))} -{" "}
-                {dateFormat.format(new Date(post.expires_at))}
+                {formatter.dateTime(new Date(post.created_at))} -{" "}
+                {formatter.dateTime(new Date(post.expires_at))}
               </Text>
             </View>
           )}
         </View>
       </View>
-    </View>
+    </Pressable>
   );
 });
 
-// The medium thumbnail, then the original if the thumbnail isn't there (the resizer may
-// not have run yet), then a plain placeholder.
 function PostImage({
-  primary,
-  fallback,
+  sources,
   expired,
 }: {
-  primary: string | null;
-  fallback: string | null;
+  sources: (string | null)[];
   expired: boolean;
 }) {
-  const [source, setSource] = useState(primary);
   const [aspectRatio, setAspectRatio] = useState(4 / 3);
-
-  if (!source) return <View style={styles.placeholder} />;
   return (
-    <Image
-      source={source}
+    <FallbackImage
+      sources={sources}
+      placeholder={<View style={styles.placeholder} />}
       style={[{ width: "100%", aspectRatio }, expired && { opacity: 0.7 }]}
       contentFit="cover"
       transition={300}
       onLoad={({ source: loaded }) =>
         loaded.width > 0 && setAspectRatio(loaded.width / loaded.height)
       }
-      onError={() => setSource(source === fallback ? null : fallback)}
     />
   );
-}
-
-function Avatar({ name, url }: { name?: string | null; url?: string | null }) {
-  const [failed, setFailed] = useState(false);
-  return (
-    <View style={styles.avatar} accessibilityLabel={name ?? undefined}>
-      {url && !failed ? (
-        <Image
-          source={url}
-          style={StyleSheet.absoluteFill}
-          onError={() => setFailed(true)}
-        />
-      ) : (
-        <Text style={styles.avatarInitial}>
-          {name?.charAt(0).toUpperCase()}
-        </Text>
-      )}
-    </View>
-  );
-}
-
-// Province, city, then the place name (or the street): the web's buildLocationDisplayParts.
-export function locationText(post: FeedPost): string | null {
-  const parts: string[] = [];
-  for (const value of [
-    post.province,
-    post.city,
-    post.location_name || post.route,
-  ]) {
-    if (value && !parts.includes(value)) parts.push(value);
-  }
-  return parts.length > 0 ? parts.join(", ") : post.full_address || null;
 }
 
 const styles = StyleSheet.create({
@@ -214,20 +213,8 @@ const styles = StyleSheet.create({
     padding: 12,
   },
   avatar: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
     borderWidth: 3,
     borderColor: Brand.white,
-    backgroundColor: Brand.primary15,
-    overflow: "hidden",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  avatarInitial: {
-    fontFamily: DDin.semibold,
-    fontSize: 16,
-    color: Brand.forestDark,
   },
   views: {
     flexDirection: "row",

@@ -2,7 +2,7 @@
 // 直接改了 DB 的 users.role 之後，把新 role 寫進這些 user 在所有裝置上的 Redis session，
 // 不用等 session 過期，也不會把人登出。下一個請求時 user-role cookie 會跟著更新。
 //
-//   本機：  cd server && npm run session:sync-role -- 12 34
+//   本機：  cd server && pnpm run session:sync-role 12 34
 //   正式機：（server container 內）APP_ROLE=api node dist/scripts/syncSessionRole.js 12 34
 //
 // 只找得到這次改版後登入、或改版後用過一次的 session（舊 session 第一次使用時才會加進索引）。

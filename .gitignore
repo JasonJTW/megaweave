@@ -23,13 +23,17 @@
 /server/dist
 # misc
 .DS_Store
+# Written by the review actions in CI (scripts/review-pool.mjs accepted-limits)
+/.review-limits.md
 *.pem
 
 # debug
 npm-debug.log*
+pnpm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
+pnpm-debug.log*
 
 # env files (can opt-in for committing if needed)
 .env*

@@ -9,6 +9,7 @@ jest.mock("expo-secure-store", () => {
   const store = new Map<string, string>();
   return {
     __store: store,
+    getItem: jest.fn((key: string) => store.get(key) ?? null),
     getItemAsync: jest.fn(async (key: string) => store.get(key) ?? null),
     setItemAsync: jest.fn(async (key: string, value: string) => {
       store.set(key, value);
@@ -400,5 +401,64 @@ describe("overlapping operations", () => {
 
     expect(result.current.status).toBe("signedOut");
     await waitFor(() => expect(warn).toHaveBeenCalled());
+  });
+});
+
+describe("updating the signed-in user", () => {
+  async function renderSignedIn() {
+    store.set(TOKEN_KEY, "tok");
+    routes["GET /api/currentUser"] = currentUserFor("tok");
+    return renderAuth();
+  }
+
+  it("shows a saved profile change", async () => {
+    const { result } = await renderSignedIn();
+
+    await act(() =>
+      result.current.updateUser(alice.userId, { username: "Alice W." }),
+    );
+
+    expect(result.current).toMatchObject({
+      status: "signedIn",
+      user: { ...alice, username: "Alice W." },
+    });
+  });
+
+  it("ignores a change saved for another account", async () => {
+    const { result } = await renderSignedIn();
+
+    await act(() => result.current.updateUser(99, { username: "bob" }));
+
+    expect(result.current).toMatchObject({ user: { username: "alice" } });
+  });
+
+  it("does not bring back a user who signed out meanwhile", async () => {
+    routes["POST /api/signout"] = () => ({ status: 200, body: {} });
+    const { result } = await renderSignedIn();
+    await act(() => result.current.signOut());
+
+    await act(() =>
+      result.current.updateUser(alice.userId, { username: "Alice W." }),
+    );
+
+    expect(result.current.status).toBe("signedOut");
+  });
+
+  it("does not cancel a sign-in in progress", async () => {
+    const { result } = await renderSignedIn();
+    routes["POST /api/signin"] = () => ({
+      status: 200,
+      body: { token: "fresh" },
+    });
+    routes["GET /api/currentUser"] = currentUserFor("fresh");
+
+    await act(async () => {
+      const signingIn = result.current.signIn("alice@example.com", "password1");
+      result.current.updateUser(alice.userId, { username: "Alice W." });
+      await signingIn;
+    });
+
+    expect(store.get(TOKEN_KEY)).toBe("fresh");
+    expect(result.current).toMatchObject({ status: "signedIn", user: alice });
   });
 });

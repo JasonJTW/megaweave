@@ -23,10 +23,14 @@ describe("test:db harness", () => {
     const [users] = await dbPool.query<RowDataPacket[]>(
       "SELECT COUNT(*) AS n FROM users",
     );
+    const [remainingItems] = await dbPool.query<RowDataPacket[]>(
+      "SELECT COUNT(*) AS n FROM items",
+    );
     const [categories] = await dbPool.query<RowDataPacket[]>(
       "SELECT COUNT(*) AS n FROM categories",
     );
     expect(Number(users[0].n)).toBe(0);
+    expect(Number(remainingItems[0].n)).toBe(0);
     expect(Number(categories[0].n)).toBeGreaterThan(0);
   });
 });

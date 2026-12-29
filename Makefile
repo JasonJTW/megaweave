@@ -3,7 +3,7 @@
 # 使用方式：make <指令>
 # =============================================================================
 
-.PHONY: help dev dev-client dev-server dev-worker build build-dev test e2e lint typecheck install \
+.PHONY: help dev dev-client dev-server dev-worker build build-dev test test-unit test-db e2e lint typecheck install \
         dev-services dev-services-recreate dev-db-reset dev-seed redis redis-stop logs clean \
         benchmark-up benchmark-down benchmark-reset \
         e2e-up e2e-down e2e-reset e2e-seed
@@ -29,7 +29,9 @@ help:
 	@echo "  make benchmark-reset 刪除 benchmark MySQL 資料並重新初始化"
 	@echo "  make build        Production build（client + server）"
 	@echo "  make build-dev    Dev build（client + server）"
-	@echo "  make test         執行所有測試"
+	@echo "  make test         執行所有測試（= test-unit + test-db）"
+	@echo "  make test-unit    只跑不需要資料庫的測試（server、client）"
+	@echo "  make test-db      只跑 server DB 測試（自動啟動測試用 MySQL）"
 	@echo "  make e2e          執行 Playwright E2E 測試（需先 make e2e-up；自動啟動 API、worker、client）"
 	@echo "  make e2e-up       啟動 E2E 隔離環境（MySQL:23306, Redis:26379-26381, S3:29000）"
 	@echo "  make e2e-down     停止 E2E 環境（保留 MySQL 資料）"
@@ -46,9 +48,9 @@ help:
 # -----------------------------------------------------------------------------
 install:
 	@echo "📦 安裝 client 依賴..."
-	cd client && npm install
+	cd client && pnpm install
 	@echo "📦 安裝 server 依賴..."
-	cd server && npm install
+	cd server && pnpm install
 	@echo "✅ 安裝完成"
 
 # -----------------------------------------------------------------------------
@@ -57,7 +59,7 @@ install:
 # 一個 terminal 起開發服務 + client + server + worker；Ctrl+C 一次關掉三個行程（容器保留，用 make redis-stop 關）
 # 任一行程掛掉時其餘一起停，避免只剩半套在跑
 dev: dev-services
-	@test -x node_modules/.bin/concurrently || npm ci
+	@test -x node_modules/.bin/concurrently || pnpm install --frozen-lockfile
 	node_modules/.bin/concurrently --kill-others-on-fail --handle-input \
 		--names "client,server,worker" --prefix-colors "cyan,green,magenta" \
 		"$(MAKE) --no-print-directory dev-client" \
@@ -65,13 +67,13 @@ dev: dev-services
 		"$(MAKE) --no-print-directory dev-worker"
 
 dev-client:
-	cd client && npm run dev
+	cd client && pnpm run dev
 
 dev-server:
-	cd server && npm run dev
+	cd server && pnpm run dev
 
 dev-worker:
-	cd server && npm run dev:worker
+	cd server && pnpm run dev:worker
 
 # -----------------------------------------------------------------------------
 # 開發用 Docker 服務（Redis x3、MySQL、S3 mock；詳見 docs/development.md）
@@ -106,7 +108,7 @@ dev-db-reset:
 	$(MAKE) dev-services
 
 dev-seed:
-	cd server && npm run dev:seed
+	cd server && pnpm run dev:seed
 
 # -----------------------------------------------------------------------------
 # Benchmark 隔離環境（詳見 docs/benchmark-runner.md）
@@ -145,63 +147,67 @@ e2e-reset:
 	@bash scripts/e2e-lock.sh sh -c '$(E2E_COMPOSE) down -v && $(E2E_STACK_UP)'
 
 e2e-seed:
-	cd server && npm run e2e:seed
+	cd server && pnpm run e2e:seed
 
 # -----------------------------------------------------------------------------
 # Build
 # -----------------------------------------------------------------------------
 build:
 	@echo "🔨 Building client..."
-	cd client && npm run build
+	cd client && pnpm run build
 	@echo "🔨 Building server..."
-	cd server && npm run build
+	cd server && pnpm run build
 	@echo "✅ Build 完成"
 
 build-dev:
 	@echo "🔨 Building client (dev env)..."
-	cd client && npm run build:dev
+	cd client && pnpm run build:dev
 	@echo "🔨 Building server (dev env)..."
-	cd server && npm run build:dev
+	cd server && pnpm run build:dev
 	@echo "✅ Dev build 完成"
 
 # -----------------------------------------------------------------------------
 # 測試
 # -----------------------------------------------------------------------------
-test:
-	@echo "🧪 執行 server 測試..."
-	cd server && npm test -- --forceExit
-	@echo "🧪 執行 server DB 測試（自動啟動 dev MySQL；CI 用 TEST_DB_* 指定自己的）..."
-	@sh scripts/ensure-test-db.sh
-	cd server && npm run test:db
-	@echo "🧪 執行 client 單元測試..."
-	cd client && npm test
+test: test-unit test-db
 	@echo "✅ 測試完成"
+
+test-unit:
+	@echo "🧪 執行 server 測試..."
+	cd server && pnpm test --forceExit
+	@echo "🧪 執行 client 單元測試..."
+	cd client && pnpm test
+
+test-db:
+	@echo "🧪 執行 server DB 測試（自動啟動測試用 MySQL；CI 用 TEST_DB_* 指定自己的）..."
+	@sh scripts/ensure-test-db.sh
+	cd server && pnpm run test:db
 
 e2e:
 	@echo "🎭 執行 Playwright E2E 測試..."
-	cd client && npm run test:e2e
+	cd client && pnpm run test:e2e
 
 # -----------------------------------------------------------------------------
 # 程式碼品質
 # -----------------------------------------------------------------------------
 lint:
 	@echo "🔍 Lint client..."
-	cd client && npm run lint
+	cd client && pnpm run lint
 	@echo "🔍 Lint server..."
-	cd server && npm run lint
+	cd server && pnpm run lint
 	@echo "✅ Lint 完成"
 
 lint-fix:
 	@echo "🔧 Lint fix client..."
-	cd client && npm run lint:fix
+	cd client && pnpm run lint:fix
 	@echo "🔧 Lint fix server..."
-	cd server && npm run lint:fix
+	cd server && pnpm run lint:fix
 
 typecheck:
 	@echo "🔎 TypeScript 型別檢查 client..."
-	cd client && npm run typecheck
+	cd client && pnpm run typecheck
 	@echo "🔎 TypeScript 型別檢查 server..."
-	cd server && npm run typecheck
+	cd server && pnpm run typecheck
 	@echo "✅ Typecheck 完成"
 
 # -----------------------------------------------------------------------------

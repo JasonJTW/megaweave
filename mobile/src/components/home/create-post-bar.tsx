@@ -1,18 +1,23 @@
 import { GlassView, isLiquidGlassAvailable } from "expo-glass-effect";
+import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useTranslations } from "use-intl";
 
 import { WebIcon } from "@/components/icons/web-icon";
 import { Brand, DDin } from "@/constants/brand";
 
 type PostType = "wish" | "share";
 
-// The "+ 許願" / "+ 分享" pair that stays under the header while the feed scrolls, on
-// frosted glass like the web's refractive bar.
+// The "+ Wish" / "+ Share" pair that stays under the header while the feed scrolls, on
+// frosted glass like the web's refractive bar. `children` go below, on the same glass.
 export function CreatePostBar({
   onPress,
+  children,
 }: {
   onPress: (type: PostType) => void;
+  children?: ReactNode;
 }) {
+  const t = useTranslations("HomeFeed");
   return (
     <GlassView
       style={[styles.bar, !isLiquidGlassAvailable() && styles.fallback]}
@@ -20,7 +25,7 @@ export function CreatePostBar({
     >
       <View style={styles.row}>
         <PillButton
-          label="+ 許願"
+          label={t("wish")}
           icon="elf"
           background={Brand.redDark}
           border={Brand.redLight}
@@ -28,7 +33,7 @@ export function CreatePostBar({
           onPress={() => onPress("wish")}
         />
         <PillButton
-          label="+ 分享"
+          label={t("share")}
           icon="reuse"
           background={Brand.gold}
           border={Brand.goldLight}
@@ -36,6 +41,7 @@ export function CreatePostBar({
           onPress={() => onPress("share")}
         />
       </View>
+      {children}
     </GlassView>
   );
 }

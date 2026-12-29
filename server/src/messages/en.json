@@ -133,6 +133,24 @@
       "title": "New Message",
       "text": "{sender}: {preview}",
       "image": "{sender} sent an image"
+    },
+    "test": {
+      "title": "Test notification",
+      "body": "Push is working on this device"
     }
+  },
+  "VerifyEmail": {
+    "badge": "✉️ Verify your email",
+    "title": "Please verify your email address",
+    "content": "Press the button below to confirm that {email} is yours. The link works for 24 hours, and you need to be signed in to your account to use it.",
+    "cta": "Verify email →",
+    "notYou": "If you did not sign up for MegaWeaving, you can ignore this email."
+  },
+  "ResetPassword": {
+    "badge": "🔑 Reset password",
+    "title": "Set a new password",
+    "content": "Someone asked for a new password for {email}. Press the button below to set one. The link works once, for 1 hour. You will then be signed out on all your devices.",
+    "cta": "Set a new password →",
+    "notYou": "If this wasn't you, ignore this email: your password stays the same."
   }
 }

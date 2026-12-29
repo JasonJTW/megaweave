@@ -51,7 +51,8 @@ import { signinUrlForCurrentPage } from "@/lib/returnTo";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 import { ApiError } from "@/lib/apiError";
 import { api } from "@/lib/api";
-import { releasePushDevice, resumeAppBadge } from "@/lib/push";
+import { USERNAME_MAX_LENGTH } from "@/lib/username";
+import { followSession, releasePushDevice } from "@/lib/push";
 // 定義表單資料型別（無需 zod）
 type ContactSettingsValues = {
   email?: string; // 可選填的電子郵件
@@ -59,8 +60,6 @@ type ContactSettingsValues = {
 };
 
 const processHostName = process.env.NEXT_PUBLIC_PROCESS_HOSTNAME;
-const userNameMaxLength =
-  Number(process.env.NEXT_PUBLIC_USERNAME_MAX_LENGTH) || 30;
 
 const defaultContactValues: ContactSettingsValues = {
   email: "",
@@ -216,8 +215,7 @@ const UserPage = () => {
     defaultValues: defaultMemberValues,
   });
 
-  const onContactFormSubmit = (data: ContactSettingsValues) => {
-    console.log("Contact settings updated:", data);
+  const onContactFormSubmit = () => {
     // 這裡可以添加 API 調用來保存設定
   };
 
@@ -523,13 +521,12 @@ const UserPage = () => {
   // 其餘 API helpers 保持原樣
   const insertUsername = async (custom_name: string) => {
     try {
-      const result = await api(`/api/userprofile/custom_name`, {
+      await api(`/api/userprofile/custom_name`, {
         method: "POST",
         body: {
           custom_name: custom_name,
         },
       });
-      console.log("Update username Success: ", result);
     } catch (error) {
       console.error("Error update username: ", error);
       toast.error(apiErrorMessage(error, t("usernameUpdateFailed")));
@@ -539,13 +536,12 @@ const UserPage = () => {
 
   const insertBio = async (bio: string) => {
     try {
-      const result = await api(`/api/userprofile/bio`, {
+      await api(`/api/userprofile/bio`, {
         method: "POST",
         body: {
           bio: bio,
         },
       });
-      console.log("Update profile Success: ", result);
     } catch (error) {
       console.error("Error update profile: ", error);
       toast.error(apiErrorMessage(error, t("bioUpdateFailed")));
@@ -555,13 +551,12 @@ const UserPage = () => {
 
   const insertContactEmail = async (contactEmail: string) => {
     try {
-      const result = await api(`/api/userprofile/contact_email`, {
+      await api(`/api/userprofile/contact_email`, {
         method: "POST",
         body: {
           contact_email: contactEmail,
         },
       });
-      console.log("Update profile Success: ", result);
     } catch (error) {
       console.error("Error update profile: ", error);
       const errMsg = apiErrorMessage(error, t("contactEmailUpdateFailed"));
@@ -572,13 +567,12 @@ const UserPage = () => {
 
   const insertContactPhone = async (contactPhone: string) => {
     try {
-      const result = await api(`/api/userprofile/contact_phone`, {
+      await api(`/api/userprofile/contact_phone`, {
         method: "POST",
         body: {
           contact_phone: contactPhone,
         },
       });
-      console.log("Update profile Success: ", result);
     } catch (error) {
       console.error("Error update profile: ", error);
       const errMsg = apiErrorMessage(error, t("contactPhoneUpdateFailed"));
@@ -611,7 +605,6 @@ const UserPage = () => {
 
   const handleSaveContact = async () => {
     const formData = contactForm.getValues();
-    console.log("Contact form data:", formData);
 
     try {
       if (formData.email !== contactEmail) {
@@ -721,7 +714,7 @@ const UserPage = () => {
     } catch (error) {
       console.error("Error signing out:", error);
       toast.error(apiErrorMessage(error, t("unexpectedError")));
-      resumeAppBadge(); // Still signed in: the badge follows the unread counts again
+      followSession(true); // Still signed in: the badge shows the unread count again
     }
   };
 
@@ -1012,11 +1005,11 @@ const UserPage = () => {
                           value={tempUsername}
                           onChange={(e) => {
                             const value = e.target.value.replace(/\n/g, ""); // 防止換行
-                            if (value.length <= userNameMaxLength) {
+                            if (value.length <= USERNAME_MAX_LENGTH) {
                               setTempUsername(value);
                             }
                           }}
-                          maxLength={userNameMaxLength}
+                          maxLength={USERNAME_MAX_LENGTH}
                           rows={tempUsername.length > 15 ? 2 : 1}
                           className="w-full resize-none overflow-hidden rounded border border-gray-600/30 bg-gray-700/30 px-2 py-1 text-center text-xl font-bold transition-all duration-200 focus:border-blue-500/50 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
                           style={{

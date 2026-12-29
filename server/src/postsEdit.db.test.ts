@@ -182,6 +182,71 @@ it("keeps a kept item's quantity at exactly what approved weaves reserved", asyn
   expect(res.status).toBe(200);
 });
 
+//* #379：Weave 完成會把庫存扣到 0，這樣的物品編輯時留在 0；其他物品至少 1
+describe("an item at quantity 0", () => {
+  async function editQuantity(stored: number, sent: number) {
+    const { post, chairId, deskId } = await setup();
+    await dbPool.execute("UPDATE items SET quantity = ? WHERE id = ?", [
+      stored,
+      chairId,
+    ]);
+    const res = await request(makeApp())
+      .put(`/api/posts/${post.publicId}`)
+      .send({
+        title: "Edited title here",
+        items: [
+          { id: chairId, title: "Chair", quantity: sent },
+          { id: deskId, title: "Desk", quantity: 2 },
+        ],
+      });
+    const [[row]] = await dbPool.execute<RowDataPacket[]>(
+      `SELECT i.quantity, p.title FROM items i JOIN posts p ON p.id = i.post_id
+       WHERE i.id = ?`,
+      [chairId],
+    );
+    return { res, saved: { quantity: Number(row.quantity), title: row.title } };
+  }
+
+  it("stays at 0 while the rest of the post is edited", async () => {
+    const { res, saved } = await editQuantity(0, 0);
+
+    expect(res.status).toBe(200);
+    expect(saved).toEqual({ quantity: 0, title: "Edited title here" });
+  });
+
+  it("can be restocked", async () => {
+    const { res, saved } = await editQuantity(0, 3);
+
+    expect(res.status).toBe(200);
+    expect(saved.quantity).toBe(3);
+  });
+
+  it("is refused when the item still has stock, and nothing is saved", async () => {
+    const { res, saved } = await editQuantity(1, 0);
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("VALIDATION_FAILED");
+    expect(saved.quantity).toBe(1);
+    expect(saved.title).not.toBe("Edited title here");
+  });
+
+  it("is refused for a new item", async () => {
+    const { post, chairId } = await setup();
+
+    const res = await request(makeApp())
+      .put(`/api/posts/${post.publicId}`)
+      .send({
+        items: [
+          { id: chairId, title: "Chair", quantity: 1 },
+          { title: "Lamp", quantity: 0 },
+        ],
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("VALIDATION_FAILED");
+  });
+});
+
 it.each([
   ["a string", "x"],
   ["a fraction", 1.5],

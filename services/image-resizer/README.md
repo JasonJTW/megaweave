@@ -24,12 +24,13 @@ services/image-resizer/
 ```bash
 cd services/image-resizer
 
-# 安裝 Linux 平台所需的 sharp 原生模組
-npm install --os=linux --cpu=x64 sharp @aws-sdk/client-s3
+pnpm install --frozen-lockfile
 
-# 打包成 ZIP
-npm run build
-# 會在根目錄生成 function.zip
+# 打包函式，生成 function.zip
+pnpm run package
+
+# 打包 Linux x64 的 sharp 原生模組（Lambda Layer），生成 sharp-layer.zip
+pnpm run package:layer
 ```
 
 ---

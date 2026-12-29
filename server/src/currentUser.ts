@@ -10,6 +10,7 @@ import { requireAuth } from "./middleware/auth";
 import _ from "lodash";
 import Router from "express";
 import { HttpError } from "./utils/httpError";
+import { findEmailStatus } from "./services/emailOwnership";
 
 const router = Router();
 
@@ -41,8 +42,13 @@ router.get(
         );
       }
 
-      console.log("Current user:", req.user);
-      return res.status(200).json({ user: req.user });
+      //* A verified email stays verified; until then the user may have opened the link since this
+      //* session began, so the database answers. Its sessions need no update that could fail
+      const email_status =
+        req.user.email_status === "verified"
+          ? "verified"
+          : await findEmailStatus(req.user.userId);
+      return res.status(200).json({ user: { ...req.user, email_status } });
     } catch (error) {
       return next(toSessionHttpError(error));
     }
@@ -61,8 +67,6 @@ router.post(
       }
 
       const updates = req.body.updates;
-      console.log("User before update:", req.user);
-      console.log("Received updates:", updates);
 
       // 安全防護：禁止一般使用者任意竄改自身權限角色或使用者 ID（防範 Privilege Escalation）
       if (updates) {
@@ -93,7 +97,6 @@ router.post(
       }
 
       const updatedUserSession = await updateUserSession(req, updates);
-      console.log("User after update:", updatedUserSession);
 
       if (!updatedUserSession) {
         return next(new Error("Failed to update user session"));

@@ -4,8 +4,8 @@ Three PR reviews run on the maintainer's Claude subscription and two contributor
 
 | Check | Workflow | Standard | Runs when the PR changes |
 | --- | --- | --- | --- |
-| `Claude Code Review` | `claude-code-review.yml` | `code-review.md` (+ `AGENTS.md`) | `client/`, `server/`, `services/`, `.github/`, `scripts/`, `.agents/`, `.claude/` |
-| `Claude Security Review` | `claude-security-review.yml` | `security-review.md` | `server/src/`, `client/app/api/`, `client/middleware.ts`, `client/next.config.ts`, `.github/`, `scripts/`, `.agents/`, `.claude/` |
+| `Claude Code Review` | `claude-code-review.yml` | `code-review.md` (+ `AGENTS.md`) | `client/`, `server/`, `mobile/`, `services/`, `.github/`, `scripts/`, `.agents/`, `.claude/` |
+| `Claude Security Review` | `claude-security-review.yml` | `security-review.md` | `server/src/`, `client/app/api/`, `client/middleware.ts`, `client/next.config.ts`, `mobile/src/lib/`, `mobile/src/app/sign-in.tsx`, `mobile/app.json`, `mobile/app.config.ts`, `.github/`, `scripts/`, `.agents/`, `.claude/` |
 | `Codex Review` | `codex-review.yml` | both | anything either Claude review covers |
 
 Draft and fork PRs are skipped (forks get no secrets). The logic lives in `scripts/review-pool.mjs` (tests: `node --test scripts/review-pool.test.mjs`); the Claude run with retry is the local action `.github/actions/claude-review`.
@@ -21,6 +21,11 @@ Draft and fork PRs are skipped (forks get no secrets). The logic lives in `scrip
 - If the first run fails or returns no verdict, the review reruns once with the other token and logs `::warning::… reran with the <name> token`. A blocking verdict is a verdict and never reruns. A warning means the named token needs checking (`claude setup-token` tokens last a year).
 - An unset token is skipped with a notice. While `CLAUDE_CODE_OAUTH_TOKEN_ZIYI` is unset, every review runs on the maintainer token.
 - When no token returns a verdict (usually the Claude quota, at 0 tokens used) and a Codex auth secret is set, `Claude Code Review` and `Claude Security Review` pass with `::warning::… deferring to the required Codex Review`: Codex Review checks both standards and fails closed, since its own stand-in is this Claude pool. A blocking Claude verdict never defers. Without a Codex auth the check fails as before, because Codex Review then passes unreviewed. Repeated deferrals mean the Claude quota or token needs checking.
+
+## Convergence
+
+- **Accepted limits**: both review actions run `review-pool.mjs accepted-limits` first. It collects the "Accepted limits" sections from the issues the PR closes, from the issue body and comments that the maintainer wrote and nobody else edited, into `.review-limits.md`, which `code-review.md` tells the reviewer to read. After adding a limit, rerun the failed review; no commit is needed.
+- **Round limit**: `node scripts/review-pool.mjs rounds <pr>` counts the commits a review blocked, leaving out GitHub's own merges of `main`. At 5 (`stop: true`) the agent following the PR stops patching and hands the choice to the maintainer (`AGENTS.md`, Pull Requests).
 
 ## Verdict cache (ADR 0006 amendment)
 
@@ -39,7 +44,7 @@ Codex signs in with one of two ChatGPT accounts, following OpenAI's [Maintain Co
 
 Odd PR numbers start on `cyrus`, even ones on `ziyi` (`pickCodexAccounts`). The steps of one run live in the local action `.github/actions/codex-run`:
 
-1. It writes the account's secret to `$CODEX_HOME/auth.json` (dir 700, file 600), masks its tokens, and runs a pinned `@openai/codex` with `codex exec --sandbox read-only` (model `CODEX_MODEL`, reasoning effort high, output schema `{blocking, summary, comment}`).
+1. It writes the account's secret to `$CODEX_HOME/auth.json` (dir 700, file 600), masks its tokens, and runs a pinned `@openai/codex` with `codex exec --sandbox read-only` (model `CODEX_MODEL`, reasoning effort medium, output schema `{blocking, summary, comment}`).
 2. Codex refreshes the tokens itself when they are older than about 8 days. Afterwards the action writes the refreshed file back to the same secret with `gh secret set`, authenticated by `CODEX_AUTH_WRITEBACK_TOKEN`. The file goes back as one line of JSON, and a seed that is not one line yet is rewritten on the next run: GitHub masks every line of a multi-line secret on its own, so a pretty-printed seed masks `{` and `}` in the logs.
 3. The calling job sits in the account's concurrency group, so only one run uses an account's auth at a time. Codex output is printed only after the refreshed tokens are masked, and a verdict that quotes a token is discarded. The verdict leaves the job base64-encoded, because GitHub drops a job output that contains any masked value.
 4. The `Codex Review` job posts the findings as one sticky PR comment (`<!-- codex-review -->`), headed with the commit it reviewed, and enforces the verdict. A run that finishes after a newer push still decides its own commit's check but leaves the comment to the newer commit's run, and does not cache its verdict, so that run reviews again and posts instead of reusing a verdict whose comment never landed.
@@ -72,12 +77,12 @@ The flip side: any collaborator can overwrite any secret, the maintainer's inclu
 
 1. Create a fine-grained PAT: resource owner `JasonJTW`, only the `megaweave` repository, permission **Secrets: Read and write**, nothing else; one-year expiry.
 2. `gh secret set CODEX_AUTH_WRITEBACK_TOKEN` and paste it.
-3. `Codex Review` is a required check in `scripts/main-ruleset.json` since #209 delivered Codex's own verdict; after changing that file, run `npm run setup:repo`.
+3. `Codex Review` is a required check in `scripts/main-ruleset.json` since #209 delivered Codex's own verdict; after changing that file, run `pnpm run setup:repo`.
 
 **Reseeding** (persistent 401s, revoked token, a failed write-back): the account's owner reruns the commands above with their secret.
 
 ## Changing a review
 
-- Job names are required checks: renaming one means updating `scripts/main-ruleset.json` and `npm run setup:repo`.
+- Job names are required checks: renaming one means updating `scripts/main-ruleset.json` and `pnpm run setup:repo`.
 - `CODEX_VERSION` and the pinned action SHAs are updated by hand; pick releases at least 14 days old.
 - `claude-code-action` refuses its Claude App token while the running workflow file differs from `main`. A PR that changes a review workflow is therefore reviewed with `GITHUB_TOKEN` (plan step notice `… differs from main`): comments come from `github-actions` and a new summary comment appears per run. That is why the Claude review jobs hold `pull-requests: write`.

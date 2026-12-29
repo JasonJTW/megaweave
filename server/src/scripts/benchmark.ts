@@ -2,7 +2,7 @@
 // Benchmark CLI：唯一的 benchmark 入口。
 //
 //   cd server
-//   BENCHMARK_ENVIRONMENT=isolated npm run benchmark -- --profile environment-check
+//   BENCHMARK_ENVIRONMENT=isolated pnpm run benchmark --profile environment-check
 
 import { tmpdir } from "os";
 import { resolve } from "path";

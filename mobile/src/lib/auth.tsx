@@ -30,6 +30,9 @@ export type SessionUser = {
   joined_at: string;
 };
 
+/** The longest username the server takes (server/src/validations.ts). */
+export const USERNAME_MAX_LENGTH = 30;
+
 type AuthState =
   | { status: "loading" }
   | { status: "signedOut" }
@@ -37,10 +40,24 @@ type AuthState =
 
 type AuthContextValue = AuthState & {
   signIn: (email: string, password: string) => Promise<void>;
-  signUp: (username: string, email: string, password: string) => Promise<void>;
+  /** `locale` is the language of the emails to the new account. */
+  signUp: (
+    username: string,
+    email: string,
+    password: string,
+    locale: string,
+  ) => Promise<void>;
   /** Resolves false when the user cancels the provider's sign-in sheet. */
   signInWith: (provider: SocialProvider) => Promise<boolean>;
   signOut: () => Promise<void>;
+  /**
+   * Shows a profile change the server already saved. Name the account it was saved for: by
+   * the time the request returns, someone else (or nobody) may be signed in.
+   */
+  updateUser: (
+    userId: number,
+    changes: Partial<Pick<SessionUser, "username" | "avatar_url">>,
+  ) => void;
 };
 
 // The session id from the server, kept in the iOS Keychain / Android Keystore.
@@ -151,8 +168,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const signUp = useCallback(
-    (username: string, email: string, password: string) =>
-      startSession("/api/signup", { username, email, password }),
+    (username: string, email: string, password: string, locale: string) =>
+      startSession("/api/signup", { username, email, password, locale }),
     [startSession],
   );
 
@@ -179,9 +196,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!isStale(op)) await forgetSession();
   }, [forgetSession]);
 
+  // Not a session operation: it takes no generation, so it can neither cancel one in
+  // progress nor sign anyone in.
+  const updateUser = useCallback<AuthContextValue["updateUser"]>(
+    (userId, changes) =>
+      setState((current) =>
+        current.status === "signedIn" && current.user.userId === userId
+          ? { ...current, user: { ...current.user, ...changes } }
+          : current,
+      ),
+    [],
+  );
+
   const value = useMemo(
-    () => ({ ...state, signIn, signUp, signInWith, signOut }),
-    [state, signIn, signUp, signInWith, signOut],
+    () => ({ ...state, signIn, signUp, signInWith, signOut, updateUser }),
+    [state, signIn, signUp, signInWith, signOut, updateUser],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

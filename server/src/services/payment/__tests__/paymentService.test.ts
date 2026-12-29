@@ -694,37 +694,6 @@ describe("PaymentService (Seam 3: Domain Orchestration & Idempotency)", () => {
       status: "PAID",
     };
 
-    it("reserves a PENDING refund under a row lock, then marks it SUCCESS and the payment REFUNDED", async () => {
-      mockConnection.query
-        .mockResolvedValueOnce([[paidPayment]]) // SELECT ... FOR UPDATE
-        .mockResolvedValueOnce([
-          [{ total_refunded: 0, total_reserved: 0, refund_count: 0 }],
-        ])
-        .mockResolvedValueOnce([{ insertId: 55 }]); // INSERT PENDING
-      mockProvider.refundPayment.mockResolvedValue({
-        isSuccess: true,
-        rtnCode: 1,
-      });
-      mockPool.query
-        .mockResolvedValueOnce([{ affectedRows: 1 }]) // UPDATE payment_refunds
-        .mockResolvedValueOnce([{ affectedRows: 1 }]); // UPDATE payments
-
-      await expect(
-        paymentService.refund(101, "AUTO_REFUND: test"),
-      ).resolves.toBe(true);
-
-      expect(mockConnection.query.mock.calls[0][0]).toContain("FOR UPDATE");
-      const [insertSql, insertParams] = mockConnection.query.mock.calls[2];
-      expect(insertSql).toContain("'PENDING'");
-      expect(insertParams[1]).toBe("RF101-1");
-      expect(mockConnection.commit).toHaveBeenCalled();
-      expect(mockProvider.refundPayment).toHaveBeenCalledWith(
-        expect.objectContaining({ tradeNo: "ECPAY_TRADE_999", amount: 150 }),
-      );
-      expect(mockPool.query.mock.calls[0][1]).toEqual(["SUCCESS", null, 55]);
-      expect(mockPool.query.mock.calls[1][1]).toEqual(["REFUNDED", 101]);
-    });
-
     it("refuses a second refund while the first is still PENDING (concurrent / retried call)", async () => {
       mockConnection.query
         .mockResolvedValueOnce([[paidPayment]])

@@ -1,16 +1,17 @@
 // node --test .agents/skills/contribute/scripts/*.test.mjs
-// Runs prepare.sh in a throwaway clone with fake `docker`, `npm`, `make` and `open` on PATH.
+// Runs prepare.sh in a throwaway clone with fake `docker`, `pnpm`, `make` and `open` on PATH.
 import "../../../../scripts/git-test-env.mjs";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const PREPARE = new URL("./prepare.sh", import.meta.url).pathname;
 const WORKTREE = new URL("./worktree.sh", import.meta.url).pathname;
 const SETUP_WORKTREE = new URL("../../../../scripts/setup-worktree.sh", import.meta.url).pathname;
+const DROP_NPM_MODULES = new URL("../../../../scripts/drop-npm-modules.sh", import.meta.url).pathname;
 const ENSURE_DOCKER = new URL("../../../../scripts/ensure-docker.sh", import.meta.url).pathname;
 const SCRIPT = ".agents/skills/contribute/scripts/prepare.sh";
 
@@ -35,10 +36,11 @@ function sandbox({ dockerUp = true } = {}) {
   copyFileSync(ENSURE_DOCKER, join(repo, "scripts/ensure-docker.sh"));
   copyFileSync(WORKTREE, join(repo, ".agents/skills/contribute/scripts/worktree.sh"));
   copyFileSync(SETUP_WORKTREE, join(repo, "scripts/setup-worktree.sh"));
-  for (const lock of ["package-lock.json", "client/package-lock.json", "server/package-lock.json"]) writeFileSync(join(repo, lock), "{}\n");
+  copyFileSync(DROP_NPM_MODULES, join(repo, "scripts/drop-npm-modules.sh"));
+  for (const lock of ["pnpm-lock.yaml", "client/pnpm-lock.yaml", "server/pnpm-lock.yaml"]) writeFileSync(join(repo, lock), "{}\n");
   writeFileSync(join(repo, "server/db/schema.sql"), "CREATE TABLE a (id INT);\n");
   writeFileSync(join(repo, "README.md"), "x\n");
-  writeFileSync(join(repo, ".gitignore"), ".env*\n");
+  writeFileSync(join(repo, ".gitignore"), ".env*\nnode_modules\n");
   git(repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", sub, "vendor/sub");
   git(repo, "add", ".");
   git(repo, "commit", "-q", "-m", "init");
@@ -54,7 +56,9 @@ function sandbox({ dockerUp = true } = {}) {
   };
   fake("docker", `[ "$1" = info ] && exit ${dockerUp ? 0 : 1}; exit 0`);
   fake("open", "exit 1"); // never launch the real Docker Desktop
-  fake("npm", `printf '%s\\n' "npm $*" >> '${calls}'`);
+  const pnpmDown = join(root, "pnpm-down");
+  fake("pnpm", `printf '%s\\n' "pnpm $*" >> '${calls}'; [ ! -e '${pnpmDown}' ]`);
+  const failPnpm = (fail) => (fail ? writeFileSync(pnpmDown, "") : rmSync(pnpmDown));
   fake("make", `printf '%s\\n' "make $*" >> '${calls}'`);
 
   const runScript = (script, ...args) =>
@@ -77,7 +81,7 @@ function sandbox({ dockerUp = true } = {}) {
     git(other, "commit", "-qam", `change ${path}`);
     git(other, "push", "-q", "origin", "main");
   };
-  return { root, repo, git: (...a) => git(repo, ...a), gitIn: git, run, worktree, called, clearCalls, pushToMain };
+  return { root, repo, git: (...a) => git(repo, ...a), gitIn: git, run, worktree, called, clearCalls, failPnpm, pushToMain };
 }
 
 describe("prepare.sh", () => {
@@ -88,24 +92,56 @@ describe("prepare.sh", () => {
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.equal(s.git("branch", "--show-current").trim(), "");
     assert.equal(s.git("rev-parse", "HEAD"), s.git("rev-parse", "origin/main"));
-    assert.match(s.called(), /npm ci --silent\nnpm ci --silent --prefix client\nnpm ci --silent --prefix server\n/);
+    assert.match(s.called(), /pnpm install --frozen-lockfile --silent\npnpm -C client install --frozen-lockfile --silent\npnpm -C server install --frozen-lockfile --silent\n/);
     assert.match(s.called(), /make e2e-reset/);
     assert.match(r.stdout, /\[prepare\] ready/);
 
     s.clearCalls();
     assert.equal(s.run().status, 0);
-    assert.equal(s.called(), "", "nothing changed, so no npm ci and no reset");
+    assert.equal(s.called(), "", "nothing changed, so no pnpm install --frozen-lockfile and no reset");
   });
 
   it("reinstalls when main changes a lockfile and resets E2E when main changes the schema", () => {
     const s = sandbox();
     s.run();
     s.clearCalls();
-    s.pushToMain("server/package-lock.json", '{"v":2}\n');
+    s.pushToMain("server/pnpm-lock.yaml", '{"v":2}\n');
     s.pushToMain("server/db/schema.sql", "CREATE TABLE b (id INT);\n");
     assert.equal(s.run().status, 0);
-    assert.match(s.called(), /npm ci/);
+    assert.match(s.called(), /pnpm install --frozen-lockfile/);
     assert.match(s.called(), /make e2e-reset/);
+  });
+
+  it("replaces node_modules that npm installed, once, and only where it reinstalls", () => {
+    const s = sandbox();
+    const modules = (dir, marker) => {
+      const path = join(s.repo, dir, "node_modules");
+      mkdirSync(path, { recursive: true });
+      writeFileSync(join(path, marker), "{}\n");
+      return path;
+    };
+    const npm = modules("client", ".package-lock.json");
+    const pnpm = modules("server", ".modules.yaml");
+    const mobile = modules("mobile", ".package-lock.json"); // prepare.sh does not install mobile
+    const r = s.run();
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.ok(!existsSync(npm));
+    assert.ok(existsSync(pnpm));
+    assert.ok(existsSync(mobile));
+    assert.match(s.called(), /pnpm -C client install --frozen-lockfile/);
+  });
+
+  it("retries a failed install on the next run, even back on the lockfiles installed before", () => {
+    const s = sandbox();
+    assert.equal(s.run().status, 0);
+    s.pushToMain("server/pnpm-lock.yaml", '{"v":2}\n');
+    s.failPnpm(true);
+    assert.notEqual(s.run().status, 0);
+    s.pushToMain("server/pnpm-lock.yaml", "{}\n");
+    s.failPnpm(false);
+    s.clearCalls();
+    assert.equal(s.run().status, 0);
+    assert.match(s.called(), /pnpm -C server install --frozen-lockfile/);
   });
 
   it("continues with main's copy of itself", () => {
@@ -174,7 +210,7 @@ describe("worktree.sh", () => {
     assert.equal(path, join(realpathSync(s.root), "repo-worktrees", "7-fix-x"));
     assert.equal(s.gitIn(path, "branch", "--show-current").trim(), "agent/ziyi/7-fix-x");
     assert.equal(s.gitIn(path, "rev-parse", "HEAD"), s.git("rev-parse", "origin/main"));
-    assert.match(s.called(), /npm ci\nnpm ci --prefix client\nnpm ci --prefix server\n/);
+    assert.match(s.called(), /pnpm install --frozen-lockfile\npnpm -C client install --frozen-lockfile\npnpm -C server install --frozen-lockfile\n/);
     assert.equal(readFileSync(join(path, "server/.env.development"), "utf8"), "SECRET=local\n");
 
     writeFileSync(join(path, "wip.txt"), "uncommitted\n");
@@ -183,6 +219,21 @@ describe("worktree.sh", () => {
     assert.equal(again.stdout.trim(), path);
     assert.equal(s.called(), "", "same lockfiles, so no reinstall");
     assert.ok(existsSync(join(path, "wip.txt")), "a cut-off run's work stays");
+  });
+
+  it("retries a failed install when the worktree is reused", () => {
+    const s = sandbox();
+    s.run();
+    const branch = "agent/ziyi/11-z";
+    const path = s.worktree(branch).stdout.trim();
+    writeFileSync(join(path, "server/pnpm-lock.yaml"), '{"v":2}\n');
+    s.failPnpm(true);
+    assert.notEqual(s.worktree(branch).status, 0);
+    s.gitIn(path, "checkout", "-q", "--", ".");
+    s.failPnpm(false);
+    s.clearCalls();
+    assert.equal(s.worktree(branch).status, 0);
+    assert.match(s.called(), /pnpm -C server install --frozen-lockfile/);
   });
 
   it("checks out a branch that was already pushed", () => {
@@ -208,6 +259,26 @@ describe("worktree.sh", () => {
     const path = r.stdout.trim();
     assert.equal(readFileSync(join(path, "half.txt"), "utf8"), "half done\n");
     assert.equal(s.git("stash", "list"), "");
+  });
+
+  it("leaves a branch from before pnpm uninstalled until main is merged into it", () => {
+    const s = sandbox();
+    s.git("switch", "-q", "-c", "agent/ziyi/10-npm");
+    s.git("rm", "-q", "pnpm-lock.yaml", "client/pnpm-lock.yaml", "server/pnpm-lock.yaml");
+    s.git("commit", "-qm", "before pnpm");
+    const old = s.git("rev-parse", "HEAD").trim();
+    s.git("switch", "-q", "--detach", "origin/main");
+
+    const r = s.worktree("agent/ziyi/10-npm");
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stderr, /predates pnpm/);
+    assert.equal(s.called(), "");
+
+    const path = r.stdout.trim();
+    s.gitIn(path, "checkout", "-q", `${old}~1`, "--", ".");
+    const again = s.worktree("agent/ziyi/10-npm");
+    assert.equal(again.stdout.trim(), path);
+    assert.match(s.called(), /pnpm -C server install --frozen-lockfile/);
   });
 
   it("refuses a branch outside agent/", () => {

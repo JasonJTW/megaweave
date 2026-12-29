@@ -8,14 +8,14 @@ setup("reset E2E data", () => {
   setup.skip(!!process.env.E2E_BASE_URL, "remote target: not resetting data");
 
   try {
-    execFileSync("npm", ["run", "--silent", "e2e:seed"], {
+    execFileSync("pnpm", ["--silent", "run", "e2e:seed"], {
       cwd: path.join(__dirname, "../../server"),
       stdio: "pipe",
     });
   } catch (error) {
     const { stdout, stderr } = error as { stdout?: Buffer; stderr?: Buffer };
     throw new Error(
-      `npm run e2e:seed failed (is \`make e2e-up\` running?)\n${stdout}${stderr}`,
+      `pnpm run e2e:seed failed (is \`make e2e-up\` running?)\n${stdout}${stderr}`,
     );
   }
 });

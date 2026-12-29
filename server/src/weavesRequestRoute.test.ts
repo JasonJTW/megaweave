@@ -18,6 +18,8 @@ jest.mock("./middleware/auth", () => ({
     req.user = { userId: 20, public_id: "u-20", role: "user", username: "Mei" };
     next();
   },
+  requireVerifiedEmail: (_req: unknown, _res: unknown, next: () => void) =>
+    next(),
 }));
 
 function makeApp() {

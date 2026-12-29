@@ -100,7 +100,6 @@ router.get(
 
     query = `SELECT * FROM user_profiles WHERE user_id = ?`;
     const [rows] = await dbPool.query(query, [req.user?.userId]);
-    console.log("rows:", rows);
     const bio = (rows as RowDataPacket[])[0]?.bio;
     const customName = (rows as RowDataPacket[])[0]?.custom_name;
     if (!customName) {
@@ -215,7 +214,6 @@ router.get(
 
     const query = `SELECT contact_email FROM user_profiles WHERE user_id = ?`;
     const [rows] = await dbPool.query(query, [req.user?.userId]);
-    console.log("rows:", rows);
     const contactEmail = (rows as RowDataPacket[])[0]?.contact_email;
     return res.status(200).json({ contactEmail: contactEmail });
   }),
@@ -242,7 +240,6 @@ router.post(
     }
     const userId = req.user.userId;
     const newContactEmail = req.body.contact_email;
-    console.log("newContactEmail:", newContactEmail);
     const query = `Insert into user_profiles (contact_email, user_id) values (?, ?) on duplicate key update contact_email = values(contact_email)`;
     const updateResult = await dbPool.query(query, [newContactEmail, userId]);
     res.status(200).json({
@@ -270,7 +267,6 @@ router.get(
 
     const query = `SELECT contact_phone FROM user_profiles WHERE user_id = ?`;
     const [rows] = await dbPool.query(query, [req.user?.userId]);
-    console.log("rows:", rows);
     const contactPhone = (rows as RowDataPacket[])[0]?.contact_phone;
     return res.status(200).json({ contactPhone: contactPhone });
   }),
@@ -297,7 +293,6 @@ router.post(
     }
     const userId = req.user.userId;
     const newContactPhone = req.body.contact_phone;
-    console.log("newContactPhone:", newContactPhone);
     const query = `Insert into user_profiles (contact_phone, user_id) values (?, ?) on duplicate key update contact_phone = values(contact_phone)`;
     const updateResult = await dbPool.query(query, [newContactPhone, userId]);
     res.status(200).json({

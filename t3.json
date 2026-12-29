@@ -3,7 +3,7 @@
   "scripts": [
     {
       "name": "Setup worktree",
-      "command": "npm run setup:worktree",
+      "command": "pnpm run setup:worktree",
       "icon": "configure",
       "runOnWorktreeCreate": true,
       "async": false

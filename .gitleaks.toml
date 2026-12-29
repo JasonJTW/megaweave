@@ -6,7 +6,7 @@ description = "Known non-secrets in this repository"
 paths = [
   # 本機 docker benchmark 容器的假帳密，外部服務一律指向 loopback mock
   '''server/benchmark\.env''',
-  '''package-lock\.json''',
+  '''pnpm-lock\.yaml''',
   '''\.agents/skills/.*''',
 ]
 regexes = [

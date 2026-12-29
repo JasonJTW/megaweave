@@ -16,7 +16,7 @@ import {
   trailerModels,
 } from "./check-agent-pr.mjs";
 
-const allowlist = ["claude-opus-5-5", "gpt-6.1-sol"];
+const allowlist = { models: ["claude-opus-5-5", "gpt-6.3-astra"], previous: ["gpt-6.1-sol"] };
 const commit = (message, parents = 1, sha = "a".repeat(40)) => ({ sha, message, parents });
 const signed = (model) =>
   `fix(weave): fail on zero deductible items\n\nBody text.\n\nModel: ${model}\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`;
@@ -33,20 +33,26 @@ describe("isAgentBranch", () => {
 
 describe("parseAllowlist", () => {
   it("reads the committed allowlist", () => {
-    const models = parseAllowlist(readFileSync("scripts/agent-models.json", "utf8"));
+    const { models, previous } = parseAllowlist(readFileSync("scripts/agent-models.json", "utf8"));
     assert.ok(models.includes("claude-opus-5-5"));
-    assert.ok(models.includes("gpt-6.1-sol"));
+    assert.ok(models.includes("gpt-6.3-astra"));
+    assert.ok(!previous.some((id) => models.includes(id)));
   });
 
   it("rejects a malformed file", () => {
     assert.throws(() => parseAllowlist('{"models": "claude-opus-5-5"}'));
     assert.throws(() => parseAllowlist('{"models": [""]}'));
+    assert.throws(() => parseAllowlist('{"models": ["a"], "previous": "b"}'));
+  });
+
+  it("reads a file without previous models", () => {
+    assert.deepEqual(parseAllowlist('{"models": ["a"]}'), { models: ["a"], previous: [] });
   });
 });
 
 describe("bodyModels", () => {
   it("finds Model lines, tolerating surrounding spaces", () => {
-    assert.deepEqual(bodyModels(body("gpt-6.1-sol")), ["gpt-6.1-sol"]);
+    assert.deepEqual(bodyModels(body("gpt-6.3-astra")), ["gpt-6.3-astra"]);
     assert.deepEqual(bodyModels("  Model:   claude-opus-5-5  \r\nother"), ["claude-opus-5-5"]);
   });
 
@@ -59,8 +65,8 @@ describe("bodyModels", () => {
 describe("trailerModels", () => {
   it("reads the trailer block only", () => {
     assert.deepEqual(trailerModels(signed("claude-opus-5-5")), ["claude-opus-5-5"]);
-    assert.deepEqual(trailerModels("subject\n\nModel: gpt-6.1-sol\n\nCo-Authored-By: x <y@z>"), []);
-    assert.deepEqual(trailerModels("Model: gpt-6.1-sol"), []);
+    assert.deepEqual(trailerModels("subject\n\nModel: gpt-6.3-astra\n\nCo-Authored-By: x <y@z>"), []);
+    assert.deepEqual(trailerModels("Model: gpt-6.3-astra"), []);
   });
 });
 
@@ -85,7 +91,7 @@ describe("checkAgentPr", () => {
     assert.match(missing[0], /exactly one line/);
     const twice = checkAgentPr({
       headRef: "agent/a/1-x",
-      body: `${body("gpt-6.1-sol")}\nModel: claude-opus-5-5`,
+      body: `${body("gpt-6.3-astra")}\nModel: claude-opus-5-5`,
       commits: [],
       allowlist,
     });
@@ -102,12 +108,19 @@ describe("checkAgentPr", () => {
     assert.match(errors[0], /not an allowed model/);
   });
 
+  it("lets a PR begun on a former floor model be finished on the current one", () => {
+    const commits = [commit(signed("gpt-6.1-sol")), commit(signed("gpt-6.3-astra"))];
+    const check = (model) => checkAgentPr({ headRef: "agent/a/1-x", body: body(model), commits, allowlist });
+    assert.deepEqual(check("gpt-6.3-astra"), []);
+    assert.match(check("gpt-6.1-sol")[0], /not an allowed model/);
+  });
+
   it("fails a commit whose trailer is missing or names another model", () => {
     const errors = checkAgentPr({
       headRef: "agent/a/1-x",
-      body: body("gpt-6.1-sol"),
+      body: body("gpt-6.3-astra"),
       commits: [
-        commit(signed("gpt-6.1-sol"), 1, "1".repeat(40)),
+        commit(signed("gpt-6.3-astra"), 1, "1".repeat(40)),
         commit("feat: no trailer", 1, "2".repeat(40)),
         commit(signed("claude-opus-5-5"), 1, "3".repeat(40)),
       ],

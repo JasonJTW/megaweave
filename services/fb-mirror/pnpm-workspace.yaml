@@ -1,0 +1,2 @@
+# Marks this package as standalone (see the root pnpm-workspace.yaml).
+packages: []

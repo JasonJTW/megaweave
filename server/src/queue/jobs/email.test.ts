@@ -2,9 +2,14 @@ import { Job } from "bullmq";
 import { Resend } from "resend";
 import type { ReactElement } from "react";
 import dbPool from "../../utils/db";
+import { createEmailToken } from "../../services/emailOwnership";
+import { getAppOrigin } from "../../utils/env";
 import { getEmailTransport, processSendEmail, SendEmailJobData } from "./email";
 
 jest.mock("../../utils/db");
+jest.mock("../../services/emailOwnership", () => ({
+  createEmailToken: jest.fn().mockResolvedValue("token-1"),
+}));
 jest.mock("resend");
 
 // react-email's render() dynamically imports react-dom/server, which Jest's CJS runtime can't do
@@ -115,6 +120,52 @@ describe("email worker", () => {
 
     const { subject } = await sentEmail();
     expect(subject).toBe("交織請求已同意");
+  });
+
+  it.each([
+    ["verify-email", "zh-TW", "請驗證您的信箱", "/verify-email?token=token-1"],
+    [
+      "verify-email",
+      "en",
+      "Please verify your email address",
+      "/en/verify-email?token=token-1",
+    ],
+    ["reset-password", "zh-TW", "設定新密碼", "/reset-password#token=token-1"],
+    [
+      "reset-password",
+      "en",
+      "Set a new password",
+      "/en/reset-password#token=token-1",
+    ],
+  ] as const)(
+    "sends the %s link in %s",
+    async (template, locale, title, path) => {
+      (dbPool.execute as jest.Mock).mockResolvedValueOnce([
+        [recipient({ locale })],
+      ]);
+
+      await processSendEmail(mockJob({ template, recipientId: 42 }));
+
+      expect(createEmailToken).toHaveBeenCalledWith(42, template);
+      const { to, subject, html } = await sentEmail();
+      expect(to).toBe("alice@example.com");
+      expect(subject).toBe(title);
+      expect(html).toContain(`href="${getAppOrigin()}${path}"`);
+      expect(html).toContain("alice@example.com");
+    },
+  );
+
+  it("sends a retried verification email under a key of its own", async () => {
+    (dbPool.execute as jest.Mock).mockResolvedValue([[recipient()]]);
+    const job = mockJob({ template: "verify-email", recipientId: 42 });
+
+    await processSendEmail(Object.assign(job, { attemptsMade: 0 }));
+    await processSendEmail(Object.assign(job, { attemptsMade: 1 }));
+
+    expect(send.mock.calls.map(([, options]) => options)).toEqual([
+      { idempotencyKey: "email/email-job-1/0" },
+      { idempotencyKey: "email/email-job-1/1" },
+    ]);
   });
 
   it("titles the item list by the recipient's role in the weave", async () => {

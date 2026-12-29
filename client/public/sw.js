@@ -58,8 +58,8 @@ async function setBadge(count) {
 
 /**
  * The Push's count was taken when it was sent: one that arrives after the user read
- * something in an open window is stale. Open windows put back their own count
- * (lib/push.ts onAppBadgeSet).
+ * something in an open window is stale. Open windows then fetch the current count
+ * from the server (lib/push.ts watchAppBadge).
  */
 async function tellWindowsBadgeSet() {
   try {

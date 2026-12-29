@@ -21,17 +21,17 @@ describe("APP_TIME_ZONE", () => {
 });
 
 describe("endOfDay", () => {
-  it("is 23:59:59.999 Taipei time on the picked day", () => {
+  it("is 23:59:59 Taipei time on the picked day, without milliseconds MySQL would round up", () => {
     assert.equal(
       endOfDay(PICKED_2_DEC).toISOString(),
-      "2026-12-02T15:59:59.999Z",
+      "2026-12-02T15:59:59.000Z",
     );
   });
 
   it("stays on the same day when applied twice, as when a post is edited", () => {
     assert.equal(
       endOfDay(endOfDay(PICKED_2_DEC)).toISOString(),
-      "2026-12-02T15:59:59.999Z",
+      "2026-12-02T15:59:59.000Z",
     );
   });
 });

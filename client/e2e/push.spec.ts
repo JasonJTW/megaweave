@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import type { BrowserContext, CDPSession, Page } from "@playwright/test";
-import { request as playwrightRequest } from "@playwright/test";
+import { signUp } from "./fixtures/accounts";
 import {
   test,
   expect,
@@ -125,20 +125,9 @@ async function turnOn(page: Page): Promise<string> {
 /** A post by a freshly signed-up author, so the test user can message about it */
 async function postByAnotherUser(): Promise<string> {
   const unique = randomUUID().slice(0, 8);
-  const username = `e2e-push-author-${unique}`;
-  const author = await playwrightRequest.newContext({
-    ignoreHTTPSErrors: true,
-  });
+  const author = await signUp("e2e-push-author");
   try {
-    const signup = await author.post(`${API_URL}/api/signup`, {
-      data: {
-        username,
-        email: `${username}@megaweave.test`,
-        password: "e2e-password-123",
-      },
-    });
-    expect(signup.ok(), await signup.text()).toBeTruthy();
-    const res = await author.post(`${API_URL}/api/posts`, {
+    const res = await author.api.post(`${API_URL}/api/posts`, {
       data: {
         title: `E2E Push ${unique}`,
         content: "Created by Playwright",
@@ -158,7 +147,7 @@ async function postByAnotherUser(): Promise<string> {
     expect(res.ok(), await res.text()).toBeTruthy();
     return (await res.json()).post.public_id;
   } finally {
-    await author.dispose();
+    await author.api.dispose();
   }
 }
 
@@ -273,7 +262,8 @@ test("Push: turn on from the invitation, show a delivered push, turn off in Sett
       data: JSON.stringify(push),
     });
     await expect
-      .poll(() => shownNotifications(page))
+      // Under the full suite's load the service worker can take over 5 s to show it
+      .poll(() => shownNotifications(page), { timeout: 15_000 })
       .toEqual([{ title: push.title, body: push.body }]);
 
     // Turning Push off removes this device

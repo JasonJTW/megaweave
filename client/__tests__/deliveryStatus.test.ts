@@ -55,6 +55,8 @@ describe("deliveryStatusView", () => {
       ["CANCELLED", "cancelled"],
       ["EXPIRED", "expired"],
       ["REJECTED", "rejected"],
+      // What the server stores for a rejected order
+      ["FAILED", "rejected"],
     ] as const;
     for (const [status, stage] of cases) {
       assert.deepEqual(deliveryStatusView(status), {

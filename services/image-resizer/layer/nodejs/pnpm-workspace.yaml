@@ -1,0 +1,6 @@
+# Zipped into a Lambda layer: real files instead of links, for Lambda's platform.
+nodeLinker: hoisted
+supportedArchitectures:
+  os: [linux]
+  cpu: [x64]
+  libc: [glibc]

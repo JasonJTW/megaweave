@@ -10,7 +10,7 @@ needs reading comprehension. The two hand off through JSONL files in a run folde
 
 ## Setup
 
-- Node 22.18 or later (runs the TypeScript directly). Run `npm install` once: the script uses
+- Node 22.18 or later (runs the TypeScript directly). Run `pnpm install` once: the script uses
   `zod` to validate its settings and the agent's judgements.
 - Chrome signed in to Facebook, started with `--remote-debugging-port=9222`. Each command
   opens its own tab and closes it when done.
@@ -134,7 +134,7 @@ added to the content: the platform keeps them in `post_sources` and shows them o
 ## Tests
 
 ```sh
-npm install         # zod, plus typescript and playwright-core for the checks
-npm test            # node --test; the browser/extract.js tests use the installed Chrome and skip without one
-npm run type-check
+pnpm install         # zod, plus typescript and playwright-core for the checks
+pnpm test            # node --test; the browser/extract.js tests use the installed Chrome and skip without one
+pnpm run type-check
 ```

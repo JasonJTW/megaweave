@@ -6,18 +6,50 @@ import { z } from "zod";
 import dbPool from "./utils/db";
 import { getUserFromHandshake } from "./session";
 import { UserSession } from "./schema";
+import { userConnectionsRoom, userRoom } from "./utils/socket";
 import { deliveryAccessFor } from "./services/delivery/access";
 
 const orderIdSchema = z.string().trim().min(1).max(64);
 
 type JoinDeliveryAck = (response: { ok: boolean; error?: string }) => void;
 
-export function userRoom(userId: number): string {
-  return `user_${userId}`;
-}
-
 export function deliveryRoom(orderId: string): string {
   return `delivery_${orderId}`;
+}
+
+/** 這條連線的 session 使用者；沒有或已失效時為 null */
+function socketUser(socket: Socket): Promise<UserSession | null> {
+  const { cookies } = socket.request as IncomingMessage & {
+    cookies?: Record<string, string>;
+  };
+  return getUserFromHandshake(cookies, socket.handshake.auth?.token);
+}
+
+/**
+ * session store 暫時查不到時用：只關掉傳輸，client 會自己重連再試。
+ * socket.disconnect() 和 handshake 錯誤都會讓 client 不再重連，只用在 session 真的失效時。
+ */
+function closeForRetry(socket: Socket): void {
+  socket.conn.close();
+}
+
+/**
+ * 加入個人 room 開始收私人事件。先加入 userConnectionsRoom，「登出所有裝置」
+ * （revokeSessionsForUser）才找得到這條連線；若登出剛好發生在 handshake 驗證與加入之間，
+ * 再查一次 session 就會發現並斷線。確認之前不進任何收得到事件的 room。
+ * 回傳 false 代表這條連線已斷，不可再讓它加入其他 room。
+ */
+export async function joinUserRoom(socket: Socket): Promise<boolean> {
+  const user = socket.data.user as UserSession;
+  await socket.join(userConnectionsRoom(user.userId));
+  if (!(await socketUser(socket))) {
+    socket.disconnect(true);
+    return false;
+  }
+  //* The logout may have disconnected it since
+  if (!socket.connected) return false;
+  await socket.join(userRoom(user.userId));
+  return true;
 }
 
 /**
@@ -29,15 +61,7 @@ export async function authenticateSocket(
   next: (err?: Error) => void,
 ): Promise<void> {
   try {
-    const cookies = (
-      socket.request as IncomingMessage & {
-        cookies?: Record<string, string>;
-      }
-    ).cookies;
-    const user = await getUserFromHandshake(
-      cookies,
-      socket.handshake.auth?.token,
-    );
+    const user = await socketUser(socket);
 
     if (!user || !user.userId) {
       next(new Error("Unauthorized"));
@@ -48,6 +72,7 @@ export async function authenticateSocket(
     next();
   } catch (error) {
     console.error("Socket auth error:", error);
+    closeForRetry(socket);
     next(new Error("Authentication service error"));
   }
 }
@@ -108,22 +133,38 @@ export function registerSocketHandlers(io: Server): void {
   });
 
   io.on("connection", (socket) => {
-    const user = socket.data.user as UserSession;
-
     //* 個人 room 只依 session 身分自動加入，client 無法指定別人的 userId
-    void socket.join(userRoom(user.userId));
+    let queue = joinUserRoom(socket).catch((error) => {
+      console.error("Joining the user room failed:", error);
+      closeForRetry(socket);
+      return false;
+    });
+    //* 訂單 room 的加入與離開依 client 送出的順序一個一個做，否則較慢的加入會蓋過之後的離開；
+    //* 登入確認沒通過就都不做
+    const inOrder = (change: () => unknown) => {
+      queue = queue.then(async (isSignedIn) => {
+        try {
+          if (isSignedIn) await change();
+        } catch (error) {
+          console.error("Changing a delivery room failed:", error);
+        }
+        return isSignedIn;
+      });
+    };
 
     //* 加入特定訂單的配送即時追蹤 Room（需為該訂單買方、賣方或管理員）
     socket.on("join_delivery", (orderId: unknown, ack?: JoinDeliveryAck) => {
-      void handleJoinDelivery(socket, orderId, ack);
+      inOrder(() => handleJoinDelivery(socket, orderId, ack));
     });
     socket.on("leave_delivery", (orderId: unknown) => {
       const parsed = orderIdSchema.safeParse(orderId);
       if (!parsed.success) return;
-      void socket.leave(deliveryRoom(parsed.data));
-      console.log(
-        `📦 Socket ${socket.id} left delivery room: ${deliveryRoom(parsed.data)}`,
-      );
+      inOrder(async () => {
+        await socket.leave(deliveryRoom(parsed.data));
+        console.log(
+          `📦 Socket ${socket.id} left delivery room: ${deliveryRoom(parsed.data)}`,
+        );
+      });
     });
     socket.on("disconnect", () => {
       console.log(`❌ Client disconnected: ${socket.id}`);

@@ -3,7 +3,7 @@
 import Router, { Request, Response, NextFunction } from "express";
 import { RowDataPacket } from "mysql2";
 import dbPool from "./utils/db";
-import { requireAuth } from "./middleware/auth";
+import { requireAuth, requireVerifiedEmail } from "./middleware/auth";
 import {
   actOnWeave,
   commandForTargetStatus,
@@ -48,6 +48,7 @@ const ActingUnitsQuerySchema = z.object({
 router.post(
   "/",
   requireAuth,
+  requireVerifiedEmail,
   asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     const parsed = RequestWeaveSchema.safeParse(req.body);
     if (!parsed.success)

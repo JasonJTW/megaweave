@@ -66,6 +66,8 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     readonly code: string | undefined,
+    /** Values for the code's translation (useApiErrorMessage in src/i18n/display.ts). */
+    readonly params?: Record<string, string | number>,
   ) {
     super(`API ${status}${code ? ` ${code}` : ""}`);
   }
@@ -78,6 +80,11 @@ let handleUnauthorized: (() => void) | null = null;
 
 export function setAuthToken(token: string | null) {
   authToken = token;
+}
+
+/** For the Socket.IO handshake, the one thing that does not go through `request`. */
+export function getAuthToken(): string | null {
+  return authToken;
 }
 
 export function setUnauthorizedHandler(handler: (() => void) | null) {
@@ -100,7 +107,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     if (response.status === 401 && sentToken && sentToken === authToken) {
       handleUnauthorized?.();
     }
-    throw new ApiError(response.status, body?.code);
+    throw new ApiError(response.status, body?.code, body?.params);
   }
   return response.json() as Promise<T>;
 }
@@ -115,8 +122,29 @@ export function apiPost<T>(
   body?: unknown,
   headers?: Record<string, string>,
 ): Promise<T> {
+  return send<T>("POST", path, body, headers);
+}
+
+export function apiPut<T>(path: string, body?: unknown): Promise<T> {
+  return send<T>("PUT", path, body);
+}
+
+export function apiPatch<T>(path: string, body?: unknown): Promise<T> {
+  return send<T>("PATCH", path, body);
+}
+
+export function apiDelete<T>(path: string): Promise<T> {
+  return send<T>("DELETE", path);
+}
+
+function send<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  headers?: Record<string, string>,
+): Promise<T> {
   return request<T>(path, {
-    method: "POST",
+    method,
     headers: { "Content-Type": "application/json", ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
   });

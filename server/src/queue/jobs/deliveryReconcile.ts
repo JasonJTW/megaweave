@@ -1,6 +1,7 @@
 // server/src/queue/jobs/deliveryReconcile.ts
 // Job 型別定義 + Processor：定期檢查非終態外送訂單與 Lalamove 官方狀態是否一致，修正 Webhook 遺失的問題
 
+import { setTimeout as sleep } from "node:timers/promises";
 import { Job } from "bullmq";
 import dbPool from "../../utils/db";
 import { ResultSetHeader, RowDataPacket } from "mysql2";
@@ -28,8 +29,6 @@ interface StaleDeliveryOrderRow extends RowDataPacket {
   driver_name: string | null;
   updated_at: Date;
 }
-
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 let defaultPaymentService: PaymentService | null = null;
 function getPaymentService(): PaymentService {

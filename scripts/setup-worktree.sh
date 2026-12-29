@@ -18,6 +18,8 @@ link() {
   fi
 }
 
+bash scripts/drop-npm-modules.sh . client server mobile
+
 if [ "$PWD" != "$main" ]; then
   # The main checkout's env files are the single copy every worktree links to.
   for dir in . client server; do
@@ -32,14 +34,14 @@ if [ "$PWD" != "$main" ]; then
   link client/certificates
 
   # Every worktree gets its own node_modules: a symlinked one resolves to the other checkout.
-  npm ci
-  npm ci --prefix client
-  npm ci --prefix server
-  [ ! -f mobile/package-lock.json ] || npm ci --prefix mobile
+  pnpm install --frozen-lockfile
+  pnpm -C client install --frozen-lockfile
+  pnpm -C server install --frozen-lockfile
+  [ ! -f mobile/pnpm-lock.yaml ] || pnpm -C mobile install --frozen-lockfile
 else
   for dir in . client server mobile; do
-    [ -f "$dir/package-lock.json" ] || continue
-    [ -d "$dir/node_modules" ] || npm ci --prefix "$dir"
+    [ -f "$dir/pnpm-lock.yaml" ] || continue
+    [ -d "$dir/node_modules" ] || pnpm -C "$dir" install --frozen-lockfile
   done
 fi
 
@@ -49,5 +51,5 @@ for file in server/.env.development client/.env.development; do
 done
 if [ -n "$missing" ]; then
   echo "The main checkout ($main) has no:$missing"
-  echo "Create them there (see docs/development.md), then re-run: npm run setup:worktree"
+  echo "Create them there (see docs/development.md), then re-run: pnpm run setup:worktree"
 fi

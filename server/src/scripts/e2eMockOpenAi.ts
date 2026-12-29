@@ -1,5 +1,5 @@
 // server/src/scripts/e2eMockOpenAi.ts
-// npm run e2e:mock-openai：在 OPENAI_BASE_URL 指定的 loopback port 啟動 OpenAI embeddings 替身（Playwright 會自動啟動）。
+// pnpm run e2e:mock-openai：在 OPENAI_BASE_URL 指定的 loopback port 啟動 OpenAI embeddings 替身（Playwright 會自動啟動）。
 
 import { startMockOpenAi } from "../benchmark/mocks/mockOpenAi";
 

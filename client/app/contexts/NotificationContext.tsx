@@ -1,39 +1,30 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState } from "react";
-import useSWR from "swr";
+import React, { createContext, useContext, useEffect } from "react";
+import useSWR, { useSWRConfig } from "swr";
 import { api } from "@/lib/api";
-import { trackUnreadChange } from "@/lib/push";
+import { syncAppBadge, unreadChanged } from "@/lib/push";
 import { useSocket } from "@/hooks/useSocket";
 import toast from "react-hot-toast";
 import { useTranslations } from "next-intl";
 import { useNavbar } from "./NavBarContext";
+import { notificationText } from "@/utils/notificationText";
 import {
-  notificationText,
-  type NotificationType,
-} from "@/utils/notificationText";
+  NOTIFICATIONS_KEY,
+  updateCached,
+  withAllNotificationsRead,
+  withNotification,
+  withNotificationRead,
+  type NotificationItem,
+  type NotificationList,
+} from "@/lib/inbox";
 
 import { useUser } from "./UserContext";
-
-export interface NotificationItem {
-  id: number;
-  type: NotificationType;
-  title: string;
-  content: string;
-  params?: Record<string, unknown> | null;
-  link?: string;
-  is_read: boolean;
-  created_at: string;
-  sender_name?: string;
-  sender_avatar?: string;
-}
 
 interface NotificationContextType {
   notifications: NotificationItem[];
   unreadCount: number;
   loading: boolean;
-  /** The Notifications loaded successfully at least once (unreadCount is real, not a default 0) */
-  loaded: boolean;
   markAsRead: (id: number) => Promise<void>;
   markAllAsRead: () => Promise<void>;
   refreshNotifications: () => Promise<void>;
@@ -68,22 +59,16 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
   const { socket } = useSocket();
   const t = useTranslations("Notifications");
 
-  //* 真的從 server 載入過才算 loaded：第一次載入前 socket 的通知只會造出不完整的快取
-  const [fetchedFor, setFetchedFor] = useState<typeof userId>(null);
-
   // 3. Use SWR for Notifications
   const {
     data,
     isLoading,
     mutate: mutateNotifications,
-  } = useSWR<{
-    notifications: NotificationItem[];
-    unreadCount: number;
-  }>(userId ? "/api/notifications" : null, {
+  } = useSWR<NotificationList>(userId ? NOTIFICATIONS_KEY : null, {
     revalidateOnFocus: true,
     dedupingInterval: 5000,
-    onSuccess: () => setFetchedFor(userId),
   });
+  const { cache, mutate } = useSWRConfig();
 
   const notifications = data?.notifications || [];
   const unreadCount = data?.unreadCount !== undefined ? data.unreadCount : 0;
@@ -111,23 +96,12 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
         is_read: false,
       };
 
-      // Optimistic update via SWR
-      mutateNotifications(
-        (
-          prevData:
-            | { notifications: NotificationItem[]; unreadCount: number }
-            | undefined,
-        ) => {
-          const currentList = prevData?.notifications || [];
-          const currentCount = prevData?.unreadCount || 0;
-
-          return {
-            notifications: [newNotif, ...currentList],
-            unreadCount: currentCount + 1,
-          };
-        },
-        false,
-      ); // false = do not revalidate immediately
+      updateCached(
+        { cache, mutate },
+        NOTIFICATIONS_KEY,
+        withNotification(newNotif),
+      );
+      void syncAppBadge(); // The app icon badge counts it too (#365)
 
       // Auto-show navbar and toast
       showNavbar();
@@ -141,33 +115,20 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
     return () => {
       socket.off("new_notification", handleNewNotification);
     };
-  }, [socket, showNavbar, mutateNotifications, t]);
+  }, [socket, showNavbar, cache, mutate, t]);
 
   // 5. Actions
   const markAsRead = async (id: number) => {
     // Optimistic update
-    mutateNotifications(
-      (
-        prevData:
-          | { notifications: NotificationItem[]; unreadCount: number }
-          | undefined,
-      ) => {
-        if (!prevData) return undefined;
-        return {
-          ...prevData,
-          notifications: prevData.notifications.map((n: NotificationItem) =>
-            n.id === id ? { ...n, is_read: true } : n,
-          ),
-          unreadCount: Math.max(0, (prevData.unreadCount || 0) - 1),
-        };
-      },
-      false,
+    updateCached(
+      { cache, mutate },
+      NOTIFICATIONS_KEY,
+      withNotificationRead(id),
     );
 
     try {
-      await trackUnreadChange(
-        api(`/api/notifications/${id}/read`, { method: "PATCH" }),
-      );
+      await api(`/api/notifications/${id}/read`, { method: "PATCH" });
+      unreadChanged();
       // Optionally revalidate here to ensure sync
       mutateNotifications();
     } catch (error) {
@@ -178,30 +139,16 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
   };
 
   const markAllAsRead = async () => {
-    // Optimistic
-    mutateNotifications(
-      (
-        prevData:
-          | { notifications: NotificationItem[]; unreadCount: number }
-          | undefined,
-      ) => {
-        if (!prevData) return undefined;
-        return {
-          ...prevData,
-          notifications: prevData.notifications.map((n: NotificationItem) => ({
-            ...n,
-            is_read: true,
-          })),
-          unreadCount: 0,
-        };
-      },
-      false,
+    // Optimistic update
+    updateCached(
+      { cache, mutate },
+      NOTIFICATIONS_KEY,
+      withAllNotificationsRead,
     );
 
     try {
-      await trackUnreadChange(
-        api("/api/notifications/read-all", { method: "PUT" }),
-      );
+      await api("/api/notifications/read-all", { method: "PUT" });
+      unreadChanged();
       toast.success(t("markedAllRead"));
       mutateNotifications();
     } catch (error) {
@@ -217,7 +164,6 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({
         notifications,
         unreadCount,
         loading,
-        loaded: userId !== null && fetchedFor === userId && data !== undefined,
         markAsRead,
         markAllAsRead,
         refreshNotifications,

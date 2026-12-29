@@ -87,8 +87,9 @@ it.each([
           [connections[0].id],
         );
         waiting = Number(waits[0].count);
+        // INNODB_TRX is a cache InnoDB refreshes only after 100 ms without a read
         if (waiting < 2)
-          await new Promise((resolve) => setTimeout(resolve, 10));
+          await new Promise((resolve) => setTimeout(resolve, 150));
       }
       expect(waiting).toBe(2);
       await creator.commit();

@@ -1,6 +1,6 @@
 # Megaweaving mobile
 
-Expo (React Native) app for Megaweaving. Routes live in `src/app` (Expo Router, file-based); the four tabs are declared in `src/components/app-tabs.tsx`.
+Expo (React Native) app for Megaweaving. Routes live in `src/app` (Expo Router, file-based); the four tabs (`src/app/(tabs)`) are declared in `src/components/app-tabs.tsx`. Pages that open from several tabs (a post, a public profile, the viewing history, a chat started from a post, signing in) are screens of the root stack, over the tabs, so going back returns to the tab as it was left.
 
 ## Two apps
 
@@ -24,14 +24,26 @@ Needs Xcode signed in to an Apple ID (a free Personal Team works) and an iPhone 
 2. Install MegaNightly, once and again whenever native code or `app.json`/`app.config.ts` changes:
 
    ```bash
-   cd mobile && npm ci && npm run ios
+   cd mobile && pnpm install --frozen-lockfile && pnpm run ios
    ```
 
    The first launch is refused until the phone trusts the developer: Settings → General → VPN & Device Management.
 
-3. Afterwards `npx expo start` is enough: open MegaNightly and it loads the code from Metro.
+3. Afterwards `pnpm exec expo start` is enough: open MegaNightly and it loads the code from Metro.
 
-To try the app away from the Mac, `npm run ios:release` installs Megaweaving against production. A free Personal Team signs both apps for 7 days; reinstall to renew.
+To try the app away from the Mac, `pnpm run ios:release` installs Megaweaving against production. A free Personal Team signs both apps for 7 days; reinstall to renew. Xcode reuses a profile until it expires, so for a full 7 days first delete the app's `.mobileprovision` from `~/Library/Developer/Xcode/UserData/Provisioning Profiles/`.
+
+### Update Megaweaving over the air
+
+```bash
+cd mobile && pnpm run update:ios --message "what changed"
+```
+
+publishes the JavaScript and assets of the current checkout to EAS Update (project `@megaweaving/megaweaving`; log in once with `pnpm dlx eas-cli login`). The phone needs only internet access: it downloads the update when Megaweaving starts and runs it from the next start, so close and reopen the app twice. The bottom of the profile tab shows when the running version was published.
+
+- Only Megaweaving gets updates, and it talks to the production API: deploy server changes first.
+- `runtimeVersion` is a fingerprint of the native project. After a change to native code, a native package or the app config, the published update does not reach the installed app; run `pnpm run ios:release` again. The `scripts` in `package.json` count too, so editing one also needs a reinstall (which is why `update:ios` still says `npx`).
+- An update does not extend the 7-day signature.
 
 Set `EXPO_PUBLIC_API_URL` to point either app elsewhere (`.env.example`).
 
@@ -44,18 +56,40 @@ Email, sign-up, Google and Facebook all end in the same bearer session. Google a
 - **Google**: one iOS OAuth client per bundle id (`com.megaweaving.app`, `com.megaweaving.app.dev`), in the same Google Cloud project as the web client. The id token's audience is the web client id, which the server verifies.
 - **Facebook**: the iOS platform with both bundle ids in the Meta app, plus its client token. iOS uses Limited Login, so no App Tracking prompt; the server verifies the OIDC token.
 
-A provider with an empty id is left out of the native build, and its button says it is not set up. Rebuild (`npm run ios`) after changing them.
+A provider with an empty id is left out of the native build, and its button says it is not set up. Rebuild (`pnpm run ios`) after changing them.
+
+## Languages
+
+The app is in Traditional Chinese and English, through `use-intl` (the core of the web's `next-intl`, same `useTranslations` / `useFormatter` API). It reads the web's catalogs, `client/messages/*.json`, directly (`metro.config.js` watches that folder); text only the app has goes under `App` in `src/i18n/messages/`, in both files. Traditional Chinese is the default whatever language the phone is set to (ADR 0002); the switch is on the profile tab and the sign-in screen.
+
+## Live updates
+
+`src/lib/socket.tsx` keeps one Socket.IO connection for the signed-in user. The root layout mounts `ChatLive` and `NotificationsLive`, which keep the SWR caches and the tab badges current whichever tab is open.
+
+## Deliveries
+
+`src/app/quote/[id].tsx` quotes and books a Lalamove delivery, `src/app/delivery/` shows the payment's result and the order. Two things differ from the website:
+
+- **Addresses** come from Google's Places API (`src/lib/places.ts`) and need `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` when the bundle is built: in the shell or `.env.local` for MegaNightly, in the EAS `production` environment for `update:ios`. Without it the delivery link opens the website.
+- **Payment**: ECPay takes a form post, and the in-app browser only opens URLs. A checkout with `channel: "app"` answers with `paymentPagePath`, a short-lived page on the API that posts the form. The app polls the payment meanwhile and closes the browser once it is settled. ECPay's callback does not reach a Mac without a tunnel (`ECPAY_RETURN_URL`).
+
+## Not in the app yet
+
+- Adding photos (posts, chat, avatar): they need an image picker, a native module, so a reinstall. Editing a post can take photos off.
+- Picking a location for a post, which needs Google Places. An edit keeps the one it has.
+- The organisation pages: `src/lib/open-web.ts` opens them on the website in an in-app browser, which has its own sign-in.
+- A map of the driver (a native module) and "use my location" (`expo-location`, native too). Tracking links to Lalamove's own page, which has the map.
 
 ## Design
 
-Home and sign-in follow the web's mobile layout. Colours and fonts come from `src/constants/brand.ts` (the web's Tailwind palette, D-DIN PRO in `assets/fonts`). Icons are the web's own SVG components rendered to markup by `npm run sync-web-icons` (needs `client/node_modules`); rerun it when an icon changes in `client/app/components/icons/`. The holiday decoration follows `EXPO_PUBLIC_HOLIDAY_THEME` (`.env.example`).
+Every tab follows the web's mobile layout. Colours and fonts come from `src/constants/brand.ts` (the web's Tailwind palette, D-DIN PRO in `assets/fonts`). Icons are the web's own SVG components rendered to markup by `pnpm run sync-web-icons` (needs `client/node_modules`); rerun it when an icon changes in `client/app/components/icons/`. The holiday decoration follows `EXPO_PUBLIC_HOLIDAY_THEME` (`.env.example`).
 
 ## Checks
 
 ```bash
-npm run lint
-npm run typecheck
-npm test        # Jest (jest-expo); src/lib tests mock fetch and expo-secure-store
+pnpm run lint
+pnpm run typecheck
+pnpm test        # Jest (jest-expo); src/lib tests mock fetch and expo-secure-store
 ```
 
 All three run in lefthook on commits that touch `mobile/`; CI does not check `mobile/` yet.

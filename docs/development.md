@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- Node.js 20+ and npm
+- Node.js 22 and pnpm 12 (`npm install -g pnpm@12`; pnpm then switches to the version each `package.json` pins)
 - Docker (Redis, MySQL 8.0 and an S3 mock run in containers)
 - [mkcert](https://github.com/FiloSottile/mkcert): the dev server runs over HTTPS with gitignored certificates
 
@@ -36,9 +36,10 @@ Every worktree shares these containers. `make dev-services` and the DB tests' `s
 | ------- | ------- | ----- |
 | Redis cache / queue / vector | `localhost:6379` / `6380` / `6381` | Redis Insight on `http://localhost:8001` |
 | MySQL 8.0 | `127.0.0.1:3307`, database `megaweave_dev`, user and password `megaweave` | Created from `server/db/schema.sql` and `reference-data.sql` when the volume is new |
+| MySQL 8.0 for the DB tests (`mysql-test`) | `127.0.0.1:3308`, user `root`, password `megaweave-root` | In memory; started by `scripts/ensure-test-db.sh` (`make test`, `make test-db`, the pre-commit hook), not by `make dev-services` |
 | S3 mock (`adobe/s3mock`, as in E2E) | `http://127.0.0.1:9000` (HTTPS, self-signed: `127.0.0.1:9443`) | Buckets `megaweave-dev` and `megaweave-dev-staging`; no auth, anonymous reads |
 
-- **Email**: `EMAIL_TRANSPORT=log` makes the email job print the recipient and subject instead of calling Resend. Leave it unset (or `resend`) to send for real; `log` is refused when `NODE_ENV=production`.
+- **Email**: `EMAIL_TRANSPORT=log` makes the email job print the recipient and subject (and the link of a verification or password reset email) instead of calling Resend. Leave it unset (or `resend`) to send for real; `log` is refused when `NODE_ENV=production`.
 - **Images**: the AWS SDK reads `AWS_ENDPOINT_URL_S3`, so the server talks to the mock without code changes, and `CLOUDFRONT_URL` / the client's `NEXT_PUBLIC_CLOUDFRONT_CDN` serve images from it. The client's `E2E_IMAGE_ORIGIN` (same variable as the E2E stack) allows `next/image` to load from the mock. Use `127.0.0.1`, not `localhost`: the SDK only uses path-style URLs for IP endpoints. The image-resizer Lambda does not run, so thumbnails 404 and avatar effects (`NEXT_PUBLIC_PROCESS_HOSTNAME`) are unavailable.
 - **Safari**: WebKit blocks uploads from an HTTPS page to an HTTP loopback address. Point the S3 variables at `https://127.0.0.1:9443` instead and set `NODE_TLS_REJECT_UNAUTHORIZED=0` for the server and client, which also turns off certificate checks for every outbound call (OpenAI, ECPay, Lalamove), so prefer Chrome or Firefox.
 - **Seed data**: `make dev-seed` runs the E2E seed (`server/src/scripts/e2eSeed.ts`) against the dev stores, using the `E2E_*` accounts from `server/.env.development`. It only runs against stores that carry the isolation marker that `docker-compose.dev.yml` and `make dev-services` write, so it can never wipe production.
@@ -72,19 +73,21 @@ make dev-server   # API on :8443
 make dev-client   # Next.js on :3000
 ```
 
-The app is at **https://localhost:3000**. `make dev-server` starts the API alone, matching production's split topology — run `cd server && npm run dev:worker` in a second terminal to process jobs, or run `cd server && npm run dev:inline` instead of `make dev-server` for a single-process loop (sets `RUN_WORKERS_INLINE=true`).
+The app is at **https://localhost:3000**. `make dev-server` starts the API alone, matching production's split topology — run `cd server && pnpm run dev:worker` in a second terminal to process jobs, or run `cd server && pnpm run dev:inline` instead of `make dev-server` for a single-process loop (sets `RUN_WORKERS_INLINE=true`).
 
 Once posts exist, populate the vector index:
 
 ```bash
-cd server && npm run sync:vectors
+cd server && pnpm run sync:vectors
 ```
 
 ## Tests
 
 ```bash
-make test                                      # all server suites
-cd server && npx jest src/services/feedService.test.ts
+make test                                      # everything: test-unit + test-db
+make test-unit                                 # server and client tests that need no database
+make test-db                                   # server *.db.test.ts on the in-memory mysql-test
+cd server && pnpm exec jest src/services/feedService.test.ts
 ```
 
 ## Background jobs
@@ -136,5 +139,5 @@ Load profiles run only against a fully isolated stack. See [`benchmark-runner.md
 
 ```bash
 make benchmark-up
-cd server && BENCHMARK_ENVIRONMENT=isolated npm run benchmark -- --profile <name> --target http://localhost:18443
+cd server && BENCHMARK_ENVIRONMENT=isolated pnpm run benchmark --profile <name> --target http://localhost:18443
 ```

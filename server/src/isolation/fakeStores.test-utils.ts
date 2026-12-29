@@ -11,6 +11,8 @@ export interface FakeStoreOptions {
   cacheMarker?: string | null;
   vectorMarker?: string | null;
   queueMarker?: string | null;
+  /** 清空 queue 前，還有 job 在執行的檢查次數 */
+  queueBusyChecks?: number;
 }
 
 const MARKER_READS = new Set([
@@ -22,6 +24,7 @@ const MARKER_READS = new Set([
 
 export function createFakeStores(options: FakeStoreOptions = {}) {
   const calls: string[] = [];
+  let queueBusyChecks = options.queueBusyChecks ?? 0;
   const mysqlMarker = options.mysqlMarker ?? {
     rows: [{ marker: "megaweave-isolated" }],
   };
@@ -58,6 +61,7 @@ export function createFakeStores(options: FakeStoreOptions = {}) {
             if (prop === "get" && args[0] === "isolated:environment") {
               return marker === undefined ? "megaweave-isolated" : marker;
             }
+            if (prop === "eval") return queueBusyChecks-- > 0 ? 0 : 1;
             return null;
           }),
       },

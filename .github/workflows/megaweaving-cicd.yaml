@@ -49,26 +49,31 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      # Reads the version from the root package.json; setup-node's cache needs pnpm on PATH
+      - uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
+        with:
+          install: false
+
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: server/package-lock.json
+          cache: pnpm
+          cache-dependency-path: server/pnpm-lock.yaml
 
       - name: Install dependencies
-        run: npm ci
+        run: pnpm install --frozen-lockfile
         working-directory: server
 
       - name: Typecheck
-        run: npm run typecheck
+        run: pnpm run typecheck
         working-directory: server
 
       - name: Lint
-        run: npm run lint
+        run: pnpm run lint
         working-directory: server
 
       - name: Unit tests
-        run: npm test
+        run: pnpm test
         working-directory: server
 
   test-client:
@@ -84,26 +89,31 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      # Reads the version from the root package.json; setup-node's cache needs pnpm on PATH
+      - uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
+        with:
+          install: false
+
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: client/package-lock.json
+          cache: pnpm
+          cache-dependency-path: client/pnpm-lock.yaml
 
       - name: Install dependencies
-        run: npm ci
+        run: pnpm install --frozen-lockfile
         working-directory: client
 
       - name: Typecheck
-        run: npm run typecheck
+        run: pnpm run typecheck
         working-directory: client
 
       - name: Lint
-        run: npm run lint
+        run: pnpm run lint
         working-directory: client
 
       - name: Unit tests
-        run: npm test
+        run: pnpm test
         working-directory: client
 
   # ─────────────────────────────────────────────────────────

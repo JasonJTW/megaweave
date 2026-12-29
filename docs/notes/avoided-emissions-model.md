@@ -115,7 +115,7 @@ L_c   壽命比：二手品在接手者手上的使用年限 ÷ 被取代新品�
 
 2026-11-09 版之前，PU、POM、ABS、PVC 都以 PP 代理，理由寫成「庫內無係數」。這是搜尋錯誤：庫內用中文全名，搜英文縮寫找不到。這四筆記錄在 2026-11-08 的快照裡都已存在。
 
-`avoidedEmissions.test.ts` 逐字比對這 13 筆與 repo 內快照；`npm run check:emission-factors` 比對線上 API 並列出同名的較新年度記錄（§9）。
+`avoidedEmissions.test.ts` 逐字比對這 13 筆與 repo 內快照；`pnpm run check:emission-factors` 比對線上 API 並列出同名的較新年度記錄（§9）。
 
 ### 4.3 EPA WARM v16 電子產品係數
 
@@ -369,7 +369,7 @@ WBCSD 2023 §5.5.4：避免排放不做價值鏈分攤（「no allocation of avo
 
 | API | 結果 | 結論 |
 |---|---|---|
-| 環境部 `GET https://data.moenv.gov.tw/api/v2/cfp_p_02?api_key=<key>&limit=1000&offset=<n>&format=JSON` | 可用。回傳**純陣列**（不是 `{records: []}`），兩頁共 1,188 筆；`format=CSV` 亦可 | 已寫成 `npm run check:emission-factors`，實際執行 9 筆全部一致、exit 0 |
+| 環境部 `GET https://data.moenv.gov.tw/api/v2/cfp_p_02?api_key=<key>&limit=1000&offset=<n>&format=JSON` | 可用。回傳**純陣列**（不是 `{records: []}`），兩頁共 1,188 筆；`format=CSV` 亦可 | 已寫成 `pnpm run check:emission-factors`，實際執行 9 筆全部一致、exit 0 |
 | 同上，data.gov.tw 頁面內嵌的三把示範 key | 第一、三把回 HTTP 200 但內容是純文字「因受限於資源分配，每日呼叫API的次數不可大於5000次。」；第二把可用 | 示範 key 是公用額度，正式使用要自己申請 key 放進 `server/.env.development` 的 `MOENV_API_KEY`；腳本會把非 JSON 回應當錯誤 |
 | 環境部 `GET https://data.moenv.gov.tw/api/v2/wr_p_225`（應回收廢電子電器及廢資訊物品回收量） | 可用，58 筆。只有「廢資訊物品類」總量，2016 年以前單位是台、2017 年起是公斤，不分品項 | 無法算出台灣筆電平均重量，不採用 |
 | Zenodo `GET https://zenodo.org/api/records/18328494` | 可用，免 key，回傳 UNU 指引第 3 版的檔案清單與下載連結（CC BY 4.0） | 下載 Annex 6 平均重量 CSV 存成快照；模型不在執行時呼叫 |

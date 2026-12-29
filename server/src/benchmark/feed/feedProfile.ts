@@ -119,7 +119,6 @@ export async function preparePersonas(
   }
 
   const sessionIds = await createBenchmarkSessions(
-    stores.cacheRedis,
     sessionUsers.map((user) => ({
       id: Number(user.id),
       public_id: String(user.public_id),
@@ -448,9 +447,7 @@ export function createFeedProfile(
     async dispose() {
       if (stores && sessionIds.length > 0) {
         const { deleteBenchmarkSessions } = await import("./sessions");
-        await deleteBenchmarkSessions(stores.cacheRedis, sessionIds).catch(
-          () => {},
-        );
+        await deleteBenchmarkSessions(sessionIds).catch(() => {});
       }
       sessionIds = [];
       await stores?.close();

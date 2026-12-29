@@ -2,6 +2,7 @@ import express from "express";
 const router = express.Router();
 import signupAPI from "./signup";
 import signinAPI from "./signin";
+import passwordResetAPI from "./passwordReset";
 import getCurrentUser from "./currentUser";
 import signoutAPI from "./signout";
 import postAPI from "./posts";
@@ -27,6 +28,7 @@ import mirrorAPI from "./mirror";
 
 router.use("/signup", signupAPI);
 router.use("/signin", signinAPI);
+router.use("/password-reset", passwordResetAPI);
 router.use("/currentUser", getCurrentUser);
 router.use("/signout", signoutAPI);
 router.use("/posts", postAPI);

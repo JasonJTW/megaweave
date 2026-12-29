@@ -4,6 +4,7 @@ import React, { createContext, useContext, useEffect, useState } from "react";
 import { io, Socket } from "socket.io-client";
 import { useSWRConfig } from "swr";
 import { useUser } from "./UserContext";
+import { isLiveKey } from "@/lib/inbox";
 import { invalidateWeave } from "@/lib/weave";
 
 const hostName = process.env.NEXT_PUBLIC_HOSTNAME;
@@ -50,9 +51,13 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({
       withCredentials: true,
     });
 
+    let hasConnected = false;
     socketInstance.on("connect", () => {
       console.log("✅ Connected to Socket Server, ID:", socketInstance.id);
       setIsConnected(true);
+      //* 斷線期間的事件不會補送：重新連上時，靠 socket 更新的資料都重抓
+      if (hasConnected) void mutate(isLiveKey);
+      hasConnected = true;
     });
 
     socketInstance.on("disconnect", () => {

@@ -1,5 +1,5 @@
 {
-  // Jest only transpiles (ts-jest with isolatedModules): `npm run typecheck` (tsc) already
+  // Jest only transpiles (ts-jest with isolatedModules): `pnpm run typecheck` (tsc) already
   // type-checks every file, and type-checking each test file again in every Jest worker
   // cost most of the suite's time and CPU.
   "extends": "./tsconfig.json",

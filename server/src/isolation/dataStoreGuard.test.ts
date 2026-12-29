@@ -56,4 +56,28 @@ describe("isolated data store guard", () => {
     ).rejects.toBeInstanceOf(IsolationSafetyError);
     expect(writes()).toEqual([]);
   });
+
+  // A running worker writes Redis work back to MySQL, so no job may outlive the truncation
+  it("waits for running jobs and clears every Redis before it touches MySQL", async () => {
+    const { stores, queueRedis, writes } = createFakeStores({
+      queueBusyChecks: 2,
+    });
+
+    // The fake MySQL refuses the connection the truncation needs
+    await expect(resetIsolatedStores(stores, queueRedis)).rejects.toThrow(
+      "unexpected connection",
+    );
+
+    const order = writes();
+    expect(order.slice(0, 4)).toEqual([
+      "queue:eval",
+      "queue:eval",
+      "queue:eval",
+      "queue:set",
+    ]);
+    expect(order).toEqual(
+      expect.arrayContaining(["vector:flushDb", "cache:flushDb"]),
+    );
+    expect(order.at(-1)).toBe("mysql:getConnection");
+  });
 });

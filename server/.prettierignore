@@ -5,7 +5,7 @@ coverage/
 *.tsbuildinfo
 
 # lockfile
-package-lock.json
+pnpm-lock.yaml
 
 # certificates & local environment files
 cert/

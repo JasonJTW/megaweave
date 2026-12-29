@@ -4,17 +4,31 @@ import { asyncHandler } from "./utils/asyncHandler";
 // Replaces: /api/userprofile/bio, /custom_name, /contact_email, /contact_phone,
 //           /api/user/stats, /api/posts/user, /api/weaves
 
-import Router, { Request, Response } from "express";
+import Router, { NextFunction, Request, Response } from "express";
 import { RowDataPacket } from "mysql2";
 import dbPool from "./utils/db";
 import { POST_COLUMNS_SQL } from "./services/postService";
-import { requireAuth } from "./middleware/auth";
+import { requireAuth, requireSession } from "./middleware/auth";
 import {
   WEAVE_QUERY_BASE,
   type WeaveOutput,
   processWeaveRows,
 } from "./services/weave";
-import { UpdateLocaleSchema } from "./validations";
+import {
+  EmailTokenSchema,
+  SetPasswordSchema,
+  ShownAccountSchema,
+  UpdateLocaleSchema,
+} from "./validations";
+import { authRateLimiter, createRateLimiter } from "./middleware/rateLimiter";
+import {
+  needsEmailVerification,
+  setPassword,
+  verifyEmail,
+} from "./services/accountService";
+import { enqueueSendEmail } from "./queue/queues";
+import { providerSignInAt } from "./session";
+import { HttpError } from "./utils/httpError";
 
 const router = Router();
 
@@ -128,6 +142,87 @@ router.put(
       req.user!.userId,
     ]);
     return res.status(200).json({ locale });
+  }),
+);
+
+// ─── PUT /api/me/password ─────────────────────────────────────────────────────
+// The proof that the owner is asking is a Google or Facebook sign-in moments ago; without one
+// there is the link by email (passwordReset.ts). An older session is not enough: whoever holds a device that
+// was left signed in could otherwise lock the owner in with a password.
+
+const PROVIDER_SIGNIN_WINDOW_MS = 10 * 60 * 1000;
+
+router.put(
+  "/password",
+  authRateLimiter,
+  requireAuth,
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const shown = ShownAccountSchema.safeParse(req.body);
+    if (!shown.success) {
+      return next(
+        new HttpError(400, "INVALID_REQUEST", "public_id is required"),
+      );
+    }
+    const { password } = SetPasswordSchema.parse(req.body);
+    const lastSignIn = await providerSignInAt(req);
+    if (
+      lastSignIn === null ||
+      Date.now() - lastSignIn > PROVIDER_SIGNIN_WINDOW_MS
+    ) {
+      return next(
+        new HttpError(
+          403,
+          "PROVIDER_SIGNIN_REQUIRED",
+          "Sign in with Google or Facebook again to set a password",
+        ),
+      );
+    }
+    await setPassword(req.user!.userId, shown.data.public_id, password);
+    return res.status(200).json({ message: "Password saved" });
+  }),
+);
+
+// ─── Email verification (ADR 0017) ────────────────────────────────────────────
+
+//* Counted by account, so it must come after requireAuth
+const verificationMailLimiter = createRateLimiter({
+  windowMs: 10 * 60 * 1000,
+  limit: 3,
+  prefix: "rl:verify-email:",
+  errorMessage: "Too many verification emails, please try again later.",
+  keyGenerator: (req) => `user:${req.user!.userId}`,
+});
+
+// POST /api/me/email-verification — sends the link again; nothing when it isn't needed
+router.post(
+  "/email-verification",
+  requireAuth,
+  verificationMailLimiter,
+  asyncHandler(async (req: Request, res: Response) => {
+    const { userId } = req.user!;
+    const sent = await needsEmailVerification(userId);
+    if (sent) {
+      await enqueueSendEmail({ template: "verify-email", recipientId: userId });
+    }
+    return res.status(202).json({ sent });
+  }),
+);
+
+// PUT /api/me/email-verification — the page the link opens sends its token here
+router.put(
+  "/email-verification",
+  requireAuth,
+  asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
+    const parsed = EmailTokenSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return next(
+        new HttpError(400, "EMAIL_LINK_INVALID", "The link is incomplete"),
+      );
+    }
+    await verifyEmail(req.user!.userId, parsed.data.token, () =>
+      requireSession(req, res),
+    );
+    return res.status(200).json({ message: "Email verified" });
   }),
 );
 

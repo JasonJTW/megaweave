@@ -12,10 +12,13 @@ import { TZDate } from "@date-fns/tz";
  */
 export const APP_TIME_ZONE = "Asia/Taipei";
 
-/** The last moment (23:59:59.999) of the day `date` falls on in APP_TIME_ZONE. */
+/**
+ * The last second (23:59:59.000) of the day `date` falls on in APP_TIME_ZONE. No milliseconds:
+ * `posts.expires_at` keeps whole seconds, and MySQL rounds 23:59:59.999 up to the next day.
+ */
 export function endOfDay(date: Date): Date {
   const end = new TZDate(date.getTime(), APP_TIME_ZONE);
-  end.setHours(23, 59, 59, 999);
+  end.setHours(23, 59, 59, 0);
   return new Date(end.getTime());
 }
 

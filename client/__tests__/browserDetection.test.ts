@@ -216,6 +216,8 @@ describe("browserDetection: inAppBrowserName", () => {
       ["Mobile/22H20 [FBAN/FBIOS;FBAV/540.0]", "Facebook"],
       ["Mobile/22H20 [FBAN/MessengerForiOS;FBAV/540.0]", "Messenger"],
       ["Mobile/22H20 Instagram 400.0.0", "Instagram"],
+      ["Mobile/22H20 Barcelona 400.0.0", "Threads"],
+      ["Mobile/22H20 Threads 400.0.0", "Threads"],
     ]) {
       assert.equal(inAppBrowserName(`${ios} ${suffix}`), name);
     }

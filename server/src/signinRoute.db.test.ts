@@ -27,6 +27,9 @@ jest.mock("./middleware/rateLimiter", () => ({
   authRateLimiter: [
     (_req: Request, _res: Response, next: NextFunction) => next(),
   ],
+  createRateLimiter:
+    () => (_req: Request, _res: Response, next: NextFunction) =>
+      next(),
 }));
 const mockVerifyIdToken = jest.fn();
 jest.mock("google-auth-library", () => ({

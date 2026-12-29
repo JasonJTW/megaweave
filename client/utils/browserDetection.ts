@@ -64,7 +64,7 @@ export function isChromiumSupported(): boolean {
 const IN_APP_BROWSERS: [RegExp, string][] = [
   [/\bLine\//i, "LINE"],
   [/\bInstagram\b/, "Instagram"],
-  [/\bBarcelona\b/, "Threads"],
+  [/\bThreads\b|\bBarcelona\b/, "Threads"],
   [/\bMessenger/, "Messenger"],
   [/\bFBA[NV]\b/, "Facebook"],
   [/\bMicroMessenger\//, "WeChat"],

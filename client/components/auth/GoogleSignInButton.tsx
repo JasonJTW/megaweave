@@ -19,7 +19,12 @@ async function reportProblem(
   try {
     const { requestId } = await api<{ requestId?: string }>(
       "/api/signin/problem",
-      { method: "POST", body: { problem } },
+      {
+        method: "POST",
+        body: { problem },
+        //* The user waits for this before seeing what went wrong
+        signal: AbortSignal.timeout(3000),
+      },
     );
     return requestId;
   } catch {

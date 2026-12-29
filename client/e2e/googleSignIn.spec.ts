@@ -24,6 +24,21 @@ for (const [path, button] of [
   });
 }
 
+test("says so without a reference when the report gets no answer", async ({
+  page,
+}) => {
+  await page.route("https://accounts.google.com/**", (route) => route.abort());
+  await page.route("**/api/signin/problem", () => {}); // never answered
+  await page.goto("/signin");
+  await page
+    .getByRole("button", { name: copy.logInWithGoogle, exact: true })
+    .click();
+
+  await expect(
+    page.getByText(copy.googleUnavailable, { exact: true }),
+  ).toBeVisible();
+});
+
 test.describe("inside LINE", () => {
   test.use({
     userAgent:

@@ -7,6 +7,7 @@ import { request } from "./testUtils/testApi";
 import { signInWithProvider } from "./services/accountService";
 import { sendSession } from "./session";
 import type { UserSession } from "./schema";
+import { authRateLimiter } from "./middleware/rateLimiter";
 import { errorMiddleware } from "./utils/errorHandler";
 import { assignRequestId, logRequest } from "./utils/requestLog";
 import {
@@ -45,8 +46,11 @@ jest.mock("./utils/requestLog", () => ({
 
 jest.mock("./middleware/rateLimiter", () => ({
   authRateLimiter: [
-    (_req: Request, _res: Response, next: NextFunction) => next(),
+    jest.fn((_req: Request, _res: Response, next: NextFunction) => next()),
   ],
+  createRateLimiter:
+    () => (_req: Request, _res: Response, next: NextFunction) =>
+      next(),
 }));
 
 const EMAIL = "user@example.com";
@@ -127,6 +131,19 @@ describe("POST /signin/problem", () => {
       expect.anything(),
       { problem: "google_button_missing" },
     );
+  });
+
+  it("does not use up sign-in attempts", async () => {
+    const [signInLimiter] = authRateLimiter as unknown as jest.Mock[];
+    signInLimiter.mockClear();
+
+    await request(app)
+      .post("/signin/problem")
+      .send({ problem: "google_error" });
+    expect(signInLimiter).not.toHaveBeenCalled();
+
+    await request(app).post("/signin/google").send({ credential: "x" });
+    expect(signInLimiter).toHaveBeenCalledTimes(1);
   });
 
   it("refuses text of the sender's own", async () => {

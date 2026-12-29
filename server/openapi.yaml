@@ -243,7 +243,8 @@ paths:
       summary: Report a sign-in that failed before it reached the API
       description: >-
         For example Google's window that did not open. Writes one log line; the client shows
-        the returned reference. Rate limited (auth limiter).
+        the returned reference. Rate limited on its own, 5 per minute, so reports do not use up
+        sign-in attempts.
       requestBody:
         required: true
         content:

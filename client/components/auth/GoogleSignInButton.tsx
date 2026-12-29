@@ -64,7 +64,7 @@ export function GoogleSignInButton({
   };
 
   const handleClick = () => {
-    //* Google does not support these, but some may work: the log shows which attempts got through
+    //* Google does not support these, but some may work: count the attempts, to compare with the sign-ins
     if (inAppBrowserName(navigator.userAgent))
       void reportProblem("in_app_browser");
     const google =

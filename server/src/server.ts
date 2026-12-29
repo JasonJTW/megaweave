@@ -25,7 +25,8 @@ async function startServer() {
     const { Server: SocketIOServer } = await import("socket.io");
     const { createAdapter } = await import("@socket.io/redis-adapter");
     const { startWorkers, stopWorkers } = await import("./queue/workers");
-    const { initHotScoreCron } = await import("./queue/queues");
+    const { initHotScoreCron, allQueues } = await import("./queue/queues");
+    const { startMetricsServer } = await import("./utils/metrics");
     const { ensureVectorIndexExists } =
       await import("./services/vectorIndexService");
     const { setSocketIO } = await import("./utils/socket");
@@ -133,6 +134,8 @@ async function startServer() {
         `Dev HTTP listener for phones on the LAN on port ${DEV_HTTP_PORT}`,
       );
     });
+
+    startMetricsServer(allQueues);
 
     //* 關機順序與逾時見 utils/gracefulShutdown.ts；這裡只提供要收尾的連線
     const shutdown = createShutdown({

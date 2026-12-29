@@ -262,31 +262,4 @@ export function isRedisConnected(): boolean {
   return cacheRedisClient.isOpen && cacheRedisClient.isReady;
 }
 
-export async function checkRedisHealth(): Promise<{
-  cache: boolean;
-  vector: boolean;
-}> {
-  let cacheOk = false;
-  let vectorOk = false;
-  try {
-    if (cacheRedisClient.isOpen && cacheRedisClient.isReady) {
-      await cacheRedisClient.ping();
-      cacheOk = true;
-    }
-  } catch (err) {
-    console.error("❌ Cache Redis health check failed:", err);
-  }
-
-  try {
-    if (vectorRedisClient.isOpen && vectorRedisClient.isReady) {
-      await vectorRedisClient.ping();
-      vectorOk = true;
-    }
-  } catch (err) {
-    console.error("❌ Vector Redis health check failed:", err);
-  }
-
-  return { cache: cacheOk, vector: vectorOk };
-}
-
 export default cacheRedisClient;

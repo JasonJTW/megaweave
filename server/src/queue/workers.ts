@@ -36,6 +36,7 @@ import {
 } from "./queues";
 import { WORKER_CONCURRENCY } from "./concurrency";
 import { reportFailure } from "../utils/failureReporter";
+import { measureJobs } from "../utils/metrics";
 
 function reportExhaustedJob(
   queue: string,
@@ -519,6 +520,7 @@ export async function startWorkers(): Promise<void> {
     orgAutoReleaseWorker,
     orgPendingPublicWorker,
   ];
+  activeWorkers.forEach(measureJobs);
 
   console.log("🚀 All workers started");
 }

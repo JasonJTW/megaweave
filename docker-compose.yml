@@ -50,10 +50,14 @@ services:
     command: ["node", "dist/server.js"]
     ports:
       - "8443:8443"
+      # Numbers for Prometheus: this host only; the homelab reaches them over Tailscale
+      # (docs/deployment.md, "Metrics")
+      - "127.0.0.1:9464:9464"
     env_file:
       - ./server/.env.production
     environment:
       APP_ROLE: api
+      METRICS_PORT: "9464"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped
@@ -69,10 +73,13 @@ services:
     logging: *app-logging
     image: ghcr.io/jasonjtw/megaweaving-backend:latest
     command: ["node", "dist/worker.js"]
+    ports:
+      - "127.0.0.1:9465:9465"
     env_file:
       - ./server/.env.production
     environment:
       APP_ROLE: worker
+      METRICS_PORT: "9465"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped

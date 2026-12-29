@@ -9,6 +9,7 @@ import {
 import { CookieOptions, Request, Response } from "express";
 import { sessionSchema } from "./schema";
 import { COMPARE_AND_SET_SCRIPT } from "./utils/sessionScripts";
+import { logRequest } from "./utils/requestLog";
 import { getSocketIO, userConnectionsRoom } from "./utils/socket";
 import dotenv from "dotenv";
 dotenv.config();
@@ -350,6 +351,10 @@ export function sendSession(
   req: Request,
   res: Response,
 ): string | null {
+  logRequest("info", "auth.succeeded", req, res, {
+    userId: user.userId,
+    provider: user.provider,
+  });
   if (requestedTransport(req) === "bearer") return sessionId;
   setSessionCookies(res, sessionId, user.role, IDLE_TIMEOUT_SECONDS);
   return null;

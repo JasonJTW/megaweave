@@ -13,8 +13,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import FacebookSdk from "@/components/FacebookSdk";
 import { Eye, EyeClosed } from "lucide-react";
-import { siFacebook, siGoogle } from "simple-icons";
-import { GoogleLogin, CredentialResponse } from "@react-oauth/google";
+import { siFacebook } from "simple-icons";
+import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import toast from "react-hot-toast";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 import { api } from "@/lib/api";
@@ -61,21 +61,15 @@ export default function Signup() {
     } else handleSignupSuccess();
   };
 
-  const handleGoogleSignin = async (credentialResponse: CredentialResponse) => {
+  const handleGoogleSignin = async (credential: string) => {
     /// clear previous errors
     setSignupError(null);
     setLoading(true);
 
-    if (!credentialResponse.credential) {
-      setSignupError(t("googleFailed"));
-      setLoading(false);
-      return;
-    }
-
     try {
       const signIn = await api<ProviderSignIn>(`/api/signin/google`, {
         method: "POST",
-        body: { credential: credentialResponse.credential },
+        body: { credential },
       });
 
       handleProviderSuccess(signIn);
@@ -319,45 +313,14 @@ export default function Signup() {
                 </svg>
                 {isFBReady ? "Facebook" : t("loadingFacebook")}
               </Button>
-              <Button
+              <GoogleSignInButton
                 className="w-full bg-primary-50 text-black transition-all duration-200 hover:bg-primary-30"
                 disabled={loading}
-                onClick={() => {
-                  const container = document.getElementById(
-                    "hidden-google-signin",
-                  );
-                  const googleButton =
-                    container?.querySelector('[role="button"]');
-
-                  if (googleButton) {
-                    (googleButton as HTMLElement).click();
-                  } else {
-                    console.log("Google button not found");
-                  }
-                }}
+                onCredential={handleGoogleSignin}
+                onError={setSignupError}
               >
-                <svg
-                  role="img"
-                  viewBox="0 0 24 24"
-                  className="mr-2 h-5 w-5"
-                  fill="currentColor"
-                >
-                  <path d={siGoogle.path} />
-                </svg>
                 Google
-              </Button>
-
-              <div className="hidden">
-                <GoogleLogin
-                  containerProps={{ id: "hidden-google-signin" }}
-                  onSuccess={handleGoogleSignin}
-                  onError={() => {
-                    console.log("Signin with google Failed");
-                    setSignupError(t("googleFailed"));
-                    setLoading(false);
-                  }}
-                />
-              </div>
+              </GoogleSignInButton>
             </div>
             <div className="text-center text-sm text-muted-foreground">
               {t("haveAccount")}{" "}

@@ -236,6 +236,36 @@ paths:
         "200": { $ref: "#/components/responses/SignedIn" }
         "4XX": { $ref: "#/components/responses/ClientError" }
         "5XX": { $ref: "#/components/responses/ServerError" }
+  /api/signin/problem:
+    post:
+      tags: [auth]
+      operationId: reportSigninProblem
+      summary: Report a sign-in that failed before it reached the API
+      description: >-
+        For example Google's window that did not open. Writes one log line; the client shows
+        the returned reference. Rate limited (auth limiter).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [problem]
+              properties:
+                problem:
+                  type: string
+                  enum: [in_app_browser, google_button_missing, google_error]
+      responses:
+        "202":
+          description: Logged
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  requestId: { type: string, examples: [K7F3Q2] }
+        "4XX": { $ref: "#/components/responses/ClientError" }
+        "5XX": { $ref: "#/components/responses/ServerError" }
   /api/signin/facebook:
     post:
       tags: [auth]

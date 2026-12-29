@@ -8,6 +8,7 @@ import { OAuth2Client } from "google-auth-library";
 import dotenv from "dotenv";
 import { authRateLimiter } from "./middleware/rateLimiter";
 import { HttpError } from "./utils/httpError";
+import { logRequest, requestIdOf } from "./utils/requestLog";
 import { signInNative, signInWithProvider } from "./services/accountService";
 import {
   verifyFacebookLimitedToken,
@@ -198,5 +199,20 @@ router.post(
     });
   }),
 );
+
+//* What went wrong before a request could be made: Google's window did not open, for example.
+//* A fixed list, because anyone can send this and it ends up in the log
+const problemSchema = z.object({
+  problem: z.enum(["in_app_browser", "google_button_missing", "google_error"]),
+});
+
+router.post("/problem", (req: Request, res: Response, next: NextFunction) => {
+  const report = problemSchema.safeParse(req.body);
+  if (!report.success) {
+    return next(new HttpError(400, "INVALID_REQUEST", "Unknown problem"));
+  }
+  logRequest("warn", "signin.problem", req, res, report.data);
+  return res.status(202).json({ requestId: requestIdOf(res) });
+});
 
 export default router;

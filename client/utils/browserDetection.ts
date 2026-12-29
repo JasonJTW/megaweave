@@ -59,3 +59,23 @@ export function isChromiumSupported(): boolean {
 
   return isChrome && !isSafariOnly && !isFirefox;
 }
+
+//* Messenger before Facebook: its user agent holds both names
+const IN_APP_BROWSERS: [RegExp, string][] = [
+  [/\bLine\//i, "LINE"],
+  [/\bInstagram\b/, "Instagram"],
+  [/\bBarcelona\b/, "Threads"],
+  [/\bMessenger/, "Messenger"],
+  [/\bFBA[NV]\b/, "Facebook"],
+  [/\bMicroMessenger\//, "WeChat"],
+];
+
+/**
+ * The app whose built-in browser shows this page, or null. Google refuses to sign anyone in
+ * there. An app that doesn't name itself can't be told from a home-screen app, so it gives null.
+ */
+export function inAppBrowserName(userAgent: string): string | null {
+  return (
+    IN_APP_BROWSERS.find(([pattern]) => pattern.test(userAgent))?.[1] ?? null
+  );
+}

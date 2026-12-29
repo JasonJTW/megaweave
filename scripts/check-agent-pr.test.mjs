@@ -35,6 +35,7 @@ describe("parseAllowlist", () => {
   it("reads the committed allowlist", () => {
     const { models, previous } = parseAllowlist(readFileSync("scripts/agent-models.json", "utf8"));
     assert.ok(models.includes("claude-opus-5-5"));
+    assert.ok(models.includes("claude-opus-5-6"));
     assert.ok(models.includes("gpt-6.3-astra"));
     assert.ok(!previous.some((id) => models.includes(id)));
   });

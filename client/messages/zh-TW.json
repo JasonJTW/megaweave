@@ -663,6 +663,8 @@
     "signUpFailed": "註冊失敗",
     "googleFailed": "Google 登入失敗，請再試一次。",
     "googleUnavailable": "Google 登入無法載入，請重新整理後再試，或改用其他方式登入。",
+    "googleInLine": "LINE 內建的瀏覽器打不開 Google 登入視窗，請改用 Safari 或 Chrome 登入。",
+    "openInBrowser": "用瀏覽器開啟",
     "facebookNotReady": "Facebook 尚未就緒，請再試一次。",
     "facebookNoToken": "Facebook 登入失敗：未取得存取權杖",
     "facebookNotAuthorized": "Facebook 登入失敗：未授權此應用程式",

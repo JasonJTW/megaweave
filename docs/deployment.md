@@ -34,6 +34,14 @@ journalctl CONTAINER_NAME=megaweave-backend-api --since "2 days ago"   # across 
 journalctl CONTAINER_NAME=megaweave-backend-worker -p err              # stderr only
 ```
 
+The API writes one JSON line for each request that fails and each sign-in (`server/src/utils/requestLog.ts`). When a user reports an error, ask for the reference on their screen (問題代碼) and look it up:
+
+```bash
+journalctl CONTAINER_NAME=megaweave-backend-api -o cat | grep '"requestId":"K7F3Q2"'
+```
+
+In Grafana: `{service="megaweave-backend-api"} |= "K7F3Q2"`. These lines never hold tokens, email addresses, query strings or what the user typed.
+
 `/etc/systemd/journald.conf.d/megaweave.conf` on the host keeps the journal persistent, caps it at 500 MB and raises the rate limit, which all containers share. Set it on a new host before the first deploy.
 
 ## Email

@@ -8,6 +8,7 @@ import { signInWithProvider } from "./services/accountService";
 import { sendSession } from "./session";
 import type { UserSession } from "./schema";
 import { errorMiddleware } from "./utils/errorHandler";
+import { logRequest } from "./utils/requestLog";
 import {
   verifyFacebookLimitedToken,
   verifyFacebookToken,
@@ -31,8 +32,15 @@ jest.mock("google-auth-library", () => ({
   OAuth2Client: jest.fn().mockImplementation(() => ({
     verifyIdToken: jest
       .fn()
-      .mockRejectedValue(new Error("Wrong number of segments in token")),
+      .mockRejectedValue(
+        new Error("Wrong number of segments in token: not-a-jwt"),
+      ),
   })),
+}));
+
+jest.mock("./utils/requestLog", () => ({
+  ...jest.requireActual("./utils/requestLog"),
+  logRequest: jest.fn(),
 }));
 
 jest.mock("./middleware/rateLimiter", () => ({
@@ -75,6 +83,18 @@ describe("POST /signin/google", () => {
     expect(res.status).toBe(401);
     expect(res.body.code).toBe("INVALID_SOCIAL_TOKEN");
     expect(sendSession).not.toHaveBeenCalled();
+    //* The library quotes the credential; only why it refused it is logged
+    expect(logRequest).toHaveBeenCalledWith(
+      "warn",
+      "request.rejected",
+      expect.anything(),
+      expect.anything(),
+      {
+        status: 401,
+        errorCode: "INVALID_SOCIAL_TOKEN",
+        reason: "Wrong number of segments",
+      },
+    );
   });
 });
 

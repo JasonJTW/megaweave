@@ -87,4 +87,24 @@ describe("translateApiError", () => {
       "Something went wrong. Please try again.",
     );
   });
+
+  it("adds the request's reference to an error the user can only report", () => {
+    const requestId = "K7F3Q2";
+
+    assert.equal(
+      translateApiError(tZh, { code: "INVALID_SOCIAL_TOKEN", requestId }),
+      "社群帳號驗證失敗，請重新登入。（問題代碼：K7F3Q2）",
+    );
+    assert.equal(
+      translateApiError(tEn, { code: "SOMETHING_NEW", requestId }),
+      "Something went wrong. Please try again. (Reference: K7F3Q2)",
+    );
+  });
+
+  it("leaves the reference out when the message says what to do", () => {
+    assert.equal(
+      translateApiError(tEn, { code: "COMMENT_EMPTY", requestId: "K7F3Q2" }),
+      "Comments can't be empty.",
+    );
+  });
 });

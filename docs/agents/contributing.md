@@ -22,13 +22,13 @@ Rules for agents that contributors run on their own Claude or ChatGPT subscripti
 - Never create or change anything under `.github/`. A workflow pushed on any branch runs at once, with the CI secrets and on the maintainer's self-hosted production runner. An issue that needs a workflow change is a Decision point. The pre-push hook and the `Lint, typecheck, test` check reject an `agent/` branch that changes `.github/` (`scripts/check-agent-pr.mjs`).
 - After changing `server/db/`, run `make e2e-reset` before `make e2e`: `e2e-up` keeps the old MySQL volume.
 
-## Models
+## Model floor
 
-`scripts/agent-models.json` is the one place that sets the models: one for Claude Code (`claude`), one for Codex (`codex`), each with its reasoning effort and, for Codex, the oldest CLI that runs it (`minCli`). Either one is accepted for any agent work: a scheduled run, a run by hand, or finishing a PR the other began. When the subscription cannot afford its model, skip the run; never fall back to a smaller one.
+`scripts/agent-models.json` is the one place that sets the **floor models**: one for Claude Code (`claude`), one for Codex (`codex`), each with its reasoning effort and, for Codex, the oldest CLI that runs it (`minCli`). Either one is accepted for any agent work: a scheduled run, a run by hand, or finishing a PR the other began. When the subscription cannot afford its model, skip the run; never fall back to a smaller one.
 
 State the model as a line `Model: <id>` in the PR body and as a `Model: <id>` trailer on every commit, each commit naming the model that wrote it. For a head branch starting with `agent/`, the `Lint, typecheck, test` check fails unless the body has exactly one such line with an id in `models`, and every non-merge commit carries one id from `models` or `previous` (`scripts/check-agent-pr.mjs`; it reads the file from the base branch, so a new model is allowed by a PR of its own).
 
-To change a model, edit that file only: replace the `id` and move the old one to `previous`, so PRs begun on it can still be finished. Contributors' threads follow on their next run (`RUN.md`, step 1).
+To raise a floor, edit that file only: replace the `id` and move the old one to `previous`, so PRs begun on it can still be finished. Contributors' threads follow on their next run (`RUN.md`, step 1).
 
 The incident agents' model is set by ADR 0020, the CI reviews' by ADR 0008.
 

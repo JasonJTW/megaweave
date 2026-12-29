@@ -3,7 +3,7 @@
 // resume, capacity, pick, claim with the timeline race check, and reading an issue with
 // only collaborator comments. Every command prints one JSON object on stdout.
 //
-//   node .agents/skills/contribute/scripts/agent.mjs next [--limit <n>]
+//   node .agents/skills/contribute/scripts/agent.mjs next [--limit <n>] [--exclude <n>,<n>...]
 //        -> {items: [<item>...], reason: "capacity" | "limit" | "no-eligible-issue", openPrs?, finished?, parked?, deferred?}
 //        where each item is one claim this run works on (at most MAX_OPEN_PRS in all):
 //           {action: "resume", issue, title, branch, branchExists, pr, reasons}
@@ -11,6 +11,7 @@
 //         | {action: "closed-pr", issue, title, branch, branchExists, pr}
 //         | {action: "work", issue, title, branch, takeover: [<login>...]}
 //        `--limit` caps the items below MAX_OPEN_PRS (contribute-run skill).
+//        `--exclude` never returns or claims those issues; their claims and PRs keep their slots.
 //        `reason` says why no more issues were claimed (`openPrs` lists the PRs holding slots,
 //        on capacity and limit).
 //        `finished: [{issue, pr, closed}]` lists claims whose PR had merged and that were
@@ -462,9 +463,11 @@ function takeBack(gh, ctx, { pull, issue }, held, items, prs) {
   return true;
 }
 
-export function next({ gh = ghCli, now = Date.now(), limit = Infinity } = {}) {
+export function next({ gh = ghCli, now = Date.now(), limit = Infinity, exclude = [] } = {}) {
   const ctx = context(gh);
-  const { items, finished, held } = findClaims(gh, ctx);
+  const { items: claims, finished, held } = findClaims(gh, ctx);
+  const excluded = new Set(exclude);
+  const items = claims.filter((i) => !excluded.has(i.issue));
   const done = finished.length ? { finished } : {};
 
   const pulls = pages(gh, `repos/${ctx.repo}/pulls?state=open&per_page=100`);
@@ -477,7 +480,7 @@ export function next({ gh = ghCli, now = Date.now(), limit = Infinity } = {}) {
   // stray second PR for one issue takes no slot of its own.
   const waiting = new Set([...parked, ...answered.map((a) => a.pull)].map((p) => p.number));
   const counted = open.filter((p) => !waiting.has(p.number));
-  const pending = items.filter((i) => i.action === "resume" && i.pr === null).length;
+  const pending = claims.filter((i) => i.action === "resume" && i.pr === null).length;
   const slots = new Set(counted.map((p) => agentBranchIssue(p.head.ref) ?? `pr:${p.number}`)).size;
   const capacity = MAX_OPEN_PRS - slots - pending;
   let free = Math.min(capacity, limit - items.length);
@@ -487,7 +490,7 @@ export function next({ gh = ghCli, now = Date.now(), limit = Infinity } = {}) {
   for (const back of answered) {
     if (free <= 0) break;
     // A second open PR for an issue already taken back stays parked for the maintainer to close.
-    if (held.has(back.issue.number)) continue;
+    if (held.has(back.issue.number) || excluded.has(back.issue.number)) continue;
     if (!takeBack(gh, ctx, back, held, items, prs)) continue;
     waiting.delete(back.pull.number);
     counted.push(back.pull);
@@ -506,7 +509,7 @@ export function next({ gh = ghCli, now = Date.now(), limit = Infinity } = {}) {
 
   const { ordered, ignored, priority } = priorityFirst(
     pages(gh, `repos/${ctx.repo}/issues?state=open&sort=created&direction=asc&per_page=100`).filter(
-      (i) => !i.pull_request && !held.has(i.number),
+      (i) => !i.pull_request && !held.has(i.number) && !excluded.has(i.number),
     ),
     (n) => priorityAddedBy(timelineOf(gh, ctx.repo, n)),
   );
@@ -613,17 +616,30 @@ export function release(number, label, { gh = ghCli } = {}) {
   return { released: number, label, prs: prs.map((p) => p.number) };
 }
 
+/** Options of `next`, or null when an argument is not `--limit <n>` or `--exclude <n>,<n>...`. */
+export function parseNextArgs(args) {
+  const isNumber = (text) => /^[1-9]\d*$/.test(text ?? "");
+  const options = {};
+  for (let i = 0; i < args.length; i += 2) {
+    const value = args[i + 1];
+    const list = (value ?? "").split(",");
+    if (args[i] === "--limit" && isNumber(value)) options.limit = Number(value);
+    else if (args[i] === "--exclude" && list.every(isNumber)) options.exclude = list.map(Number);
+    else return null;
+  }
+  return options;
+}
+
 function main(argv) {
   const [command, arg, label] = argv;
   const number = Number(arg);
-  const limit = Number(label);
+  const nextOptions = command === "next" ? parseNextArgs(argv.slice(1)) : null;
   let result;
-  if (command === "next" && arg === undefined) result = next();
-  else if (command === "next" && arg === "--limit" && Number.isInteger(limit) && limit > 0) result = next({ limit });
+  if (nextOptions) result = next(nextOptions);
   else if (command === "show" && Number.isInteger(number) && number > 0) result = show(number);
   else if (command === "release" && Number.isInteger(number) && number > 0) result = release(number, label);
   else {
-    console.error("usage: agent.mjs next [--limit <n>] | show <number> | release <number> needs-info|ready-for-human");
+    console.error("usage: agent.mjs next [--limit <n>] [--exclude <n>,<n>...] | show <number> | release <number> needs-info|ready-for-human");
     process.exitCode = 2;
     return;
   }

@@ -14,9 +14,9 @@ The scheduled prompt has you run `bash .agents/skills/contribute/scripts/prepare
 
 ## 1. Check the model
 
-`scripts/agent-models.json` sets one model per harness. Yours, as your harness reports it (system prompt, a fallback or usage-limit notice), must be one of the two ids in `models`; that id is this run's `Model:`. Ignore an id named in the prompt: older schedules carry one.
+`scripts/agent-models.json` sets one floor model per harness. Yours, as your harness reports it (system prompt, a fallback or usage-limit notice), must be one of the two ids in `models`; that id is this run's `Model:`. Ignore an id named in the prompt: older schedules carry one.
 
-On an allowed model, compare this thread's reasoning effort (`t3_thread_configure` with no arguments) with the file's. When it differs, set it with `modelSelection`, keeping the `instanceId` and model, print the change and carry on; it applies from the next run.
+On a floor model, compare this thread's reasoning effort (`t3_thread_configure` with no arguments) with the file's. When it differs, set it with `modelSelection`, keeping the `instanceId` and model, print the change and carry on; it applies from the next run.
 
 On any other model, do no work on this run and write nothing to GitHub. When the thread is already set to your harness's entry, the harness fell back: print that and end the run. Otherwise move the thread to that entry, then end the run; the next one works on it:
 

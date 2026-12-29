@@ -194,6 +194,8 @@ describe("derivePaymentOutcome", () => {
     // T2 failed: still PAID until the refund job completes — must not look like success
     ["PAID", "FAILED", null, "REFUNDING"],
     ["PAID", "EXPIRED", null, "REFUNDING"],
+    ["PAID", "CANCELLED", null, "REFUNDING"],
+    ["PAID", "CANCELLED", "LL1", "REFUNDING"],
     // orphan Lalamove order linked to a failed delivery order is not a successful dispatch
     ["PAID", "FAILED", "L1", "REFUNDING"],
     ["REFUNDED", "FAILED", null, "REFUNDED"],

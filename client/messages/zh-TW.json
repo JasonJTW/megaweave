@@ -1024,8 +1024,8 @@
     "stillConfirmingTitle": "結果確認中",
     "stillConfirmingBody": "叫車結果仍在確認中。若叫車失敗，已支付的款項將全額退回，結果會以站內通知與 Email 告知您。",
     "awaitingPaymentBody": "尚未收到綠界的付款結果。若您已完成付款，結果會以站內通知與 Email 告知您；若付款失敗，您不會被扣款。",
-    "dispatchFailedTitle": "叫車失敗",
-    "dispatchFailedBody": "很抱歉，未能成功向 Lalamove 叫車。已支付的 NT${amount} 將全額退回原信用卡，完成後會以站內通知與 Email 告知您。",
+    "dispatchFailedTitle": "退款處理中",
+    "dispatchFailedBody": "外送訂單已取消或未能成立。已支付的 NT${amount} 將全額退回原信用卡，完成後會以站內通知與 Email 告知您。",
     "refundedTitle": "已全額退款",
     "refundedBody": "已支付的 NT${amount} 已退回原信用卡，實際入帳時間依發卡銀行而定。"
   },

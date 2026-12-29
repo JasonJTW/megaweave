@@ -25,6 +25,17 @@ make logs    # tail everything; also logs-api / logs-worker / logs-frontend
 make down
 ```
 
+## Logs
+
+The API, the worker and the frontend log to the host's systemd journal, so their logs outlive the container that a deploy replaces. The maintainer's homelab copies the journal from there and keeps it for 90 days (ADR 0019).
+
+```bash
+journalctl CONTAINER_NAME=megaweave-backend-api --since "2 days ago"   # across deploys
+journalctl CONTAINER_NAME=megaweave-backend-worker -p err              # stderr only
+```
+
+`/etc/systemd/journald.conf.d/megaweave.conf` on the host keeps the journal persistent, caps it at 500 MB and raises the rate limit, which all containers share. Set it on a new host before the first deploy.
+
 ## Email
 
 - **Inbound**: ImprovMX forwards every `*@megaweaving.net` address (a catch-all, plus named aliases such as `contact` and `support`) to the maintainer's inbox. It is configured in the ImprovMX dashboard, not in any repository. Use an `@megaweaving.net` address wherever a config asks for a contact email (`VAPID_SUBJECT`, third-party sign-ups).

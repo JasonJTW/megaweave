@@ -212,6 +212,16 @@ describe("DBMATE_IMAGE", () => {
     assert.match(DBMATE_IMAGE, /^ghcr\.io\/amacneil\/dbmate:[\d.]+@sha256:[0-9a-f]{64}$/);
     assert.ok(compose.includes(`image: ${DBMATE_IMAGE}\n`), "docker-compose.yml dbmate image differs from DBMATE_IMAGE");
   });
+
+  it("only the migration tools load the account that may change the schema", () => {
+    const compose = readFileSync(new URL("../docker-compose.yml", import.meta.url), "utf8");
+    const holders = compose
+      .split(/^ {2}(?=[a-z][a-z0-9-]*:$)/m)
+      .slice(1)
+      .filter((block) => block.includes(".env.migration"))
+      .map((block) => block.slice(0, block.indexOf(":")));
+    assert.deepEqual(holders.sort(), ["db-tools", "dbmate"]);
+  });
 });
 
 describe("verifyApproval", () => {

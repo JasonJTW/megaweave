@@ -16,3 +16,7 @@
 - 自動套用預設關閉（repository variable `AUTO_MIGRATE` 不是 `true` 時部署只印 notice）。開啟前，維護者先用只讀的 `scripts/check-prod-schema.mjs` 比對 production schema 與 `schema.sql` 建出的 schema，一致才用 `scripts/baseline-db.mjs` 把現有 migration 記錄為已套用（以同名的空 migration 讓 dbmate 記錄版本，不執行原本的 SQL）；`dbmate status` 沒有任何已套用的 migration 時，開啟後的部署會拒絕執行。
 - `migration-approved` 只有在最近一次加上它的人是 repo admin 時才算數；有 triage 權限的人（包括貢獻者的 agent）自己加的 label 會被忽略。
 - 本機改了 `server/db/` 時，`make e2e-up` 不會重建已存在的 MySQL volume，要先 `make e2e-reset`。
+
+## 修訂（2026-12）
+
+migration 和部署前備份改用自己的資料庫帳號，帳密放在主機的 `server/.env.migration`，只有 `dbmate` 和 `db-tools` 兩個 service 會載入。網站程式的帳號因此可以縮到只能讀寫資料。不放進 `.env.production`，是因為 API 和 worker 也載入那個檔案，放進去就等於沒有分開。設定方式見 `docs/deployment.md`（Database accounts）。

@@ -41,9 +41,24 @@ When it is on, the `Back up and migrate the database` step of the backend deploy
 2. With no pending migration it does nothing else.
 3. Otherwise it backs up the database ([`scripts/backup-db.sh`](../scripts/backup-db.sh)) and runs `dbmate migrate --strict`, which applies the pending files in version order. A file that fails is not recorded, no later file runs, and the deploy stops before `docker compose up`. `--strict` also refuses a pending file whose version is older than the newest applied one (the CI check catches that before merge).
 
-[dbmate](https://github.com/amacneil/dbmate) records each applied file's version (the 14 leading digits of its name) in `schema_migrations`; a recorded version never runs again. Migrations run in the `dbmate` service of `docker-compose.yml` and the backup in `db-tools` (the `mysql:8.0` client); both use `server/.env.production`, the backend's `extra_hosts` and network, so they reach the database exactly as the backend does and the credentials stay inside the containers. [`scripts/dbmate.sh`](../scripts/dbmate.sh) builds dbmate's `DATABASE_URL` from `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` and `DB_DATABASE`; if that user lacks DDL rights, add `MIGRATION_DB_USER` and `MIGRATION_DB_PASSWORD` for a user that has them to `~/megaweave/server/.env.production` on the host (the backup uses them too). The dbmate image is pinned by digest (`DBMATE_IMAGE` in `scripts/check-db-migrations.mjs`, the same in `docker-compose.yml`).
+[dbmate](https://github.com/amacneil/dbmate) records each applied file's version (the 14 leading digits of its name) in `schema_migrations`; a recorded version never runs again. Migrations run in the `dbmate` service of `docker-compose.yml` and the backup in `db-tools` (the `mysql:8.0` client); both use `server/.env.production`, the backend's `extra_hosts` and network, so they reach the database exactly as the backend does and the credentials stay inside the containers. [`scripts/dbmate.sh`](../scripts/dbmate.sh) builds dbmate's `DATABASE_URL` from `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` and `DB_DATABASE`; `MIGRATION_DB_USER` and `MIGRATION_DB_PASSWORD` override the user, for the backup too (see [Database accounts](#database-accounts)). The dbmate image is pinned by digest (`DBMATE_IMAGE` in `scripts/check-db-migrations.mjs`, the same in `docker-compose.yml`).
 
 Backups are `mysqldump --single-transaction --routines --triggers` (a consistent InnoDB snapshot without table locks), gzipped to `~/megaweave-backups/megaweave-<UTC time>.sql.gz` on the host, newest 5 kept. The script refuses to start with less than 2 GB free (or twice the last backup), and refuses a directory inside the repo checkout. `BACKUP_DIR`, `BACKUP_KEEP` and `BACKUP_MIN_FREE_MB` override the defaults. When the repository variable `BACKUP_S3_URI` (e.g. `s3://bucket/megaweave-db`) is set, each backup is also uploaded with `aws s3 cp --sse AES256`; that needs the aws CLI on the host and credentials allowed to `s3:PutObject` there (an instance role is best), and a failed upload fails the backup. After the move to RDS only `scripts/backup-db.sh` changes (to an RDS snapshot).
+
+### Database accounts
+
+The application account should only read and write rows, so migrations and their backup use an account of their own. Its credentials are in `~/megaweave/server/.env.migration` on the host (mode 0600, `MIGRATION_DB_USER` and `MIGRATION_DB_PASSWORD`). The deploy copies the file beside `.env.production`, and only the `dbmate` and `db-tools` services load it. Never put these two variables in `.env.production`: the API and the worker load that file, and would hold the rights this split takes away from them. Without the file, migrations run as `DB_USER`.
+
+```sql
+-- The range covers Docker's default networks. SHOW_ROUTINE is for mysqldump --routines.
+CREATE USER 'megaweave_migrate'@'172.16.0.0/255.240.0.0' IDENTIFIED BY '<password>';
+GRANT ALL PRIVILEGES ON `<db>`.* TO 'megaweave_migrate'@'172.16.0.0/255.240.0.0';
+GRANT SHOW_ROUTINE ON *.* TO 'megaweave_migrate'@'172.16.0.0/255.240.0.0';
+-- With the binary log on, only this setting lets an account without SUPER create a trigger
+SET PERSIST log_bin_trust_function_creators = ON;
+```
+
+Existing triggers run as the account that created them (`DEFINER`). Before you drop or rename an account, look for it in `information_schema.triggers`: when a trigger's definer is gone, every write that fires the trigger fails.
 
 ### Turning on automatic migrations
 

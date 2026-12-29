@@ -71,7 +71,7 @@ const IN_APP_BROWSERS: [RegExp, string][] = [
 ];
 
 /**
- * The app whose built-in browser shows this page, or null. Google refuses to sign anyone in
+ * The app whose built-in browser shows this page, or null. Google does not support signing in
  * there. An app that doesn't name itself can't be told from a home-screen app, so it gives null.
  */
 export function inAppBrowserName(userAgent: string): string | null {

@@ -3,7 +3,7 @@
 //* a short id that error responses carry and the client shows, so a user's screenshot leads to
 //* the line that explains it.
 //* Never logged: tokens, passwords, cookies, email addresses, query strings (links from our
-//* emails carry a token there) and the raw user agent.
+//* emails carry a token there), path segments that may be a secret and the raw user agent.
 import { randomInt } from "crypto";
 import type { NextFunction, Request, Response } from "express";
 import pino from "pino";
@@ -68,6 +68,21 @@ export function describeClient(userAgent: string | undefined): string {
   return `${name(SYSTEMS)} / ${name(BROWSERS)}`;
 }
 
+//* Keeps what names a route, and numeric ids. Anything else in a path can be a secret, like the
+//* token of /api/payments/pay/:token. Not the route's own template: a request that is refused
+//* before routing has none
+function safePath(originalUrl: string): string {
+  return originalUrl
+    .split("?")[0]
+    .split("/")
+    .map((segment) =>
+      /^([a-zA-Z][a-zA-Z-]{0,24}|\d{1,12})?$/.test(segment)
+        ? segment
+        : ":value",
+    )
+    .join("/");
+}
+
 //* Database errors quote the values they reject
 function withoutEmails(value: unknown): unknown {
   return typeof value === "string"
@@ -86,7 +101,7 @@ export function logRequest(
     event,
     requestId: requestIdOf(res),
     method: req.method,
-    path: req.originalUrl.split("?")[0],
+    path: safePath(req.originalUrl),
     client: describeClient(req.get("user-agent")),
     ...Object.fromEntries(
       Object.entries(fields).map(([key, value]) => [key, withoutEmails(value)]),

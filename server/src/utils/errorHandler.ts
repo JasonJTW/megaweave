@@ -4,6 +4,13 @@ import { ErrorCode } from "./errorCodes";
 import { HttpError } from "./httpError";
 import { logRequest, requestIdOf } from "./requestLog";
 
+function refusalOf(error: unknown): { status: number; type: string } | null {
+  if (!(error instanceof Error)) return null;
+  const { status, type } = error as { status?: unknown; type?: unknown };
+  if (typeof status !== "number" || status < 400 || status >= 500) return null;
+  return { status, type: typeof type === "string" ? type : error.name };
+}
+
 //* Express error-handling middleware（4 個參數才會被 Express 辨識為 error handler）
 //* 路由 catch 裡 `return next(error)`，由這裡統一處理
 export function errorMiddleware(
@@ -57,6 +64,22 @@ export function errorMiddleware(
       code: "VALIDATION_FAILED" satisfies ErrorCode,
       errorMessage: error.issues[0]?.message || "Validation failed",
       errorDetails: error.issues,
+      ...trace,
+    });
+  }
+
+  //* Express 或 body parser 在進到路由前就拒絕的請求（JSON 格式錯誤、body 太大、網址解不開）。
+  //* 它們的訊息和 stack 會引用請求內容，登入時那就是密碼，所以只記錯誤種類
+  const refusal = refusalOf(error);
+  if (refusal) {
+    logRequest("warn", "request.rejected", req, res, {
+      status: refusal.status,
+      errorCode: "INVALID_REQUEST",
+      reason: refusal.type,
+    });
+    return res.status(refusal.status).json({
+      code: "INVALID_REQUEST" satisfies ErrorCode,
+      errorMessage: "The request could not be read",
       ...trace,
     });
   }

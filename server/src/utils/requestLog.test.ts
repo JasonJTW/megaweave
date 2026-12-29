@@ -1,3 +1,5 @@
+import { once } from "events";
+import type { AddressInfo } from "net";
 import express from "express";
 import { z } from "zod";
 import { request } from "../testUtils/testApi";
@@ -23,6 +25,22 @@ function appThatFailsWith(error: unknown) {
   app.get("/boom", (_req, _res, next) => next(error));
   app.use(errorMiddleware);
   return app;
+}
+
+/** Sends a body as it is, which the test client would refuse to build. */
+async function fetchRaw(app: express.Express, path: string, body: string) {
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await once(server, "listening");
+    const { port } = server.address() as AddressInfo;
+    return await fetch(`http://127.0.0.1:${port}${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
+    });
+  } finally {
+    server.close();
+  }
 }
 
 describe("a failed request", () => {
@@ -90,12 +108,55 @@ describe("a failed request", () => {
     expect(JSON.stringify(lines)).not.toMatch(/secret|someone|example\.com/);
   });
 
+  it("keeps a body that is not valid JSON out of the log, and answers 400", async () => {
+    const app = express();
+    app.use(assignRequestId, express.json(), errorMiddleware);
+    const res = await fetchRaw(app, "/api/signin", '{"password":"typed-secret');
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({
+      code: "INVALID_REQUEST",
+      errorMessage: "The request could not be read",
+      requestId: lines[0].requestId,
+    });
+    expect(lines).toEqual([
+      expect.objectContaining({ level: "warn", reason: "entity.parse.failed" }),
+    ]);
+    expect(JSON.stringify(lines)).not.toContain("secret");
+  });
+
   it("does not log that a visitor is signed out", async () => {
     await request(
       appThatFailsWith(new HttpError(401, "UNAUTHENTICATED", "Sign in")),
     ).get("/boom");
 
     expect(lines).toEqual([]);
+  });
+});
+
+describe("the logged path", () => {
+  it.each([
+    ["/api/posts/42/like", "/api/posts/42/like"],
+    ["/api/payments/pay/9f2c4e7a1b?x=1", "/api/payments/pay/:value"],
+    [
+      "/api/posts/public/1b4e28ba-2fa1-11d2-883f-0016d3cca427",
+      "/api/posts/public/:value",
+    ],
+    [
+      "/api/payments/pay/abcdefghijklmnopqrstuvwxyz",
+      "/api/payments/pay/:value",
+    ],
+  ])("%s", async (url, path) => {
+    lines.length = 0;
+    const app = express();
+    app.use(assignRequestId);
+    //* Refused before any route matched, as the global rate limiter does
+    app.use((_req, _res, next) => next(new HttpError(429, "RATE_LIMITED", "")));
+    app.use(errorMiddleware);
+
+    await request(app).get(url);
+
+    expect(lines).toEqual([expect.objectContaining({ path })]);
   });
 });
 

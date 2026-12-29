@@ -155,6 +155,14 @@ describe("validateEnv", () => {
     }
   });
 
+  it.each(["api", "worker"] as const)("checks METRICS_PORT for %s", (role) => {
+    const withPort = (METRICS_PORT: string) => () =>
+      validateEnv({ ...productionEnv, METRICS_PORT }, role);
+    expect(withPort("9464")).not.toThrow();
+    expect(withPort("metrics")).toThrow("METRICS_PORT");
+    expect(withPort("94640")).toThrow("METRICS_PORT");
+  });
+
   it.each(["localhost:6379", "http://localhost:6379", "redis:localhost"])(
     "rejects invalid Redis address %s",
     (value) => {

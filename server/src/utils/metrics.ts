@@ -35,29 +35,33 @@ new client.Gauge({
   },
 });
 
-//* Express knows the template of the route itself, not of the routers it is mounted in. Those
-//* paths are fixed, except the one with an id in third place: /api/posts/:postId/like
-function routeTemplate(req: Request): string {
+const segments = (path: string) => path.split("/").filter(Boolean);
+
+//* Express knows the template of the route itself, not of the routers it is mounted in. A route
+//* that matched proves that the start of the path is one of our fixed mount paths, except where
+//* one holds an id in third place: /api/posts/:postId/like
+function routeTemplate(req: Request, path: string): string {
   //* Also when it was refused before routing, by a rate limit for example
   if (!req.route) return "unmatched";
-  const route = String((req.route as { path: unknown }).path);
-  const depth = (path: string) => path.split("/").filter(Boolean);
-  const mount = depth(req.originalUrl.split("?")[0].toLowerCase());
-  mount.length -= Math.min(mount.length, depth(route).length);
+  const route = segments(String((req.route as { path: unknown }).path));
+  const mount = segments(path.toLowerCase());
+  mount.length -= Math.min(mount.length, route.length);
   if (mount.length > 3) mount[2] = ":id";
-  return `/${[...mount, ...depth(route)].join("/")}`;
+  return `/${[...mount, ...route].join("/")}`;
 }
 
-/** Express middleware; mount it first, so refused requests count too. */
+/** Express middleware; mount it on the app itself and first, so refused requests count too. */
 export function measureRequest(
   req: Request,
   res: Response,
   next: NextFunction,
 ): void {
+  //* Routers shorten this later. Not originalUrl: that may start with a host the caller made up
+  const { path } = req;
   const stop = requestSeconds.startTimer({ method: req.method });
   res.once("close", () =>
     stop({
-      route: routeTemplate(req),
+      route: routeTemplate(req, path),
       status: res.writableFinished ? res.statusCode : "aborted",
     }),
   );

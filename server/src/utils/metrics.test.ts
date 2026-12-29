@@ -1,4 +1,5 @@
 import { EventEmitter, once } from "events";
+import http from "http";
 import type { AddressInfo } from "net";
 import type { Queue, Worker } from "bullmq";
 import express, { Router } from "express";
@@ -77,6 +78,37 @@ it("counts a request under its route, never under the ids in its path", async ()
   );
   expect(body).toContain(series('method="GET",route="unmatched",status="404"'));
   expect(body).not.toContain("secret");
+});
+
+it("ignores a host the caller puts in the request line", async () => {
+  const app = express();
+  app.use(measureRequest);
+  app.use(
+    "/api/hosts",
+    Router().get("/", (_req, res) => res.sendStatus(200)),
+  );
+  const server = app.listen(0, "127.0.0.1");
+  servers.push(server);
+  await once(server, "listening");
+  const { port } = server.address() as AddressInfo;
+
+  for (const host of ["made-up-1.test", "made-up-2.test"]) {
+    const req = http.get({
+      host: "127.0.0.1",
+      port,
+      path: `http://${host}/api/hosts`,
+    });
+    const [res] = (await once(req, "response")) as [http.IncomingMessage];
+    res.resume();
+    await once(res, "close");
+    expect(res.statusCode).toBe(200);
+  }
+
+  const { body } = await (await scrape())();
+  expect(body).toContain(
+    'http_request_duration_seconds_count{method="GET",route="/api/hosts",status="200"} 2',
+  );
+  expect(body).not.toContain("made-up");
 });
 
 it("measures how long jobs ran, by queue and result", async () => {

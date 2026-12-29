@@ -17,18 +17,30 @@ async function ping(client: AppRedisClient): Promise<unknown> {
   return client.ping();
 }
 
+const probes: Record<string, () => Promise<unknown>> = {
+  //* A connection that died without saying so must not hold the probe forever
+  database: () => dbPool.query({ sql: "SELECT 1", timeout: TIMEOUT_MS }),
+  "redis-queue": () => emailQueue.getJobCounts("waiting"),
+  "redis-cache": () => ping(cacheRedisClient),
+  "redis-vector": () => ping(vectorRedisClient),
+};
+
+//* Without its server a client waits for a new connection instead of failing. The next check
+//* joins that wait, or every check during an outage would add one
+const running = new Map<string, Promise<unknown>>();
+
+function probe(name: string): Promise<unknown> {
+  let result = running.get(name);
+  if (!result) {
+    result = probes[name]().finally(() => running.delete(name));
+    running.set(name, result);
+  }
+  return withTimeout(result, TIMEOUT_MS);
+}
+
 /** Names what the API needs and can't reach; empty when it is ready. Answers within seconds. */
 export async function unreachableDependencies(): Promise<string[]> {
-  const probes: Record<string, () => Promise<unknown>> = {
-    database: () => dbPool.query("SELECT 1"),
-    "redis-queue": () => emailQueue.getJobCounts("waiting"),
-    "redis-cache": () => ping(cacheRedisClient),
-    "redis-vector": () => ping(vectorRedisClient),
-  };
   const names = Object.keys(probes);
-  //* Without its server a client waits for a new connection instead of failing
-  const results = await Promise.allSettled(
-    names.map((name) => withTimeout(probes[name](), TIMEOUT_MS)),
-  );
+  const results = await Promise.allSettled(names.map(probe));
   return names.filter((_, i) => results[i].status === "rejected");
 }

@@ -57,9 +57,11 @@ describe("isolated data store guard", () => {
     expect(writes()).toEqual([]);
   });
 
-  // A running worker writes leftover Redis work back to MySQL, so none may outlive the truncation
-  it("clears every Redis before it touches MySQL", async () => {
-    const { stores, queueRedis, writes } = createFakeStores();
+  // A running worker writes Redis work back to MySQL, so no job may outlive the truncation
+  it("waits for running jobs and clears every Redis before it touches MySQL", async () => {
+    const { stores, queueRedis, writes } = createFakeStores({
+      queueBusyChecks: 2,
+    });
 
     // The fake MySQL refuses the connection the truncation needs
     await expect(resetIsolatedStores(stores, queueRedis)).rejects.toThrow(
@@ -67,13 +69,15 @@ describe("isolated data store guard", () => {
     );
 
     const order = writes();
-    expect(order.at(-1)).toBe("mysql:getConnection");
+    expect(order.slice(0, 4)).toEqual([
+      "queue:eval",
+      "queue:eval",
+      "queue:eval",
+      "queue:set",
+    ]);
     expect(order).toEqual(
-      expect.arrayContaining([
-        "queue:flushdb",
-        "vector:flushDb",
-        "cache:flushDb",
-      ]),
+      expect.arrayContaining(["vector:flushDb", "cache:flushDb"]),
     );
+    expect(order.at(-1)).toBe("mysql:getConnection");
   });
 });

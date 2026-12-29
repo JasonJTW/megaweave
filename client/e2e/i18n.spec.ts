@@ -86,7 +86,7 @@ test.describe("language switcher", () => {
   });
 });
 
-test.describe("Switch to English prompt", { tag: "@one-browser" }, () => {
+test.describe("Switch to English prompt", () => {
   const prompt = (page: Page) =>
     page.getByRole("complementary", { name: "Switch to English?" });
 
@@ -350,7 +350,9 @@ signedInTest.describe("account pages", { tag: "@one-browser" }, () => {
       ).toBeVisible();
     },
   );
+});
 
+signedInTest.describe("payment result", () => {
   signedInTest(
     "payment result without a trade number offers recovery without a status request",
     async ({ page }) => {

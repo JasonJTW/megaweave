@@ -34,11 +34,7 @@ export function createApp({
   app.set("trust proxy", 1);
   //* 最先執行：body 解析失敗、被限流的請求也要有代碼
   app.use(assignRequestId);
-  // Lalamove webhook 需以原始 body 驗簽，必須在 express.json() 之前解析為 Buffer
-  app.use("/api/lalamove/webhook", express.raw({ type: "*/*", limit: "1mb" }));
-  app.use(express.json());
-  app.use(express.urlencoded({ extended: true }));
-  app.use(cookieParser());
+  //* 在解析 body 之前：解析失敗的回應也要讓網頁讀得到
   app.use(
     cors({
       origin: corsOrigins,
@@ -47,6 +43,11 @@ export function createApp({
       credentials: true,
     }),
   );
+  // Lalamove webhook 需以原始 body 驗簽，必須在 express.json() 之前解析為 Buffer
+  app.use("/api/lalamove/webhook", express.raw({ type: "*/*", limit: "1mb" }));
+  app.use(express.json());
+  app.use(express.urlencoded({ extended: true }));
+  app.use(cookieParser());
 
   // Apply the distributed rate limiting middleware to all requests.
   app.use(globalRateLimiter);

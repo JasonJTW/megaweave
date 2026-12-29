@@ -4,11 +4,17 @@ import { ErrorCode } from "./errorCodes";
 import { HttpError } from "./httpError";
 import { logRequest, requestIdOf } from "./requestLog";
 
+//* The error types of body-parser. A `status` alone proves nothing: errors of other services
+//* (OpenAI, AWS) have one too, and those are our failure, not the caller's
+const BODY_ERROR = /^(entity|encoding|charset|parameters|request)\./;
+
 function refusalOf(error: unknown): { status: number; type: string } | null {
   if (!(error instanceof Error)) return null;
   const { status, type } = error as { status?: unknown; type?: unknown };
   if (typeof status !== "number" || status < 400 || status >= 500) return null;
-  return { status, type: typeof type === "string" ? type : error.name };
+  if (typeof type === "string" && BODY_ERROR.test(type))
+    return { status, type };
+  return error instanceof URIError ? { status, type: "URIError" } : null;
 }
 
 //* Express error-handling middleware（4 個參數才會被 Express 辨識為 error handler）
@@ -93,6 +99,10 @@ export function errorMiddleware(
   if (error instanceof Error) {
     errorMessage = error.message;
     errorDetails = error.stack || error.message;
+    //* JSON.parse 的訊息會引用使用者輸入的內容，只留下發生的位置
+    if (error instanceof SyntaxError) {
+      errorDetails = errorDetails.replace(error.message, "(message withheld)");
+    }
 
     //* MySQL error
     if ("code" in error) {

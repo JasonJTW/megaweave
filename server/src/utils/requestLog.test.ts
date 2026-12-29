@@ -125,6 +125,32 @@ describe("a failed request", () => {
     expect(JSON.stringify(lines)).not.toContain("secret");
   });
 
+  it("does not blame the caller for another service's 4xx", async () => {
+    const upstream = Object.assign(new Error("Incorrect API key"), {
+      status: 401,
+      type: "invalid_request_error",
+    });
+
+    const res = await request(appThatFailsWith(upstream)).get("/boom");
+
+    expect(res.status).toBe(500);
+    expect(lines[0]).toMatchObject({ level: "error", event: "request.failed" });
+  });
+
+  it("withholds what JSON.parse quotes from a form field", async () => {
+    let failure: unknown;
+    try {
+      JSON.parse('{"title": typed-secret}');
+    } catch (error) {
+      failure = error;
+    }
+
+    await request(appThatFailsWith(failure)).get("/boom");
+
+    expect(lines[0].error).toContain("SyntaxError: (message withheld)");
+    expect(JSON.stringify(lines)).not.toContain("typed");
+  });
+
   it("does not log that a visitor is signed out", async () => {
     await request(
       appThatFailsWith(new HttpError(401, "UNAUTHENTICATED", "Sign in")),

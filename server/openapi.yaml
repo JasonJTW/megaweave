@@ -74,6 +74,26 @@ paths:
                   ssl: { type: boolean }
                   benchmarkEnvironment: { type: string, const: isolated }
                   benchmarkMetrics: { type: object, additionalProperties: true }
+  /ready:
+    get:
+      tags: [health]
+      operationId: getReady
+      summary: Readiness check
+      description: >-
+        503 `SERVICE_UNAVAILABLE` when the database or one of the three Redis servers does not
+        answer; the log says which.
+      responses:
+        "200":
+          description: The API can reach everything it needs
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, const: OK }
+        "4XX": { $ref: "#/components/responses/ClientError" }
+        "5XX": { $ref: "#/components/responses/ServerError" }
   /benchmark/feed-caches/reset:
     post:
       tags: [benchmark]

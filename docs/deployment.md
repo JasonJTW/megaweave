@@ -40,13 +40,24 @@ The API writes one JSON line for a request that fails and for each sign-in (`ser
 journalctl CONTAINER_NAME=megaweave-backend-api -o cat | grep '"requestId":"K7F3Q2"'
 ```
 
-A sign-in that fails before it reaches the API (Google's button did not load, for example) is reported by the browser as `signin.problem`. `problem: in_app_browser` is only an attempt: someone clicked Google's button inside LINE or Facebook, and it worked if `auth.succeeded` follows.
+A sign-in that fails before it reaches the API (Google's button did not load, for example) is reported by the browser as `signin.problem`. `problem: in_app_browser` is only an attempt: someone clicked Google's button inside LINE or Facebook, and the log can't tie it to an `auth.succeeded` line, so compare the client and the time (`"client":"iOS / LINE"`, `"provider":"google"`).
 
 In Grafana: `{service="megaweave-backend-api"} |= "K7F3Q2"`. These lines never hold tokens, email addresses, query strings or what the user typed; a path segment that could be a secret reads `:value`.
 
 A few refusals leave no line: visitors who are not signed in (`UNAUTHENTICATED`), every rate-limited request after the first in its window, and the ECPay and Lalamove callbacks, which answer in their provider's own format.
 
 `/etc/systemd/journald.conf.d/megaweave.conf` on the host keeps the journal persistent, caps it at 500 MB and raises the rate limit, which all containers share. Set it on a new host before the first deploy.
+
+## Metrics
+
+The API and the worker each serve numbers for Prometheus (`server/src/utils/metrics.ts`) on a port that Compose publishes on the host's loopback only: 9464 and 9465. Caddy does not know these ports. On a new host, let the homelab reach them over Tailscale:
+
+```bash
+sudo tailscale serve --bg --tcp 9464 tcp://localhost:9464
+sudo tailscale serve --bg --tcp 9465 tcp://localhost:9465
+```
+
+`GET /ready` answers 503 when the API can't reach the database or one of the Redis servers, and the log names which. `GET /health` only says that the process runs.
 
 ## Email
 

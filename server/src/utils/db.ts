@@ -72,6 +72,26 @@ export function getDbPoolConfig(
 let _pool: ReturnType<typeof mysql.createPool> | null = null;
 let _monitorInterval: ReturnType<typeof setInterval> | null = null;
 
+/** All zero before the first query, which creates the pool. */
+export function dbPoolUsage(): {
+  inUse: number;
+  idle: number;
+  waiting: number;
+} {
+  //* mysql2 has no public way to ask
+  const pool = _pool as unknown as {
+    _allConnections?: unknown[];
+    _freeConnections?: unknown[];
+    _connectionQueue?: unknown[];
+  } | null;
+  const idle = pool?._freeConnections?.length ?? 0;
+  return {
+    inUse: (pool?._allConnections?.length ?? 0) - idle,
+    idle,
+    waiting: pool?._connectionQueue?.length ?? 0,
+  };
+}
+
 function getPool(): ReturnType<typeof mysql.createPool> {
   if (_pool) return _pool;
 
@@ -109,16 +129,7 @@ function getPool(): ReturnType<typeof mysql.createPool> {
   const warningThreshold = Math.max(1, Math.floor(limit * 0.9));
 
   _monitorInterval = setInterval(() => {
-    if (!_pool) return;
-    const pool = _pool as unknown as {
-      _allConnections?: unknown[];
-      _freeConnections?: unknown[];
-      _connectionQueue?: unknown[];
-    };
-    const total = pool._allConnections?.length ?? 0;
-    const free = pool._freeConnections?.length ?? 0;
-    const queued = pool._connectionQueue?.length ?? 0;
-    const inUse = total - free;
+    const { inUse, waiting: queued } = dbPoolUsage();
 
     if (inUse >= warningThreshold || queued > 0) {
       console.warn("⚠️  WARNING: Connection pool under pressure!", {

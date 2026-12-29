@@ -9,8 +9,12 @@ import cors from "cors";
 import apiRoutes from "./api";
 import { errorMiddleware } from "./utils/errorHandler";
 import { assignRequestId } from "./utils/requestLog";
+import { asyncHandler } from "./utils/asyncHandler";
+import { HttpError } from "./utils/httpError";
+import { measureRequest } from "./utils/metrics";
+import { unreachableDependencies } from "./utils/readiness";
 import { requireAllowedOrigin } from "./middleware/allowedOrigin";
-import { globalRateLimiter } from "./middleware/rateLimiter";
+import { globalRateLimiter, readinessLimiter } from "./middleware/rateLimiter";
 import {
   getBenchmarkHealthFields,
   isBenchmarkTarget,
@@ -32,7 +36,8 @@ export function createApp({
 }: CreateAppOptions): Express {
   const app = express();
   app.set("trust proxy", 1);
-  //* 最先執行：body 解析失敗、被限流的請求也要有代碼
+  //* 最先執行：body 解析失敗、被限流的請求也要有代碼、也要算進去
+  app.use(measureRequest);
   app.use(assignRequestId);
   //* 在解析 body 之前：解析失敗的回應也要讓網頁讀得到
   app.use(
@@ -48,6 +53,26 @@ export function createApp({
   app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
   app.use(cookieParser());
+
+  //* 在 globalRateLimiter 之前：它要等 Redis 回應，Redis 卡住時就輪不到這裡回答。
+  //* 哪一個連不到只寫進 log，不對外公開
+  app.get(
+    "/ready",
+    readinessLimiter,
+    asyncHandler(async (_req, res) => {
+      const unreachable = await unreachableDependencies();
+      if (unreachable.length > 0) {
+        throw new HttpError(
+          503,
+          "SERVICE_UNAVAILABLE",
+          "Not ready",
+          undefined,
+          `Unreachable: ${unreachable.join(", ")}`,
+        );
+      }
+      res.json({ status: "OK" });
+    }),
+  );
 
   // Apply the distributed rate limiting middleware to all requests.
   app.use(globalRateLimiter);

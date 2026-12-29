@@ -64,4 +64,28 @@ test.describe("inside LINE", () => {
     await report;
     await expect(page.getByText(copy.googleUnavailable)).toBeVisible();
   });
+
+  test("a click reaches Google's own button", async ({ page }) => {
+    // Google's script, reduced to the button it renders
+    await page.route("https://accounts.google.com/gsi/client**", (route) =>
+      route.fulfill({
+        contentType: "text/javascript",
+        body: `window.google = { accounts: { id: {
+          initialize() {}, prompt() {}, cancel() {},
+          renderButton(parent) {
+            parent.innerHTML = '<div role="button"></div>';
+            parent.firstChild.onclick = () => { document.title = "clicked"; };
+          },
+        } } };`,
+      }),
+    );
+    await page.goto("/signin");
+    await expect(page.locator('.hidden [role="button"]')).toBeAttached();
+    await page
+      .getByRole("button", { name: copy.logInWithGoogle, exact: true })
+      .click();
+
+    await expect(page).toHaveTitle("clicked");
+    await expect(page.getByText(copy.googleUnavailable)).toBeHidden();
+  });
 });

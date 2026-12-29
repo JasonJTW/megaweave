@@ -189,6 +189,8 @@ export interface RateLimiterOptions {
   bypassInDev?: boolean;
   bypassInTest?: boolean;
   statusCode?: number;
+  /** Count in this process only: for a route that must answer while Redis hangs */
+  inMemory?: boolean;
   /** Who a limit counts for; the client IP when left out */
   keyGenerator?: (req: Request) => string;
 }
@@ -200,7 +202,9 @@ export interface RateLimiterOptions {
 export function createRateLimiter(
   options: RateLimiterOptions,
 ): RateLimitRequestHandler {
-  const store = new ResilientRedisStore(options.prefix);
+  const store = options.inMemory
+    ? new MemoryStore()
+    : new ResilientRedisStore(options.prefix);
 
   return rateLimit({
     windowMs: options.windowMs,
@@ -262,6 +266,14 @@ export const globalRateLimiter = createRateLimiter({
   errorMessage: "Too many requests from this IP, please try again later.",
   bypassInDev: true,
   bypassInTest: true,
+});
+
+export const readinessLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  limit: 60,
+  prefix: "rl:ready:",
+  errorMessage: "Too many checks, please try again later.",
+  inMemory: true,
 });
 
 // 2. Auth routes - Tier 1: Burst limiter (5 req / 10 sec by default)

@@ -183,6 +183,32 @@ test("a photo shows while it is sent, and a failed message gives everything back
   await expect(photo).toHaveCount(0);
 });
 
+test("a wrongly picked photo can be removed on the full chat page", async ({
+  page,
+  reader,
+  writer,
+}) => {
+  const id = await say(writer, reader, "Hello");
+  await page.goto(`/messages/${id}`);
+  await expect(bubble(page, "Hello")).toBeVisible();
+  const send = page.getByRole("button", { name: zhTW.Chat.send });
+  await expect(send).toBeDisabled();
+
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: zhTW.Chat.attachImage }).click();
+  await (
+    await chooser
+  ).setFiles(path.join(__dirname, "fixtures/files/sample.jpg"));
+  await expect(send).toBeEnabled();
+
+  const remove = page.getByRole("button", { name: zhTW.Chat.removeImage });
+  // toBeVisible accepts opacity 0, which a touch screen could never hover away
+  await expect(remove).toHaveCSS("opacity", "1");
+  await remove.click();
+  await expect(page.getByAltText(zhTW.Chat.previewAlt)).toHaveCount(0);
+  await expect(send).toBeDisabled();
+});
+
 test("the delivery page joins its room again after a reconnect", async ({
   page,
 }) => {

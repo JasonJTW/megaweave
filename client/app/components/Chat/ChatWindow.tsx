@@ -959,7 +959,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
         {images.length > 0 && (
           <div className="flex gap-2 overflow-x-auto border-b bg-gray-50 p-2">
             {images.map(({ url }, i) => (
-              <div key={url} className="group relative h-20 w-20 flex-shrink-0">
+              <div key={url} className="relative h-20 w-20 flex-shrink-0">
                 <Image
                   src={url}
                   alt={t("previewAlt")}
@@ -967,8 +967,10 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                   className="rounded-md border object-cover"
                 />
                 <button
+                  type="button"
                   onClick={() => removeSelectedImage(i)}
-                  className="absolute -right-2 -top-2 rounded-full bg-red-500 p-0.5 text-white opacity-0 shadow-md transition-opacity group-hover:opacity-100"
+                  aria-label={t("removeImage")}
+                  className="absolute -right-2 -top-2 rounded-full bg-red-500 p-0.5 text-white shadow-md"
                 >
                   <X className="h-3 w-3" />
                 </button>
@@ -992,6 +994,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
             size="icon"
             onClick={() => fileInputRef.current?.click()}
             disabled={isSending}
+            aria-label={t("attachImage")}
             className="text-gray-400 hover:text-blue-500"
           >
             <ImageIcon className="h-6 w-6" />
@@ -1010,6 +1013,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
             type="submit"
             size="icon"
             disabled={isSending || (!inputValue.trim() && images.length === 0)}
+            aria-label={t("send")}
             className={cn(
               isPopup &&
                 "h-10 w-10 rounded-full bg-[#7C8F76] hover:bg-[#6A7B65]",

@@ -50,6 +50,10 @@ for (const { locale, home, messages, heading } of LOCALES) {
       expect(copy.titleShare).toBe(heading);
       const form = page.getByRole("dialog", { name: heading });
       await form.locator("#image-upload").setInputFiles(SAMPLE_IMAGE);
+      const removeNew = form.getByRole("button", { name: copy.removeImage });
+      await expect(removeNew).toBeVisible();
+      // toBeVisible accepts opacity 0, which a touch screen could never hover away
+      await expect(removeNew).toHaveCSS("opacity", "1");
 
       await form
         .getByRole("combobox")
@@ -139,6 +143,19 @@ for (const { locale, home, messages, heading } of LOCALES) {
           { timeout: 20_000 },
         )
         .toEqual([expect.stringMatching(/^posts\/.+\.webp$/)]);
+
+      // The stored photo's remove button shows in the edit form too
+      await page.reload();
+      await page
+        .getByRole("button", { name: messages.PostDetail.edit, exact: true })
+        .filter({ visible: true })
+        .first()
+        .click();
+      const removeStored = page
+        .getByRole("dialog", { name: copy.titleEdit })
+        .getByRole("button", { name: copy.removeImage });
+      await expect(removeStored).toBeVisible();
+      await expect(removeStored).toHaveCSS("opacity", "1");
     });
   });
 }

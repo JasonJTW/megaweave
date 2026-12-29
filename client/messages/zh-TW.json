@@ -803,6 +803,9 @@
     "fullSizeImageAlt": "原尺寸圖片",
     "popupPlaceholder": "嗨！我想要⋯",
     "placeholder": "輸入訊息⋯",
+    "attachImage": "新增圖片",
+    "removeImage": "移除這張圖片",
+    "send": "傳送訊息",
     "postInfo": {
       "noImage": "無圖片",
       "selectedAll": "已選：全部",

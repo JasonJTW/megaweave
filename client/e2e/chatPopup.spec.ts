@@ -67,12 +67,22 @@ test.describe("chat popup", () => {
     await composer
       .locator('input[type="file"]')
       .setInputFiles(path.join(__dirname, "fixtures/files/sample.jpg"));
+    // Touch screens have no hover, so the button has to show without one
+    // (toBeVisible alone accepts opacity 0)
+    const removeImage = page.getByRole("button", {
+      name: zhTW.Chat.removeImage,
+    });
+    await expect(removeImage).toBeVisible();
+    await expect(removeImage).toHaveCSS("opacity", "1");
+    await expect(
+      composer.getByRole("button", { name: zhTW.Chat.attachImage }),
+    ).toBeVisible();
     const sent = page.waitForResponse(
       (res) =>
         new URL(res.url()).pathname === "/api/messages" &&
         res.request().method() === "POST",
     );
-    await composer.locator('button[type="submit"]').click();
+    await composer.getByRole("button", { name: zhTW.Chat.send }).click();
     const response = await sent;
     expect(response.status()).toBe(201);
     expect(response.request().postDataJSON().stagingKeys).toEqual([

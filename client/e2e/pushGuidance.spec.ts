@@ -5,7 +5,7 @@ import en from "../messages/en.json";
 
 // #328: the Settings Push section for devices that can't simply turn Push on.
 // Each case makes the page see one device (lib/push readPushState) through an init
-// script, so it runs the same on every project; the E2E API has VAPID keys, so the
+// script, so one browser is enough (@one-browser); the E2E API has VAPID keys, so the
 // server side is always configured.
 
 interface Device {
@@ -79,102 +79,106 @@ const LOCALES = [
 ] as const;
 
 for (const { locale, prefix, t } of LOCALES) {
-  test.describe(`Settings Push guidance in ${locale}`, () => {
-    async function openSettings(page: Page) {
-      await page.goto(`${prefix}/settings`);
-      await expect(
-        page.getByRole("heading", { name: t.title, level: 2 }),
-      ).toBeVisible();
-    }
+  test.describe(
+    `Settings Push guidance in ${locale}`,
+    { tag: "@one-browser" },
+    () => {
+      async function openSettings(page: Page) {
+        await page.goto(`${prefix}/settings`);
+        await expect(
+          page.getByRole("heading", { name: t.title, level: 2 }),
+        ).toBeVisible();
+      }
 
-    async function expectCategoriesEditable(page: Page) {
-      await expect(
-        page.getByRole("switch", { name: t.categories.messages }),
-      ).toBeEnabled();
-    }
+      async function expectCategoriesEditable(page: Page) {
+        await expect(
+          page.getByRole("switch", { name: t.categories.messages }),
+        ).toBeEnabled();
+      }
 
-    test("an iPhone Safari tab is sent to the install page", async ({
-      page,
-    }) => {
-      await emulateDevice(page, { ios: true, standalone: false });
-      await openSettings(page);
+      test("an iPhone Safari tab is sent to the install page", async ({
+        page,
+      }) => {
+        await emulateDevice(page, { ios: true, standalone: false });
+        await openSettings(page);
 
-      await expect(page.getByText(t.needsInstall.body)).toBeVisible();
-      await expect(
-        page.getByRole("link", { name: t.needsInstall.action }),
-      ).toHaveAttribute("href", `${prefix}/install`);
-      await expect(
-        page.getByRole("switch", { name: t.deviceSwitch }),
-      ).toHaveCount(0);
-      await expectCategoriesEditable(page);
-    });
-
-    test("a denied browser gets a disabled switch and site-settings steps", async ({
-      page,
-    }) => {
-      await emulateDevice(page, { permission: "denied" });
-      await openSettings(page);
-
-      const deviceSwitch = page.getByRole("switch", { name: t.deviceSwitch });
-      await expect(deviceSwitch).toBeDisabled();
-      await expect(deviceSwitch).toHaveAttribute("aria-checked", "false");
-      await expect(page.getByText(t.denied.generic)).toBeVisible();
-      await expect(page.getByText(t.denied.ios)).toHaveCount(0);
-      await expectCategoriesEditable(page);
-    });
-
-    test("the switch works once notifications are allowed again and the user comes back", async ({
-      page,
-    }) => {
-      await emulateDevice(page, {
-        ios: true,
-        standalone: true,
-        permission: "denied",
-      });
-      await openSettings(page);
-      const deviceSwitch = page.getByRole("switch", { name: t.deviceSwitch });
-      await expect(deviceSwitch).toBeDisabled();
-
-      // The user follows the steps in iOS Settings, then returns to the app
-      await page.evaluate(() => {
-        (window as unknown as Record<string, unknown>).__e2ePushPermission =
-          "granted";
-        document.dispatchEvent(new Event("visibilitychange"));
+        await expect(page.getByText(t.needsInstall.body)).toBeVisible();
+        await expect(
+          page.getByRole("link", { name: t.needsInstall.action }),
+        ).toHaveAttribute("href", `${prefix}/install`);
+        await expect(
+          page.getByRole("switch", { name: t.deviceSwitch }),
+        ).toHaveCount(0);
+        await expectCategoriesEditable(page);
       });
 
-      await expect(deviceSwitch).toBeEnabled();
-      await expect(deviceSwitch).toHaveAttribute("aria-checked", "false");
-      await expect(page.getByText(t.denied.ios)).toHaveCount(0);
-    });
+      test("a denied browser gets a disabled switch and site-settings steps", async ({
+        page,
+      }) => {
+        await emulateDevice(page, { permission: "denied" });
+        await openSettings(page);
 
-    test("a denied home-screen app gets the iOS Settings steps", async ({
-      page,
-    }) => {
-      await emulateDevice(page, {
-        ios: true,
-        standalone: true,
-        permission: "denied",
+        const deviceSwitch = page.getByRole("switch", { name: t.deviceSwitch });
+        await expect(deviceSwitch).toBeDisabled();
+        await expect(deviceSwitch).toHaveAttribute("aria-checked", "false");
+        await expect(page.getByText(t.denied.generic)).toBeVisible();
+        await expect(page.getByText(t.denied.ios)).toHaveCount(0);
+        await expectCategoriesEditable(page);
       });
-      await openSettings(page);
 
-      await expect(
-        page.getByRole("switch", { name: t.deviceSwitch }),
-      ).toBeDisabled();
-      await expect(page.getByText(t.denied.ios)).toBeVisible();
-      await expect(page.getByText(t.denied.generic)).toHaveCount(0);
-    });
+      test("the switch works once notifications are allowed again and the user comes back", async ({
+        page,
+      }) => {
+        await emulateDevice(page, {
+          ios: true,
+          standalone: true,
+          permission: "denied",
+        });
+        await openSettings(page);
+        const deviceSwitch = page.getByRole("switch", { name: t.deviceSwitch });
+        await expect(deviceSwitch).toBeDisabled();
 
-    test("a browser without Web Push gets the unsupported notice", async ({
-      page,
-    }) => {
-      await emulateDevice(page, { webPush: false });
-      await openSettings(page);
+        // The user follows the steps in iOS Settings, then returns to the app
+        await page.evaluate(() => {
+          (window as unknown as Record<string, unknown>).__e2ePushPermission =
+            "granted";
+          document.dispatchEvent(new Event("visibilitychange"));
+        });
 
-      await expect(page.getByText(t.unsupported)).toBeVisible();
-      await expect(
-        page.getByRole("switch", { name: t.deviceSwitch }),
-      ).toHaveCount(0);
-      await expectCategoriesEditable(page);
-    });
-  });
+        await expect(deviceSwitch).toBeEnabled();
+        await expect(deviceSwitch).toHaveAttribute("aria-checked", "false");
+        await expect(page.getByText(t.denied.ios)).toHaveCount(0);
+      });
+
+      test("a denied home-screen app gets the iOS Settings steps", async ({
+        page,
+      }) => {
+        await emulateDevice(page, {
+          ios: true,
+          standalone: true,
+          permission: "denied",
+        });
+        await openSettings(page);
+
+        await expect(
+          page.getByRole("switch", { name: t.deviceSwitch }),
+        ).toBeDisabled();
+        await expect(page.getByText(t.denied.ios)).toBeVisible();
+        await expect(page.getByText(t.denied.generic)).toHaveCount(0);
+      });
+
+      test("a browser without Web Push gets the unsupported notice", async ({
+        page,
+      }) => {
+        await emulateDevice(page, { webPush: false });
+        await openSettings(page);
+
+        await expect(page.getByText(t.unsupported)).toBeVisible();
+        await expect(
+          page.getByRole("switch", { name: t.deviceSwitch }),
+        ).toHaveCount(0);
+        await expectCategoriesEditable(page);
+      });
+    },
+  );
 }

@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { test, expect } from "./fixtures/base";
 import { test as signedInTest } from "./fixtures/auth";
 
-test.describe("locale routing", () => {
+test.describe("locale routing", { tag: "@one-browser" }, () => {
   test("/ renders the zh-TW site", async ({ page }) => {
     await page.goto("/");
     await expect(page.locator("html")).toHaveAttribute("lang", "zh-TW");
@@ -134,7 +134,7 @@ test.describe("Switch to English prompt", () => {
   });
 });
 
-test.describe("localized metadata", () => {
+test.describe("localized metadata", { tag: "@one-browser" }, () => {
   test("/ has a zh-TW title and hreflang alternates", async ({ page }) => {
     await page.goto("/");
     await expect(page).toHaveTitle(/免費物品交換與共享平台/);
@@ -228,7 +228,7 @@ test.describe("localized metadata", () => {
   });
 });
 
-test.describe("marketing pages", () => {
+test.describe("marketing pages", { tag: "@one-browser" }, () => {
   test("/about renders in the page language", async ({ page }) => {
     await page.goto("/about");
     await expect(
@@ -317,7 +317,7 @@ test.describe("onboarding tour", () => {
   });
 });
 
-signedInTest.describe("account pages", () => {
+signedInTest.describe("account pages", { tag: "@one-browser" }, () => {
   signedInTest("/history renders in the page language", async ({ page }) => {
     await page.goto("/history");
     await expect(
@@ -350,7 +350,9 @@ signedInTest.describe("account pages", () => {
       ).toBeVisible();
     },
   );
+});
 
+signedInTest.describe("payment result", () => {
   signedInTest(
     "payment result without a trade number offers recovery without a status request",
     async ({ page }) => {

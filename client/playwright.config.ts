@@ -27,6 +27,10 @@ const reuseExistingServer = !process.env.CI;
 // build files ("Unexpected end of JSON input"), failing most of the suite.
 const useBuild = Boolean(process.env.CI || process.env.E2E_BUILD);
 
+// Tests tagged with this check routing, metadata or copy, or emulate the device in script, so
+// a second browser or screen size runs the same code again: only Desktop Chrome runs them.
+const ONE_BROWSER = /@one-browser/;
+
 // E2E tests live in ./e2e and use *.spec.ts to stay separate from
 // the node:test unit tests in ./__tests__ (*.test.ts).
 export default defineConfig({
@@ -35,9 +39,9 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
-  // Locally the suite waits on the servers and the async worker, not the CPU: 3 workers
-  // finish as fast as the default (half the cores) while the browsers use a third less CPU
-  workers: process.env.CI ? 1 : 3,
+  // Measured on a 10-core M1 Max: 5 workers finish about 20% sooner than 3. CI runners have
+  // 4 cores, which the servers, the containers and the browsers share.
+  workers: process.env.CI ? 2 : 5,
   reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : "html",
   use: {
     baseURL,
@@ -74,6 +78,7 @@ export default defineConfig({
     },
     {
       name: "Mobile Chrome",
+      grepInvert: ONE_BROWSER,
       use: { ...devices["Pixel 7"] },
       dependencies: ["setup"],
     },
@@ -85,6 +90,7 @@ export default defineConfig({
     },
     {
       name: "Mobile Safari",
+      grepInvert: ONE_BROWSER,
       use: { ...devices["iPhone 14"] },
       dependencies: ["setup", "webkit preflight"],
     },

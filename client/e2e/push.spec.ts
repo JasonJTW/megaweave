@@ -262,7 +262,8 @@ test("Push: turn on from the invitation, show a delivered push, turn off in Sett
       data: JSON.stringify(push),
     });
     await expect
-      .poll(() => shownNotifications(page))
+      // Under the full suite's load the service worker can take over 5 s to show it
+      .poll(() => shownNotifications(page), { timeout: 15_000 })
       .toEqual([{ title: push.title, body: push.body }]);
 
     // Turning Push off removes this device

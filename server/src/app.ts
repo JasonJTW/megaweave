@@ -9,6 +9,10 @@ import cors from "cors";
 import apiRoutes from "./api";
 import { errorMiddleware } from "./utils/errorHandler";
 import { assignRequestId } from "./utils/requestLog";
+import { asyncHandler } from "./utils/asyncHandler";
+import { HttpError } from "./utils/httpError";
+import { measureRequest } from "./utils/metrics";
+import { unreachableDependencies } from "./utils/readiness";
 import { requireAllowedOrigin } from "./middleware/allowedOrigin";
 import { globalRateLimiter } from "./middleware/rateLimiter";
 import {
@@ -32,7 +36,8 @@ export function createApp({
 }: CreateAppOptions): Express {
   const app = express();
   app.set("trust proxy", 1);
-  //* 最先執行：body 解析失敗、被限流的請求也要有代碼
+  //* 最先執行：body 解析失敗、被限流的請求也要有代碼、也要算進去
+  app.use(measureRequest);
   app.use(assignRequestId);
   //* 在解析 body 之前：解析失敗的回應也要讓網頁讀得到
   app.use(
@@ -74,6 +79,24 @@ export function createApp({
       }),
     });
   });
+
+  //* 哪一個連不到只寫進 log，不對外公開
+  app.get(
+    "/ready",
+    asyncHandler(async (_req, res) => {
+      const unreachable = await unreachableDependencies();
+      if (unreachable.length > 0) {
+        throw new HttpError(
+          503,
+          "SERVICE_UNAVAILABLE",
+          "Not ready",
+          undefined,
+          `Unreachable: ${unreachable.join(", ")}`,
+        );
+      }
+      res.json({ status: "OK" });
+    }),
+  );
 
   // Benchmark 專用：清空 API 記憶體向量快取以建立 cold-cache 情境；只在帶隔離標記的 instance 掛載
   if (isBenchmarkTarget()) {

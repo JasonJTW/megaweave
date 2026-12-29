@@ -495,23 +495,24 @@ export async function initOrgPendingPublicCron(): Promise<void> {
   );
 }
 
-/** 關閉本模組建立的所有 Queue 連線；供只作為 producer 的短期程序（例如 benchmark runner）結束時使用 */
+/** 本模組建立的所有 Queue */
+export const allQueues: Queue[] = [
+  postImageQueue,
+  emailQueue,
+  pushDeliveryQueue,
+  embeddingQueue,
+  userVectorQueue,
+  userVectorFlushQueue,
+  hotScoreQueue,
+  deliveryReconcileQueue,
+  postReconcileQueue,
+  deliveryRefundQueue,
+  deliveryDispatchCheckQueue,
+  orgAutoReleaseQueue,
+  orgPendingPublicQueue,
+];
+
+/** 關閉所有 Queue 連線；供只作為 producer 的短期程序（例如 benchmark runner）結束時使用 */
 export async function closeQueues(): Promise<void> {
-  await Promise.all(
-    [
-      postImageQueue,
-      emailQueue,
-      pushDeliveryQueue,
-      embeddingQueue,
-      userVectorQueue,
-      userVectorFlushQueue,
-      hotScoreQueue,
-      deliveryReconcileQueue,
-      postReconcileQueue,
-      deliveryRefundQueue,
-      deliveryDispatchCheckQueue,
-      orgAutoReleaseQueue,
-      orgPendingPublicQueue,
-    ].map((queue) => queue.close()),
-  );
+  await Promise.all(allQueues.map((queue) => queue.close()));
 }

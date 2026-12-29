@@ -27,8 +27,35 @@ const PRESERVED_TABLES = new Set([
 /** BullMQ 使用的 ioredis client 需要的最小介面 */
 export interface QueueRedis {
   get(key: string): Promise<string | null>;
-  flushdb(): Promise<unknown>;
+  eval(script: string, numKeys: number): Promise<unknown>;
   set(key: string, value: string): Promise<unknown>;
+}
+
+/**
+ * 沒有 job 在執行時才清空 queue：BullMQ 的 job 從開始到結束都持有 `<job>:lock`。
+ * 檢查與 FLUSHDB 在同一個 script 內，中間不會有 job 開始。
+ */
+const FLUSH_IDLE_QUEUE_SCRIPT = `
+if #redis.call('KEYS', '*:lock') > 0 then return 0 end
+redis.call('FLUSHDB')
+return 1
+`;
+
+/** 比 BullMQ 的 lock 期限（30 秒）長：被強制結束的 worker 留下的 lock 會在這之前過期 */
+const QUEUE_IDLE_TIMEOUT_MS = 35_000;
+const QUEUE_IDLE_POLL_MS = 100;
+
+async function resetQueue(queueRedis: QueueRedis): Promise<void> {
+  const deadline = Date.now() + QUEUE_IDLE_TIMEOUT_MS;
+  while ((await queueRedis.eval(FLUSH_IDLE_QUEUE_SCRIPT, 0)) !== 1) {
+    if (Date.now() > deadline) {
+      throw new Error(
+        "A queue job is still running; stop the worker before resetting the data stores",
+      );
+    }
+    await new Promise((resolve) => setTimeout(resolve, QUEUE_IDLE_POLL_MS));
+  }
+  await queueRedis.set(ISOLATED_REDIS_MARKER_KEY, ISOLATED_MARKER_VALUE);
 }
 
 async function resetMysql(mysql: Pool): Promise<void> {
@@ -77,12 +104,9 @@ export async function resetIsolatedStores(
   await assertIsolatedDataStores(stores);
   if (queueRedis) await assertIsolatedRedis(queueRedis, "queue");
 
-  // Redis 先清、MySQL 後清：worker 可能已在執行，上一輪留下的 job 與 user:vector:dirty 若還在，
-  // vector flush 會在 TRUNCATE 之後把舊 user_id 寫回 user_profiles，seed 就會撞到 Duplicate entry
-  if (queueRedis) {
-    await queueRedis.flushdb();
-    await queueRedis.set(ISOLATED_REDIS_MARKER_KEY, ISOLATED_MARKER_VALUE);
-  }
+  // worker 可能已在執行：等執行中的 job 結束並清掉 queue 與 user:vector:dirty，最後才清 MySQL。
+  // 否則 vector flush 會在 TRUNCATE 之後把舊 user_id 寫回 user_profiles，seed 就會撞到 Duplicate entry
+  if (queueRedis) await resetQueue(queueRedis);
   await dropPostVectorIndex(stores.vectorRedis);
   await resetRedis(stores.vectorRedis);
   await resetRedis(stores.cacheRedis);

@@ -117,14 +117,20 @@ describe("checkAgentPr", () => {
     assert.match(check("gpt-6.1-sol")[0], /not an allowed model/);
   });
 
-  it("lets Opus 5.6 finish a PR begun on Opus 5.5, and no other mix", () => {
+  it("lets Opus 5.6 finish a PR begun on either floor model, and no other mix", () => {
     const committed = parseAllowlist(readFileSync("scripts/agent-models.json", "utf8"));
-    const commits = [commit(signed("claude-opus-5-5")), commit(signed("claude-opus-5-6"))];
-    const check = (model) =>
-      checkAgentPr({ headRef: "agent/a/1-x", body: body(model), commits, allowlist: committed });
-    assert.deepEqual(check("claude-opus-5-6"), []);
-    assert.match(check("claude-opus-5-5")[0], /found: claude-opus-5-6/);
-    assert.equal(check("gpt-6.3-astra").length, 2);
+    const check = (model, begunOn) =>
+      checkAgentPr({
+        headRef: "agent/a/1-x",
+        body: body(model),
+        commits: [commit(signed(begunOn)), commit(signed("claude-opus-5-6"))],
+        allowlist: committed,
+      });
+    for (const floor of ["claude-opus-5-5", "gpt-6.3-astra"]) {
+      assert.deepEqual(check("claude-opus-5-6", floor), []);
+      assert.match(check(floor, floor)[0], /found: claude-opus-5-6/);
+    }
+    assert.equal(check("gpt-6.3-astra", "claude-opus-5-5").length, 2);
   });
 
   it("fails a commit whose trailer is missing or names another model", () => {

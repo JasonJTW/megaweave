@@ -177,7 +177,7 @@ export default function TinderFeed({
       // 立即歸零共享 MotionValue，避免新的底層卡片看到舊的 ±900 退出值而短暫 scale 到 1.0 再彈回
       topCardX.set(0);
 
-      // 當使用者實際滑動卡片，且原始候選庫存即將耗盡時，才安全地請求下一頁（避免半徑過小導致無限請求迴圈）
+      // 候選庫存即將耗盡時預先抓下一頁；卡片已經滑完的情況由上方的 effect 處理
       if (
         rawPosts.length - (history.length + 1) <= 4 &&
         hasMore &&

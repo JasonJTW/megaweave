@@ -3,8 +3,8 @@
 import dotenv from "dotenv";
 dotenv.config();
 
-import { installErrorLog } from "./utils/errorLog";
-installErrorLog();
+import { installProductionLog } from "./utils/errorLog";
+installProductionLog();
 
 import { assertEnvAtBoot } from "./utils/env";
 

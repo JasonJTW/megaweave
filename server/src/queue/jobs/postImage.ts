@@ -270,5 +270,5 @@ export async function processPostDeleteImages(
 
   console.log(`🗑️ [Worker] Processing deletion of ${s3Keys.length} S3 files`);
   await defaultImageStorage.delete(s3Keys);
-  console.log(`✅ [Worker] Deleted S3 files:`, s3Keys);
+  console.log(`✅ [Worker] Deleted S3 files:`, s3Keys.join(", "));
 }

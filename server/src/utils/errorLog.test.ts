@@ -1,13 +1,17 @@
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { reportFailure } from "./failureReporter";
-import { describeError, installErrorLog } from "./errorLog";
+import { describeError, installProductionLog } from "./errorLog";
 
 const lines: Record<string, unknown>[] = [];
 jest.mock("pino", () => {
   const write = (level: string) => (line: object) =>
     lines.push({ level, ...line });
-  const pino = () => ({ warn: write("warn"), error: write("error") });
+  const pino = () => ({
+    info: write("info"),
+    warn: write("warn"),
+    error: write("error"),
+  });
   return Object.assign(pino, {
     stdTimeFunctions: {},
     destination: jest.fn(),
@@ -15,12 +19,12 @@ jest.mock("pino", () => {
   });
 });
 
-const { error: consoleError, warn: consoleWarn } = console;
+const nativeConsole = { ...console };
 const nodeEnv = process.env.NODE_ENV;
 
 function useProductionConsole() {
   process.env.NODE_ENV = "production";
-  installErrorLog();
+  installProductionLog();
 }
 
 beforeEach(() => {
@@ -28,7 +32,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  Object.assign(console, { error: consoleError, warn: consoleWarn });
+  Object.assign(console, nativeConsole);
   process.env.NODE_ENV = nodeEnv;
   process.removeAllListeners("uncaughtException");
 });
@@ -69,6 +73,13 @@ describe("the fingerprint of an error", () => {
 
     expect(refusal("/stops/1/phone")).toBe(refusal("/stops/0/phone"));
     expect(refusal("/stops/0/name")).not.toBe(refusal("/stops/0/phone"));
+  });
+
+  it("tells a refusal from an outage", () => {
+    const failed = (status: string) =>
+      fingerprintOf(failWith(`Order 7 failed (HTTP ${status}): no error code`));
+
+    expect(failed("400")).not.toBe(failed("503"));
   });
 
   it("differs by message, code, event and place", () => {
@@ -173,8 +184,8 @@ describe("a reported failure", () => {
   });
 });
 
-describe("console.error and console.warn in production", () => {
-  it("write one line with a fingerprint, with or without an error", () => {
+describe("the console in production", () => {
+  it("writes errors and warnings as one line with a fingerprint", () => {
     useProductionConsole();
 
     console.error("[ALERT] Refund 7 is stuck:", failWith("no answer"));
@@ -196,7 +207,7 @@ describe("console.error and console.warn in production", () => {
     ]);
   });
 
-  it("keep an undefined argument in its place", () => {
+  it("keeps an undefined argument in its place", () => {
     useProductionConsole();
 
     console.warn("order %s of user %s", undefined, 7);
@@ -204,7 +215,7 @@ describe("console.error and console.warn in production", () => {
     expect(lines[0].message).toBe("order undefined of user 7");
   });
 
-  it("give two messages about the same error two fingerprints", () => {
+  it("gives two messages about the same error two fingerprints", () => {
     useProductionConsole();
     const error = failWith("no answer");
 
@@ -217,7 +228,23 @@ describe("console.error and console.warn in production", () => {
     expect(third).not.toBe(first);
   });
 
-  it("keep the other fields of every error out, wherever it is", () => {
+  it("writes ordinary messages as information, without a fingerprint", () => {
+    useProductionConsole();
+
+    console.log("Order %d for a@b.tw:", 12, { phone: "secret" });
+    console.info("ready");
+
+    expect(lines).toEqual([
+      {
+        level: "info",
+        event: "console",
+        message: "Order 12 for [email]: (object with phone)",
+      },
+      { level: "info", event: "console", message: "ready" },
+    ]);
+  });
+
+  it("keeps the other fields of every error out, wherever it is", () => {
     useProductionConsole();
     const failure = () =>
       failWith("refused someone@example.com", { config: "secret" });
@@ -237,7 +264,7 @@ describe("console.error and console.warn in production", () => {
     expect(JSON.stringify(lines)).not.toMatch(/secret|someone/);
   });
 
-  it("stay below the 16 KB at which Docker splits a line", () => {
+  it("stays below the 16 KB at which Docker splits a line", () => {
     useProductionConsole();
 
     console.error("說明".repeat(9_000), failWith('錯誤"\n'.repeat(9_000)));
@@ -251,29 +278,36 @@ describe("console.error and console.warn in production", () => {
     });
   });
 
-  it("stay as they are elsewhere", () => {
-    installErrorLog();
+  it("stays as it is elsewhere", () => {
+    installProductionLog();
 
-    expect(console.error).toBe(consoleError);
+    expect(console.error).toBe(nativeConsole.error);
+    expect(console.log).toBe(nativeConsole.log);
   });
 });
+
+/** What really reaches stdout and stderr, from a process of its own. */
+function runInProduction(code: string) {
+  return spawnSync(
+    process.execPath,
+    [
+      ...["-r", "ts-node/register/transpile-only", "-e"],
+      `require("./src/utils/errorLog").installProductionLog(); ${code}`,
+    ],
+    {
+      cwd: path.join(__dirname, "../.."),
+      env: { PATH: process.env.PATH, NODE_ENV: "production" },
+      encoding: "utf8",
+      timeout: 10_000,
+    },
+  );
+}
 
 it.each(["throw error", "Promise.reject(error)"])(
   "a process that ends with `%s` says so on stderr, and still fails",
   (crash) => {
-    const child = spawnSync(
-      process.execPath,
-      [
-        ...["-r", "ts-node/register/transpile-only", "-e"],
-        `require("./src/utils/errorLog").installErrorLog();
-         const error = Object.assign(new Error("boom for someone@example.com"), { config: "secret" }); ${crash}`,
-      ],
-      {
-        cwd: path.join(__dirname, "../.."),
-        env: { PATH: process.env.PATH, NODE_ENV: "production" },
-        encoding: "utf8",
-        timeout: 10_000,
-      },
+    const child = runInProduction(
+      `const error = Object.assign(new Error("boom for someone@example.com"), { config: "secret" }); ${crash}`,
     );
 
     expect(child.status).toBe(1);
@@ -291,3 +325,18 @@ it.each(["throw error", "Promise.reject(error)"])(
   },
   15_000,
 );
+
+it("a visitor's line break can't forge a second line", () => {
+  const sent = JSON.stringify(
+    'VAN\n{"level":"error","message":"[ALERT] forged"}',
+  );
+  const child = runInProduction(
+    `for (const method of ["log", "warn"]) console[method]("Quotation for " + ${sent})`,
+  );
+
+  for (const output of [child.stdout, child.stderr]) {
+    const written = output.trimEnd().split("\n");
+    expect(written).toHaveLength(1);
+    expect(JSON.parse(written[0]).message).toMatch(/^Quotation for VAN\n\{/);
+  }
+}, 15_000);

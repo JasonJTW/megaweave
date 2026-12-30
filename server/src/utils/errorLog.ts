@@ -107,7 +107,10 @@ function templateOf(message: string): string {
       //* A quoted value may hold an apostrophe, so its end is a quote with no letter after it
       .replace(/(?<!\w)(["'`])[^]*?\1(?!\w)/g, "?")
       //* Part by part: /recipients/0/phone and /recipients/0/name are two errors
-      .replace(/[^\s/]*\d[^\s/]*/g, "?")
+      //* An HTTP status stays: a refusal (400) and an outage (503) are two errors as well
+      .replace(/(?:\bHTTP )?[^\s/]*\d[^\s/]*/g, (part) =>
+        /^HTTP \d{3}\b/.test(part) ? part : "?",
+      )
       .slice(0, 200)
   );
 }
@@ -157,28 +160,32 @@ export function describeError(
   };
 }
 
-function logConsoleCall(level: "error" | "warn", args: unknown[]): void {
+function messageOf(args: unknown[]): string {
+  const texts = args.map((arg) =>
+    typeof arg === "object" ? textOf(arg) : arg,
+  );
+  return clip(withoutEmails(format(...texts)), MAX_MESSAGE_BYTES);
+}
+
+function logConsoleError(level: "error" | "warn", args: unknown[]): void {
   const at = args.findIndex((arg) => arg instanceof Error);
-  const error = args[at];
-  const texts = args
-    .filter((_, index) => index !== at)
-    .map((arg) => (typeof arg === "object" ? textOf(arg) : arg));
-  const message = clip(withoutEmails(format(...texts)), MAX_MESSAGE_BYTES);
+  const message = messageOf(args.filter((_, index) => index !== at));
   logger[level]({
     event: "console",
     message,
     ...(at >= 0
-      ? describeError("console", error, message)
+      ? describeError("console", args[at], message)
       : { ...describeError("console", message), error: undefined }),
   });
 }
 
 /**
- * Call once, before anything else runs. In production `console.error` and `console.warn` write
- * the same kind of line: ours, those of libraries, and those that somebody adds next year. So
- * does an error that ends the process. In development all of them stay readable.
+ * Call once, before anything else runs. In production the console then writes one JSON line per
+ * call: ours, those of libraries, and those that somebody adds next year. A line break in a value
+ * that a visitor sent is escaped in it, so nobody can forge a line. An error that ends the process
+ * is written the same way. In development all of this stays readable.
  */
-export function installErrorLog(): void {
+export function installProductionLog(): void {
   if (process.env.NODE_ENV !== "production") return;
   //* Also gets unhandled rejections. Node's own report would print every field of the error
   process.on("uncaughtException", (error, origin) => {
@@ -189,6 +196,8 @@ export function installErrorLog(): void {
     });
     process.exit(1);
   });
-  console.error = (...args: unknown[]) => logConsoleCall("error", args);
-  console.warn = (...args: unknown[]) => logConsoleCall("warn", args);
+  console.error = (...args: unknown[]) => logConsoleError("error", args);
+  console.warn = (...args: unknown[]) => logConsoleError("warn", args);
+  console.log = console.info = (...args: unknown[]) =>
+    logger.info({ event: "console", message: messageOf(args) });
 }

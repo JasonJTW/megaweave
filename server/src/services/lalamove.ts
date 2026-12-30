@@ -541,8 +541,6 @@ export async function createLalamoveOrder(
 
   const response = rawOrder as unknown as LalamoveRawOrderResponse;
   const orderId = response.id || response.orderId || "";
-  //* Not the quotation id: it comes from the customer's browser, and a line break in it would
-  //* write a second line of their choice
   console.log(`[Lalamove Service] Created order ${orderId}`);
 
   return {

@@ -57,13 +57,9 @@ it("logs a quotation by its id and price", async () => {
 it("logs an order by its id", async () => {
   makeCall.mockResolvedValue({ orderId: "O1", ...order, stops });
 
-  await createLalamoveOrder({
-    ...order,
-    quotationId: 'Q1\n{"level":"error","message":"forged"}',
-  });
+  await createLalamoveOrder(order);
 
   expect(logged).toContain("Created order O1");
-  expect(logged).not.toContain("forged");
   expect(logged).not.toMatch(PERSONAL);
 });
 

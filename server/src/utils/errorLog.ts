@@ -121,10 +121,13 @@ function framesOf(error: Error): string {
   return /(?:\n {4}at .*)+$/.exec(stack)?.[0] ?? "";
 }
 
+//* These only pass an error on; the place is whoever called them
+const REPORTERS = /\/utils\/(?:errorLog|failureReporter)\.[jt]s:/;
+
 /** The innermost line of our own code, e.g. "queue/jobs/email.js processSendEmail". */
 function placeOf(frames: string): string | undefined {
   for (const line of frames.split("\n")) {
-    if (line.includes("/node_modules/") || line.includes(__filename)) continue;
+    if (line.includes("/node_modules/") || REPORTERS.test(line)) continue;
     const file = /\/(?:dist|src)\/([\w./-]+\.[jt]s):\d+:\d+\)?$/.exec(
       line,
     )?.[1];

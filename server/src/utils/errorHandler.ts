@@ -24,10 +24,17 @@ export function errorMiddleware(
   error: unknown,
   req: Request,
   res: Response,
-  next: NextFunction,
+  _next: NextFunction,
 ) {
-  //* response 已經開始送出，交還給 Express 預設 handler 關閉連線
-  if (res.headersSent) return next(error);
+  //* response 已經開始送出，改不了內容，只能中斷連線讓 client 知道沒收完。不交給 Express 的
+  //* 預設 handler：它會把整個 stack 印出來，包含資料庫錯誤引用的值
+  if (res.headersSent) {
+    logRequest("error", "request.failed", req, res, {
+      status: res.statusCode,
+      ...describeError("request.failed", error),
+    });
+    return req.socket.destroy();
+  }
 
   //* 使用者回報問題時附上的代碼，用它找到這裡寫的那行 log
   const requestId = requestIdOf(res);
@@ -128,7 +135,7 @@ export function errorMiddleware(
   }
 
   //* stack trace 只進 server log，不回給 client
-  logRequest("error", "request.failed", req, res, {
+  logRequest(statusCode >= 500 ? "error" : "warn", "request.failed", req, res, {
     status: statusCode,
     errorCode: code,
     ...describeError("request.failed", error),

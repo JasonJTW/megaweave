@@ -180,6 +180,11 @@ describe("Worker Lifecycle & Graceful Shutdown (Slice 2)", () => {
       failed({ ...job, attemptsMade: 1, opts: {} }, error);
       expect(reportFailure).toHaveBeenCalledTimes(1);
 
+      //* BullMQ gave up early: a job that stalled too often is not tried again
+      jest.mocked(reportFailure).mockClear();
+      failed({ ...job, attemptsMade: 1, finishedOn: 1_767_000_000_000 }, error);
+      expect(reportFailure).toHaveBeenCalledTimes(1);
+
       jest.mocked(reportFailure).mockClear();
       failed(undefined, error);
       expect(reportFailure).toHaveBeenCalledTimes(1);

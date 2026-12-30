@@ -2,22 +2,15 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { reportFailure } from "./failureReporter";
 import { describeError, installProductionLog } from "./errorLog";
+import { logLines as lines } from "../testUtils/logLines";
 
-const lines: Record<string, unknown>[] = [];
-jest.mock("pino", () => {
-  const write = (level: string) => (line: object) =>
-    lines.push({ level, ...line });
-  const pino = () => ({
-    info: write("info"),
-    warn: write("warn"),
-    error: write("error"),
-  });
-  return Object.assign(pino, {
-    stdTimeFunctions: {},
-    destination: jest.fn(),
-    multistream: jest.fn(),
-  });
-});
+jest.mock(
+  "pino",
+  () =>
+    jest.requireActual<typeof import("../testUtils/logLines")>(
+      "../testUtils/logLines",
+    ).pinoMock,
+);
 
 const nativeConsole = { ...console };
 const nodeEnv = process.env.NODE_ENV;
@@ -146,16 +139,32 @@ describe("a reported failure", () => {
       }),
       {},
     );
-    reportFailure(
-      "E",
-      failWith("Duplicate entry 'Bob's' for key 'users.name'", {
-        code: "ER_DUP_ENTRY",
-      }),
-      {},
-    );
-
-    expect(lines[1].error).toContain("Duplicate entry for key users.name");
     expect(JSON.stringify(lines)).not.toMatch(/secret|someone|Bob/);
+  });
+
+  it.each([
+    [
+      "Duplicate entry 'Bob's cat' for key 'users.name'",
+      "Duplicate entry (withheld) for key 'users.name'",
+    ],
+    [
+      "Incorrect integer value: '0912 Bob' for column 'phone' at row 1",
+      "Incorrect integer value: (withheld) for column 'phone' at row 1",
+    ],
+    [
+      "Truncated incorrect DOUBLE value: 'Bob'",
+      "Truncated incorrect DOUBLE value: (withheld)",
+    ],
+    [
+      "You have an error in your SQL syntax near 'Bob' LIMIT' at line 1",
+      "You have an error in your SQL syntax near (withheld) at line 1",
+    ],
+    ["Unknown column 'nick' in 'field list'", "Unknown column 'nick'"],
+  ])("keeps the name but not the value of: %s", (message, logged) => {
+    reportFailure("E", failWith(message, { code: "ER_ANY" }), {});
+
+    expect(lines[0].error).toContain(logged);
+    expect(lines[0].error).not.toContain("Bob");
   });
 
   it("says why a fetch failed", () => {
@@ -177,10 +186,12 @@ describe("a reported failure", () => {
     const circular: Record<string, unknown> = {};
     circular.self = circular;
 
-    for (const thrown of [undefined, null, "text", 7, circular]) {
+    const odd = failWith("x", { message: { nested: true } });
+
+    for (const thrown of [undefined, null, "text", 7, circular, odd]) {
       expect(() => reportFailure("E", thrown, {})).not.toThrow();
     }
-    expect(lines).toHaveLength(5);
+    expect(lines).toHaveLength(6);
   });
 });
 
@@ -233,6 +244,7 @@ describe("the console in production", () => {
 
     console.log("Order %d for a@b.tw:", 12, { phone: "secret" });
     console.info("ready");
+    console.dir({ phone: "secret" });
 
     expect(lines).toEqual([
       {
@@ -241,6 +253,7 @@ describe("the console in production", () => {
         message: "Order 12 for [email]: (object with phone)",
       },
       { level: "info", event: "console", message: "ready" },
+      { level: "info", event: "console", message: "(object with phone)" },
     ]);
   });
 
@@ -262,6 +275,19 @@ describe("the console in production", () => {
       "(list of 1)",
     ]);
     expect(JSON.stringify(lines)).not.toMatch(/secret|someone/);
+  });
+
+  it("is not slowed down by a long value from a visitor", () => {
+    useProductionConsole();
+    const started = performance.now();
+
+    for (const text of ["a", "a@", "'", "7", "a.b@"]) {
+      const long = text.repeat(200_000 / text.length);
+      console.log(`Order ${long}`);
+      console.error(`Order ${long}`, failWith(long, { code: "ER_ANY" }));
+    }
+
+    expect(performance.now() - started).toBeLessThan(1_000);
   });
 
   it("stays below the 16 KB at which Docker splits a line", () => {

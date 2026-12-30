@@ -1,8 +1,9 @@
 //* errorLog.ts
 //* Every error becomes one JSON line with a fingerprint: the same value each time the same thing
 //* goes wrong, so that Loki can count an error and tell a new one from an old one.
-//* Never logged: email addresses, values that a database or JSON error quotes, and the other
-//* fields of an error object (an HTTP client's error carries its request, with the credentials).
+//* Never logged: email addresses, the values that errors of MySQL, JSON.parse and Lalamove quote,
+//* and the other fields of an error object (an HTTP client's error carries its request, with the
+//* credentials).
 import { createHash } from "crypto";
 import { format } from "util";
 import pino from "pino";
@@ -30,9 +31,15 @@ export const logger = pino(
   ),
 );
 
-//* Database errors quote the values they reject
+//* A visitor can send a long text that gets logged, so this must stay fast: the lengths are
+//* bounded, and whatever is cut off here would not fit in the line either
 export function withoutEmails(text: string): string {
-  return text.replace(/[^\s'"<>(),;:@]+@[^\s'"<>(),;:@]+/g, "[email]");
+  return text
+    .slice(0, 10_000)
+    .replace(
+      /[^\s'"<>(),;:@/]{1,64}@[^\s'"<>(),;:@/]{1,190}\.[a-z]{2,}/gi,
+      "[email]",
+    );
 }
 
 /** Cuts a text to the bytes it takes up in the log line, where Chinese and escapes need several. */
@@ -45,14 +52,42 @@ function clip(text: string, maxBytes: number): string {
   }
 }
 
-/** The error's message, without the values of a user that some errors quote in it. */
+//* What Lalamove's SDK says in its own words. Everything else it throws is Lalamove's answer
+const LALAMOVE_SDK_MESSAGES = new Set([
+  "Please verify if you have made the request with the right credentials.",
+  "You need to calm down. You hit the rate limit.",
+  "Please check your wallet balance.",
+  "Driver not found.",
+  "Order not found.",
+  "Quotation not found.",
+  "Unknown error",
+]);
+
+/** The error's message, without the values that some errors quote in it. */
 function safeMessage(error: Error): string {
+  const message = String(error.message).slice(0, 10_000);
   //* JSON.parse quotes the text it was given
   if (error instanceof SyntaxError) return "(message withheld)";
-  if (codeOf(error) === "ER_DUP_ENTRY") {
-    return `Duplicate entry for key ${/for key '([^']*)'$/.exec(error.message)?.[1]}`;
+  if (codeOf(error)?.startsWith("ER_")) {
+    //* MySQL quotes the rejected value, then names the key or column: only the name stays
+    return withoutEmails(
+      message
+        .replace(
+          /\b(entry|value:?|near) '[^]*'(?= for (?:key|column) '| at line \d)/,
+          "$1 (withheld)",
+        )
+        .replace(/\b(value:?) '[^]*'$/, "$1 (withheld)"),
+    );
   }
-  return withoutEmails(error.message);
+  //* Lalamove's answer can repeat the name, phone or address that it refused
+  if (error.stack?.includes("/@lalamove/lalamove-js/")) {
+    if (LALAMOVE_SDK_MESSAGES.has(message)) return message;
+    const field = /^Problem with ([\w/]+) because/.exec(message)?.[1];
+    return field
+      ? `Lalamove refused ${field}`
+      : "Lalamove refused (message withheld)";
+  }
+  return withoutEmails(message);
 }
 
 /**
@@ -79,8 +114,9 @@ function codeOf(error: Error): string | undefined {
  */
 function framesOf(error: Error): string {
   const stack = error.stack ?? "";
-  const start = stack.indexOf(`${error.message}\n    at `);
-  if (start >= 0) return stack.slice(start + error.message.length);
+  const message = String(error.message);
+  const start = stack.indexOf(`${message}\n    at `);
+  if (start >= 0) return stack.slice(start + message.length);
   //* The message was changed after the error was made
   return /(?:\n {4}at .*)+$/.exec(stack)?.[0] ?? "";
 }
@@ -198,6 +234,7 @@ export function installProductionLog(): void {
   });
   console.error = (...args: unknown[]) => logConsoleError("error", args);
   console.warn = (...args: unknown[]) => logConsoleError("warn", args);
-  console.log = console.info = (...args: unknown[]) =>
+  const log = (...args: unknown[]) =>
     logger.info({ event: "console", message: messageOf(args) });
+  Object.assign(console, { log, info: log, debug: log, dir: log });
 }

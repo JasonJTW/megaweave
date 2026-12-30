@@ -5,6 +5,7 @@
  */
 import type { Express } from "express";
 import { request } from "./testUtils/testApi";
+import { logLines as errorLines } from "./testUtils/logLines";
 
 const retrieveMarket = jest.fn();
 
@@ -15,19 +16,13 @@ jest.mock("@lalamove/lalamove-js", () => ({
   })),
 }));
 
-const errorLines: object[] = [];
-jest.mock("pino", () => {
-  const pino = () => ({
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: (line: object) => errorLines.push(line),
-  });
-  return Object.assign(pino, {
-    stdTimeFunctions: {},
-    destination: jest.fn(),
-    multistream: jest.fn(),
-  });
-});
+jest.mock(
+  "pino",
+  () =>
+    jest.requireActual<typeof import("./testUtils/logLines")>(
+      "./testUtils/logLines",
+    ).pinoMock,
+);
 
 describe("GET /api/lalamove/service-types", () => {
   let app: Express;

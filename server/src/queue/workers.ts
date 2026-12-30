@@ -38,13 +38,16 @@ import { WORKER_CONCURRENCY } from "./concurrency";
 import { reportFailure } from "../utils/failureReporter";
 import { measureJobs } from "../utils/metrics";
 
-/** A job that BullMQ tries again is a warning; one that is out of attempts is a failure. */
+/**
+ * A job that BullMQ tries again is a warning; one that it gave up on is a failure. It also gives
+ * up before the last attempt, for example on a job whose worker died twice: `finishedOn` tells.
+ */
 function reportFailedJob(
   queue: string,
   job: Job | undefined,
   error: Error,
 ): void {
-  if (job && job.attemptsMade < (job.opts.attempts ?? 1)) {
+  if (job && !job.finishedOn && job.attemptsMade < (job.opts.attempts ?? 1)) {
     console.warn(`[${queue}] ${job.name} failed and will be retried:`, error);
     return;
   }

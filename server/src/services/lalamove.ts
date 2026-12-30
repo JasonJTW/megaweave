@@ -145,6 +145,20 @@ function getClient(): InstanceType<typeof ClientModule> {
   return clientInstance;
 }
 
+//* Codes and field names only: the provider's messages can repeat the name, phone or address it refused
+function refusalCodes(errors: unknown): string {
+  return (Array.isArray(errors) ? errors : [errors])
+    .map((entry: { id?: unknown; detail?: unknown } | null) =>
+      [
+        /^ERR_\w+$/.test(String(entry?.id)) ? entry?.id : "no error code",
+        /^\/data\/[\w/]+$/.test(String(entry?.detail)) ? entry?.detail : "",
+      ]
+        .join(" ")
+        .trim(),
+    )
+    .join(", ");
+}
+
 /**
  * POST /v3/orders，失敗時拋出 LalamoveDispatchError：
  * 4xx → REJECTED（確定未建單）；網路錯誤 / 5xx / 逾時 → UNKNOWN（可能已建單）
@@ -179,11 +193,12 @@ async function placeLalamoveOrder(payload: unknown): Promise<unknown> {
       errors?: unknown;
       message?: string;
     };
-    const detail = apiErr.errors
-      ? JSON.stringify(apiErr.errors)
+    //* Without a status Lalamove did not answer, and the message is Node's own
+    const detail = apiErr.httpStatus
+      ? refusalCodes(apiErr.errors)
       : apiErr.message || "Unknown error";
     throw new LalamoveDispatchError(
-      `Lalamove place order failed (HTTP ${apiErr.httpStatus ?? "network"}): ${detail}`,
+      `Lalamove place order failed (HTTP ${apiErr.httpStatus || "network"}): ${detail}`,
       classifyLalamoveHttpStatus(apiErr.httpStatus),
       apiErr.httpStatus,
     );
@@ -347,8 +362,7 @@ export async function requestLalamoveQuotation(
 
   const payload = payloadBuilder.build();
   console.log(
-    `[Lalamove Service] Requesting ${params.serviceType} quotation with payload:`,
-    JSON.stringify(payload, null, 2),
+    `[Lalamove Service] Requesting ${params.serviceType} quotation for ${params.stops.length} stops`,
   );
 
   let rawResponse: unknown;
@@ -406,12 +420,10 @@ export async function requestLalamoveQuotation(
     }
   }
 
-  console.log(
-    `[Lalamove Service] SUCCESS quotation response for ${resolvedServiceType}:`,
-    JSON.stringify(rawResponse, null, 2),
-  );
-
   const response = rawResponse as unknown as LalamoveRawQuotationResponse;
+  console.log(
+    `[Lalamove Service] ${resolvedServiceType} quotation ${response.quotationId || response.id}: total ${response.priceBreakdown?.total}, expires ${response.expiresAt}`,
+  );
 
   const distanceMeters = Number(response?.distance?.value || 0);
   const distanceKm = distanceMeters / 1000;
@@ -519,18 +531,9 @@ export async function createLalamoveOrder(
   }
 
   const payload = builder.build();
-  console.log(
-    "[Lalamove Service] Creating Order with payload:",
-    JSON.stringify(payload, null, 2),
-  );
-
   let rawOrder: unknown;
   try {
     rawOrder = await placeLalamoveOrder(payload);
-    console.log(
-      "[Lalamove Service] Order created successfully:",
-      JSON.stringify(rawOrder, null, 2),
-    );
   } catch (createErr: unknown) {
     console.error("[Lalamove Service] Order creation error:", createErr);
     throw createErr;
@@ -538,6 +541,7 @@ export async function createLalamoveOrder(
 
   const response = rawOrder as unknown as LalamoveRawOrderResponse;
   const orderId = response.id || response.orderId || "";
+  console.log(`[Lalamove Service] Created order ${orderId}`);
 
   return {
     orderId,

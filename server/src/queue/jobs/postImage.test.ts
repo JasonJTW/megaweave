@@ -137,6 +137,13 @@ describe("processPostUploadImages", () => {
 
     await expect(processPostUploadImages(makeJob(1))).rejects.toBe(uploadError);
 
+    //* An error would alert although the job is tried again; the worker decides that
+    expect(console.warn).toHaveBeenCalledWith(
+      expect.stringContaining("posts/1/image-0.webp"),
+      uploadError,
+    );
+    expect(console.error).not.toHaveBeenCalled();
+
     expect(storage.exists).not.toHaveBeenCalled();
     expect(storage.delete).not.toHaveBeenCalled();
   });

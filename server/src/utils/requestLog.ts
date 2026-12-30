@@ -6,14 +6,7 @@
 //* emails carry a token there), path segments that may be a secret and the raw user agent.
 import { randomInt } from "crypto";
 import type { NextFunction, Request, Response } from "express";
-import pino from "pino";
-
-const logger = pino({
-  level: process.env.NODE_ENV === "test" ? "silent" : "info",
-  base: { service: process.env.APP_ROLE ?? "api" },
-  timestamp: pino.stdTimeFunctions.isoTime,
-  formatters: { level: (label) => ({ level: label }) },
-});
+import { logger, withoutEmails } from "./errorLog";
 
 //* No 0/O or 1/I/L: people read these ids out of screenshots
 const ID_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
@@ -83,13 +76,6 @@ function safePath(originalUrl: string): string {
     .join("/");
 }
 
-//* Database errors quote the values they reject
-function withoutEmails(value: unknown): unknown {
-  return typeof value === "string"
-    ? value.replace(/[^\s'"<>(),;:@]+@[^\s'"<>(),;:@]+/g, "[email]")
-    : value;
-}
-
 export function logRequest(
   level: "info" | "warn" | "error",
   event: string,
@@ -104,7 +90,10 @@ export function logRequest(
     path: safePath(req.originalUrl),
     client: describeClient(req.get("user-agent")),
     ...Object.fromEntries(
-      Object.entries(fields).map(([key, value]) => [key, withoutEmails(value)]),
+      Object.entries(fields).map(([key, value]) => [
+        key,
+        typeof value === "string" ? withoutEmails(value) : value,
+      ]),
     ),
   });
 }

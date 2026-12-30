@@ -6,18 +6,15 @@ import { request } from "../testUtils/testApi";
 import { errorMiddleware } from "./errorHandler";
 import { HttpError } from "./httpError";
 import { assignRequestId, describeClient } from "./requestLog";
+import { logLines as lines } from "../testUtils/logLines";
 
-const lines: Record<string, unknown>[] = [];
-jest.mock("pino", () => {
-  const write = (level: string) => (line: object) =>
-    lines.push({ level, ...line });
-  const pino = () => ({
-    info: write("info"),
-    warn: write("warn"),
-    error: write("error"),
-  });
-  return Object.assign(pino, { stdTimeFunctions: {} });
-});
+jest.mock(
+  "pino",
+  () =>
+    jest.requireActual<typeof import("../testUtils/logLines")>(
+      "../testUtils/logLines",
+    ).pinoMock,
+);
 
 function appThatFailsWith(error: unknown) {
   const app = express();
@@ -157,7 +154,9 @@ describe("a failed request", () => {
 
     await request(appThatFailsWith(duplicate)).get("/boom");
 
-    expect(lines[0].error).toContain("Duplicate entry for key org_units.name");
+    expect(lines[0].error).toContain(
+      "Duplicate entry (withheld) for key 'org_units.name'",
+    );
     expect(JSON.stringify(lines)).not.toContain("Bob");
   });
 
@@ -185,6 +184,47 @@ describe("a failed request", () => {
 
     expect(lines[0].error).toContain("SyntaxError: (message withheld)");
     expect(JSON.stringify(lines)).not.toContain("typed");
+  });
+
+  it("tells the same provider answer apart by what the request was doing", async () => {
+    for (const doing of ["get quotation", "cancel order"]) {
+      const error = new HttpError(
+        502,
+        "DELIVERY_PROVIDER_ERROR",
+        `Failed to ${doing}`,
+        undefined,
+        undefined,
+        { errors: [] },
+      );
+      await request(appThatFailsWith(error)).get("/boom");
+    }
+
+    expect(lines).toHaveLength(2);
+    expect(lines[0].fingerprint).toEqual(expect.any(String));
+    expect(lines[1].fingerprint).not.toBe(lines[0].fingerprint);
+  });
+
+  it("ends a half sent answer, and logs what the error is without its values", async () => {
+    const consoleError = jest.spyOn(console, "error").mockImplementation();
+    const app = express();
+    app.get("/half", (_req, res, next) => {
+      res.write("half");
+      next(
+        Object.assign(new Error("Duplicate entry 'Bob' for key 'users.name'"), {
+          code: "ER_DUP_ENTRY",
+        }),
+      );
+    });
+    app.use(errorMiddleware);
+
+    await expect(request(app).get("/half")).rejects.toThrow();
+
+    expect(lines).toEqual([
+      expect.objectContaining({ level: "error", event: "request.failed" }),
+    ]);
+    expect(JSON.stringify(lines)).not.toContain("Bob");
+    expect(consoleError).not.toHaveBeenCalled();
+    consoleError.mockRestore();
   });
 
   it("does not log that a visitor is signed out", async () => {

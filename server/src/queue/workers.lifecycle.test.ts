@@ -144,7 +144,7 @@ describe("Worker Lifecycle & Graceful Shutdown (Slice 2)", () => {
   ])(
     "reports exhausted jobs from %s, but keeps intermediate failures local",
     async (queue) => {
-      jest.spyOn(console, "error").mockImplementation(() => {});
+      const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
       await startWorkers();
       const worker = (getActiveWorkers() as unknown as MockBullMQWorker[]).find(
         (w) => w.name === queue,
@@ -162,6 +162,7 @@ describe("Worker Lifecycle & Graceful Shutdown (Slice 2)", () => {
 
       failed(job, error);
       expect(reportFailure).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining(queue), error);
 
       failed({ ...job, attemptsMade: 3 }, error);
       expect(reportFailure).toHaveBeenCalledTimes(1);
@@ -177,6 +178,11 @@ describe("Worker Lifecycle & Graceful Shutdown (Slice 2)", () => {
 
       jest.mocked(reportFailure).mockClear();
       failed({ ...job, attemptsMade: 1, opts: {} }, error);
+      expect(reportFailure).toHaveBeenCalledTimes(1);
+
+      //* BullMQ gave up early: a job that stalled too often is not tried again
+      jest.mocked(reportFailure).mockClear();
+      failed({ ...job, attemptsMade: 1, finishedOn: 1_767_000_000_000 }, error);
       expect(reportFailure).toHaveBeenCalledTimes(1);
 
       jest.mocked(reportFailure).mockClear();

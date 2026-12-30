@@ -7,7 +7,7 @@ Learn the **harness** (`claude` or `codex`) and the **OS** (`uname`) first. macO
 Run each command yourself when it needs no password, browser or GUI; otherwise give them the exact command and wait. When a sandbox blocks a command (network, writes outside the workspace), ask for approval to run it; never switch to full access or bypassed permissions.
 
 1. **git**: `git --version` works. Missing: macOS `xcode-select --install` (they click Install in the window it opens); Linux their package manager (`sudo apt install git` or the like; they run it).
-2. **Clone**: propose `~/megaweave-agent`, and explain that scheduled runs switch branches in this clone, so their own manual work belongs in another one. If the directory exists and `git -C <dir> remote get-url origin` points at `JasonJTW/megaweave`, reuse it. Otherwise:
+2. **Clone**: propose `~/megaweave-agent`, and explain that runs work in worktrees beside it (`~/megaweave-agent-worktrees/`). If the directory exists and `git -C <dir> remote get-url origin` points at `JasonJTW/megaweave`, reuse it. Otherwise:
 
    ```bash
    git clone --recurse-submodules https://github.com/JasonJTW/megaweave.git ~/megaweave-agent

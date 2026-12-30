@@ -797,6 +797,46 @@ describe("next", () => {
     assert.equal(result.reason, "capacity");
   });
 
+  it("claims --count issues at once for a run by hand, whatever PRs are open", () => {
+    const numbers = [201, 202, 203, 204, 205, 206];
+    const { routes, onWrite } = claimable(numbers);
+    const { gh } = fakeGh({
+      routes: {
+        ...routes,
+        [`paginate:repos/${REPO}/pulls?state=open`]: [90, 91, 92].map((n) => openPr(n, n)),
+        ...heldByMaintainer([90, 91, 92]),
+        [issuesPath]: numbers.map((n) => issue({ number: n })),
+      },
+      onWrite,
+    });
+    assert.deepEqual(next({ gh, now: NOW }).items, []);
+    const { items, reason, openPrs } = next({ gh, now: NOW, count: 5 });
+    assert.deepEqual(items.map((i) => i.issue), [201, 202, 203, 204, 205]);
+    assert.deepEqual([reason, openPrs], ["count", [90, 91, 92]]);
+  });
+
+  it("--count takes unfinished claims first and defers those beyond it", () => {
+    const held = [77, 78].map((n) =>
+      issue({ number: n, labels: [{ name: "agent:claimed" }], assignees: [{ login: "imcyrusss" }] }),
+    );
+    const run = (count) => {
+      const { routes, onWrite } = claimable([201, 202]);
+      const { gh } = fakeGh({
+        routes: {
+          ...routes,
+          [claimsPath]: held,
+          ...Object.fromEntries(held.map((h) => [`paginate:repos/${REPO}/issues/${h.number}/timeline`, []])),
+          [issuesPath]: [201, 202].map((n) => issue({ number: n })),
+        },
+        onWrite,
+      });
+      const { items, reason, deferred } = next({ gh, now: NOW, count });
+      return [items.map((i) => [i.action, i.issue]), reason, deferred];
+    };
+    assert.deepEqual(run(3), [[["resume", 77], ["resume", 78], ["work", 201]], "count", undefined]);
+    assert.deepEqual(run(1), [[["resume", 77]], "count", [78]]);
+  });
+
   it("returns at most 3 items, a closed-pr one included", () => {
     const mine = issue({ number: 77, labels: [{ name: "agent:claimed" }], assignees: [{ login: "imcyrusss" }] });
     const [merged] = fixture("pr-list-merged.json");

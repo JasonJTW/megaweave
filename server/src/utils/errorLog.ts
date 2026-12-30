@@ -9,7 +9,8 @@ import pino from "pino";
 
 const SERVICE = process.env.APP_ROLE ?? "api";
 //* Docker splits a line at 16 KB, and half a line is not JSON
-const MAX_LENGTH = 4_000;
+const MAX_MESSAGE_BYTES = 4_000;
+const MAX_ERROR_BYTES = 8_000;
 
 export const logger = pino(
   {
@@ -32,6 +33,16 @@ export const logger = pino(
 //* Database errors quote the values they reject
 export function withoutEmails(text: string): string {
   return text.replace(/[^\s'"<>(),;:@]+@[^\s'"<>(),;:@]+/g, "[email]");
+}
+
+/** Cuts a text to the bytes it takes up in the log line, where Chinese and escapes need several. */
+function clip(text: string, maxBytes: number): string {
+  let clipped = text.slice(0, maxBytes);
+  for (;;) {
+    const bytes = Buffer.byteLength(JSON.stringify(clipped));
+    if (bytes <= maxBytes) return clipped;
+    clipped = clipped.slice(0, Math.floor((clipped.length * maxBytes) / bytes));
+  }
 }
 
 /** The error's message, without the values of a user that some errors quote in it. */
@@ -109,13 +120,17 @@ export function describeError(
   const frames = isError ? framesOf(error) : "";
   //* A socket error has no line of ours in its stack; the line that logs it is the next best
   const where = placeOf(frames) ?? placeOf(new Error().stack ?? "");
+  const causedBy =
+    cause instanceof Error
+      ? `\nCaused by: ${cause.name}: ${safeMessage(cause)}`
+      : "";
   const parts = [event, templateOf(note), name, code, templateOf(message)];
   return {
     error:
-      `${isError ? `${name}: ` : ""}${message}${frames}`.slice(0, MAX_LENGTH) +
-      (cause instanceof Error
-        ? `\nCaused by: ${cause.name}: ${safeMessage(cause)}`.slice(0, 500)
-        : ""),
+      clip(
+        `${isError ? `${name}: ` : ""}${message}${frames}`,
+        MAX_ERROR_BYTES,
+      ) + clip(causedBy, 1_000),
     errorName: name,
     systemCode: code,
     where,
@@ -128,9 +143,10 @@ export function describeError(
 
 function logConsoleCall(level: "error" | "warn", args: unknown[]): void {
   const error = args.find((arg) => arg instanceof Error);
-  const message = withoutEmails(
-    format(...args.filter((arg) => arg !== error)),
-  ).slice(0, MAX_LENGTH);
+  const message = clip(
+    withoutEmails(format(...args.filter((arg) => arg !== error))),
+    MAX_MESSAGE_BYTES,
+  );
   logger[level]({
     event: "console",
     message,

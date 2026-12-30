@@ -145,6 +145,20 @@ function getClient(): InstanceType<typeof ClientModule> {
   return clientInstance;
 }
 
+//* Codes and field names only: the provider's messages can repeat the name, phone or address it refused
+function refusalCodes(errors: unknown): string {
+  return (Array.isArray(errors) ? errors : [errors])
+    .map((entry: { id?: unknown; detail?: unknown } | null) =>
+      [
+        /^ERR_\w+$/.test(String(entry?.id)) ? entry?.id : "no error code",
+        /^\/data\/[\w/]+$/.test(String(entry?.detail)) ? entry?.detail : "",
+      ]
+        .join(" ")
+        .trim(),
+    )
+    .join(", ");
+}
+
 /**
  * POST /v3/orders，失敗時拋出 LalamoveDispatchError：
  * 4xx → REJECTED（確定未建單）；網路錯誤 / 5xx / 逾時 → UNKNOWN（可能已建單）
@@ -180,7 +194,7 @@ async function placeLalamoveOrder(payload: unknown): Promise<unknown> {
       message?: string;
     };
     const detail = apiErr.errors
-      ? JSON.stringify(apiErr.errors)
+      ? refusalCodes(apiErr.errors)
       : apiErr.message || "Unknown error";
     throw new LalamoveDispatchError(
       `Lalamove place order failed (HTTP ${apiErr.httpStatus ?? "network"}): ${detail}`,

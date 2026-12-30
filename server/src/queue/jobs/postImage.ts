@@ -225,9 +225,8 @@ async function processStagedImage(
     const errMessage =
       uploadError instanceof Error ? uploadError.message : String(uploadError);
     const errMsg = `❌ [Worker] S3 upload failed for ${file.s3Key}: ${errMessage}`;
-    console.error(errMsg, uploadError);
     await job.log(errMsg);
-    throw uploadError; // 重新拋出錯誤讓 BullMQ 進行 Retry
+    throw uploadError; // 重新拋出錯誤讓 BullMQ 進行 Retry；worker 依剩餘次數記成警告或錯誤
   }
 }
 

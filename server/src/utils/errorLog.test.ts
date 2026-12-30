@@ -1,3 +1,5 @@
+import { spawnSync } from "node:child_process";
+import path from "node:path";
 import { reportFailure } from "./failureReporter";
 import { describeError, installErrorLog } from "./errorLog";
 
@@ -169,9 +171,55 @@ describe("console.error and console.warn in production", () => {
     expect(third).not.toBe(first);
   });
 
+  it("stay below the 16 KB at which Docker splits a line", () => {
+    useProductionConsole();
+
+    console.error("說明".repeat(9_000), failWith('錯誤"\n'.repeat(9_000)));
+
+    const [line] = lines;
+    expect(Buffer.byteLength(JSON.stringify(line))).toBeLessThan(15_000);
+    expect(line).toMatchObject({
+      message: expect.stringMatching(/^說明/),
+      error: expect.stringMatching(/^Error: 錯誤/),
+      fingerprint: expect.any(String),
+    });
+  });
+
   it("stay as they are elsewhere", () => {
     installErrorLog();
 
     expect(console.error).toBe(consoleError);
   });
 });
+
+it.each(["throw error", "Promise.reject(error)"])(
+  "a process that ends with `%s` says so on stderr, and still fails",
+  (crash) => {
+    const child = spawnSync(
+      process.execPath,
+      [
+        ...["-r", "ts-node/register/transpile-only", "-e"],
+        `require("./src/utils/errorLog").installErrorLog();
+         const error = new Error("boom for someone@example.com"); ${crash}`,
+      ],
+      {
+        cwd: path.join(__dirname, "../.."),
+        env: { PATH: process.env.PATH, NODE_ENV: "production" },
+        encoding: "utf8",
+        timeout: 10_000,
+      },
+    );
+
+    expect(child.status).not.toBe(0);
+    expect(JSON.parse(child.stderr.split("\n")[0])).toMatchObject({
+      level: "error",
+      event: "process.crashed",
+      origin: crash.startsWith("throw")
+        ? "uncaughtException"
+        : "unhandledRejection",
+      error: expect.stringContaining("Error: boom for [email]"),
+      fingerprint: expect.stringMatching(/^[0-9a-f]{12}$/),
+    });
+  },
+  15_000,
+);

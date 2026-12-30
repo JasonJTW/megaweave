@@ -1,0 +1,5 @@
+interface:
+  display_name: "Contribute run"
+  short_description: "Resolve issues now, by hand: how many is the argument"
+policy:
+  allow_implicit_invocation: false

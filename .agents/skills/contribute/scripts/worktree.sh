@@ -18,6 +18,18 @@ main="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"
 base="$main-worktrees"
 note() { echo "[worktree] $*" >&2; }
 
+# Whether <path> is the worktree this script makes for <branch>: registered at that path, and
+# either gone from disk or really that worktree, not something a person put in its place.
+is_claim() {
+  [ "$1" = "$base/${2##*/}" ] && [ ! -L "$1" ] || return 1
+  [ -e "$1" ] || return 0
+  [ "$(git -C "$1" rev-parse --path-format=absolute --show-toplevel --git-common-dir --symbolic-full-name HEAD 2>/dev/null)" = \
+    "$(printf '%s\n' "$1" "$(git rev-parse --path-format=absolute --git-common-dir)" "refs/heads/$2")" ]
+}
+
+# A link could lead to a folder that also holds people's checkouts.
+[ ! -L "$base" ] || { echo "worktree.sh: $base is a link; claims need a folder of their own there, so remove the link" >&2; exit 2; }
+
 # Path of the worktree that has refs/heads/<branch> checked out, if any.
 worktree_of() {
   git worktree list --porcelain | awk -v ref="refs/heads/$1" '
@@ -26,14 +38,16 @@ worktree_of() {
 }
 
 if [ "${1:-}" = prune ]; then
-  git worktree prune
-  git worktree list --porcelain | awk -v base="$base/" '
+  git worktree list --porcelain | awk '
     /^worktree / { path = substr($0, 10) }
-    /^branch refs\/heads\/agent\// && index(path, base) == 1 { print path "\t" substr($0, 19) }' |
+    /^branch refs\/heads\/agent\// { print path "\t" substr($0, 19) }' |
     while IFS=$'\t' read -r path branch; do
+      is_claim "$path" "$branch" || continue
       # Done when the PR merged: everything is on origin/main and its branch is gone.
-      [ -z "$(git -C "$path" status --porcelain)" ] || continue
-      git merge-base --is-ancestor "$branch" origin/main || continue
+      if [ -e "$path" ]; then # a deleted folder has nothing unsaved; an unreadable one might
+        unsaved="$(git -C "$path" status --porcelain --untracked-files=all)" && [ -z "$unsaved" ] || continue
+      fi
+      git merge-base --is-ancestor "refs/heads/$branch" refs/remotes/origin/main || continue
       git rev-parse --verify --quiet "refs/remotes/origin/$branch" >/dev/null && continue
       # --force: git refuses to remove a worktree with an initialized submodule (ECPay's),
       # and the checks above already showed nothing in it is unsaved.
@@ -51,15 +65,21 @@ case "$branch" in
 esac
 
 path="$(worktree_of "$branch")"
-if [ -z "$path" ]; then
+if [ -n "$path" ] && ! is_claim "$path" "$branch"; then
+  echo "worktree.sh: $branch is checked out in $path, which is not its claim worktree and may be a person's; free the branch or the path first" >&2
+  exit 2
+fi
+if [ -z "$path" ] || [ ! -e "$path" ]; then
   path="$base/${branch##*/}"
   mkdir -p "$base"
+  # Drop only this path's registration when its folder was deleted (prepare.sh: why not prune).
+  [ -e "$path" ] || git worktree remove --force "$path" 2>/dev/null || true
   if git rev-parse --verify --quiet "refs/heads/$branch" >/dev/null; then
     git worktree add --quiet "$path" "$branch"
   elif git rev-parse --verify --quiet "refs/remotes/origin/$branch" >/dev/null; then
-    git worktree add --quiet --track -b "$branch" "$path" "origin/$branch"
+    git worktree add --quiet --track -b "$branch" "$path" "refs/remotes/origin/$branch"
   else
-    git worktree add --quiet --no-track -b "$branch" "$path" origin/main
+    git worktree add --quiet --no-track -b "$branch" "$path" refs/remotes/origin/main
   fi
   note "created $path"
 fi

@@ -3,6 +3,9 @@
 import dotenv from "dotenv";
 dotenv.config();
 
+import { installProductionLog } from "./utils/errorLog";
+installProductionLog();
+
 import { assertEnvAtBoot } from "./utils/env";
 import https from "https";
 import http from "http";
@@ -46,7 +49,7 @@ async function startServer() {
       ? parseInt(process.env.DEV_HTTP_PORT)
       : null;
 
-    console.log("Cors Origins:", CORS_ORIGINS);
+    console.log("Cors Origins:", CORS_ORIGINS.join(", "));
     const app = createApp({
       corsOrigins: CORS_ORIGINS,
       enableHttps: ENABLE_HTTPS,

@@ -3,7 +3,10 @@ import {
   initPostReconcileCron,
   postReconcileQueue,
   embeddingQueue,
+  deliveryRefundQueue,
+  enqueueDeliveryRefund,
   enqueuePostEmbedding,
+  resumeDeliveryRefund,
   enqueueMessageUploadImages,
   closeQueues,
   enqueuePostDeleteImages,
@@ -160,3 +163,58 @@ it.each(["waiting", "active", "delayed", "completed"])(
     expect(postImageQueue.add).not.toHaveBeenCalled();
   },
 );
+
+describe("delivery refund jobs", () => {
+  const existing = (state: string) => {
+    const job = {
+      getState: jest.fn().mockResolvedValue(state),
+      retry: jest.fn().mockResolvedValue(undefined),
+    };
+    jest.mocked(deliveryRefundQueue.getJob).mockResolvedValueOnce(job as never);
+    return job;
+  };
+  beforeEach(() => {
+    jest.mocked(deliveryRefundQueue.add).mockClear();
+    jest.spyOn(console, "log").mockImplementation(() => {});
+  });
+  afterEach(() => jest.mocked(console.log).mockRestore());
+
+  it("restarts a failed refund job with a fresh set of attempts", async () => {
+    const job = existing("failed");
+    await resumeDeliveryRefund(7);
+    expect(deliveryRefundQueue.getJob).toHaveBeenCalledWith(
+      "delivery-refund-7",
+    );
+    expect(job.retry).toHaveBeenCalledWith("failed", {
+      resetAttemptsMade: true,
+      resetAttemptsStarted: true,
+    });
+    expect(deliveryRefundQueue.add).not.toHaveBeenCalled();
+  });
+
+  it.each(["waiting", "active", "delayed", "completed"])(
+    "leaves a %s refund job alone",
+    async (state) => {
+      const job = existing(state);
+      await resumeDeliveryRefund(7);
+      expect(job.retry).not.toHaveBeenCalled();
+      expect(deliveryRefundQueue.add).not.toHaveBeenCalled();
+    },
+  );
+
+  it("adds the job when it was never enqueued", async () => {
+    await resumeDeliveryRefund(7);
+    expect(deliveryRefundQueue.add).toHaveBeenCalledWith(
+      "refund-delivery",
+      { deliveryOrderId: 7, reason: "REFUND_SWEEP" },
+      { jobId: "delivery-refund-7" },
+    );
+  });
+
+  it("does not restart a failed job from a direct enqueue", async () => {
+    jest.mocked(deliveryRefundQueue.getJob).mockClear();
+    await enqueueDeliveryRefund({ deliveryOrderId: 7, reason: "CANCELLED" });
+    expect(deliveryRefundQueue.getJob).not.toHaveBeenCalled();
+    expect(deliveryRefundQueue.add).toHaveBeenCalledTimes(1);
+  });
+});

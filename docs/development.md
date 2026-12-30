@@ -32,12 +32,12 @@ make dev-seed       # optional: wipe the dev data and create the test accounts a
 
 Every worktree shares these containers. `make dev-services` and the DB tests' `scripts/ensure-test-db.sh` start them with `--no-recreate`, so one worktree never replaces a container another is using; after changing `docker-compose.dev.yml`, run `make dev-services-recreate` to apply it.
 
-| Service | Address | Notes |
-| ------- | ------- | ----- |
-| Redis cache / queue / vector | `localhost:6379` / `6380` / `6381` | Redis Insight on `http://localhost:8001` |
-| MySQL 8.0 | `127.0.0.1:3307`, database `megaweave_dev`, user and password `megaweave` | Created from `server/db/schema.sql` and `reference-data.sql` when the volume is new |
-| MySQL 8.0 for the DB tests (`mysql-test`) | `127.0.0.1:3308`, user `root`, password `megaweave-root` | In memory; started by `scripts/ensure-test-db.sh` (`make test`, `make test-db`, the pre-commit hook), not by `make dev-services` |
-| S3 mock (`adobe/s3mock`, as in E2E) | `http://127.0.0.1:9000` (HTTPS, self-signed: `127.0.0.1:9443`) | Buckets `megaweave-dev` and `megaweave-dev-staging`; no auth, anonymous reads |
+| Service                                   | Address                                                                   | Notes                                                                                                                            |
+| ----------------------------------------- | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Redis cache / queue / vector              | `localhost:6379` / `6380` / `6381`                                        | Redis Insight on `http://localhost:8001`                                                                                         |
+| MySQL 8.0                                 | `127.0.0.1:3307`, database `megaweave_dev`, user and password `megaweave` | Created from `server/db/schema.sql` and `reference-data.sql` when the volume is new                                              |
+| MySQL 8.0 for the DB tests (`mysql-test`) | `127.0.0.1:3308`, user `root`, password `megaweave-root`                  | In memory; started by `scripts/ensure-test-db.sh` (`make test`, `make test-db`, the pre-commit hook), not by `make dev-services` |
+| S3 mock (`adobe/s3mock`, as in E2E)       | `http://127.0.0.1:9000` (HTTPS, self-signed: `127.0.0.1:9443`)            | Buckets `megaweave-dev` and `megaweave-dev-staging`; no auth, anonymous reads                                                    |
 
 - **Email**: `EMAIL_TRANSPORT=log` makes the email job print the recipient and subject (and the link of a verification or password reset email) instead of calling Resend. Leave it unset (or `resend`) to send for real; `log` is refused when `NODE_ENV=production`.
 - **Images**: the AWS SDK reads `AWS_ENDPOINT_URL_S3`, so the server talks to the mock without code changes, and `CLOUDFRONT_URL` / the client's `NEXT_PUBLIC_CLOUDFRONT_CDN` serve images from it. The client's `E2E_IMAGE_ORIGIN` (same variable as the E2E stack) allows `next/image` to load from the mock. Use `127.0.0.1`, not `localhost`: the SDK only uses path-style URLs for IP endpoints. The image-resizer Lambda does not run, so thumbnails 404 and avatar effects (`NEXT_PUBLIC_PROCESS_HOSTNAME`) are unavailable.
@@ -101,6 +101,9 @@ cd server && pnpm exec jest src/services/feedService.test.ts
 | `hot-score`          | calculate-hot-score | Repeatable cron recomputing feed ranking scores              |
 | `email`              | send-email          | Resend delivery of React Email templates                     |
 | `delivery-reconcile` | reconcile-orders    | Catches Lalamove orders whose webhook was lost               |
+| `delivery-refund`    | refund-delivery     | Refunds paid deliveries that ended undelivered               |
+
+How refunds are retried, handled by hand and tested against ECPay's sandbox: [Payment refunds](payment-refunds.md).
 
 ## API surface
 

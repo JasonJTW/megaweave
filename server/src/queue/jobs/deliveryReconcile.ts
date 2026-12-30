@@ -13,7 +13,7 @@ import {
   transitionDeliveryOrder,
   type DeliveryStatus,
 } from "../../services/delivery";
-import { enqueueDeliveryRefund } from "../queues";
+import { resumeDeliveryRefund } from "../queues";
 import { mapLalamoveStatusToDbStatus } from "../../lalamove";
 import { getSocketBroadcaster } from "../../utils/socket";
 import {
@@ -57,7 +57,7 @@ const REFUND_SWEEP_GRACE_MINUTES = 10;
  * Phase 0 – 中斷的派單 saga（單筆檢查 job 的兜底）+ 退款保底
  *   ORDER_PLACING 且「從未送出 T2 超過 UNDISPATCHED_GRACE_MINUTES」或「T2 結果不明超過等待期」者，
  *   交給 PaymentService.checkPlacingOrder：前者重新派單，後者判定未建單 → FAILED + 退款。
- *   再掃描「外送單已終止（FAILED / EXPIRED）但付款仍為 PAID」者補排退款：
+ *   再掃描「外送單已終止（FAILED / EXPIRED）但付款仍為 PAID」者補排退款，或到了重試時間就重跑失敗的退款 job：
  *   排入佇列失敗（例如 Redis 斷線）時綠界重送會被冪等閘門擋下，沒有這層就沒人會再退款。
  *
  * Phase 1 – PAYMENT_PENDING 逾期掃描
@@ -122,17 +122,14 @@ export async function processDeliveryReconciliation(
     }
   }
 
-  // 退款保底：同一外送單以 jobId 去重，重複排入安全
+  // 退款保底：何時該再試由 listOrdersOwedRefund 依退款紀錄決定
   const unrefundedIds = await listOrdersOwedRefund(
     dbPool,
     REFUND_SWEEP_GRACE_MINUTES,
   );
   for (const id of unrefundedIds) {
     try {
-      await enqueueDeliveryRefund({
-        deliveryOrderId: id,
-        reason: "REFUND_SWEEP",
-      });
+      await resumeDeliveryRefund(id);
     } catch (sweepErr) {
       await logError(
         `Failed to enqueue refund for delivery_order #${id}`,

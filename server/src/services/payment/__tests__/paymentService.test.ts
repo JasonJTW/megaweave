@@ -2,6 +2,7 @@ import {
   PaymentService,
   CreateCheckoutOrderInput,
   DISPATCH_CHECK_DELAY_MS,
+  RefundUnresolvedError,
 } from "../paymentService";
 import { LalamoveDispatchError } from "../../lalamoveErrors";
 import { IPaymentProvider, ParsedCallbackResult } from "../types";
@@ -730,7 +731,9 @@ describe("PaymentService (Seam 3: Domain Orchestration & Idempotency)", () => {
         new Error("The operation was aborted due to timeout"),
       );
 
-      await expect(paymentService.refund(101, "x")).rejects.toThrow(/timeout/);
+      await expect(paymentService.refund(101, "x")).rejects.toBeInstanceOf(
+        RefundUnresolvedError,
+      );
       expect(mockPool.query).not.toHaveBeenCalled();
     });
   });

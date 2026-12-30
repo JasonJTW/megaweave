@@ -3,7 +3,7 @@ import dbPool from "../../../utils/db";
 import { closeDatabase, resetDb } from "../../../testUtils/db/reset";
 import { createUser } from "../../../testUtils/db/fixtures";
 import { ECPayAioProvider } from "../ecpay/ECPayAioProvider";
-import { PaymentService } from "../paymentService";
+import { PaymentService, RefundUnresolvedError } from "../paymentService";
 import type { IPaymentProvider } from "../types";
 
 const provider: jest.Mocked<IPaymentProvider> = {
@@ -57,7 +57,9 @@ it("repairs a PAID payment already covered by a successful full refund without c
     [paymentId],
   );
 
-  await expect(service.refund(paymentId, "retry")).resolves.toBe(true);
+  await expect(service.refund(paymentId, "retry")).resolves.toEqual({
+    isSuccess: true,
+  });
 
   expect(provider.refundPayment).not.toHaveBeenCalled();
   expect(await refundState(paymentId)).toEqual({
@@ -81,9 +83,15 @@ it("rolls back the refund result when recording the payment status fails", async
       END IF;
     END`);
   try {
-    await expect(service.refund(paymentId, "test failure")).rejects.toThrow(
-      "test payment write failure",
+    const errorSpy = jest.spyOn(console, "error").mockImplementation();
+    await expect(
+      service.refund(paymentId, "test failure"),
+    ).rejects.toBeInstanceOf(RefundUnresolvedError);
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringMatching(/^\[ALERT\].*could not be recorded/),
+      expect.objectContaining({ message: "test payment write failure" }),
     );
+    errorSpy.mockRestore();
     expect(provider.refundPayment).toHaveBeenCalledTimes(1);
     expect(await refundState(paymentId)).toEqual({
       paymentStatus: "PAID",
@@ -110,7 +118,7 @@ it.each([
 
     await expect(
       service.refund(paymentId, "normal refund", amount),
-    ).resolves.toBe(true);
+    ).resolves.toEqual({ isSuccess: true });
 
     expect(provider.refundPayment).toHaveBeenCalledTimes(1);
     expect(provider.refundPayment).toHaveBeenCalledWith({
@@ -153,7 +161,7 @@ it("records REFUNDED when concurrent partial refunds together cover the payment"
     await started;
     await expect(
       service.refund(paymentId, "second partial refund", 100),
-    ).resolves.toBe(true);
+    ).resolves.toEqual({ isSuccess: true });
   } finally {
     finishFirst({ isSuccess: true });
     await first;
@@ -167,6 +175,23 @@ it("records REFUNDED when concurrent partial refunds together cover the payment"
       { status: "SUCCESS", refund_amount: 100, provider_refund_id: null },
     ],
   });
+});
+
+it("reports how often the provider has rejected the payment's refund", async () => {
+  const paymentId = await paidPayment();
+  provider.refundPayment.mockResolvedValue({
+    isSuccess: false,
+    rtnCode: 10000002,
+    rtnMsg: "error_nopay",
+  });
+  for (const rejections of [1, 2]) {
+    await expect(service.refund(paymentId, "rejected")).resolves.toEqual({
+      isSuccess: false,
+      rejections,
+      detail: "rtnCode=10000002 rtnMsg=error_nopay",
+    });
+  }
+  expect((await refundState(paymentId)).paymentStatus).toBe("PAID");
 });
 
 describe("with the ECPay provider", () => {
@@ -198,12 +223,12 @@ describe("with the ECPay provider", () => {
         .mockImplementation(async () => response());
       const errorSpy = jest.spyOn(console, "error").mockImplementation();
       try {
-        await expect(ecpayService.refund(paymentId, "first")).rejects.toThrow(
-          /no usable result/,
-        );
-        await expect(ecpayService.refund(paymentId, "again")).rejects.toThrow(
-          /exceeds remaining refundable balance/,
-        );
+        await expect(
+          ecpayService.refund(paymentId, "first"),
+        ).rejects.toBeInstanceOf(RefundUnresolvedError);
+        await expect(
+          ecpayService.refund(paymentId, "again"),
+        ).rejects.toBeInstanceOf(RefundUnresolvedError);
         expect(fetchSpy).toHaveBeenCalledTimes(1);
         expect(await refundState(paymentId)).toEqual({
           paymentStatus: "PAID",
@@ -213,7 +238,9 @@ describe("with the ECPay provider", () => {
         });
         expect(errorSpy).toHaveBeenCalledWith(
           expect.stringMatching(/^\[ALERT\].*unknown outcome/),
-          expect.any(Error),
+          expect.objectContaining({
+            message: expect.stringMatching(/no usable result/),
+          }),
         );
       } finally {
         fetchSpy.mockRestore();

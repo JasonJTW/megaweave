@@ -28,6 +28,7 @@ import {
   transitionDeliveryOrder,
   type DeliveryStatus,
 } from ".";
+import { REFUND_RETRY_GAPS_MINUTES } from "./refundSweep";
 
 jest.mock("../../queue/queues", () => ({
   enqueueDeliveryRefund: jest.fn().mockResolvedValue(undefined),
@@ -507,6 +508,67 @@ describe("listOrdersOwedRefund (the reconcile sweep)", () => {
     expect(owed).not.toContain(unpaid.id);
     expect(owed).not.toContain(live.id);
     expect(owed).not.toContain(fresh.id);
+  });
+
+  async function owedAfter(
+    refunds: Array<{ status: string; minutesAgo: number; amount?: number }>,
+  ) {
+    const o = await order(await createUser("u"), { status: "FAILED" });
+    await ageOrder(o.id);
+    const [[{ payment_id }]] = await dbPool.query<RowDataPacket[]>(
+      "SELECT payment_id FROM delivery_orders WHERE id = ?",
+      [o.id],
+    );
+    for (const { status, minutesAgo, amount = 150 } of refunds) {
+      await dbPool.query(
+        `INSERT INTO payment_refunds
+           (payment_id, merchant_refund_no, refund_amount, reason, status, created_at, updated_at)
+         VALUES (?, ?, ?, 'test', ?, NOW() - INTERVAL ? MINUTE, NOW() - INTERVAL ? MINUTE)`,
+        [payment_id, randomUUID(), amount, status, minutesAgo, minutesAgo],
+      );
+    }
+    return (await listOrdersOwedRefund(dbPool, 10)).includes(o.id);
+  }
+  const failed = (count: number, lastMinutesAgo: number) =>
+    Array.from({ length: count }, (_, i) => ({
+      status: "FAILED",
+      minutesAgo: lastMinutesAgo + (count - 1 - i) * 1000,
+    }));
+
+  it.each(REFUND_RETRY_GAPS_MINUTES.map((gap, i) => [i + 1, gap] as const))(
+    "after rejection %i waits %i minutes since the latest one",
+    async (rejections, gap) => {
+      expect(await owedAfter(failed(rejections, gap - 1))).toBe(false);
+      expect(await owedAfter(failed(rejections, gap))).toBe(true);
+    },
+  );
+
+  it("spreads the retries over more than 24 hours, then stops", async () => {
+    const total = REFUND_RETRY_GAPS_MINUTES.reduce((sum, gap) => sum + gap, 0);
+    expect(total).toBeGreaterThanOrEqual(24 * 60);
+    const attempts = REFUND_RETRY_GAPS_MINUTES.length + 1;
+    expect(await owedAfter(failed(attempts, 60 * 24 * 60))).toBe(false);
+  });
+
+  it("never lists an order with a PENDING refund, however old", async () => {
+    expect(
+      await owedAfter([{ status: "PENDING", minutesAgo: 60 * 24 * 60 }]),
+    ).toBe(false);
+    expect(
+      await owedAfter([
+        ...failed(1, 5000),
+        { status: "PENDING", minutesAgo: 4000 },
+      ]),
+    ).toBe(false);
+  });
+
+  it("lists an order whose refund was marked SUCCESS by hand, even after the last retry", async () => {
+    expect(
+      await owedAfter([
+        ...failed(REFUND_RETRY_GAPS_MINUTES.length + 1, 5),
+        { status: "SUCCESS", minutesAgo: 1 },
+      ]),
+    ).toBe(true);
   });
 });
 

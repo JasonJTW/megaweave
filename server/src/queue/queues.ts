@@ -395,7 +395,10 @@ export const deliveryRefundQueue = new Queue<DeliveryRefundJobData>(
   },
 );
 
-/** 外送單被 Lalamove 終止（REJECTED / EXPIRED）後排入自動退款；同一外送單以 jobId 去重 */
+/**
+ * 外送單被 Lalamove 終止（REJECTED / EXPIRED）後排入自動退款；同一外送單以 jobId 去重，
+ * 已失敗的 job 也不會重跑（重試時間由對帳決定，見 resumeDeliveryRefund）
+ */
 export async function enqueueDeliveryRefund(
   data: DeliveryRefundJobData,
 ): Promise<void> {
@@ -405,6 +408,25 @@ export async function enqueueDeliveryRefund(
   console.log(
     `💸 Enqueued refund job for delivery_order #${data.deliveryOrderId} (${data.reason})`,
   );
+}
+
+/** 對帳判定該（再）退款時呼叫：重新啟動失敗的 job，沒有 job 就補排；等待中、執行中、已完成的不動 */
+export async function resumeDeliveryRefund(
+  deliveryOrderId: number,
+): Promise<void> {
+  const existing = await deliveryRefundQueue.getJob(
+    `delivery-refund-${deliveryOrderId}`,
+  );
+  if (!existing) {
+    await enqueueDeliveryRefund({ deliveryOrderId, reason: "REFUND_SWEEP" });
+    return;
+  }
+  if ((await existing.getState()) !== "failed") return;
+  await existing.retry("failed", {
+    resetAttemptsMade: true,
+    resetAttemptsStarted: true,
+  });
+  console.log(`💸 Restarted refund job for delivery_order #${deliveryOrderId}`);
 }
 
 //* ─── Delivery Dispatch Check Queue ──────────────────────────────────────────

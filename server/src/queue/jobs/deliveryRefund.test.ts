@@ -1,7 +1,10 @@
-import { Job } from "bullmq";
+import { Job, UnrecoverableError } from "bullmq";
 import dbPool from "../../utils/db";
 import { notifyDeliveryUser } from "../../services/deliveryNotifier";
-import type { PaymentService } from "../../services/payment/paymentService";
+import {
+  RefundUnresolvedError,
+  type PaymentService,
+} from "../../services/payment/paymentService";
 import { processDeliveryRefund, DeliveryRefundJobData } from "./deliveryRefund";
 
 jest.mock("../../utils/db", () => ({
@@ -19,12 +22,10 @@ const query = dbPool.query as jest.Mock;
 const refund = jest.fn();
 const service = { refund } as unknown as PaymentService;
 
-function job(reason = "LALAMOVE_REJECTED", attemptsMade = 0) {
+function job(reason = "LALAMOVE_REJECTED") {
   return {
     data: { deliveryOrderId: 7, reason },
     log: jest.fn(),
-    attemptsMade,
-    opts: { attempts: 3 },
   } as unknown as Job<DeliveryRefundJobData>;
 }
 
@@ -34,12 +35,17 @@ function target(status: string, payment_status: string) {
   ]);
 }
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest.spyOn(console, "error").mockImplementation(() => {});
+  jest.spyOn(console, "warn").mockImplementation(() => {});
+});
+afterEach(() => jest.restoreAllMocks());
 
 describe("processDeliveryRefund", () => {
   it("refunds a PAID payment of a Lalamove-terminated order and notifies the user", async () => {
     target("FAILED", "PAID");
-    refund.mockResolvedValue(true);
+    refund.mockResolvedValue({ isSuccess: true });
 
     await expect(processDeliveryRefund(job(), service)).resolves.toEqual({
       refunded: true,
@@ -64,30 +70,50 @@ describe("processDeliveryRefund", () => {
     expect(refund).not.toHaveBeenCalled();
   });
 
-  it("throws so BullMQ retries when the provider rejects the refund", async () => {
-    target("EXPIRED", "PAID");
-    refund.mockResolvedValue(false);
-    await expect(
-      processDeliveryRefund(job("LALAMOVE_EXPIRED"), service),
-    ).rejects.toThrow(/Refund rejected/);
-    expect(notifyDeliveryUser).not.toHaveBeenCalled();
+  it.each([
+    { rejections: 1, alerts: 1, notices: 0 },
+    { rejections: 2, alerts: 0, notices: 0 },
+    { rejections: 8, alerts: 0, notices: 0 },
+    { rejections: 9, alerts: 1, notices: 1 },
+  ])(
+    "ends the run after rejection $rejections: $alerts alert(s), $notices notice(s)",
+    async ({ rejections, alerts, notices }) => {
+      target("EXPIRED", "PAID");
+      refund.mockResolvedValue({
+        isSuccess: false,
+        rejections,
+        detail: "rtnCode=0 rtnMsg=denied",
+      });
+      await expect(
+        processDeliveryRefund(job("LALAMOVE_EXPIRED"), service),
+      ).rejects.toBeInstanceOf(UnrecoverableError);
+
+      expect(console.error).toHaveBeenCalledTimes(alerts);
+      if (alerts)
+        expect(console.error).toHaveBeenCalledWith(
+          expect.stringMatching(/^\[ALERT\].*rtnMsg=denied/),
+        );
+      expect(notifyDeliveryUser).toHaveBeenCalledTimes(notices);
+      if (notices)
+        expect(notifyDeliveryUser).toHaveBeenCalledWith(7, "REFUND_FAILED");
+    },
+  );
+
+  it("tells the user and stops when the outcome is unknown", async () => {
+    target("FAILED", "PAID");
+    refund.mockRejectedValue(new RefundUnresolvedError("left PENDING"));
+    await expect(processDeliveryRefund(job(), service)).rejects.toBeInstanceOf(
+      UnrecoverableError,
+    );
+    expect(notifyDeliveryUser).toHaveBeenCalledTimes(1);
+    expect(notifyDeliveryUser).toHaveBeenCalledWith(7, "REFUND_FAILED");
   });
 
-  it("alerts and tells the user support will follow up when the last retry fails", async () => {
+  it("lets BullMQ retry an error from before the provider call, without telling the user", async () => {
     target("FAILED", "PAID");
-    refund.mockRejectedValue(
-      new Error("Refund amount exceeds remaining refundable balance"),
-    );
-    jest.spyOn(console, "error").mockImplementation(() => {});
-
-    await expect(
-      processDeliveryRefund(job("LALAMOVE_DISPATCH_FAILED", 2), service),
-    ).rejects.toThrow();
-
-    expect(notifyDeliveryUser).toHaveBeenCalledWith(7, "REFUND_FAILED");
-    expect(console.error).toHaveBeenCalledWith(
-      expect.stringContaining("[ALERT]"),
-      expect.any(Error),
-    );
+    const dbDown = new Error("ECONNREFUSED");
+    refund.mockRejectedValue(dbDown);
+    await expect(processDeliveryRefund(job(), service)).rejects.toBe(dbDown);
+    expect(notifyDeliveryUser).not.toHaveBeenCalled();
   });
 });

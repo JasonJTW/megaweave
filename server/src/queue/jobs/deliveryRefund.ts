@@ -1,12 +1,17 @@
 // server/src/queue/jobs/deliveryRefund.ts
 // Job 型別定義 + Processor：外送單被 Lalamove 終止（REJECTED / EXPIRED）後，對已付款訂單自動全額退款並通知使用者
 
-import { Job } from "bullmq";
+import { Job, UnrecoverableError } from "bullmq";
 import { RowDataPacket } from "mysql2";
 import dbPool from "../../utils/db";
 import { notifyDeliveryUser } from "../../services/deliveryNotifier";
+import { isRefundRetryExhausted } from "../../services/delivery/refundSweep";
 import { isRefundableStatus } from "../../services/delivery/status";
-import type { PaymentService } from "../../services/payment/paymentService";
+import {
+  RefundUnresolvedError,
+  type PaymentService,
+  type RefundOutcome,
+} from "../../services/payment/paymentService";
 import { createPaymentService } from "../../services/payment/defaultPaymentService";
 
 export interface DeliveryRefundJobData {
@@ -55,26 +60,33 @@ export async function processDeliveryRefund(
     return { refunded: false };
   }
 
+  let outcome: RefundOutcome;
   try {
-    const ok = await service.refund(
-      target.payment_id,
-      `AUTO_REFUND: ${reason}`,
-    );
-    if (!ok)
-      throw new Error(
-        `Refund rejected by provider for payment #${target.payment_id}`,
-      );
+    outcome = await service.refund(target.payment_id, `AUTO_REFUND: ${reason}`);
   } catch (refundErr) {
-    // 最後一次重試仍失敗 → 告警 + 通知使用者由客服處理（refund() 對結果不明者保留 PENDING，不會自動重刷）
-    const isFinalAttempt = job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
-    if (isFinalAttempt) {
+    //* 其他錯誤（例如 DB 斷線）發生在呼叫金流商之前，照 BullMQ 的間隔重試
+    if (!(refundErr instanceof RefundUnresolvedError)) throw refundErr;
+    //* 結果不明（refund() 已告警）：對帳會略過 PENDING，所以這裡是唯一一次通知
+    await notifyDeliveryUser(deliveryOrderId, "REFUND_FAILED");
+    throw new UnrecoverableError(refundErr.message);
+  }
+
+  if (!outcome.isSuccess) {
+    //* 馬上重試多半還是被拒：結束這次 job，由對帳依 REFUND_RETRY_GAPS_MINUTES 重跑
+    const { rejections, detail } = outcome;
+    const exhausted = isRefundRetryExhausted(rejections);
+    const message = `Refund for delivery_order #${deliveryOrderId} (payment #${target.payment_id}) rejected by provider, attempt ${rejections}: ${detail}`;
+    if (exhausted) {
       console.error(
-        `[ALERT] Auto-refund for delivery_order #${deliveryOrderId} (payment #${target.payment_id}) failed after all retries; manual action required`,
-        refundErr,
+        `[ALERT] ${message}; no retries left, manual refund required`,
       );
       await notifyDeliveryUser(deliveryOrderId, "REFUND_FAILED");
+    } else if (rejections === 1) {
+      console.error(`[ALERT] ${message}; retrying automatically`);
+    } else {
+      console.warn(`[Delivery Refund] ${message}; retrying automatically`);
     }
-    throw refundErr;
+    throw new UnrecoverableError(message);
   }
 
   await notifyDeliveryUser(deliveryOrderId, "REFUNDED", reason);

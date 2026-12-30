@@ -6,7 +6,7 @@ import {
   UNDISPATCHED_GRACE_MINUTES,
 } from "./deliveryReconcile";
 import type { PaymentService } from "../../services/payment/paymentService";
-import { enqueueDeliveryRefund } from "../queues";
+import { resumeDeliveryRefund } from "../queues";
 import { transitionDeliveryOrder } from "../../services/delivery";
 
 jest.mock("../../utils/db", () => ({
@@ -30,7 +30,7 @@ jest.mock("../../services/payment/defaultPaymentService", () => ({
   createPaymentService: jest.fn(),
 }));
 jest.mock("../queues", () => ({
-  enqueueDeliveryRefund: jest.fn().mockResolvedValue(undefined),
+  resumeDeliveryRefund: jest.fn().mockResolvedValue(undefined),
 }));
 
 const query = dbPool.query as jest.Mock;
@@ -95,20 +95,17 @@ describe("Phase 0: interrupted dispatch saga (backstop) + refund sweep", () => {
     expect(result.stuckPlacingCount).toBe(0);
   });
 
-  it("re-enqueues refunds for terminated orders whose payment is still PAID", async () => {
+  it("resumes refunds for terminated orders whose payment is still PAID", async () => {
     query
       .mockResolvedValueOnce([[]]) // stuck scan
-      .mockResolvedValueOnce([[{ id: 8 }]]) // refund sweep
+      .mockResolvedValueOnce([[{ id: 8, rejections: 0 }]]) // refund sweep
       .mockResolvedValueOnce([[]])
       .mockResolvedValueOnce([[]]);
 
     await processDeliveryReconciliation(undefined, service);
 
     //* 哪些單該補退由 listOrdersOwedRefund 決定（delivery.db.test.ts）
-    expect(enqueueDeliveryRefund).toHaveBeenCalledWith({
-      deliveryOrderId: 8,
-      reason: "REFUND_SWEEP",
-    });
+    expect(resumeDeliveryRefund).toHaveBeenCalledWith(8);
   });
 });
 

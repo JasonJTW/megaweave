@@ -32,14 +32,15 @@ worktree_of() {
 }
 
 if [ "${1:-}" = prune ]; then
-  git worktree prune
   git worktree list --porcelain | awk '
     /^worktree / { path = substr($0, 10) }
     /^branch refs\/heads\/agent\// { print path "\t" substr($0, 19) }' |
     while IFS=$'\t' read -r path branch; do
       is_claim "$path" "$branch" || continue
       # Done when the PR merged: everything is on origin/main and its branch is gone.
-      [ -z "$(git -C "$path" status --porcelain)" ] || continue
+      if [ -e "$path" ]; then # a deleted folder has nothing unsaved; an unreadable one might
+        unsaved="$(git -C "$path" status --porcelain)" && [ -z "$unsaved" ] || continue
+      fi
       git merge-base --is-ancestor "refs/heads/$branch" refs/remotes/origin/main || continue
       git rev-parse --verify --quiet "refs/remotes/origin/$branch" >/dev/null && continue
       # --force: git refuses to remove a worktree with an initialized submodule (ECPay's),
@@ -62,15 +63,16 @@ if [ -n "$path" ] && ! is_claim "$path" "$branch"; then
   echo "worktree.sh: $branch is checked out in $path, where a person may be working; switch that checkout to another branch first" >&2
   exit 2
 fi
-if [ -z "$path" ]; then
+if [ -z "$path" ] || [ ! -e "$path" ]; then
+  # --force: take the path again when its folder was deleted (prepare.sh says why not prune).
   path="$base/${branch##*/}"
   mkdir -p "$base"
   if git rev-parse --verify --quiet "refs/heads/$branch" >/dev/null; then
-    git worktree add --quiet "$path" "$branch"
+    git worktree add --quiet --force "$path" "$branch"
   elif git rev-parse --verify --quiet "refs/remotes/origin/$branch" >/dev/null; then
-    git worktree add --quiet --track -b "$branch" "$path" "refs/remotes/origin/$branch"
+    git worktree add --quiet --force --track -b "$branch" "$path" "refs/remotes/origin/$branch"
   else
-    git worktree add --quiet --no-track -b "$branch" "$path" refs/remotes/origin/main
+    git worktree add --quiet --force --no-track -b "$branch" "$path" refs/remotes/origin/main
   fi
   note "created $path"
 fi

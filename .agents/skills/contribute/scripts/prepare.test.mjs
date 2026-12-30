@@ -4,7 +4,7 @@ import "../../../../scripts/git-test-env.mjs";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -415,6 +415,38 @@ describe("worktree.sh", () => {
     assert.equal(r.status, 0, r.stderr);
     assert.ok(existsSync(path));
     assert.equal(s.git("log", "-1", "--format=%s", "refs/heads/agent/ziyi/15-tag").trim(), "unpushed work");
+  });
+
+  it("creates a claim's worktree again after its folder was deleted, and prunes it once merged", () => {
+    const s = sandbox();
+    const path = s.worktree("agent/ziyi/16-gone").stdout.trim();
+    s.gitIn(path, "commit", "-q", "--allow-empty", "-m", "unpushed work");
+    rmSync(path, { recursive: true });
+    assert.equal(s.worktree("prune").status, 0);
+    const again = s.worktree("agent/ziyi/16-gone");
+    assert.equal(again.status, 0, again.stderr);
+    assert.equal(again.stdout.trim(), path);
+    assert.equal(s.gitIn(path, "log", "-1", "--format=%s").trim(), "unpushed work");
+
+    s.gitIn(path, "push", "-q", "origin", "HEAD:main");
+    s.git("fetch", "-q", "origin");
+    rmSync(path, { recursive: true });
+    assert.equal(s.worktree("prune").status, 0);
+    assert.equal(s.git("branch", "--list", "agent/ziyi/16-gone"), "");
+    assert.doesNotMatch(s.git("worktree", "list"), /16-gone/);
+  });
+
+  it("keeps a person's worktree whose disk is not mounted, with its staged work", () => {
+    const s = sandbox();
+    const theirs = join(s.root, "usb");
+    s.git("worktree", "add", "-q", "--detach", theirs, "main");
+    writeFileSync(join(theirs, "staged.txt"), "x\n");
+    s.gitIn(theirs, "add", "staged.txt");
+    renameSync(theirs, `${theirs}-unmounted`);
+    assert.equal(s.run().status, 0);
+    assert.equal(s.worktree("prune").status, 0);
+    renameSync(`${theirs}-unmounted`, theirs);
+    assert.match(s.gitIn(theirs, "status", "--porcelain"), /A  staged\.txt/);
   });
 
   it("refuses a worktrees folder that is a link, so no checkout behind it is touched", () => {

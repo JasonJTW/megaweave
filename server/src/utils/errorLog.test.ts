@@ -131,6 +131,22 @@ describe("a reported failure", () => {
     ]);
   });
 
+  it("from a library names who reported it, and has one fingerprint per queue", () => {
+    const s3Error = failWith("The specified key does not exist.");
+    s3Error.stack = `${s3Error.name}: ${s3Error.message}\n    at handleError (/app/node_modules/@aws-sdk/core/index.js:1:1)`;
+    const reportFrom = (queue: string) =>
+      reportFailure("QUEUE_JOB_FAILED", s3Error, { queue, jobName: "work" });
+
+    reportFrom("post-image");
+    reportFrom("post-image");
+    reportFrom("email");
+
+    expect(lines[0].where).toBe("utils/errorLog.test.ts reportFrom");
+    const [first, again, otherQueue] = lines.map((line) => line.fingerprint);
+    expect(again).toBe(first);
+    expect(otherQueue).not.toBe(first);
+  });
+
   it("keeps the values of a user and the request of an HTTP client out", () => {
     reportFailure(
       "E",

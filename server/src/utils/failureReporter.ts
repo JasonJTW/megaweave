@@ -6,5 +6,12 @@ export function reportFailure(
   error: unknown,
   context: Record<string, unknown>,
 ): void {
-  logger.error({ event, ...describeError(event, error), context });
+  //* The same S3 or Redis error in two queues is two failures
+  const { queue, jobName } = context;
+  const work = [queue, jobName].filter((name) => typeof name === "string");
+  logger.error({
+    event,
+    ...describeError(event, error, work.join(" ")),
+    context,
+  });
 }

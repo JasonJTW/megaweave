@@ -1,5 +1,6 @@
 import { startWorkers, stopWorkers, getActiveWorkers } from "./workers";
-import { Worker } from "bullmq";
+import { UnrecoverableError, Worker } from "bullmq";
+import { RefundRunEndedError } from "./jobs/deliveryRefund";
 import { initPostReconcileCron } from "./queues";
 import { processPostReconciliation } from "./jobs/postReconcile";
 import { reportFailure } from "../utils/failureReporter";
@@ -125,6 +126,32 @@ describe("Worker Lifecycle & Graceful Shutdown (Slice 2)", () => {
   it("should be idempotent and safe when stopWorkers() is called multiple times or when no workers are active", async () => {
     await expect(stopWorkers()).resolves.toBeUndefined();
     await expect(stopWorkers()).resolves.toBeUndefined();
+  });
+
+  it("reports a refund job that BullMQ gave up on, but not one that ended its own run", async () => {
+    await startWorkers();
+    const worker = (getActiveWorkers() as unknown as MockBullMQWorker[]).find(
+      (w) => w.name === "delivery-refund",
+    )!;
+    const [, failed] = worker.on.mock.calls.find(([e]) => e === "failed")!;
+    const job = {
+      id: "delivery-refund-7",
+      name: "refund-delivery",
+      attemptsMade: 1,
+      finishedOn: Date.now(),
+      opts: { attempts: 3 },
+    };
+
+    failed(job, new RefundRunEndedError("rejected, retrying automatically"));
+    expect(reportFailure).not.toHaveBeenCalled();
+
+    const stalled = new UnrecoverableError("job stalled");
+    failed(job, stalled);
+    expect(reportFailure).toHaveBeenCalledWith(
+      "QUEUE_JOB_FAILED",
+      stalled,
+      expect.objectContaining({ queue: "delivery-refund" }),
+    );
   });
 
   it.each([

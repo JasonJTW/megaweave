@@ -1,11 +1,15 @@
-import { Job, UnrecoverableError } from "bullmq";
+import { Job } from "bullmq";
 import dbPool from "../../utils/db";
 import { notifyDeliveryUser } from "../../services/deliveryNotifier";
 import {
   RefundUnresolvedError,
   type PaymentService,
 } from "../../services/payment/paymentService";
-import { processDeliveryRefund, DeliveryRefundJobData } from "./deliveryRefund";
+import {
+  processDeliveryRefund,
+  RefundRunEndedError,
+  type DeliveryRefundJobData,
+} from "./deliveryRefund";
 
 jest.mock("../../utils/db", () => ({
   __esModule: true,
@@ -86,7 +90,7 @@ describe("processDeliveryRefund", () => {
       });
       await expect(
         processDeliveryRefund(job("LALAMOVE_EXPIRED"), service),
-      ).rejects.toBeInstanceOf(UnrecoverableError);
+      ).rejects.toBeInstanceOf(RefundRunEndedError);
 
       expect(console.error).toHaveBeenCalledTimes(alerts);
       if (alerts)
@@ -103,7 +107,7 @@ describe("processDeliveryRefund", () => {
     target("FAILED", "PAID");
     refund.mockRejectedValue(new RefundUnresolvedError("left PENDING"));
     await expect(processDeliveryRefund(job(), service)).rejects.toBeInstanceOf(
-      UnrecoverableError,
+      RefundRunEndedError,
     );
     expect(notifyDeliveryUser).toHaveBeenCalledTimes(1);
     expect(notifyDeliveryUser).toHaveBeenCalledWith(7, "REFUND_FAILED");

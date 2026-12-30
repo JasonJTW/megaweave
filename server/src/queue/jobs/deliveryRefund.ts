@@ -20,6 +20,9 @@ export interface DeliveryRefundJobData {
   reason: string;
 }
 
+/** 這次 job 到此為止，而且已依情況記錄或告警過；worker 不必再報一次失敗 */
+export class RefundRunEndedError extends UnrecoverableError {}
+
 interface RefundTargetRow extends RowDataPacket {
   user_id: number;
   status: string;
@@ -68,7 +71,7 @@ export async function processDeliveryRefund(
     if (!(refundErr instanceof RefundUnresolvedError)) throw refundErr;
     //* 結果不明（refund() 已告警）：對帳會略過 PENDING，所以這裡是唯一一次通知
     await notifyDeliveryUser(deliveryOrderId, "REFUND_FAILED");
-    throw new UnrecoverableError(refundErr.message);
+    throw new RefundRunEndedError(refundErr.message);
   }
 
   if (!outcome.isSuccess) {
@@ -86,7 +89,7 @@ export async function processDeliveryRefund(
     } else {
       console.warn(`[Delivery Refund] ${message}; retrying automatically`);
     }
-    throw new UnrecoverableError(message);
+    throw new RefundRunEndedError(message);
   }
 
   await notifyDeliveryUser(deliveryOrderId, "REFUNDED", reason);

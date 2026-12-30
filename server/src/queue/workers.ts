@@ -21,6 +21,7 @@ import { processPostReconciliation } from "./jobs/postReconcile";
 import { processDeliveryReconciliation } from "./jobs/deliveryReconcile";
 import {
   processDeliveryRefund,
+  RefundRunEndedError,
   DeliveryRefundJobData,
 } from "./jobs/deliveryRefund";
 import { processDeliveryDispatchCheck } from "./jobs/deliveryDispatchCheck";
@@ -381,6 +382,8 @@ export async function startWorkers(): Promise<void> {
   });
 
   deliveryRefundWorker.on("failed", (job, err) => {
+    //* 被拒後排定的重試不是失敗；該告警的 job 自己已經告警
+    if (err instanceof RefundRunEndedError) return;
     reportFailedJob(deliveryRefundWorker.name, job, err);
   });
 

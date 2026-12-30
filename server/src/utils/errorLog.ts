@@ -73,6 +73,12 @@ function textOf(value: unknown): string {
   }
 }
 
+/** Something other than an Error that was thrown: its fields may be a provider's whole answer. */
+function thrownText(value: unknown): string {
+  if (typeof value !== "object" || value === null) return textOf(value);
+  return `(thrown object with ${Object.keys(value).sort().join(", ") || "no fields"})`;
+}
+
 function codeOf(error: Error): string | undefined {
   const { code } = error as { code?: unknown };
   return typeof code === "string" || typeof code === "number"
@@ -108,11 +114,14 @@ function placeOf(frames: string): string | undefined {
 
 /** What stays the same when the message names another id, date or value. */
 function templateOf(message: string): string {
-  return message
-    .slice(0, 1_000)
-    .replace(/(["'`])[^]*\1/g, "?")
-    .replace(/\S*\d\S*/g, "?")
-    .slice(0, 200);
+  return (
+    message
+      .slice(0, 1_000)
+      //* A quoted value may hold an apostrophe, so its end is a quote with no letter after it
+      .replace(/(?<!\w)(["'`])[^]*?\1(?!\w)/g, "?")
+      .replace(/\S*\d\S*/g, "?")
+      .slice(0, 200)
+  );
 }
 
 export interface ErrorDescription {
@@ -131,7 +140,9 @@ export function describeError(
   note = "",
 ): ErrorDescription {
   const isError = error instanceof Error;
-  const message = isError ? safeMessage(error) : withoutEmails(textOf(error));
+  const message = isError
+    ? safeMessage(error)
+    : withoutEmails(thrownText(error));
   const name = isError ? error.name : undefined;
   //* fetch() says only "fetch failed"; what happened is in the cause
   const cause = isError ? (error as { cause?: unknown }).cause : undefined;

@@ -44,7 +44,22 @@ describe("GET /api/lalamove/service-types", () => {
     app = createApp({ corsOrigins: [], enableHttps: false });
   });
 
-  beforeEach(() => retrieveMarket.mockClear());
+  beforeEach(() => {
+    retrieveMarket.mockClear();
+    errorLines.length = 0;
+  });
+
+  it("logs no value of a provider answer that was thrown as it is", async () => {
+    retrieveMarket.mockRejectedValueOnce({
+      errors: [{ message: "Unknown address: Secret Street 1" }],
+    });
+
+    const res = await request(app).get("/api/lalamove/service-types");
+
+    expect(res.status).toBe(502);
+    expect(errorLines).toHaveLength(1);
+    expect(JSON.stringify([errorLines, res.body])).not.toContain("Secret");
+  });
 
   it("answers 502 when Lalamove fails, and logs the reason once", async () => {
     const consoleError = jest.spyOn(console, "error").mockImplementation();

@@ -50,6 +50,20 @@ describe("the fingerprint of an error", () => {
     expect(fingerprintOf(later)).toBe(fingerprintOf(first));
   });
 
+  it("keeps the words between two quoted values", () => {
+    const messages = [
+      "'Ann' failed to read 'a.txt'",
+      "'Bob's cat' failed to read 'b.txt'",
+      "'Ann' failed to write 'a.txt'",
+    ];
+    const [read, readByBob, write] = messages.map((message) =>
+      fingerprintOf(failWith(message)),
+    );
+
+    expect(readByBob).toBe(read);
+    expect(write).not.toBe(read);
+  });
+
   it("differs by message, code, event and place", () => {
     const error = failWith("Redis is down");
     const others = [
@@ -132,6 +146,13 @@ describe("a reported failure", () => {
 
     expect(lines[0].systemCode).toBe("ECONNREFUSED");
     expect(lines[0].error).toContain("Caused by: Error: connect refused");
+  });
+
+  it("names the fields of a thrown object, not their values", () => {
+    reportFailure("E", { httpStatus: 422, errors: ["secret street 1"] }, {});
+
+    expect(lines[0].error).toBe("(thrown object with errors, httpStatus)");
+    expect(JSON.stringify(lines)).not.toContain("secret");
   });
 
   it("accepts anything that can be thrown", () => {

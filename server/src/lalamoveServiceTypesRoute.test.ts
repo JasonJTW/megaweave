@@ -15,6 +15,20 @@ jest.mock("@lalamove/lalamove-js", () => ({
   })),
 }));
 
+const errorLines: object[] = [];
+jest.mock("pino", () => {
+  const pino = () => ({
+    info: jest.fn(),
+    warn: jest.fn(),
+    error: (line: object) => errorLines.push(line),
+  });
+  return Object.assign(pino, {
+    stdTimeFunctions: {},
+    destination: jest.fn(),
+    multistream: jest.fn(),
+  });
+});
+
 describe("GET /api/lalamove/service-types", () => {
   let app: Express;
 
@@ -28,6 +42,32 @@ describe("GET /api/lalamove/service-types", () => {
     });
     const { createApp } = await import("./app");
     app = createApp({ corsOrigins: [], enableHttps: false });
+  });
+
+  beforeEach(() => retrieveMarket.mockClear());
+
+  it("answers 502 when Lalamove fails, and logs the reason once", async () => {
+    const consoleError = jest.spyOn(console, "error").mockImplementation();
+    retrieveMarket.mockRejectedValueOnce(new Error("market is closed"));
+
+    const res = await request(app).get("/api/lalamove/service-types");
+
+    expect(res.status).toBe(502);
+    expect(res.body.code).toBe("DELIVERY_PROVIDER_ERROR");
+    expect(JSON.stringify(res.body)).not.toContain("closed");
+    expect(errorLines).toEqual([
+      expect.objectContaining({
+        errorCode: "DELIVERY_PROVIDER_ERROR",
+        error: expect.stringContaining("Error: market is closed"),
+        fingerprint: expect.any(String),
+      }),
+    ]);
+    //* Without Redis in this test, the rate limiter complains on the console
+    expect(consoleError).not.toHaveBeenCalledWith(
+      expect.stringContaining("Lalamove"),
+      expect.anything(),
+    );
+    consoleError.mockRestore();
   });
 
   it("serves the cached market info even when the caller asks for refresh=true", async () => {

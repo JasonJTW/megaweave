@@ -55,6 +55,24 @@ function safeMessage(error: Error): string {
   return withoutEmails(error.message);
 }
 
+/**
+ * A logged value as text. An error, on its own or inside an object, is its name and message:
+ * what else it carries stays out of the log.
+ */
+function textOf(value: unknown): string {
+  if (value instanceof Error) return `${value.name}: ${safeMessage(value)}`;
+  if (typeof value !== "object" || value === null) return String(value);
+  try {
+    //* `this` still has the error; `inner` may already be what its toJSON() returned
+    return JSON.stringify(value, function (this: object, key, inner: unknown) {
+      const original = (this as Record<string, unknown>)[key];
+      return original instanceof Error ? textOf(original) : inner;
+    });
+  } catch {
+    return "(object that can't be written as JSON)";
+  }
+}
+
 function codeOf(error: Error): string | undefined {
   const { code } = error as { code?: unknown };
   return typeof code === "string" || typeof code === "number"
@@ -62,11 +80,16 @@ function codeOf(error: Error): string | undefined {
     : undefined;
 }
 
-/** The stack lines alone: the message comes first in `stack` and may contain any text. */
+/**
+ * The stack lines alone. The message comes before them and may contain any text, also what looks
+ * like a stack line. Before an uncaught error's message Node puts the source line that threw it.
+ */
 function framesOf(error: Error): string {
   const stack = error.stack ?? "";
-  const start = stack.indexOf(error.message);
-  return start < 0 ? "" : stack.slice(start + error.message.length);
+  const start = stack.indexOf(`${error.message}\n    at `);
+  if (start >= 0) return stack.slice(start + error.message.length);
+  //* The message was changed after the error was made
+  return /(?:\n {4}at .*)+$/.exec(stack)?.[0] ?? "";
 }
 
 /** The innermost line of our own code, e.g. "queue/jobs/email.js processSendEmail". */
@@ -108,9 +131,7 @@ export function describeError(
   note = "",
 ): ErrorDescription {
   const isError = error instanceof Error;
-  const message = isError
-    ? safeMessage(error)
-    : withoutEmails(typeof error === "string" ? error : format(error));
+  const message = isError ? safeMessage(error) : withoutEmails(textOf(error));
   const name = isError ? error.name : undefined;
   //* fetch() says only "fetch failed"; what happened is in the cause
   const cause = isError ? (error as { cause?: unknown }).cause : undefined;
@@ -121,9 +142,7 @@ export function describeError(
   //* A socket error has no line of ours in its stack; the line that logs it is the next best
   const where = placeOf(frames) ?? placeOf(new Error().stack ?? "");
   const causedBy =
-    cause instanceof Error
-      ? `\nCaused by: ${cause.name}: ${safeMessage(cause)}`
-      : "";
+    cause instanceof Error ? `\nCaused by: ${textOf(cause)}` : "";
   const parts = [event, templateOf(note), name, code, templateOf(message)];
   return {
     error:
@@ -143,10 +162,10 @@ export function describeError(
 
 function logConsoleCall(level: "error" | "warn", args: unknown[]): void {
   const error = args.find((arg) => arg instanceof Error);
-  const message = clip(
-    withoutEmails(format(...args.filter((arg) => arg !== error))),
-    MAX_MESSAGE_BYTES,
-  );
+  const texts = args
+    .filter((arg) => arg !== error)
+    .map((arg) => (typeof arg === "object" ? textOf(arg) : arg));
+  const message = clip(withoutEmails(format(...texts)), MAX_MESSAGE_BYTES);
   logger[level]({
     event: "console",
     message,
@@ -158,19 +177,20 @@ function logConsoleCall(level: "error" | "warn", args: unknown[]): void {
 
 /**
  * Call once, before anything else runs. In production `console.error` and `console.warn` write
- * the same kind of line: ours, those of libraries, and those that somebody adds next year. In
- * development they stay readable.
+ * the same kind of line: ours, those of libraries, and those that somebody adds next year. So
+ * does an error that ends the process. In development all of them stay readable.
  */
 export function installErrorLog(): void {
-  //* Only watches: Node still prints the error and ends the process
-  process.on("uncaughtExceptionMonitor", (error, origin) => {
+  if (process.env.NODE_ENV !== "production") return;
+  //* Also gets unhandled rejections. Node's own report would print every field of the error
+  process.on("uncaughtException", (error, origin) => {
     logger.error({
       event: "process.crashed",
       origin,
       ...describeError("process.crashed", error),
     });
+    process.exit(1);
   });
-  if (process.env.NODE_ENV !== "production") return;
   console.error = (...args: unknown[]) => logConsoleCall("error", args);
   console.warn = (...args: unknown[]) => logConsoleCall("warn", args);
 }

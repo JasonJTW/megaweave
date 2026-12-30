@@ -30,7 +30,7 @@ beforeEach(() => {
 afterEach(() => {
   Object.assign(console, { error: consoleError, warn: consoleWarn });
   process.env.NODE_ENV = nodeEnv;
-  process.removeAllListeners("uncaughtExceptionMonitor");
+  process.removeAllListeners("uncaughtException");
 });
 
 /** Always thrown from the same line. */
@@ -68,6 +68,16 @@ describe("the fingerprint of an error", () => {
     expect(describeError("e", forged).where).toBe(
       "utils/errorLog.test.ts failWith",
     );
+  });
+
+  it("still finds the place when a library rewrote the message", () => {
+    const rewritten = failWith("typed by someone");
+    rewritten.message = "refused";
+
+    const { error, where } = describeError("e", rewritten);
+    expect(where).toBe("utils/errorLog.test.ts failWith");
+    expect(error).toMatch(/^Error: refused\n {4}at failWith/);
+    expect(error).not.toContain("typed");
   });
 
   it("falls back to where an error is logged when its stack has no line of ours", () => {
@@ -171,6 +181,24 @@ describe("console.error and console.warn in production", () => {
     expect(third).not.toBe(first);
   });
 
+  it("keep the other fields of every error out, wherever it is", () => {
+    useProductionConsole();
+    const failure = () =>
+      failWith("refused someone@example.com", { config: "secret" });
+    const http = failWith("HTTP 500", { toJSON: () => ({ auth: "secret" }) });
+
+    console.error("Both failed:", failure(), failure());
+    console.error("Failed:", { postId: 7, reason: failure(), http });
+    console.error([failure()]);
+
+    expect(lines).toHaveLength(3);
+    expect(lines[0].message).toBe("Both failed: Error: refused [email]");
+    expect(lines[1].message).toBe(
+      'Failed: {"postId":7,"reason":"Error: refused [email]","http":"Error: HTTP 500"}',
+    );
+    expect(JSON.stringify(lines)).not.toMatch(/secret|someone/);
+  });
+
   it("stay below the 16 KB at which Docker splits a line", () => {
     useProductionConsole();
 
@@ -200,7 +228,7 @@ it.each(["throw error", "Promise.reject(error)"])(
       [
         ...["-r", "ts-node/register/transpile-only", "-e"],
         `require("./src/utils/errorLog").installErrorLog();
-         const error = new Error("boom for someone@example.com"); ${crash}`,
+         const error = Object.assign(new Error("boom for someone@example.com"), { config: "secret" }); ${crash}`,
       ],
       {
         cwd: path.join(__dirname, "../.."),
@@ -210,8 +238,9 @@ it.each(["throw error", "Promise.reject(error)"])(
       },
     );
 
-    expect(child.status).not.toBe(0);
-    expect(JSON.parse(child.stderr.split("\n")[0])).toMatchObject({
+    expect(child.status).toBe(1);
+    //* Parsing all of stderr: nothing else may be there
+    expect(JSON.parse(child.stderr)).toMatchObject({
       level: "error",
       event: "process.crashed",
       origin: crash.startsWith("throw")
@@ -220,6 +249,7 @@ it.each(["throw error", "Promise.reject(error)"])(
       error: expect.stringContaining("Error: boom for [email]"),
       fingerprint: expect.stringMatching(/^[0-9a-f]{12}$/),
     });
+    expect(child.stderr).not.toContain("secret");
   },
   15_000,
 );

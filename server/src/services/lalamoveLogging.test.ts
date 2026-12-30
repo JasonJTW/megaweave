@@ -84,3 +84,16 @@ it("says which field of an order was refused, not its value", async () => {
   expect(logged).toContain("ERR_INVALID_FIELD");
   expect(logged).not.toMatch(PERSONAL);
 });
+
+it.each([
+  [{ httpStatus: 400, message: "Bob is unknown" }, "(HTTP 400): no error code"],
+  [
+    { httpStatus: 0, message: "connect ETIMEDOUT" },
+    "(HTTP network): connect ETIMEDOUT",
+  ],
+])("explains %j without the provider's own words", async (error, reason) => {
+  makeCall.mockRejectedValue(error);
+
+  await expect(createLalamoveOrder(order)).rejects.toThrow(reason);
+  expect(logged).not.toMatch(PERSONAL);
+});

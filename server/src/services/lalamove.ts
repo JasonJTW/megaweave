@@ -193,11 +193,12 @@ async function placeLalamoveOrder(payload: unknown): Promise<unknown> {
       errors?: unknown;
       message?: string;
     };
-    const detail = apiErr.errors
+    //* Without a status Lalamove did not answer, and the message is Node's own
+    const detail = apiErr.httpStatus
       ? refusalCodes(apiErr.errors)
       : apiErr.message || "Unknown error";
     throw new LalamoveDispatchError(
-      `Lalamove place order failed (HTTP ${apiErr.httpStatus ?? "network"}): ${detail}`,
+      `Lalamove place order failed (HTTP ${apiErr.httpStatus || "network"}): ${detail}`,
       classifyLalamoveHttpStatus(apiErr.httpStatus),
       apiErr.httpStatus,
     );

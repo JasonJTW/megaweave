@@ -20,6 +20,10 @@ mkdir -p "$main-worktrees"
 base="$(cd "$main-worktrees" && pwd -P)"
 note() { echo "[worktree] $*" >&2; }
 
+# Whether <path> is the worktree this script makes for <branch>. The folder may be a link to
+# one that also holds people's checkouts, so being inside it is not enough.
+is_claim() { [ "$1" = "$base/${2##*/}" ] && [ "$1" != "$main" ]; }
+
 # Path of the worktree that has refs/heads/<branch> checked out, if any.
 worktree_of() {
   git worktree list --porcelain | awk -v ref="refs/heads/$1" '
@@ -29,10 +33,11 @@ worktree_of() {
 
 if [ "${1:-}" = prune ]; then
   git worktree prune
-  git worktree list --porcelain | awk -v base="$base/" '
+  git worktree list --porcelain | awk '
     /^worktree / { path = substr($0, 10) }
-    /^branch refs\/heads\/agent\// && index(path, base) == 1 { print path "\t" substr($0, 19) }' |
+    /^branch refs\/heads\/agent\// { print path "\t" substr($0, 19) }' |
     while IFS=$'\t' read -r path branch; do
+      is_claim "$path" "$branch" || continue
       # Done when the PR merged: everything is on origin/main and its branch is gone.
       [ -z "$(git -C "$path" status --porcelain)" ] || continue
       git merge-base --is-ancestor "$branch" refs/remotes/origin/main || continue
@@ -53,10 +58,10 @@ case "$branch" in
 esac
 
 path="$(worktree_of "$branch")"
-case "$path" in
-  "" | "$base"/*) ;;
-  *) echo "worktree.sh: $branch is checked out in $path, where a person may be working; switch that checkout to another branch first" >&2; exit 2 ;;
-esac
+if [ -n "$path" ] && ! is_claim "$path" "$branch"; then
+  echo "worktree.sh: $branch is checked out in $path, where a person may be working; switch that checkout to another branch first" >&2
+  exit 2
+fi
 if [ -z "$path" ]; then
   path="$base/${branch##*/}"
   if git rev-parse --verify --quiet "refs/heads/$branch" >/dev/null; then

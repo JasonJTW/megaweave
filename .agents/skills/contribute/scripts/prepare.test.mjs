@@ -421,6 +421,26 @@ describe("worktree.sh", () => {
     assert.match(s.called(), /pnpm -C server install --frozen-lockfile/);
   });
 
+  it("touches only its own worktrees when the folder is a link to one holding people's checkouts", () => {
+    const s = sandbox();
+    symlinkSync(s.root, join(s.root, "repo-worktrees"));
+    s.git("switch", "-q", "-c", "agent/ziyi/12-mine");
+    const theirs = join(realpathSync(s.root), "their-tree");
+    s.git("worktree", "add", "-q", "-b", "agent/ziyi/13-theirs", theirs, "main");
+    for (const branch of ["agent/ziyi/12-mine", "agent/ziyi/13-theirs"]) {
+      const r = s.worktree(branch);
+      assert.equal(r.status, 2, branch);
+      assert.match(r.stderr, /is checked out in/);
+    }
+    const claim = s.worktree("agent/ziyi/14-claim");
+    assert.equal(claim.status, 0, claim.stderr);
+    const pruned = s.worktree("prune");
+    assert.equal(pruned.status, 0, pruned.stderr);
+    assert.ok(existsSync(join(s.repo, "README.md")));
+    assert.ok(existsSync(theirs), "a person's worktree stays");
+    assert.equal(existsSync(claim.stdout.trim()), false, "the merged claim's worktree goes");
+  });
+
   it("refuses a branch checked out in a person's checkout, leaving their edits alone", () => {
     const s = sandbox();
     s.git("switch", "-q", "-c", "agent/ziyi/12-mine");

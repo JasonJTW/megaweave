@@ -15,7 +15,9 @@ set -euo pipefail
 repo="$(cd "$(dirname "$0")/../../../.." && pwd)"
 cd "$repo"
 main="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"
-base="$main-worktrees"
+# Git records physical paths, and the folder may be a link to another disk.
+mkdir -p "$main-worktrees"
+base="$(cd "$main-worktrees" && pwd -P)"
 note() { echo "[worktree] $*" >&2; }
 
 # Path of the worktree that has refs/heads/<branch> checked out, if any.
@@ -57,7 +59,6 @@ case "$path" in
 esac
 if [ -z "$path" ]; then
   path="$base/${branch##*/}"
-  mkdir -p "$base"
   if git rev-parse --verify --quiet "refs/heads/$branch" >/dev/null; then
     git worktree add --quiet "$path" "$branch"
   elif git rev-parse --verify --quiet "refs/remotes/origin/$branch" >/dev/null; then

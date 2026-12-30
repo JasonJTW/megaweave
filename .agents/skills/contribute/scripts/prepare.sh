@@ -45,7 +45,9 @@ if [ "${1:-}" = --e2e ]; then
 fi
 
 main="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"
-clone="$main-worktrees/orchestrator"
+# Git records physical paths, and the folder may be a link to another disk.
+mkdir -p "$main-worktrees" || exit 1
+clone="$(cd "$main-worktrees" && pwd -P)/orchestrator"
 
 if [ "${CONTRIBUTE_PREPARE_ON_MAIN:-}" != 1 ]; then
   git fetch origin --prune --quiet --no-write-fetch-head || skip "git fetch failed"

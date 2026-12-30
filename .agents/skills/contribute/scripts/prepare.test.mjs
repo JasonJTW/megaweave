@@ -164,6 +164,21 @@ describe("prepare.sh", () => {
     assert.equal(s.git("rev-parse", "agent/t/1-x"), s.git("rev-parse", "refs/remotes/origin/main"));
   });
 
+  it("works run after run when the worktrees folder is a link to another disk", () => {
+    const s = sandbox();
+    const disk = join(realpathSync(s.root), "disk");
+    mkdirSync(disk);
+    symlinkSync(disk, join(s.root, "repo-worktrees"));
+    for (const turn of ["first", "second"]) {
+      const r = s.run();
+      assert.equal(r.status, 0, `${turn}: ${r.stdout}${r.stderr}`);
+      assert.equal(r.stdout.trim().split("\n").at(-1), `clone: ${join(disk, "orchestrator")}`);
+      const w = s.worktree("agent/t/1-x");
+      assert.equal(w.status, 0, `${turn}: ${w.stderr}`);
+      assert.equal(w.stdout.trim(), join(disk, "1-x"));
+    }
+  });
+
   it("the scheduled prompt's command fails when main's copy cannot be read", () => {
     const s = sandbox();
     s.git("rm", "-q", SCRIPT);

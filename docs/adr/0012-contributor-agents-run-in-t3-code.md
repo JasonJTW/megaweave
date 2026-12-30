@@ -22,6 +22,6 @@ ADR 0007 的貢獻者 agent 原本由系統的 launchd／cron 呼叫 `run.sh`，
 
 ## 修訂（2026-12-30）
 
-- run 不再切換 contribute thread 所在 checkout 的分支。`prepare.sh` 在旁邊維護一個 orchestrator 專用的 worktree（`<clone>-worktrees/orchestrator`），停在最新的 `origin/main`，所有 run 和 wake 都從那裡執行；人可以放心在原本的 checkout 工作。
+- run 不再切換 contribute thread 所在 checkout 的分支。`prepare.sh` 在旁邊維護一個 orchestrator 專用的 worktree（`<clone>-worktrees/orchestrator`），停在最新的 `origin/main`，所有 run 和 wake 都從那裡執行；人可以放心在原本的 checkout 工作。過渡期例外（維護者接受，#497）：checkout 還停在這次修訂之前的分支時，PR 的 wake 可能讀到舊的 skill 與 `prepare.sh`，把沒有未 commit 改動的 checkout 切到 `origin/main`；checkout 換到含這次修訂的分支後就不再發生。
 - 每次 run 和 wake 會核對 thread 的 `runtimeMode` 是 `auto`，不是就停下（RUN.md 第 1 步），權限模式不再只靠 SETUP 時確認。
 - 仍然只有一個 thread：同一個帳號的 run 會續做同一批認領，也共用 orchestrator 的 worktree，兩個同時跑會改到同一張 issue。手動的 run 也只在這裡跑。

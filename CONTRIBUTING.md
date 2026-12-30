@@ -39,4 +39,10 @@ Fetch https://raw.githubusercontent.com/JasonJTW/megaweave/main/.agents/skills/c
 
 **試跑，再開排程。** setup 最後會請你在這個 thread 送出一次 run 的指令當作試跑。跑完請告訴維護者；他看過之後，你再輸入 `/contribute 開啟排程`（Codex 用 `$contribute`）。
 
+**從舊版升級。** 2026-12-30 以前就設好排程的人，請先做完這三步，才在這份 clone 裡做自己的事；在那之前，舊的排程會切換它的分支，或因為有未 commit 的改動而跳過：
+
+1. 在 T3 Code 暫停所有「Megaweave contribute」排程，等進行中的 run 結束。
+2. 在 clone 裡執行 `git switch main && git pull`。
+3. 在 contribute thread 輸入 `/contribute 開啟排程`（Codex 用 `$contribute`）。它會先更新每個排程的 prompt、確認無誤，再重新開啟。
+
 **手動跑一次。** 不想等排程時，在 contribute thread 輸入 `/contribute-run 5`（Codex 用 `$contribute-run 5`），數字是要解幾張 issue，不填就是 3 張。它會立刻認領 5 張並同時開始做（上次沒做完的優先，算在 5 張裡），張數越多，額度和電腦資源用得越快。未合併的 PR 降到 3 個以下之前，排程不會認領新的 issue。

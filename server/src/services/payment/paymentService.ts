@@ -94,6 +94,24 @@ export type DispatchOutcome =
 export type PlacingCheckResult =
   "NOOP" | "WAITING" | "FAILED" | DispatchOutcome;
 
+export type RefundOutcome =
+  | { isSuccess: true }
+  /** 金流商明確拒絕，錢沒有動；`rejections` 是這筆付款累計被拒的次數（含這次） */
+  | { isSuccess: false; rejections: number; detail: string };
+
+/** 退款結果不明：錢可能已經退了，payment_refunds 留著 PENDING。不可重試，要由人確認（docs/payment-refunds.md） */
+export class RefundUnresolvedError extends Error {
+  readonly name = "RefundUnresolvedError";
+}
+
+function refundUnresolved(
+  message: string,
+  cause?: unknown,
+): RefundUnresolvedError {
+  console.error(`[ALERT] ${message}`, ...(cause === undefined ? [] : [cause]));
+  return new RefundUnresolvedError(message);
+}
+
 /** 付款後多久檢查一次派單是否完成（T2 逾時 30 秒，60 秒時必已結束） */
 export const DISPATCH_CHECK_DELAY_MS = 60 * 1000;
 
@@ -748,13 +766,14 @@ export class PaymentService {
    * 1. 交易內鎖住 payments 列（FOR UPDATE），以 PENDING 列先「預留」退款額度後 commit
    *    → 併發的第二次呼叫會看到額度已被佔用而失敗，不會重複刷退
    * 2. 退款單號由 payment_id + 序號決定（UNIQUE），即使鎖失效也無法插入第二筆同序號
-   * 3. 呼叫綠界；結果不明（逾時 / 斷線）時保留 PENDING 並告警，不自動重刷，避免重複退款
+   * 3. 呼叫綠界；結果不明（逾時 / 斷線 / 寫不回結果）時保留 PENDING、告警並拋出 RefundUnresolvedError，
+   *    之後的呼叫也會被這筆 PENDING 擋下，避免重複退款
    */
   async refund(
     paymentId: number,
     reason: string,
     refundAmount?: number,
-  ): Promise<boolean> {
+  ): Promise<RefundOutcome> {
     let payment: RowDataPacket;
     let targetRefundAmount: number;
     let merchantRefundNo: string;
@@ -797,15 +816,20 @@ export class PaymentService {
           [paymentId],
         );
         await conn.commit();
-        return true;
+        return { isSuccess: true };
       }
       const alreadyReserved = Number(refundSumRows[0].total_reserved || 0);
       if (alreadyReserved + targetRefundAmount > payment.amount) {
-        throw new Error(
-          `Refund amount (${targetRefundAmount}) exceeds remaining refundable balance (${
-            payment.amount - alreadyReserved
-          })`,
-        );
+        const message = `Refund amount (${targetRefundAmount}) exceeds remaining refundable balance (${
+          payment.amount - alreadyReserved
+        }) of payment ${paymentId}`;
+        //* 額度被 PENDING 佔住：前一次呼叫沒有留下結果（例如 worker 在等綠界時中斷）
+        if (alreadyReserved > alreadyRefunded) {
+          throw refundUnresolved(
+            `${message}: an earlier refund has no recorded outcome; check it at the provider`,
+          );
+        }
+        throw new Error(message);
       }
 
       merchantRefundNo = `RF${paymentId}-${Number(refundSumRows[0].refund_count || 0) + 1}`;
@@ -835,60 +859,75 @@ export class PaymentService {
         reason,
       });
     } catch (providerErr) {
-      console.error(
-        `[ALERT] Refund ${merchantRefundNo} for payment ${paymentId} has unknown outcome; left PENDING for manual check`,
+      throw refundUnresolved(
+        `Refund ${merchantRefundNo} for payment ${paymentId} has unknown outcome; left PENDING for manual check`,
         providerErr,
       );
-      throw providerErr;
     }
 
-    const isSuccess = refundResult.isSuccess;
-    if (!isSuccess) {
-      console.error(
-        `[ALERT] Refund ${merchantRefundNo} for payment ${paymentId} rejected by provider: rtnCode=${refundResult.rtnCode} rtnMsg=${refundResult.rtnMsg}`,
-      );
-    }
-
-    // 金流商已回應後，退款結果和付款狀態必須一起提交，避免只留下 SUCCESS。
-    const resultConn = await this.dbPool.getConnection();
     try {
-      await resultConn.beginTransaction();
-      // 與預留額度時採相同鎖定順序；併發的部分退款必須依最新 SUCCESS 總額更新付款。
-      await resultConn.query(
-        "SELECT id FROM payments WHERE id = ? FOR UPDATE",
-        [paymentId],
+      return await this.recordRefundResult(
+        paymentId,
+        refundRowId,
+        refundResult,
       );
-      await resultConn.query(
+    } catch (err) {
+      throw refundUnresolved(
+        `Refund ${merchantRefundNo} for payment ${paymentId} was ${refundResult.isSuccess ? "accepted" : "rejected"} by the provider but could not be recorded; left PENDING for manual check`,
+        err,
+      );
+    }
+  }
+
+  /** 金流商已回應後，退款結果和付款狀態必須一起提交，避免只留下 SUCCESS。 */
+  private async recordRefundResult(
+    paymentId: number,
+    refundRowId: number,
+    result: RefundPaymentResult,
+  ): Promise<RefundOutcome> {
+    const conn = await this.dbPool.getConnection();
+    try {
+      await conn.beginTransaction();
+      // 與預留額度時採相同鎖定順序；併發的部分退款必須依最新 SUCCESS 總額更新付款。
+      await conn.query("SELECT id FROM payments WHERE id = ? FOR UPDATE", [
+        paymentId,
+      ]);
+      await conn.query(
         "UPDATE payment_refunds SET status = ?, provider_refund_id = ? WHERE id = ?",
         [
-          isSuccess ? "SUCCESS" : "FAILED",
-          refundResult.refundId || null,
+          result.isSuccess ? "SUCCESS" : "FAILED",
+          result.refundId || null,
           refundRowId,
         ],
       );
-
-      if (isSuccess) {
-        const [refundTotalRows] = await resultConn.query<RowDataPacket[]>(
-          "SELECT COALESCE(SUM(refund_amount), 0) AS total_refunded FROM payment_refunds WHERE payment_id = ? AND status = 'SUCCESS'",
-          [paymentId],
-        );
-        const newStatus =
-          Number(refundTotalRows[0].total_refunded) >= Number(payment.amount)
-            ? "REFUNDED"
-            : "PARTIAL_REFUNDED";
-        await resultConn.query("UPDATE payments SET status = ? WHERE id = ?", [
-          newStatus,
+      const [totals] = await conn.query<RowDataPacket[]>(
+        `SELECT COALESCE(SUM(IF(r.status = 'SUCCESS', r.refund_amount, 0)), 0) >= p.amount AS covered,
+                SUM(r.status = 'FAILED') AS rejections
+         FROM payments p
+         JOIN payment_refunds r ON r.payment_id = p.id
+         WHERE p.id = ?
+         GROUP BY p.id, p.amount`,
+        [paymentId],
+      );
+      if (result.isSuccess) {
+        await conn.query("UPDATE payments SET status = ? WHERE id = ?", [
+          Number(totals[0].covered) === 1 ? "REFUNDED" : "PARTIAL_REFUNDED",
           paymentId,
         ]);
       }
-      await resultConn.commit();
+      await conn.commit();
+      return result.isSuccess
+        ? { isSuccess: true }
+        : {
+            isSuccess: false,
+            rejections: Number(totals[0].rejections),
+            detail: `rtnCode=${result.rtnCode} rtnMsg=${result.rtnMsg}`,
+          };
     } catch (err) {
-      await resultConn.rollback();
+      await conn.rollback();
       throw err;
     } finally {
-      resultConn.release();
+      conn.release();
     }
-
-    return isSuccess;
   }
 }

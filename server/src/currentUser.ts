@@ -17,11 +17,13 @@ const router = Router();
 //* session 相關錯誤轉成可預期的 HttpError，其餘交給 errorMiddleware 當 500
 function toSessionHttpError(error: unknown) {
   if (error instanceof RedisConnectionError) {
-    console.error("Session store unavailable:", error);
     return new HttpError(
       503,
       "SERVICE_UNAVAILABLE",
       "Service temporarily unavailable. Please try again later.",
+      undefined,
+      undefined,
+      error,
     );
   }
   if (error instanceof UpdateSessionError) {

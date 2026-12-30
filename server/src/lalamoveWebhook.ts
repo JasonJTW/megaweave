@@ -210,11 +210,6 @@ export async function handleLalamoveWebhook(
       return;
     }
 
-    console.log(
-      "[Lalamove Webhook] Received webhook event:",
-      JSON.stringify(payload, null, 2),
-    );
-
     const parsed = LalamoveWebhookSchema.safeParse(payload);
     if (!parsed.success) {
       //* context 只放事件識別與 issue 路徑／訊息，不放整包 payload（含司機電話）
@@ -259,9 +254,6 @@ export async function handleLalamoveWebhook(
             coordinates: location,
             updatedAt: new Date().toISOString(),
           });
-          console.log(
-            `[Lalamove Webhook] Pass-through location update ${JSON.stringify(location)} to delivery_${orderId}`,
-          );
         }
         res.status(200).json({ received: true });
         return;
@@ -275,12 +267,6 @@ export async function handleLalamoveWebhook(
       console.log(
         `[Lalamove Webhook] eventType=${eventType} orderId=${orderId} rawStatus=${rawStatus} dbStatus=${dbStatus}`,
       );
-      if (driver) {
-        console.log(`[Lalamove Webhook] driver:`, JSON.stringify(driver));
-      }
-      if (location) {
-        console.log(`[Lalamove Webhook] location:`, JSON.stringify(location));
-      }
 
       let statusApplied = false;
       try {

@@ -5,6 +5,7 @@
  */
 import type { Express } from "express";
 import { request } from "./testUtils/testApi";
+import { logLines as errorLines } from "./testUtils/logLines";
 
 const retrieveMarket = jest.fn();
 
@@ -14,6 +15,14 @@ jest.mock("@lalamove/lalamove-js", () => ({
     Market: { retrieve: retrieveMarket },
   })),
 }));
+
+jest.mock(
+  "pino",
+  () =>
+    jest.requireActual<typeof import("./testUtils/logLines")>(
+      "./testUtils/logLines",
+    ).pinoMock,
+);
 
 describe("GET /api/lalamove/service-types", () => {
   let app: Express;
@@ -28,6 +37,47 @@ describe("GET /api/lalamove/service-types", () => {
     });
     const { createApp } = await import("./app");
     app = createApp({ corsOrigins: [], enableHttps: false });
+  });
+
+  beforeEach(() => {
+    retrieveMarket.mockClear();
+    errorLines.length = 0;
+  });
+
+  it("logs no value of a provider answer that was thrown as it is", async () => {
+    retrieveMarket.mockRejectedValueOnce({
+      errors: [{ message: "Unknown address: Secret Street 1" }],
+    });
+
+    const res = await request(app).get("/api/lalamove/service-types");
+
+    expect(res.status).toBe(502);
+    expect(errorLines).toHaveLength(1);
+    expect(JSON.stringify([errorLines, res.body])).not.toContain("Secret");
+  });
+
+  it("answers 502 when Lalamove fails, and logs the reason once", async () => {
+    const consoleError = jest.spyOn(console, "error").mockImplementation();
+    retrieveMarket.mockRejectedValueOnce(new Error("market is closed"));
+
+    const res = await request(app).get("/api/lalamove/service-types");
+
+    expect(res.status).toBe(502);
+    expect(res.body.code).toBe("DELIVERY_PROVIDER_ERROR");
+    expect(JSON.stringify(res.body)).not.toContain("closed");
+    expect(errorLines).toEqual([
+      expect.objectContaining({
+        errorCode: "DELIVERY_PROVIDER_ERROR",
+        error: expect.stringContaining("Error: market is closed"),
+        fingerprint: expect.any(String),
+      }),
+    ]);
+    //* Without Redis in this test, the rate limiter complains on the console
+    expect(consoleError).not.toHaveBeenCalledWith(
+      expect.stringContaining("Lalamove"),
+      expect.anything(),
+    );
+    consoleError.mockRestore();
   });
 
   it("serves the cached market info even when the caller asks for refresh=true", async () => {

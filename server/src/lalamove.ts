@@ -39,12 +39,18 @@ export {
 
 const router = express.Router();
 
-//* Lalamove API 呼叫失敗：細節進 log，回 502 給 client 顯示通用的物流錯誤
+//* Lalamove API 呼叫失敗：回 502 給 client 顯示通用的物流錯誤，原因由 errorMiddleware 記進 log
 //* 只包 Lalamove API 呼叫本身；DB 等其他錯誤直接 next(error) 當 500
 function deliveryProviderError(context: string, error: unknown) {
   if (error instanceof HttpError) return error;
-  console.error(`Lalamove ${context} error:`, error);
-  return new HttpError(502, "DELIVERY_PROVIDER_ERROR", `Failed to ${context}`);
+  return new HttpError(
+    502,
+    "DELIVERY_PROVIDER_ERROR",
+    `Failed to ${context}`,
+    undefined,
+    undefined,
+    error,
+  );
 }
 
 export const ALL_SUPPORTED_SERVICE_TYPES = [

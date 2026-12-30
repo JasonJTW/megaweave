@@ -50,7 +50,7 @@ A few refusals leave no line: visitors who are not signed in (`UNAUTHENTICATED`)
 
 ### Errors
 
-Every error of the API and the worker is one JSON line of level `error` (`server/src/utils/errorLog.ts`), in production also what `console.error` writes. Error tracking runs on these lines in Loki, not on Sentry, which only the web client uses.
+Every error of the API and the worker is one JSON line of level `error` (`server/src/utils/errorLog.ts`), in production also what `console.error` writes. Error tracking runs on these lines in Loki, not on Sentry, which only the web client uses (ADR 0021).
 
 - `fingerprint` is the same each time the same thing goes wrong: it is made from the event, the message without its ids and values, and the place in our code. The first occurrence of a new one alerts.
 - `where` is that place. Renaming a function or moving a file therefore gives an old error a new fingerprint.

@@ -135,6 +135,19 @@ describe("prepare.sh", () => {
     assert.equal(s.git("branch", "--show-current").trim(), "feat/older");
   });
 
+  it("keeps the checkout's FETCH_HEAD, which a person may be about to merge", () => {
+    const s = sandbox();
+    s.git("push", "-q", "origin", "main:topic");
+    s.git("fetch", "-q", "origin", "topic");
+    const fetchHead = () => readFileSync(join(s.repo, ".git/FETCH_HEAD"), "utf8");
+    const before = fetchHead();
+    s.pushToMain("README.md", "newer\n");
+    const r = s.launch();
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(fetchHead(), before);
+    assert.equal(s.gitIn(s.clone, "show", "HEAD:README.md"), "newer\n");
+  });
+
   it("the scheduled prompt's command fails when main's copy cannot be read", () => {
     const s = sandbox();
     s.git("rm", "-q", SCRIPT);

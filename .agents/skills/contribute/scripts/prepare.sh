@@ -2,7 +2,7 @@
 # First step of every contribute run and PR-watch wake (RUN.md step 0). The agent runs it
 # itself in the contributor's T3 Code contribute thread:
 #
-#   git fetch -q origin main && script="$(git show origin/main:.agents/skills/contribute/scripts/prepare.sh)" && bash -c "$script"
+#   git fetch -q --no-write-fetch-head origin main && script="$(git show origin/main:.agents/skills/contribute/scripts/prepare.sh)" && bash -c "$script"
 #                                                                # start of a run or wake
 #   bash .agents/skills/contribute/scripts/prepare.sh --e2e    # after switching branches or editing server/db/
 #
@@ -48,7 +48,7 @@ main="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"
 clone="$main-worktrees/orchestrator"
 
 if [ "${CONTRIBUTE_PREPARE_ON_MAIN:-}" != 1 ]; then
-  git fetch origin --prune --quiet || skip "git fetch failed"
+  git fetch origin --prune --quiet --no-write-fetch-head || skip "git fetch failed"
   if [ -e "$clone/.git" ]; then
     # Only ever change, or run a script from, a worktree of this very repository.
     [ "$(git -C "$clone" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" = "$(git rev-parse --path-format=absolute --git-common-dir)" ] ||

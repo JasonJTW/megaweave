@@ -449,6 +449,42 @@ describe("worktree.sh", () => {
     assert.match(s.gitIn(theirs, "status", "--porcelain"), /A  staged\.txt/);
   });
 
+  it("refuses a branch a person is rebasing, though their checkout shows as detached", () => {
+    const s = sandbox();
+    s.git("switch", "-q", "-c", "agent/ziyi/17-rebase");
+    writeFileSync(join(s.repo, "README.md"), "mine\n");
+    s.git("commit", "-qam", "mine");
+    s.pushToMain("README.md", "theirs\n");
+    s.git("fetch", "-q", "origin");
+    assert.throws(() => s.git("rebase", "origin/main"));
+    const r = s.worktree("agent/ziyi/17-rebase");
+    assert.notEqual(r.status, 0);
+    assert.equal(r.stdout, "");
+    assert.equal(existsSync(join(s.root, "repo-worktrees", "17-rebase")), false);
+  });
+
+  it("refuses a claim's path that a person replaced with another checkout", () => {
+    const s = sandbox();
+    const branch = "agent/ziyi/18-moved";
+    const path = s.worktree(branch).stdout.trim();
+    const theirs = join(s.root, "theirs");
+    renameSync(path, join(s.root, "moved"));
+    s.gitIn(s.root, "clone", "-q", "origin.git", theirs);
+    s.gitIn(theirs, "switch", "-q", "-c", branch);
+    const refused = (what) => {
+      const r = s.worktree(branch);
+      assert.equal(r.status, 2, what);
+      assert.equal(r.stdout, "");
+      assert.equal(s.worktree("prune").status, 0);
+      assert.ok(existsSync(join(path, "README.md")), `${what}: prune leaves it`);
+    };
+    symlinkSync(theirs, path);
+    refused("a link");
+    rmSync(path);
+    renameSync(theirs, path);
+    refused("another clone");
+  });
+
   it("refuses a worktrees folder that is a link, so no checkout behind it is touched", () => {
     const s = sandbox();
     symlinkSync(s.root, join(s.root, "repo-worktrees"));

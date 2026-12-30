@@ -18,8 +18,14 @@ main="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"
 base="$main-worktrees"
 note() { echo "[worktree] $*" >&2; }
 
-# Whether <path> is the worktree this script makes for <branch>.
-is_claim() { [ "$1" = "$base/${2##*/}" ]; }
+# Whether <path> is the worktree this script makes for <branch>: registered at that path, and
+# either gone from disk or really that worktree, not something a person put in its place.
+is_claim() {
+  [ "$1" = "$base/${2##*/}" ] && [ ! -L "$1" ] || return 1
+  [ -e "$1" ] || return 0
+  [ "$(git -C "$1" rev-parse --path-format=absolute --show-toplevel --git-common-dir --symbolic-full-name HEAD 2>/dev/null)" = \
+    "$(printf '%s\n' "$1" "$(git rev-parse --path-format=absolute --git-common-dir)" "refs/heads/$2")" ]
+}
 
 # A link could lead to a folder that also holds people's checkouts.
 [ ! -L "$base" ] || { echo "worktree.sh: $base is a link; claims need a folder of their own there, so remove the link" >&2; exit 2; }
@@ -60,19 +66,20 @@ esac
 
 path="$(worktree_of "$branch")"
 if [ -n "$path" ] && ! is_claim "$path" "$branch"; then
-  echo "worktree.sh: $branch is checked out in $path, where a person may be working; switch that checkout to another branch first" >&2
+  echo "worktree.sh: $branch is checked out in $path, which is not its claim worktree and may be a person's; free the branch or the path first" >&2
   exit 2
 fi
 if [ -z "$path" ] || [ ! -e "$path" ]; then
-  # --force: take the path again when its folder was deleted (prepare.sh says why not prune).
   path="$base/${branch##*/}"
   mkdir -p "$base"
+  # Drop only this path's registration when its folder was deleted (prepare.sh: why not prune).
+  [ -e "$path" ] || git worktree remove --force "$path" 2>/dev/null || true
   if git rev-parse --verify --quiet "refs/heads/$branch" >/dev/null; then
-    git worktree add --quiet --force "$path" "$branch"
+    git worktree add --quiet "$path" "$branch"
   elif git rev-parse --verify --quiet "refs/remotes/origin/$branch" >/dev/null; then
-    git worktree add --quiet --force --track -b "$branch" "$path" "refs/remotes/origin/$branch"
+    git worktree add --quiet --track -b "$branch" "$path" "refs/remotes/origin/$branch"
   else
-    git worktree add --quiet --force --no-track -b "$branch" "$path" refs/remotes/origin/main
+    git worktree add --quiet --no-track -b "$branch" "$path" refs/remotes/origin/main
   fi
   note "created $path"
 fi

@@ -69,9 +69,10 @@ if [ "${CONTRIBUTE_PREPARE_ON_MAIN:-}" != 1 ]; then
     fi
     git -C "$clone" switch --quiet --detach refs/remotes/origin/main || exit 1
   else
-    # --force: take the path again when its folder was deleted. Never `git worktree prune`: it
-    # also drops a person's worktree whose disk is not mounted now.
-    git worktree add --quiet --force --detach "$clone" refs/remotes/origin/main || exit 1
+    # Drop only this path's registration when its folder was deleted. Never `git worktree
+    # prune`: it also drops a person's worktree whose disk is not mounted now.
+    [ -e "$clone" ] || git worktree remove --force "$clone" 2>/dev/null
+    git worktree add --quiet --detach "$clone" refs/remotes/origin/main || exit 1
     note "created $clone"
   fi
   # Continue with main's copy of this script, which may be newer than the one running.

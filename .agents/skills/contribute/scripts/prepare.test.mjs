@@ -148,6 +148,22 @@ describe("prepare.sh", () => {
     assert.equal(s.gitIn(s.clone, "show", "HEAD:README.md"), "newer\n");
   });
 
+  it("uses the fetched main even when a local tag is named origin/main", () => {
+    const s = sandbox();
+    s.git("tag", "origin/main");
+    s.pushToMain(SCRIPT, `${readFileSync(PREPARE, "utf8")}echo "newer script"\n`);
+    for (const again of [false, true]) {
+      const r = s.launch();
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+      assert.match(r.stdout, /newer script/, again ? "updates the worktree" : "creates the worktree");
+      assert.equal(s.gitIn(s.clone, "rev-parse", "HEAD"), s.git("rev-parse", "refs/remotes/origin/main"));
+      if (!again) s.pushToMain("README.md", "newer\n");
+    }
+    const w = s.worktree("agent/t/1-x");
+    assert.equal(w.status, 0, w.stdout + w.stderr);
+    assert.equal(s.git("rev-parse", "agent/t/1-x"), s.git("rev-parse", "refs/remotes/origin/main"));
+  });
+
   it("the scheduled prompt's command fails when main's copy cannot be read", () => {
     const s = sandbox();
     s.git("rm", "-q", SCRIPT);

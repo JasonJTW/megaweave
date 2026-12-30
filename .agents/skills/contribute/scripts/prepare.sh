@@ -2,7 +2,7 @@
 # First step of every contribute run and PR-watch wake (RUN.md step 0). The agent runs it
 # itself in the contributor's T3 Code contribute thread:
 #
-#   git fetch -q --no-write-fetch-head origin main && script="$(git show origin/main:.agents/skills/contribute/scripts/prepare.sh)" && bash -c "$script"
+#   git fetch -q --no-write-fetch-head origin +refs/heads/main:refs/remotes/origin/main && script="$(git show refs/remotes/origin/main:.agents/skills/contribute/scripts/prepare.sh)" && bash -c "$script"
 #                                                                # start of a run or wake
 #   bash .agents/skills/contribute/scripts/prepare.sh --e2e    # after switching branches or editing server/db/
 #
@@ -59,16 +59,16 @@ if [ "${CONTRIBUTE_PREPARE_ON_MAIN:-}" != 1 ]; then
     # Agents only read here. A branch means a person took it over; stray edits go to the stash.
     [ -z "$(git -C "$clone" branch --show-current)" ] || skip "$clone is on a branch; it belongs to the orchestrator, so move that work elsewhere"
     # Switching away would leave these commits on no branch: a person decides what they are.
-    git -C "$clone" merge-base --is-ancestor HEAD origin/main ||
-      skip "$clone has commits that are not on main ($(git -C "$clone" rev-parse --short HEAD)); put them on a branch or run: git -C '$clone' switch --detach origin/main"
+    git -C "$clone" merge-base --is-ancestor HEAD refs/remotes/origin/main ||
+      skip "$clone has commits that are not on main ($(git -C "$clone" rev-parse --short HEAD)); put them on a branch or run: git -C '$clone' switch --detach refs/remotes/origin/main"
     if [ -n "$(git -C "$clone" status --porcelain)" ]; then
       git -C "$clone" stash push --include-untracked -m "contribute-orchestrator" >/dev/null || exit 1
       note "stashed stray changes in $clone"
     fi
-    git -C "$clone" switch --quiet --detach origin/main || exit 1
+    git -C "$clone" switch --quiet --detach refs/remotes/origin/main || exit 1
   else
     git worktree prune
-    git worktree add --quiet --detach "$clone" origin/main || exit 1
+    git worktree add --quiet --detach "$clone" refs/remotes/origin/main || exit 1
     note "created $clone"
   fi
   # Continue with main's copy of this script, which may be newer than the one running.

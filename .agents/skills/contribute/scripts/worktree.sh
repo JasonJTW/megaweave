@@ -40,7 +40,7 @@ if [ "${1:-}" = prune ]; then
       is_claim "$path" "$branch" || continue
       # Done when the PR merged: everything is on origin/main and its branch is gone.
       [ -z "$(git -C "$path" status --porcelain)" ] || continue
-      git merge-base --is-ancestor "$branch" refs/remotes/origin/main || continue
+      git merge-base --is-ancestor "refs/heads/$branch" refs/remotes/origin/main || continue
       git rev-parse --verify --quiet "refs/remotes/origin/$branch" >/dev/null && continue
       # --force: git refuses to remove a worktree with an initialized submodule (ECPay's),
       # and the checks above already showed nothing in it is unsaved.
@@ -67,7 +67,7 @@ if [ -z "$path" ]; then
   if git rev-parse --verify --quiet "refs/heads/$branch" >/dev/null; then
     git worktree add --quiet "$path" "$branch"
   elif git rev-parse --verify --quiet "refs/remotes/origin/$branch" >/dev/null; then
-    git worktree add --quiet --track -b "$branch" "$path" "origin/$branch"
+    git worktree add --quiet --track -b "$branch" "$path" "refs/remotes/origin/$branch"
   else
     git worktree add --quiet --no-track -b "$branch" "$path" refs/remotes/origin/main
   fi

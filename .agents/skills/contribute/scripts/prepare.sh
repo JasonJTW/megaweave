@@ -48,6 +48,7 @@ main="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"
 # Git records physical paths, and the folder may be a link to another disk.
 mkdir -p "$main-worktrees" || exit 1
 clone="$(cd "$main-worktrees" && pwd -P)/orchestrator"
+[ "$clone" != "$main" ] || skip "$main is where the orchestrator's worktree would go; $main-worktrees must not link to the folder that holds it"
 
 if [ "${CONTRIBUTE_PREPARE_ON_MAIN:-}" != 1 ]; then
   git fetch origin --prune --quiet --no-write-fetch-head || skip "git fetch failed"

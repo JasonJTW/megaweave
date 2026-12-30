@@ -16,11 +16,11 @@ const ENSURE_DOCKER = new URL("../../../../scripts/ensure-docker.sh", import.met
 const SETUP = new URL("../SETUP.md", import.meta.url).pathname;
 const SCRIPT = ".agents/skills/contribute/scripts/prepare.sh";
 
-function sandbox({ dockerUp = true } = {}) {
+function sandbox({ dockerUp = true, name = "repo" } = {}) {
   const root = mkdtempSync(join(tmpdir(), "contribute prepare-"));
   const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" });
   const origin = join(root, "origin.git");
-  const repo = join(root, "repo");
+  const repo = join(root, name);
   git(root, "init", "--bare", "-q", "-b", "main", origin);
   git(root, "init", "-q", "-b", "main", repo);
   // Like the ECPay skill: a submodule that every checkout initializes (file:// needs allowing).
@@ -301,6 +301,20 @@ describe("prepare.sh", () => {
     assert.match(s.git("status", "--porcelain"), /README\.md/);
   });
 
+  it("skips (exit 3) when the orchestrator's path is the main checkout itself, touching nothing", () => {
+    const s = sandbox({ name: "orchestrator" });
+    symlinkSync(s.root, join(s.root, "orchestrator-worktrees"));
+    s.git("switch", "-q", "--detach");
+    appendFileSync(join(s.repo, "README.md"), "unfinished\n");
+    s.pushToMain("client/pnpm-lock.yaml", '{"v":2}\n');
+    const head = s.git("rev-parse", "HEAD");
+    const r = s.run();
+    assert.equal(r.status, 3);
+    assert.match(r.stdout, /must not link/);
+    assert.equal(s.git("rev-parse", "HEAD"), head);
+    assert.match(s.git("status", "--porcelain"), /README\.md/);
+  });
+
   it("creates the worktree again after its folder was deleted", () => {
     const s = sandbox();
     s.run();
@@ -439,6 +453,17 @@ describe("worktree.sh", () => {
     assert.ok(existsSync(join(s.repo, "README.md")));
     assert.ok(existsSync(theirs), "a person's worktree stays");
     assert.equal(existsSync(claim.stdout.trim()), false, "the merged claim's worktree goes");
+  });
+
+  it("prune keeps a claim's unpushed commits when a merged tag has the branch's name", () => {
+    const s = sandbox();
+    const path = s.worktree("agent/ziyi/15-tag").stdout.trim();
+    s.git("tag", "agent/ziyi/15-tag", "main");
+    s.gitIn(path, "commit", "-q", "--allow-empty", "-m", "unpushed work");
+    const r = s.worktree("prune");
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(existsSync(path));
+    assert.equal(s.git("log", "-1", "--format=%s", "refs/heads/agent/ziyi/15-tag").trim(), "unpushed work");
   });
 
   it("refuses a branch checked out in a person's checkout, leaving their edits alone", () => {

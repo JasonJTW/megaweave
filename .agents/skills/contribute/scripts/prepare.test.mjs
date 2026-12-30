@@ -463,6 +463,15 @@ describe("worktree.sh", () => {
     assert.equal(existsSync(join(s.root, "repo-worktrees", "17-rebase")), false);
   });
 
+  it("prune keeps new files that the person's git config hides from status", () => {
+    const s = sandbox();
+    s.git("config", "status.showUntrackedFiles", "no");
+    const path = s.worktree("agent/ziyi/19-new").stdout.trim();
+    writeFileSync(join(path, "new.ts"), "x\n");
+    assert.equal(s.worktree("prune").status, 0);
+    assert.ok(existsSync(join(path, "new.ts")));
+  });
+
   it("refuses a claim's path that a person replaced with another checkout", () => {
     const s = sandbox();
     const branch = "agent/ziyi/18-moved";

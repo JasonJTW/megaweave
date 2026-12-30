@@ -63,7 +63,7 @@ if [ "${CONTRIBUTE_PREPARE_ON_MAIN:-}" != 1 ]; then
     # Switching away would leave these commits on no branch: a person decides what they are.
     git -C "$clone" merge-base --is-ancestor HEAD refs/remotes/origin/main ||
       skip "$clone has commits that are not on main ($(git -C "$clone" rev-parse --short HEAD)); put them on a branch or run: git -C '$clone' switch --detach refs/remotes/origin/main"
-    if [ -n "$(git -C "$clone" status --porcelain)" ]; then
+    if [ -n "$(git -C "$clone" status --porcelain --untracked-files=all)" ]; then
       git -C "$clone" stash push --include-untracked -m "contribute-orchestrator" >/dev/null || exit 1
       note "stashed stray changes in $clone"
     fi

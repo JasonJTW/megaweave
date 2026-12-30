@@ -45,7 +45,7 @@ if [ "${1:-}" = prune ]; then
       is_claim "$path" "$branch" || continue
       # Done when the PR merged: everything is on origin/main and its branch is gone.
       if [ -e "$path" ]; then # a deleted folder has nothing unsaved; an unreadable one might
-        unsaved="$(git -C "$path" status --porcelain)" && [ -z "$unsaved" ] || continue
+        unsaved="$(git -C "$path" status --porcelain --untracked-files=all)" && [ -z "$unsaved" ] || continue
       fi
       git merge-base --is-ancestor "refs/heads/$branch" refs/remotes/origin/main || continue
       git rev-parse --verify --quiet "refs/remotes/origin/$branch" >/dev/null && continue

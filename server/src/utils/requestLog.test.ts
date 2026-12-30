@@ -191,6 +191,24 @@ describe("a failed request", () => {
     expect(JSON.stringify(lines)).not.toContain("typed");
   });
 
+  it("tells the same provider answer apart by what the request was doing", async () => {
+    for (const doing of ["get quotation", "cancel order"]) {
+      const error = new HttpError(
+        502,
+        "DELIVERY_PROVIDER_ERROR",
+        `Failed to ${doing}`,
+        undefined,
+        undefined,
+        { errors: [] },
+      );
+      await request(appThatFailsWith(error)).get("/boom");
+    }
+
+    expect(lines).toHaveLength(2);
+    expect(lines[0].fingerprint).toEqual(expect.any(String));
+    expect(lines[1].fingerprint).not.toBe(lines[0].fingerprint);
+  });
+
   it("does not log that a visitor is signed out", async () => {
     await request(
       appThatFailsWith(new HttpError(401, "UNAUTHENTICATED", "Sign in")),

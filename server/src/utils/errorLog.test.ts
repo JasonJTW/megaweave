@@ -151,7 +151,7 @@ describe("a reported failure", () => {
   it("names the fields of a thrown object, not their values", () => {
     reportFailure("E", { httpStatus: 422, errors: ["secret street 1"] }, {});
 
-    expect(lines[0].error).toBe("(thrown object with errors, httpStatus)");
+    expect(lines[0].error).toBe("(object with errors, httpStatus)");
     expect(JSON.stringify(lines)).not.toContain("secret");
   });
 
@@ -210,13 +210,15 @@ describe("console.error and console.warn in production", () => {
 
     console.error("Both failed:", failure(), failure());
     console.error("Failed:", { postId: 7, reason: failure(), http });
+    console.error("Refused:", { errors: [{ message: "secret street 1" }] });
     console.error([failure()]);
 
-    expect(lines).toHaveLength(3);
-    expect(lines[0].message).toBe("Both failed: Error: refused [email]");
-    expect(lines[1].message).toBe(
-      'Failed: {"postId":7,"reason":"Error: refused [email]","http":"Error: HTTP 500"}',
-    );
+    expect(lines.map((line) => line.message)).toEqual([
+      "Both failed: Error: refused [email]",
+      "Failed: (object with http, postId, reason)",
+      "Refused: (object with errors)",
+      "(list of 1)",
+    ]);
     expect(JSON.stringify(lines)).not.toMatch(/secret|someone/);
   });
 

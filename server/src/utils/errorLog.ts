@@ -56,27 +56,14 @@ function safeMessage(error: Error): string {
 }
 
 /**
- * A logged value as text. An error, on its own or inside an object, is its name and message:
- * what else it carries stays out of the log.
+ * A logged value as text. An object is reduced to the names of its fields, because it may be a
+ * provider's whole answer. Values worth logging go into the message or into `reportFailure`.
  */
 function textOf(value: unknown): string {
   if (value instanceof Error) return `${value.name}: ${safeMessage(value)}`;
   if (typeof value !== "object" || value === null) return String(value);
-  try {
-    //* `this` still has the error; `inner` may already be what its toJSON() returned
-    return JSON.stringify(value, function (this: object, key, inner: unknown) {
-      const original = (this as Record<string, unknown>)[key];
-      return original instanceof Error ? textOf(original) : inner;
-    });
-  } catch {
-    return "(object that can't be written as JSON)";
-  }
-}
-
-/** Something other than an Error that was thrown: its fields may be a provider's whole answer. */
-function thrownText(value: unknown): string {
-  if (typeof value !== "object" || value === null) return textOf(value);
-  return `(thrown object with ${Object.keys(value).sort().join(", ") || "no fields"})`;
+  if (Array.isArray(value)) return `(list of ${value.length})`;
+  return `(object with ${Object.keys(value).sort().join(", ") || "no fields"})`;
 }
 
 function codeOf(error: Error): string | undefined {
@@ -140,9 +127,7 @@ export function describeError(
   note = "",
 ): ErrorDescription {
   const isError = error instanceof Error;
-  const message = isError
-    ? safeMessage(error)
-    : withoutEmails(thrownText(error));
+  const message = isError ? safeMessage(error) : withoutEmails(textOf(error));
   const name = isError ? error.name : undefined;
   //* fetch() says only "fetch failed"; what happened is in the cause
   const cause = isError ? (error as { cause?: unknown }).cause : undefined;

@@ -48,7 +48,11 @@ export function errorMiddleware(
           reason: error.detail ?? error.message,
           //* A refusal is an answer; a 5xx is something of ours that broke
           ...(error.statusCode >= 500 &&
-            describeError("request.rejected", error.cause ?? error)),
+            describeError(
+              "request.rejected",
+              error.cause ?? error,
+              error.message,
+            )),
         },
       );
     }

@@ -224,7 +224,8 @@ export class ECPayAioProvider implements IPaymentProvider {
    * - N（放棄）：「已授權」整筆放棄，不扣款；不支援部分金額
    * - E（取消關帳）：「要關帳」全額退款需先 E 再 N
    * 全額退款依序嘗試 N → R → E+N（失敗的 Action 不會改變交易狀態，可安全換下一個）；
-   * 部分退款只能 R。逾時 / 斷線會直接拋出，由 refund() 保留 PENDING 並告警。
+   * 部分退款只能 R。結果不明（逾時、斷線、回應不是綠界的 RtnCode）會直接拋出，不再嘗試下一個 Action，
+   * 由 refund() 保留 PENDING 並告警。
    */
   async refundPayment(input: RefundPaymentInput): Promise<RefundPaymentResult> {
     const isFullRefund =
@@ -282,7 +283,14 @@ export class ECPayAioProvider implements IPaymentProvider {
 
     const responseText = await response.text();
     const parsedParams = Object.fromEntries(new URLSearchParams(responseText));
-    const rtnCode = parseInt(parsedParams.RtnCode || "0", 10);
+    //* 只有帶 RtnCode 的 2xx 才是綠界的答覆（RtnCode=0 也是明確拒絕）；
+    //* 錯誤頁之類的回應可能在 Action 已執行後才產生，不能當成拒絕
+    if (!response.ok || !/^\d+$/.test(parsedParams.RtnCode ?? "")) {
+      throw new Error(
+        `ECPay DoAction ${action} returned no usable result (HTTP ${response.status}): ${responseText.slice(0, 200)}`,
+      );
+    }
+    const rtnCode = Number(parsedParams.RtnCode);
 
     return {
       isSuccess: rtnCode === 1,

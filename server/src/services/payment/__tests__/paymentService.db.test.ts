@@ -2,6 +2,7 @@ import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import dbPool from "../../../utils/db";
 import { closeDatabase, resetDb } from "../../../testUtils/db/reset";
 import { createUser } from "../../../testUtils/db/fixtures";
+import { ECPayAioProvider } from "../ecpay/ECPayAioProvider";
 import { PaymentService } from "../paymentService";
 import type { IPaymentProvider } from "../types";
 
@@ -166,4 +167,58 @@ it("records REFUNDED when concurrent partial refunds together cover the payment"
       { status: "SUCCESS", refund_amount: 100, provider_refund_id: null },
     ],
   });
+});
+
+describe("with the ECPay provider", () => {
+  const ecpayService = new PaymentService({
+    dbPool,
+    provider: new ECPayAioProvider({
+      merchantId: "3002607",
+      hashKey: "test-hash-key",
+      hashIV: "test-hash-iv",
+      host: "https://payment-stage.ecpay.com.tw",
+    }),
+    enqueueDeliveryRefund: jest.fn(),
+    scheduleDispatchCheck: jest.fn(),
+    notifyDeliveryUser: jest.fn(),
+  });
+
+  it.each([
+    [
+      "a 502 error page",
+      () => new Response("<html>502</html>", { status: 502 }),
+    ],
+    ["a 200 body without RtnCode", () => new Response("<html>oops</html>")],
+  ])(
+    "leaves the refund PENDING after %s and never sends it again",
+    async (_name, response) => {
+      const paymentId = await paidPayment();
+      const fetchSpy = jest
+        .spyOn(global, "fetch")
+        .mockImplementation(async () => response());
+      const errorSpy = jest.spyOn(console, "error").mockImplementation();
+      try {
+        await expect(ecpayService.refund(paymentId, "first")).rejects.toThrow(
+          /no usable result/,
+        );
+        await expect(ecpayService.refund(paymentId, "again")).rejects.toThrow(
+          /exceeds remaining refundable balance/,
+        );
+        expect(fetchSpy).toHaveBeenCalledTimes(1);
+        expect(await refundState(paymentId)).toEqual({
+          paymentStatus: "PAID",
+          refunds: [
+            { status: "PENDING", refund_amount: 150, provider_refund_id: null },
+          ],
+        });
+        expect(errorSpy).toHaveBeenCalledWith(
+          expect.stringMatching(/^\[ALERT\].*unknown outcome/),
+          expect.any(Error),
+        );
+      } finally {
+        fetchSpy.mockRestore();
+        errorSpy.mockRestore();
+      }
+    },
+  );
 });

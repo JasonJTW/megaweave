@@ -120,7 +120,7 @@ describe("ECPayAioProvider (Seam 2)", () => {
       paymentAmount: 350,
     };
     const reply = (rtnCode: number, rtnMsg = "") =>
-      ({ text: async () => `RtnCode=${rtnCode}&RtnMsg=${rtnMsg}` }) as Response;
+      new Response(`RtnCode=${rtnCode}&RtnMsg=${rtnMsg}`);
     const actions = (spy: jest.SpyInstance) =>
       spy.mock.calls.map(([, init]) =>
         new URLSearchParams(init.body).get("Action"),
@@ -170,11 +170,48 @@ describe("ECPayAioProvider (Seam 2)", () => {
     });
 
     it("surfaces every rejection message when all actions fail", async () => {
-      fetchSpy.mockResolvedValue(reply(10100058, "denied"));
+      fetchSpy.mockImplementation(async () => reply(10100058, "denied"));
       const result = await provider.refundPayment(input);
       expect(result.isSuccess).toBe(false);
       expect(result.rtnMsg).toContain("denied");
       expect(actions(fetchSpy)).toEqual(["N", "R", "E"]);
+    });
+
+    it.each([
+      [
+        "an HTML error page",
+        () => new Response("<html>502 Bad Gateway</html>", { status: 502 }),
+      ],
+      [
+        "a non-2xx reply that looks like a rejection",
+        () => new Response("RtnCode=0&RtnMsg=x", { status: 500 }),
+      ],
+      ["a 200 body without RtnCode", () => new Response("<html>oops</html>")],
+      [
+        "a 200 body with an empty RtnCode",
+        () => new Response("RtnCode=&RtnMsg="),
+      ],
+      [
+        "a 200 body with a non-numeric RtnCode",
+        () => new Response("RtnCode=error"),
+      ],
+    ])(
+      "treats %s as an unknown outcome and tries no other action",
+      async (_name, response) => {
+        fetchSpy.mockImplementation(async () => response());
+        await expect(provider.refundPayment(input)).rejects.toThrow(
+          /no usable result/,
+        );
+        expect(actions(fetchSpy)).toEqual(["N"]);
+      },
+    );
+
+    it("stops at the action whose outcome is unknown", async () => {
+      fetchSpy
+        .mockResolvedValueOnce(reply(10000002, "error_closed"))
+        .mockResolvedValueOnce(new Response("", { status: 502 }));
+      await expect(provider.refundPayment(input)).rejects.toThrow(/HTTP 502/);
+      expect(actions(fetchSpy)).toEqual(["N", "R"]);
     });
   });
 });

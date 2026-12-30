@@ -106,7 +106,8 @@ function templateOf(message: string): string {
       .slice(0, 1_000)
       //* A quoted value may hold an apostrophe, so its end is a quote with no letter after it
       .replace(/(?<!\w)(["'`])[^]*?\1(?!\w)/g, "?")
-      .replace(/\S*\d\S*/g, "?")
+      //* Part by part: /recipients/0/phone and /recipients/0/name are two errors
+      .replace(/[^\s/]*\d[^\s/]*/g, "?")
       .slice(0, 200)
   );
 }
@@ -157,15 +158,16 @@ export function describeError(
 }
 
 function logConsoleCall(level: "error" | "warn", args: unknown[]): void {
-  const error = args.find((arg) => arg instanceof Error);
+  const at = args.findIndex((arg) => arg instanceof Error);
+  const error = args[at];
   const texts = args
-    .filter((arg) => arg !== error)
+    .filter((_, index) => index !== at)
     .map((arg) => (typeof arg === "object" ? textOf(arg) : arg));
   const message = clip(withoutEmails(format(...texts)), MAX_MESSAGE_BYTES);
   logger[level]({
     event: "console",
     message,
-    ...(error
+    ...(at >= 0
       ? describeError("console", error, message)
       : { ...describeError("console", message), error: undefined }),
   });

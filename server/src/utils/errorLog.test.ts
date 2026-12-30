@@ -64,6 +64,13 @@ describe("the fingerprint of an error", () => {
     expect(write).not.toBe(read);
   });
 
+  it("keeps the names in a path that also has a number", () => {
+    const refusal = (path: string) => fingerprintOf(failWith(`Bad ${path}`));
+
+    expect(refusal("/stops/1/phone")).toBe(refusal("/stops/0/phone"));
+    expect(refusal("/stops/0/name")).not.toBe(refusal("/stops/0/phone"));
+  });
+
   it("differs by message, code, event and place", () => {
     const error = failWith("Redis is down");
     const others = [
@@ -187,6 +194,14 @@ describe("console.error and console.warn in production", () => {
         fingerprint: expect.stringMatching(/^[0-9a-f]{12}$/),
       }),
     ]);
+  });
+
+  it("keep an undefined argument in its place", () => {
+    useProductionConsole();
+
+    console.warn("order %s of user %s", undefined, 7);
+
+    expect(lines[0].message).toBe("order undefined of user 7");
   });
 
   it("give two messages about the same error two fingerprints", () => {

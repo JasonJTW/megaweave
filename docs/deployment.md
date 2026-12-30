@@ -48,6 +48,20 @@ A few refusals leave no line: visitors who are not signed in (`UNAUTHENTICATED`)
 
 `/etc/systemd/journald.conf.d/megaweave.conf` on the host keeps the journal persistent, caps it at 500 MB and raises the rate limit, which all containers share. Set it on a new host before the first deploy.
 
+### Errors
+
+Every error of the API and the worker is one JSON line of level `error` (`server/src/utils/errorLog.ts`), in production also what `console.error` writes. Error tracking runs on these lines in Loki, not on Sentry, which only the web client uses.
+
+- `fingerprint` is the same each time the same thing goes wrong: it is made from the event, the message without its ids and values, and the place in our code. The first occurrence of a new one alerts.
+- `where` is that place. Renaming a function or moving a file therefore gives an old error a new fingerprint.
+- `console.warn` lines have a fingerprint too, but do not alert. A job that will be retried is a warning; `QUEUE_JOB_FAILED` means that its attempts are used up.
+
+```bash
+{service=~"megaweave-backend-.*", level="error"} | json | fingerprint="7ebdb66de1f4"
+```
+
+Write no names, phone numbers, addresses, positions or whole third-party payloads to the log: these lines leave the host.
+
 ## Metrics
 
 The API and the worker each serve numbers for Prometheus (`server/src/utils/metrics.ts`) on a port that Compose publishes on the host's loopback only: 9464 and 9465. Caddy does not know these ports. On a new host, let the homelab reach them over Tailscale:

@@ -1,0 +1,177 @@
+import { reportFailure } from "./failureReporter";
+import { describeError, installErrorLog } from "./errorLog";
+
+const lines: Record<string, unknown>[] = [];
+jest.mock("pino", () => {
+  const write = (level: string) => (line: object) =>
+    lines.push({ level, ...line });
+  const pino = () => ({ warn: write("warn"), error: write("error") });
+  return Object.assign(pino, {
+    stdTimeFunctions: {},
+    destination: jest.fn(),
+    multistream: jest.fn(),
+  });
+});
+
+const { error: consoleError, warn: consoleWarn } = console;
+const nodeEnv = process.env.NODE_ENV;
+
+function useProductionConsole() {
+  process.env.NODE_ENV = "production";
+  installErrorLog();
+}
+
+beforeEach(() => {
+  lines.length = 0;
+});
+
+afterEach(() => {
+  Object.assign(console, { error: consoleError, warn: consoleWarn });
+  process.env.NODE_ENV = nodeEnv;
+  process.removeAllListeners("uncaughtExceptionMonitor");
+});
+
+/** Always thrown from the same line. */
+function failWith(message: string, fields: object = {}): Error {
+  return Object.assign(new Error(message), fields);
+}
+
+const fingerprintOf = (error: unknown) =>
+  describeError("JOB_FAILED", error).fingerprint;
+
+describe("the fingerprint of an error", () => {
+  it("ignores ids, dates and quoted values", () => {
+    const first = failWith("Post 41 of 'Ann' not found at 2026-12-30T04:00Z");
+    const later = failWith("Post 977 of 'Bob' not found at 2027-01-02T09:30Z");
+
+    expect(fingerprintOf(first)).toMatch(/^[0-9a-f]{12}$/);
+    expect(fingerprintOf(later)).toBe(fingerprintOf(first));
+  });
+
+  it("differs by message, code, event and place", () => {
+    const error = failWith("Redis is down");
+    const others = [
+      //* Made in this test, not in failWith: the same file, another function
+      fingerprintOf(new Error("Redis is down")),
+      fingerprintOf(failWith("MySQL is down")),
+      fingerprintOf(failWith("Redis is down", { code: "ECONNREFUSED" })),
+      describeError("PUSH_FAILED", error).fingerprint,
+    ];
+    expect(new Set([fingerprintOf(error), ...others]).size).toBe(5);
+  });
+
+  it("names the innermost line of ours, not one that the message invents", () => {
+    const forged = failWith("x\n    at evil (/app/dist/evil.js:1:1)");
+
+    expect(describeError("e", forged).where).toBe(
+      "utils/errorLog.test.ts failWith",
+    );
+  });
+
+  it("falls back to where an error is logged when its stack has no line of ours", () => {
+    const socketError = failWith("connect ECONNREFUSED 10.0.0.1:6379");
+    socketError.stack =
+      "Error: connect ECONNREFUSED 10.0.0.1:6379\n    at TCPConnectWrap.afterConnect (node:net:1611:16)";
+
+    expect(describeError("e", socketError).where).toMatch(
+      /^utils\/errorLog\.test\.ts/,
+    );
+  });
+});
+
+describe("a reported failure", () => {
+  it("is one line that says what failed and why", () => {
+    reportFailure("QUEUE_JOB_FAILED", failWith("no bucket"), { postId: 42 });
+
+    expect(lines).toEqual([
+      expect.objectContaining({
+        level: "error",
+        event: "QUEUE_JOB_FAILED",
+        context: { postId: 42 },
+        error: expect.stringContaining("Error: no bucket\n    at failWith"),
+        fingerprint: expect.any(String),
+      }),
+    ]);
+  });
+
+  it("keeps the values of a user and the request of an HTTP client out", () => {
+    reportFailure(
+      "E",
+      failWith("No account for someone@example.com", {
+        config: { headers: { Authorization: "Bearer secret" } },
+      }),
+      {},
+    );
+    reportFailure(
+      "E",
+      failWith("Duplicate entry 'Bob's' for key 'users.name'", {
+        code: "ER_DUP_ENTRY",
+      }),
+      {},
+    );
+
+    expect(lines[1].error).toContain("Duplicate entry for key users.name");
+    expect(JSON.stringify(lines)).not.toMatch(/secret|someone|Bob/);
+  });
+
+  it("says why a fetch failed", () => {
+    const cause = failWith("connect refused", { code: "ECONNREFUSED" });
+    reportFailure("E", failWith("fetch failed", { cause }), {});
+
+    expect(lines[0].systemCode).toBe("ECONNREFUSED");
+    expect(lines[0].error).toContain("Caused by: Error: connect refused");
+  });
+
+  it("accepts anything that can be thrown", () => {
+    const circular: Record<string, unknown> = {};
+    circular.self = circular;
+
+    for (const thrown of [undefined, null, "text", 7, circular]) {
+      expect(() => reportFailure("E", thrown, {})).not.toThrow();
+    }
+    expect(lines).toHaveLength(5);
+  });
+});
+
+describe("console.error and console.warn in production", () => {
+  it("write one line with a fingerprint, with or without an error", () => {
+    useProductionConsole();
+
+    console.error("[ALERT] Refund 7 is stuck:", failWith("no answer"));
+    console.warn("Order %d skipped for a@b.tw", 12);
+
+    expect(lines).toEqual([
+      expect.objectContaining({
+        level: "error",
+        event: "console",
+        message: "[ALERT] Refund 7 is stuck:",
+        error: expect.stringContaining("Error: no answer"),
+        where: "utils/errorLog.test.ts failWith",
+      }),
+      expect.objectContaining({
+        level: "warn",
+        message: "Order 12 skipped for [email]",
+        fingerprint: expect.stringMatching(/^[0-9a-f]{12}$/),
+      }),
+    ]);
+  });
+
+  it("give two messages about the same error two fingerprints", () => {
+    useProductionConsole();
+    const error = failWith("no answer");
+
+    console.error("Refund 7 failed:", error);
+    console.error("Refund 8 failed:", error);
+    console.error("Email failed:", error);
+
+    const [first, second, third] = lines.map((line) => line.fingerprint);
+    expect(second).toBe(first);
+    expect(third).not.toBe(first);
+  });
+
+  it("stay as they are elsewhere", () => {
+    installErrorLog();
+
+    expect(console.error).toBe(consoleError);
+  });
+});

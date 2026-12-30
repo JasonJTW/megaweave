@@ -3,6 +3,9 @@
 import dotenv from "dotenv";
 dotenv.config();
 
+import { installErrorLog } from "./utils/errorLog";
+installErrorLog();
+
 import { assertEnvAtBoot } from "./utils/env";
 
 async function main() {

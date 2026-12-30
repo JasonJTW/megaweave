@@ -347,8 +347,7 @@ export async function requestLalamoveQuotation(
 
   const payload = payloadBuilder.build();
   console.log(
-    `[Lalamove Service] Requesting ${params.serviceType} quotation with payload:`,
-    JSON.stringify(payload, null, 2),
+    `[Lalamove Service] Requesting ${params.serviceType} quotation for ${params.stops.length} stops`,
   );
 
   let rawResponse: unknown;
@@ -406,12 +405,10 @@ export async function requestLalamoveQuotation(
     }
   }
 
-  console.log(
-    `[Lalamove Service] SUCCESS quotation response for ${resolvedServiceType}:`,
-    JSON.stringify(rawResponse, null, 2),
-  );
-
   const response = rawResponse as unknown as LalamoveRawQuotationResponse;
+  console.log(
+    `[Lalamove Service] ${resolvedServiceType} quotation ${response.quotationId || response.id}: total ${response.priceBreakdown?.total}, expires ${response.expiresAt}`,
+  );
 
   const distanceMeters = Number(response?.distance?.value || 0);
   const distanceKm = distanceMeters / 1000;
@@ -520,17 +517,12 @@ export async function createLalamoveOrder(
 
   const payload = builder.build();
   console.log(
-    "[Lalamove Service] Creating Order with payload:",
-    JSON.stringify(payload, null, 2),
+    `[Lalamove Service] Creating order from quotation ${params.quotationId}`,
   );
 
   let rawOrder: unknown;
   try {
     rawOrder = await placeLalamoveOrder(payload);
-    console.log(
-      "[Lalamove Service] Order created successfully:",
-      JSON.stringify(rawOrder, null, 2),
-    );
   } catch (createErr: unknown) {
     console.error("[Lalamove Service] Order creation error:", createErr);
     throw createErr;
@@ -538,6 +530,9 @@ export async function createLalamoveOrder(
 
   const response = rawOrder as unknown as LalamoveRawOrderResponse;
   const orderId = response.id || response.orderId || "";
+  console.log(
+    `[Lalamove Service] Created order ${orderId} from quotation ${params.quotationId}`,
+  );
 
   return {
     orderId,

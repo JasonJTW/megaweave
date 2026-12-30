@@ -16,7 +16,11 @@ jest.mock("pino", () => {
     warn: write("warn"),
     error: write("error"),
   });
-  return Object.assign(pino, { stdTimeFunctions: {} });
+  return Object.assign(pino, {
+    stdTimeFunctions: {},
+    destination: jest.fn(),
+    multistream: jest.fn(),
+  });
 });
 
 function appThatFailsWith(error: unknown) {

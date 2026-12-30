@@ -1,0 +1,160 @@
+//* errorLog.ts
+//* Every error becomes one JSON line with a fingerprint: the same value each time the same thing
+//* goes wrong, so that Loki can count an error and tell a new one from an old one.
+//* Never logged: email addresses, values that a database or JSON error quotes, and the other
+//* fields of an error object (an HTTP client's error carries its request, with the credentials).
+import { createHash } from "crypto";
+import { format } from "util";
+import pino from "pino";
+
+const SERVICE = process.env.APP_ROLE ?? "api";
+//* Docker splits a line at 16 KB, and half a line is not JSON
+const MAX_LENGTH = 4_000;
+
+export const logger = pino(
+  {
+    level: process.env.NODE_ENV === "test" ? "silent" : "info",
+    base: { service: SERVICE },
+    timestamp: pino.stdTimeFunctions.isoTime,
+    formatters: { level: (label) => ({ level: label }) },
+  },
+  //* Warnings and errors go to stderr, which the journal marks as errors. Synchronous, so that
+  //* the last line of a crash is written
+  pino.multistream(
+    [
+      { level: "info", stream: pino.destination({ dest: 1, sync: true }) },
+      { level: "warn", stream: pino.destination({ dest: 2, sync: true }) },
+    ],
+    { dedupe: true },
+  ),
+);
+
+//* Database errors quote the values they reject
+export function withoutEmails(text: string): string {
+  return text.replace(/[^\s'"<>(),;:@]+@[^\s'"<>(),;:@]+/g, "[email]");
+}
+
+/** The error's message, without the values of a user that some errors quote in it. */
+function safeMessage(error: Error): string {
+  //* JSON.parse quotes the text it was given
+  if (error instanceof SyntaxError) return "(message withheld)";
+  if (codeOf(error) === "ER_DUP_ENTRY") {
+    return `Duplicate entry for key ${/for key '([^']*)'$/.exec(error.message)?.[1]}`;
+  }
+  return withoutEmails(error.message);
+}
+
+function codeOf(error: Error): string | undefined {
+  const { code } = error as { code?: unknown };
+  return typeof code === "string" || typeof code === "number"
+    ? String(code)
+    : undefined;
+}
+
+/** The stack lines alone: the message comes first in `stack` and may contain any text. */
+function framesOf(error: Error): string {
+  const stack = error.stack ?? "";
+  const start = stack.indexOf(error.message);
+  return start < 0 ? "" : stack.slice(start + error.message.length);
+}
+
+/** The innermost line of our own code, e.g. "queue/jobs/email.js processSendEmail". */
+function placeOf(frames: string): string | undefined {
+  for (const line of frames.split("\n")) {
+    if (line.includes("/node_modules/") || line.includes(__filename)) continue;
+    const file = /\/(?:dist|src)\/([\w./-]+\.[jt]s):\d+:\d+\)?$/.exec(
+      line,
+    )?.[1];
+    if (!file) continue;
+    const caller = /^\s+at (?:async )?(?:new )?([\w$.]+) .*\(/.exec(line)?.[1];
+    return caller ? `${file} ${caller}` : file;
+  }
+  return undefined;
+}
+
+/** What stays the same when the message names another id, date or value. */
+function templateOf(message: string): string {
+  return message
+    .slice(0, 1_000)
+    .replace(/(["'`])[^]*\1/g, "?")
+    .replace(/\S*\d\S*/g, "?")
+    .slice(0, 200);
+}
+
+export interface ErrorDescription {
+  error: string;
+  errorName?: string;
+  /** The code of a system, database or library error */
+  systemCode?: string;
+  where?: string;
+  fingerprint: string;
+}
+
+/** `event` and `note` say what the program was doing. */
+export function describeError(
+  event: string,
+  error: unknown,
+  note = "",
+): ErrorDescription {
+  const isError = error instanceof Error;
+  const message = isError
+    ? safeMessage(error)
+    : withoutEmails(typeof error === "string" ? error : format(error));
+  const name = isError ? error.name : undefined;
+  //* fetch() says only "fetch failed"; what happened is in the cause
+  const cause = isError ? (error as { cause?: unknown }).cause : undefined;
+  const code = isError
+    ? (codeOf(error) ?? (cause instanceof Error ? codeOf(cause) : undefined))
+    : undefined;
+  const frames = isError ? framesOf(error) : "";
+  //* A socket error has no line of ours in its stack; the line that logs it is the next best
+  const where = placeOf(frames) ?? placeOf(new Error().stack ?? "");
+  const parts = [event, templateOf(note), name, code, templateOf(message)];
+  return {
+    error:
+      `${isError ? `${name}: ` : ""}${message}${frames}`.slice(0, MAX_LENGTH) +
+      (cause instanceof Error
+        ? `\nCaused by: ${cause.name}: ${safeMessage(cause)}`.slice(0, 500)
+        : ""),
+    errorName: name,
+    systemCode: code,
+    where,
+    fingerprint: createHash("sha256")
+      .update(JSON.stringify([SERVICE, ...parts, where]))
+      .digest("hex")
+      .slice(0, 12),
+  };
+}
+
+function logConsoleCall(level: "error" | "warn", args: unknown[]): void {
+  const error = args.find((arg) => arg instanceof Error);
+  const message = withoutEmails(
+    format(...args.filter((arg) => arg !== error)),
+  ).slice(0, MAX_LENGTH);
+  logger[level]({
+    event: "console",
+    message,
+    ...(error
+      ? describeError("console", error, message)
+      : { ...describeError("console", message), error: undefined }),
+  });
+}
+
+/**
+ * Call once, before anything else runs. In production `console.error` and `console.warn` write
+ * the same kind of line: ours, those of libraries, and those that somebody adds next year. In
+ * development they stay readable.
+ */
+export function installErrorLog(): void {
+  //* Only watches: Node still prints the error and ends the process
+  process.on("uncaughtExceptionMonitor", (error, origin) => {
+    logger.error({
+      event: "process.crashed",
+      origin,
+      ...describeError("process.crashed", error),
+    });
+  });
+  if (process.env.NODE_ENV !== "production") return;
+  console.error = (...args: unknown[]) => logConsoleCall("error", args);
+  console.warn = (...args: unknown[]) => logConsoleCall("warn", args);
+}

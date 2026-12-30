@@ -3,6 +3,9 @@
 import dotenv from "dotenv";
 dotenv.config();
 
+import { installErrorLog } from "./utils/errorLog";
+installErrorLog();
+
 import { assertEnvAtBoot } from "./utils/env";
 import https from "https";
 import http from "http";

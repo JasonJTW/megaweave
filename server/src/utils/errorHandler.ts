@@ -1,6 +1,7 @@
 import { NextFunction, Request, Response } from "express";
 import { z } from "zod";
 import { ErrorCode } from "./errorCodes";
+import { describeError } from "./errorLog";
 import { HttpError } from "./httpError";
 import { logRequest, requestIdOf } from "./requestLog";
 
@@ -45,6 +46,9 @@ export function errorMiddleware(
           status: error.statusCode,
           errorCode: error.code,
           reason: error.detail ?? error.message,
+          //* A refusal is an answer; a 5xx is something of ours that broke
+          ...(error.statusCode >= 500 &&
+            describeError("request.rejected", error)),
         },
       );
     }
@@ -92,18 +96,11 @@ export function errorMiddleware(
 
   //* internal server error
   let errorMessage = "Internal server error";
-  let errorDetails: string;
   let statusCode = 500;
   let code: ErrorCode = "INTERNAL_ERROR";
 
   if (error instanceof Error) {
     errorMessage = error.message;
-    errorDetails = error.stack || error.message;
-    //* JSON.parse 的訊息會引用使用者輸入的內容，只留下發生的位置
-    if (error instanceof SyntaxError) {
-      errorDetails = errorDetails.replace(error.message, "(message withheld)");
-    }
-
     //* MySQL error
     if ("code" in error) {
       switch (error.code) {
@@ -111,11 +108,6 @@ export function errorMiddleware(
           statusCode = 400;
           code = "DUPLICATE_ENTRY";
           errorMessage = "Duplicate entry";
-          //* 訊息會引用重複的值（使用者輸入的），只留下是哪個 key
-          errorDetails = errorDetails.replace(
-            error.message,
-            `Duplicate entry for key ${/for key '([^']*)'$/.exec(error.message)?.[1]}`,
-          );
           break;
         case "ER_ACCESS_DENIED_ERROR":
           statusCode = 500;
@@ -129,16 +121,13 @@ export function errorMiddleware(
     }
   } else if (typeof error === "string") {
     errorMessage = error;
-    errorDetails = error;
-  } else {
-    errorDetails = JSON.stringify(error);
   }
 
   //* stack trace 只進 server log，不回給 client
   logRequest("error", "request.failed", req, res, {
     status: statusCode,
     errorCode: code,
-    error: errorDetails,
+    ...describeError("request.failed", error),
   });
 
   //* 5xx 不回內部訊息（SQL / 連線等），只回固定文字

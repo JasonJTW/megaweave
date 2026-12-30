@@ -148,6 +148,24 @@ describe("prepare.sh", () => {
     assert.equal(s.gitIn(s.clone, "show", "HEAD:README.md"), "newer\n");
   });
 
+  it("updates and prunes only main's and agent branches' tracking refs", () => {
+    const s = sandbox();
+    s.git("push", "-q", "origin", "main:feat/shared", "main:feat/gone", "main:agent/ziyi/20-live", "main:agent/ziyi/21-gone");
+    s.git("fetch", "-q", "origin");
+    const ref = (name) => s.git("for-each-ref", "--format=%(objectname)", `refs/remotes/origin/${name}`).trim();
+    const old = ref("feat/shared");
+    s.pushToMain("README.md", "newer\n");
+    s.gitIn(join(s.root, "origin.git"), "branch", "-f", "feat/shared", "main");
+    s.gitIn(join(s.root, "origin.git"), "branch", "-f", "agent/ziyi/20-live", "main");
+    s.gitIn(join(s.root, "origin.git"), "branch", "-D", "feat/gone", "agent/ziyi/21-gone");
+    assert.equal(s.launch().status, 0);
+    assert.equal(ref("feat/shared"), old);
+    assert.equal(ref("feat/gone"), old);
+    assert.notEqual(ref("main"), old);
+    assert.equal(ref("agent/ziyi/20-live"), ref("main"));
+    assert.equal(ref("agent/ziyi/21-gone"), "");
+  });
+
   it("uses the fetched main even when a local tag is named origin/main", () => {
     const s = sandbox();
     s.git("tag", "origin/main");

@@ -50,7 +50,10 @@ main="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"
 clone="$main-worktrees/orchestrator"
 
 if [ "${CONTRIBUTE_PREPARE_ON_MAIN:-}" != 1 ]; then
-  git fetch origin --prune --quiet --no-write-fetch-head || skip "git fetch failed"
+  # Only the refs a run needs: moving a person's tracking branch behind their back would let
+  # their `push --force-with-lease` overwrite commits they never saw.
+  git fetch --prune --quiet --no-write-fetch-head origin \
+    "+refs/heads/main:refs/remotes/origin/main" "+refs/heads/agent/*:refs/remotes/origin/agent/*" || skip "git fetch failed"
   if [ -e "$clone/.git" ]; then
     # Only ever change, or run a script from, a worktree of this very repository.
     [ "$(git -C "$clone" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" = "$(git rev-parse --path-format=absolute --git-common-dir)" ] ||

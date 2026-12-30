@@ -15,14 +15,14 @@ set -euo pipefail
 repo="$(cd "$(dirname "$0")/../../../.." && pwd)"
 cd "$repo"
 main="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"
-# Git records physical paths, and the folder may be a link to another disk.
-mkdir -p "$main-worktrees"
-base="$(cd "$main-worktrees" && pwd -P)"
+base="$main-worktrees"
 note() { echo "[worktree] $*" >&2; }
 
-# Whether <path> is the worktree this script makes for <branch>. The folder may be a link to
-# one that also holds people's checkouts, so being inside it is not enough.
-is_claim() { [ "$1" = "$base/${2##*/}" ] && [ "$1" != "$main" ]; }
+# Whether <path> is the worktree this script makes for <branch>.
+is_claim() { [ "$1" = "$base/${2##*/}" ]; }
+
+# A link could lead to a folder that also holds people's checkouts.
+[ ! -L "$base" ] || { echo "worktree.sh: $base is a link; claims need a folder of their own there, so remove the link" >&2; exit 2; }
 
 # Path of the worktree that has refs/heads/<branch> checked out, if any.
 worktree_of() {
@@ -64,6 +64,7 @@ if [ -n "$path" ] && ! is_claim "$path" "$branch"; then
 fi
 if [ -z "$path" ]; then
   path="$base/${branch##*/}"
+  mkdir -p "$base"
   if git rev-parse --verify --quiet "refs/heads/$branch" >/dev/null; then
     git worktree add --quiet "$path" "$branch"
   elif git rev-parse --verify --quiet "refs/remotes/origin/$branch" >/dev/null; then

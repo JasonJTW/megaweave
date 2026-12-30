@@ -31,7 +31,7 @@ claude   # 第一次啟動時用你的 Claude 帳號登入
 Fetch https://raw.githubusercontent.com/JasonJTW/megaweave/main/.agents/skills/contribute/BOOTSTRAP.md with curl, then follow it.
 ```
 
-它會先確認 git、clone repo（預設 `~/megaweave-agent`，run 都在它旁邊的 `~/megaweave-agent-worktrees/` 裡工作，不會動到這份 clone），接著問你是誰，再一項項檢查並帶你完成設定：GitHub 登入與邀請、git 身分、Docker、Node 22、pnpm、專案依賴、E2E、你的 review 憑證（你自己存成 repo secret，不用交給任何人），最後安裝 T3 Code（必備，所有人用同一套，見 ADR 0012）。需要密碼、瀏覽器或點視窗的步驟，它會給你指令或說明，等你做完。
+它會先確認 git、clone repo（預設 `~/megaweave-agent`，run 都在它旁邊的 `~/megaweave-agent-worktrees/` 裡工作，不會動到這份 clone；那個資料夾只給 agent 用，合併後會自動清理，請不要放自己的東西，也不要換成連結），接著問你是誰，再一項項檢查並帶你完成設定：GitHub 登入與邀請、git 身分、Docker、Node 22、pnpm、專案依賴、E2E、你的 review 憑證（你自己存成 repo secret，不用交給任何人），最後安裝 T3 Code（必備，所有人用同一套，見 ADR 0012）。需要密碼、瀏覽器或點視窗的步驟，它會給你指令或說明，等你做完。
 
 已經 clone 好的話，也可以在 clone 裡直接輸入 `/contribute`（Claude Code）或 `$contribute`（Codex）。
 

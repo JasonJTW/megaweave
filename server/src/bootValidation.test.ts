@@ -46,7 +46,10 @@ describe.each(["server.ts", "worker.ts"])("%s boot configuration", (entry) => {
     expect(child.status).toBe(1);
     const errors = child.stderr.trim().split("\n");
     expect(errors).toHaveLength(1);
-    expect(errors[0]).toMatch(/^Invalid environment variables:/);
+    //* JSON: the production log is in place before anything else can write
+    expect(JSON.parse(errors[0]).message).toMatch(
+      /^Invalid environment variables:/,
+    );
     for (const name of ["DB_HOST", "REDIS_QUEUE_URL", "ECPAY_MERCHANT_ID"])
       expect(errors[0]).toContain(name);
     expect(child.stderr).not.toContain("dummy-value");

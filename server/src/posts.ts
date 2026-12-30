@@ -174,7 +174,6 @@ router.post(
         );
         res.status(200).json({ urls });
       } catch (error) {
-        console.error("Presigned URL generation error:", error);
         return next(error);
       }
     },
@@ -227,7 +226,6 @@ router.post(
 
         validationResult = CreatePostSchema.parse(postData);
       } catch (error) {
-        console.error("Create post validation error: ", error);
         return next(error);
       }
 
@@ -445,7 +443,6 @@ router.put(
         }
         incoming = EditPostSchema.parse(raw);
       } catch (error) {
-        console.error("Edit post validation error:", error);
         return next(error);
       }
 

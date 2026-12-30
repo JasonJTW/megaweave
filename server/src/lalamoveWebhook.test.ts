@@ -225,6 +225,42 @@ describe("POST /webhook handler", () => {
     expect(res.status).toHaveBeenCalledWith(400);
   });
 
+  it("logs neither the driver's phone and position nor the stops of an order", async () => {
+    (dbPool.query as jest.Mock).mockResolvedValue([[]]);
+    const raw = JSON.stringify({
+      eventType: "DRIVER_ASSIGNED",
+      data: {
+        order: {
+          orderId: "O1",
+          status: "ON_GOING",
+          quotationId: "Q1",
+          stops: [{ address: "secret-address" }],
+        },
+        driver: {
+          driverId: "D1",
+          name: "secret-name",
+          phone: "secret-phone",
+          coordinates: { lat: "25.0123", lng: "121.5123" },
+        },
+        location: { lat: "25.0123", lng: "121.5123" },
+      },
+    });
+    const ts = String(Date.now());
+    await invokeHandler(
+      handler,
+      makeReq(raw, { "x-llm-signature": sign(raw, ts), "x-llm-timestamp": ts }),
+      mockRes(),
+      jest.fn(),
+    );
+
+    const logged = JSON.stringify([
+      (console.log as jest.Mock).mock.calls,
+      (console.warn as jest.Mock).mock.calls,
+    ]);
+    expect(logged).toContain("eventType=DRIVER_ASSIGNED orderId=O1");
+    expect(logged).not.toMatch(/secret|25\.0123|121\.5123/);
+  });
+
   it("accepts a correctly signed webhook (raw body) and responds 200", async () => {
     const raw = JSON.stringify({ eventType: "UNKNOWN_EVENT", data: {} });
     const ts = String(Date.now());

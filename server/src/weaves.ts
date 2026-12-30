@@ -187,12 +187,14 @@ router.patch(
       });
     } catch (err) {
       if (err instanceof ConnectionAcquireTimeoutError) {
-        console.error("actOnWeave: DB pool exhausted:", err);
         return next(
           new HttpError(
             503,
             "SERVICE_UNAVAILABLE",
             "Server busy, please try again",
+            undefined,
+            undefined,
+            err,
           ),
         );
       }

@@ -1,33 +1,10 @@
-type FailureReporter = (
-  event: string,
-  error: unknown,
-  context: Record<string, unknown>,
-) => void;
+import { describeError, logger } from "./errorLog";
 
-let reporter: FailureReporter | undefined;
-
-export function setFailureReporter(next: FailureReporter | undefined): void {
-  reporter = next;
-}
-
-/** Local structured logging is always available, even before an alert channel is configured. */
+/** Reports work that failed after its caller was already answered. `context` must hold no personal data. */
 export function reportFailure(
   event: string,
   error: unknown,
   context: Record<string, unknown>,
 ): void {
-  console.error(
-    `[${event}] ${JSON.stringify({
-      context,
-      error:
-        error instanceof Error
-          ? { name: error.name, message: error.message, stack: error.stack }
-          : error,
-    })}`,
-  );
-  try {
-    reporter?.(event, error, context);
-  } catch {
-    // Reporting a failure must never turn an already completed write into a failure.
-  }
+  logger.error({ event, ...describeError(event, error), context });
 }

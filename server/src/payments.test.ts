@@ -227,8 +227,8 @@ describe("simulated payments in production", () => {
       quotationId: "QUOTE_12345",
       feeTotal: 150,
       expiresAt: "2099-03-01T12:00:00Z",
-      pickup: { locationId: 1 },
-      dropoff: { locationId: 2 },
+      pickup: { fullAddress: "Pickup", lat: 25.03, lng: 121.56 },
+      dropoff: { fullAddress: "Dropoff", lat: 25.01, lng: 121.46 },
       senderName: "Alice",
       senderPhone: "+886912345678",
       recipientName: "Bob",
@@ -238,7 +238,10 @@ describe("simulated payments in production", () => {
 
     expect(res.status).toHaveBeenCalledWith(400);
     expect(res.json).toHaveBeenCalledWith(
-      expect.objectContaining({ code: "INVALID_REQUEST" }),
+      expect.objectContaining({
+        code: "INVALID_REQUEST",
+        errorMessage: expect.stringContaining("Simulated payments"),
+      }),
     );
     expect(dbPool.query).not.toHaveBeenCalled();
     expect(dbPool.getConnection).not.toHaveBeenCalled();

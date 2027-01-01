@@ -181,7 +181,9 @@ describe("POST /checkout", () => {
   ])(
     "never gives a post the row of a delivery stop with the same %s",
     async (_match, place) => {
-      await checkout({ pickup: PICKUP, dropoff: DROPOFF });
+      const res = await checkout({ pickup: PICKUP, dropoff: DROPOFF });
+      expect(res.status).toBe(200);
+      expect(await deliveryOrders()).toHaveLength(1);
 
       const postLocationId = await locationService.findOrCreateLocation(
         dbPool,

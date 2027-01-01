@@ -234,10 +234,23 @@ it("refuses a quotation issued to the other party of the Weave", async () => {
   await expectNothingRecorded();
 });
 
-it.each([
+it.each<[string, Parameters<typeof requestQuote>[1]]>([
   ["has no price", { total: "0" }],
   ["is not priced in whole dollars", { total: "99.5" }],
   ["has more than one drop-off", { stops: [PICKUP, DROPOFF, PICKUP] }],
+  [
+    "has a stop without an address",
+    { stops: [PICKUP, { ...DROPOFF, address: " " }] },
+  ],
+  ...["", "north", "95"].map((lat): [string, { stops: (typeof PICKUP)[] }] => [
+    `has a stop at latitude "${lat}"`,
+    {
+      stops: [
+        PICKUP,
+        { ...DROPOFF, coordinates: { ...DROPOFF.coordinates, lat } },
+      ],
+    },
+  ]),
 ])("neither offers nor books a quotation that %s", async (_name, quote) => {
   jest.spyOn(console, "error").mockImplementation(() => {});
 

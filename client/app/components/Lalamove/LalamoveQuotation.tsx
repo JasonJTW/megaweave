@@ -220,6 +220,8 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
       );
       if (current) {
         setActiveQuotation(current);
+        // The picked vehicle may not have been quoted
+        setSelectedService(current.serviceType);
         toast.success(t("quotation.quoteUpdated"));
       }
     } catch (err: unknown) {

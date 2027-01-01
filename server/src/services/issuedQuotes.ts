@@ -1,4 +1,5 @@
 //* 發給使用者的 Lalamove 報價：結帳的價格、期限、車型與起訖點只認這裡存的，不認 client 傳來的
+import { z } from "zod";
 import { getCacheRedisClient } from "../utils/redis";
 import type { QuotationResult } from "./lalamove";
 
@@ -23,31 +24,50 @@ const TTL_SECONDS = 24 * 60 * 60;
 const keyOf = (userId: number, quotationId: string) =>
   `lalamove_quote:${userId}:${quotationId}`;
 
+const coordinate = (limit: number) =>
+  z
+    .union([z.number(), z.string().trim().min(1)])
+    .transform(Number)
+    .pipe(z.number().min(-limit).max(limit));
+
+/** A stop a driver can be sent to, in a quotation request and in Lalamove's answer. */
+export const StopSchema = z.object({
+  address: z.string().trim().min(1),
+  coordinates: z.object({ lat: coordinate(90), lng: coordinate(180) }),
+});
 const toStop = ({
   address,
   coordinates,
-}: QuotationResult["stops"][number]): QuotedStop => ({
-  address,
-  lat: Number(coordinates.lat),
-  lng: Number(coordinates.lng),
-});
+}: z.infer<typeof StopSchema>): QuotedStop => ({ address, ...coordinates });
 
-/** Null for a quotation checkout can't book: no whole-dollar price, no expiry, or not one pickup and one drop-off. */
-function toIssuedQuote(quotation: QuotationResult): IssuedQuote | null {
-  const feeTotal = Number(quotation.priceBreakdown.total);
-  const expiresAt = new Date(quotation.expiresAt);
-  if (!Number.isInteger(feeTotal) || feeTotal <= 0) return null;
-  if (Number.isNaN(expiresAt.getTime())) return null;
-  if (quotation.stops.length !== 2) return null;
-  return {
-    quotationId: quotation.quotationId,
-    serviceType: quotation.serviceType,
-    feeTotal,
-    expiresAt,
-    pickup: toStop(quotation.stops[0]),
-    dropoff: toStop(quotation.stops[1]),
-  };
-}
+/** A quotation checkout can book: a whole-dollar price, an expiry, one pickup and one drop-off. */
+const BookableQuotationSchema = z
+  .object({
+    quotationId: z.string().min(1),
+    serviceType: z.string().min(1),
+    priceBreakdown: z.object({
+      total: z.coerce.number().int().positive(),
+      currency: z.literal("TWD"),
+    }),
+    expiresAt: z.string().min(1).pipe(z.coerce.date()),
+    stops: z.tuple([StopSchema, StopSchema]),
+  })
+  .transform(
+    ({
+      quotationId,
+      serviceType,
+      priceBreakdown,
+      expiresAt,
+      stops: [pickup, dropoff],
+    }): IssuedQuote => ({
+      quotationId,
+      serviceType,
+      feeTotal: priceBreakdown.total,
+      expiresAt,
+      pickup: toStop(pickup),
+      dropoff: toStop(dropoff),
+    }),
+  );
 
 /**
  * Remembers quotations as issued to the user, and returns those: one that can't be booked is
@@ -60,10 +80,11 @@ export async function issueQuotes<T extends QuotationResult>(
   const redis = getCacheRedisClient();
   const issued = await Promise.all(
     quotations.map(async (quotation) => {
-      const quote = toIssuedQuote(quotation);
+      const { data: quote, error } =
+        BookableQuotationSchema.safeParse(quotation);
       if (!quote) {
         console.warn(
-          `[Lalamove Quote] Quotation ${quotation.quotationId} can't be booked: total ${quotation.priceBreakdown.total}, expires ${quotation.expiresAt}, ${quotation.stops.length} stops`,
+          `[Lalamove Quote] Quotation ${quotation.quotationId} can't be booked: ${error.issues.map(({ path, message }) => `${path.join(".")}: ${message}`).join("; ")}`,
         );
         return [];
       }

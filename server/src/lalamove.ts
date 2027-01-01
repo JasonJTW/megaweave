@@ -16,7 +16,7 @@ import {
   GetQuotationParams,
   getLalamoveMarketInfo,
 } from "./services/lalamove";
-import { issueQuotes } from "./services/issuedQuotes";
+import { issueQuotes, StopSchema } from "./services/issuedQuotes";
 import {
   canTransition,
   lalamoveFailureReason,
@@ -68,16 +68,6 @@ export const ALL_SUPPORTED_SERVICE_TYPES = [
 const ServiceTypeSchema = z.enum(ALL_SUPPORTED_SERVICE_TYPES);
 
 //* 每個 service type 都是一次付費的 Lalamove 呼叫：只收支援的車型，不重複，最多每種一次
-const coordinate = (limit: number) =>
-  z
-    .union([z.number(), z.string().trim().min(1)])
-    .transform(Number)
-    .pipe(z.number().min(-limit).max(limit));
-const StopSchema = z.object({
-  address: z.string().trim().min(1),
-  coordinates: z.object({ lat: coordinate(90), lng: coordinate(180) }),
-});
-
 const QuotationRequestSchema = z.object({
   serviceType: ServiceTypeSchema.optional(),
   serviceTypes: z

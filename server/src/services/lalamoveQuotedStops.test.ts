@@ -1,4 +1,4 @@
-//* The stops of a quotation are where checkout sends the driver (services/issuedQuotes.ts)
+//* What checkout books from a quotation (services/issuedQuotes.ts) has to come from Lalamove
 const createQuotation = jest.fn();
 
 jest.mock("@lalamove/lalamove-js", () => ({
@@ -20,18 +20,34 @@ beforeEach(() => {
 });
 afterEach(() => jest.restoreAllMocks());
 
-const quotedStops = async (stops?: object[]) => {
+const quote = (answer: object) => {
   createQuotation.mockResolvedValue({
     quotationId: "Q1",
+    expiresAt: "2027-01-02T03:04:05.00Z",
     priceBreakdown: { total: "120" },
-    stops,
+    ...answer,
   });
-  const quotation = await requestLalamoveQuotation({
+  return requestLalamoveQuotation({
     serviceType: "MOTORCYCLE",
     stops: submitted,
   });
-  return quotation.stops;
 };
+const quotedStops = async (stops?: object[]) => (await quote({ stops })).stops;
+
+it("returns Lalamove's own quotation ID and expiry", async () => {
+  expect(await quote({})).toMatchObject({
+    quotationId: "Q1",
+    expiresAt: "2027-01-02T03:04:05.00Z",
+  });
+});
+
+it.each([
+  ["a quotation ID", { quotationId: undefined }],
+  ["an expiry", { expiresAt: undefined }],
+  ["a readable expiry", { expiresAt: "soon" }],
+])("refuses an answer without %s", async (_name, answer) => {
+  await expect(quote(answer)).rejects.toThrow("without an ID or an expiry");
+});
 
 it("returns the stops Lalamove quoted", async () => {
   const stops = [

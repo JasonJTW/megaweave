@@ -426,6 +426,13 @@ export async function requestLalamoveQuotation(
     `[Lalamove Service] ${resolvedServiceType} quotation ${response.quotationId || response.id}: total ${response.priceBreakdown?.total}, expires ${response.expiresAt}`,
   );
 
+  const quotationId = response.quotationId || response.id;
+  const { expiresAt } = response;
+  //* 不自己編號碼或期限：使用者會付款買一張 Lalamove 無法派車的報價
+  if (!quotationId || !expiresAt || Number.isNaN(Date.parse(expiresAt))) {
+    throw new Error("Lalamove answered a quotation without an ID or an expiry");
+  }
+
   const quotedStops: NonNullable<LalamoveRawQuotationResponse["stops"]> =
     response.stops ?? formattedStops;
   const distanceMeters = Number(response?.distance?.value || 0);
@@ -433,10 +440,9 @@ export async function requestLalamoveQuotation(
   const durationMins = Math.max(10, Math.round(distanceKm * 4 + 8));
 
   return {
-    quotationId: response.quotationId || response.id || `quote_${Date.now()}`,
+    quotationId,
     serviceType: resolvedServiceType,
-    expiresAt:
-      response.expiresAt || new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+    expiresAt,
     priceBreakdown: {
       total: response.priceBreakdown?.total || response.totalFee || "0",
       currency: response.priceBreakdown?.currency || "TWD",

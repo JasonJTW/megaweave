@@ -19,7 +19,10 @@ jest.mock("./services/lalamove", () => ({
   requestLalamoveQuotation: jest.fn(),
 }));
 
-jest.mock("./services/issuedQuotes", () => ({ issueQuotes: jest.fn() }));
+jest.mock("./services/issuedQuotes", () => ({
+  ...jest.requireActual("./services/issuedQuotes"),
+  issueQuotes: jest.fn(),
+}));
 
 const STOPS = [
   {

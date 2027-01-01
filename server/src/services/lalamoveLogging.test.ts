@@ -44,6 +44,7 @@ afterEach(() => jest.restoreAllMocks());
 it("logs a quotation by its id and price", async () => {
   createQuotation.mockResolvedValue({
     quotationId: "Q1",
+    expiresAt: "2027-01-02T03:04:05.00Z",
     priceBreakdown: { total: "120" },
     stops,
   });

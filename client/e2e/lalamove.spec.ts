@@ -155,6 +155,27 @@ test.describe("Lalamove delivery quote", () => {
       await expect(book(page)).toBeVisible();
     }
 
+    test("selects the vehicle that was quoted when the picked one was not", async ({
+      page,
+    }) => {
+      const { vehicles } = zhTW.Lalamove;
+      const capacityOf = (vehicle: "VAN" | "MOTORCYCLE") =>
+        page.getByText(
+          panel.capacityLimit
+            .split("{size}")[0]
+            .replace("{vehicle}", vehicles[vehicle].name),
+        );
+      await page
+        .getByRole("button", { name: vehicles.VAN.name })
+        .press("Enter");
+      await expect(capacityOf("VAN")).toBeVisible();
+
+      await quoteA(page);
+
+      await expect(capacityOf("MOTORCYCLE")).toBeVisible();
+      await expect(capacityOf("VAN")).toBeHidden();
+    });
+
     test("another destination drops the quote", async ({ page }) => {
       await quoteA(page);
 

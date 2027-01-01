@@ -1,5 +1,5 @@
 overrides:
-  ws: ^8.23.0
+  ws: ^8.23.4
   # Only email plain-text rendering uses it; its dependents still ask for the vulnerable 3.x
   domutils: ^4.1.2
 # Install scripts run only for the packages allowed here.

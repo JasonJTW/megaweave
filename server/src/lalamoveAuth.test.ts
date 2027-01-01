@@ -162,10 +162,13 @@ describe("Lalamove Routes Authentication & Ownership Protection", () => {
         sender_phone: "0912345678",
         recipient_name: "Bob",
         recipient_phone: "0987654321",
-        pickup_full_address: "Taipei 101",
+        pickup_address_snapshot: "Taipei 101",
+        // The shared `locations` row may hold what another user typed
+        pickup_full_address: "Private home",
         pickup_lat: "25.0339",
         pickup_lng: "121.5645",
-        dropoff_full_address: "Taipei Main Station",
+        dropoff_address_snapshot: "Taipei Main Station",
+        dropoff_full_address: "Private home",
         dropoff_lat: "25.0478",
         dropoff_lng: "121.5170",
       };
@@ -190,6 +193,10 @@ describe("Lalamove Routes Authentication & Ownership Protection", () => {
             orderId: "LALA_123",
             status: "ASSIGNING_DRIVER",
             shareLink: "https://lala.link/track",
+            stops: [
+              expect.objectContaining({ address: "Taipei 101" }),
+              expect.objectContaining({ address: "Taipei Main Station" }),
+            ],
             _source: "db",
           }),
         }),

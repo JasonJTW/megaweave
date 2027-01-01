@@ -116,6 +116,50 @@ describe("POST /checkout", () => {
     },
   );
 
+  it.each([
+    ["Google place id", "place-x", { placeId: "place-x" }],
+    ["coordinates", "manual:25.0375000,121.5637000", {}],
+  ])(
+    "never copies the address another user stored under the same %s",
+    async (_match, storedPlaceId, sent) => {
+      await createLocation("Private home, 5F", {
+        placeId: storedPlaceId,
+        lat: PICKUP.lat,
+        lng: PICKUP.lng,
+      });
+
+      const res = await checkout({
+        pickup: { ...PICKUP, ...sent },
+        dropoff: DROPOFF,
+      });
+
+      expect(res.status).toBe(200);
+      expect(await deliveryOrders()).toEqual([
+        { pickup: PICKUP.fullAddress, dropoff: DROPOFF.fullAddress },
+      ]);
+    },
+  );
+
+  it("does not tie the order to the coordinates another user stored for the same place id", async () => {
+    await createLocation("Private home", {
+      placeId: "place-x",
+      lat: 24,
+      lng: 120,
+    });
+
+    await checkout({
+      pickup: { ...PICKUP, placeId: "place-x" },
+      dropoff: DROPOFF,
+    });
+
+    const [rows] = await dbPool.query<RowDataPacket[]>(
+      "SELECT l.lat, l.lng FROM delivery_orders d JOIN locations l ON l.id = d.pickup_location_id",
+    );
+    expect(rows.map(({ lat, lng }) => [Number(lat), Number(lng)])).toEqual([
+      [PICKUP.lat, PICKUP.lng],
+    ]);
+  });
+
   it("creates the delivery order from the addresses sent", async () => {
     const res = await checkout({ pickup: PICKUP, dropoff: DROPOFF });
 

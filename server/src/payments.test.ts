@@ -98,7 +98,9 @@ describe("Payment Routes (Seam 4: HTTP Endpoints & Webhook)", () => {
           quotationId: "QUOTE_12345",
           feeTotal: 150,
           pickupLocationId: 1,
+          pickupAddress: "Pickup",
           dropoffLocationId: 2,
+          dropoffAddress: "Dropoff",
         }),
       );
       expect(res.json).toHaveBeenCalledWith(

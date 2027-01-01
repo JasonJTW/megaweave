@@ -87,29 +87,6 @@ describe("PaymentService (Seam 3: Domain Orchestration & Idempotency)", () => {
 
   describe("createCheckoutOrder", () => {
     it("should insert payments and delivery_orders atomically within a transaction", async () => {
-      // Mock locations lookup
-      mockPool.query
-        .mockResolvedValueOnce([
-          [
-            {
-              id: 1,
-              full_address: "Taipei Main Station",
-              lat: "25.0478",
-              lng: "121.5170",
-            },
-          ],
-        ]) // pickup
-        .mockResolvedValueOnce([
-          [
-            {
-              id: 2,
-              full_address: "Taipei 101",
-              lat: "25.0339",
-              lng: "121.5644",
-            },
-          ],
-        ]); // dropoff
-
       // Mock insert payment & delivery_order
       mockConnection.query
         .mockResolvedValueOnce([[{ id: 7 }]]) // pending weave lookup
@@ -124,7 +101,9 @@ describe("PaymentService (Seam 3: Domain Orchestration & Idempotency)", () => {
         feeTotal: 150,
         expiresAt: new Date(Date.now() + 10 * 60 * 1000), // 10 mins in future
         pickupLocationId: 1,
+        pickupAddress: "Taipei Main Station",
         dropoffLocationId: 2,
+        dropoffAddress: "Taipei 101",
         senderName: "Alice",
         senderPhone: "+886912345678",
         recipientName: "Bob",
@@ -146,11 +125,6 @@ describe("PaymentService (Seam 3: Domain Orchestration & Idempotency)", () => {
     });
 
     it("should reject checkout and roll back when the user has no pending weave for the post", async () => {
-      mockPool.query
-        .mockResolvedValueOnce([
-          [{ id: 1, full_address: "Taipei Main Station" }],
-        ]) // pickup
-        .mockResolvedValueOnce([[{ id: 2, full_address: "Taipei 101" }]]); // dropoff
       mockConnection.query.mockResolvedValueOnce([[]]); // pending weave lookup → none
 
       const input: CreateCheckoutOrderInput = {
@@ -161,7 +135,9 @@ describe("PaymentService (Seam 3: Domain Orchestration & Idempotency)", () => {
         feeTotal: 150,
         expiresAt: new Date(Date.now() + 10 * 60 * 1000),
         pickupLocationId: 1,
+        pickupAddress: "Taipei Main Station",
         dropoffLocationId: 2,
+        dropoffAddress: "Taipei 101",
         senderName: "Alice",
         senderPhone: "+886912345678",
         recipientName: "Bob",
@@ -181,11 +157,6 @@ describe("PaymentService (Seam 3: Domain Orchestration & Idempotency)", () => {
     });
 
     it("rejects checkout for an org item: org items are free pickup only (PRD 0001 §5.1)", async () => {
-      mockPool.query
-        .mockResolvedValueOnce([
-          [{ id: 1, full_address: "Taipei Main Station" }],
-        ]) // pickup
-        .mockResolvedValueOnce([[{ id: 2, full_address: "Taipei 101" }]]); // dropoff
       mockConnection.query.mockResolvedValueOnce([[{ id: 7, org_id: 10 }]]); // approved weave on an org post
 
       await expect(
@@ -197,7 +168,9 @@ describe("PaymentService (Seam 3: Domain Orchestration & Idempotency)", () => {
           feeTotal: 150,
           expiresAt: new Date(Date.now() + 10 * 60 * 1000),
           pickupLocationId: 1,
+          pickupAddress: "Taipei Main Station",
           dropoffLocationId: 2,
+          dropoffAddress: "Taipei 101",
           senderName: "Alice",
           senderPhone: "+886912345678",
           recipientName: "Bob",
@@ -221,7 +194,9 @@ describe("PaymentService (Seam 3: Domain Orchestration & Idempotency)", () => {
         feeTotal: 150,
         expiresAt: new Date(Date.now() - 1000), // expired in past
         pickupLocationId: 1,
+        pickupAddress: "Taipei Main Station",
         dropoffLocationId: 2,
+        dropoffAddress: "Taipei 101",
         senderName: "Alice",
         senderPhone: "+886912345678",
         recipientName: "Bob",

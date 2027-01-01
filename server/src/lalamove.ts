@@ -221,8 +221,8 @@ router.get(
                 d.pickup_address_snapshot, d.dropoff_address_snapshot,
                 d.sender_name, d.sender_phone, d.recipient_name, d.recipient_phone,
                 ${DELIVERY_ACCESS_COLUMNS},
-                pu.full_address AS pickup_full_address, pu.lat AS pickup_lat, pu.lng AS pickup_lng,
-                dr.full_address AS dropoff_full_address, dr.lat AS dropoff_lat, dr.lng AS dropoff_lng
+                pu.lat AS pickup_lat, pu.lng AS pickup_lng,
+                dr.lat AS dropoff_lat, dr.lng AS dropoff_lng
          FROM delivery_orders d
          LEFT JOIN locations pu ON d.pickup_location_id = pu.id
          LEFT JOIN locations dr ON d.dropoff_location_id = dr.id
@@ -280,9 +280,8 @@ router.get(
           : null,
         stops: [
           {
-            // 優先用 locations 表的 full_address，fallback 到 snapshot
-            address:
-              row.pickup_full_address ?? row.pickup_address_snapshot ?? "",
+            //* 下單當下的地址：locations 列是共用的，文字可能是別人的
+            address: row.pickup_address_snapshot,
             coordinates: {
               lat: String(row.pickup_lat ?? ""),
               lng: String(row.pickup_lng ?? ""),
@@ -291,8 +290,7 @@ router.get(
             phone: row.sender_phone,
           },
           {
-            address:
-              row.dropoff_full_address ?? row.dropoff_address_snapshot ?? "",
+            address: row.dropoff_address_snapshot,
             coordinates: {
               lat: String(row.dropoff_lat ?? ""),
               lng: String(row.dropoff_lng ?? ""),

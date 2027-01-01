@@ -4730,7 +4730,6 @@ components:
         fullAddress: { type: string, minLength: 1 }
         lat: { type: number }
         lng: { type: number }
-        placeId: { type: string }
         name: { type: string }
         province: { type: string }
         city: { type: string }

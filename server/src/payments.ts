@@ -28,7 +28,6 @@ const LocationSchema = z.object({
   fullAddress: z.string().min(1),
   lat: z.number(),
   lng: z.number(),
-  placeId: z.string().optional(),
   name: z.string().optional(),
   province: z.string().optional(),
   city: z.string().optional(),
@@ -69,13 +68,13 @@ export interface PaymentRouterOptions {
 }
 
 /**
- * 取得或建立地點 ID（透過 locationService 統一處理查重、補齊與插入）
+ * 取得或建立地點 ID（透過 locationService 統一處理查重、補齊與插入）。
+ * 不帶 place_id：同一個 place_id 的既有列可能是別人存的其他地址與座標
  */
 async function resolveLocationId(
   location: z.infer<typeof LocationSchema>,
 ): Promise<number> {
   return locationService.findOrCreateLocation(dbPool, {
-    place_id: location.placeId,
     name: location.name,
     full_address: location.fullAddress,
     province: location.province,
@@ -142,8 +141,10 @@ export function createPaymentRouter(options?: PaymentRouterOptions): Router {
           feeTotal: parsed.data.feeTotal,
           expiresAt: new Date(parsed.data.expiresAt),
           pickupLocationId,
+          pickupAddress: stops.data.pickup.fullAddress,
           pickupRemarks: parsed.data.pickupRemarks,
           dropoffLocationId,
+          dropoffAddress: stops.data.dropoff.fullAddress,
           dropoffRemarks: parsed.data.dropoffRemarks,
           senderName: parsed.data.senderName,
           senderPhone: parsed.data.senderPhone,

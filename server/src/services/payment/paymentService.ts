@@ -25,8 +25,11 @@ export interface CreateCheckoutOrderInput {
   feeTotal: number;
   expiresAt: Date;
   pickupLocationId: number;
+  /** 使用者送出的地址；不讀 locations 列，那一列是共用的，可能是別人的地址 */
+  pickupAddress: string;
   pickupRemarks?: string;
   dropoffLocationId: number;
+  dropoffAddress: string;
   dropoffRemarks?: string;
   senderName: string;
   senderPhone: string;
@@ -185,36 +188,9 @@ export class PaymentService {
       );
     }
 
-    // 2. 查詢地點資料庫取得下單當下之地址文字快照
-    const [pickupRows] = await this.dbPool.query<RowDataPacket[]>(
-      "SELECT id, full_address, lat, lng FROM locations WHERE id = ?",
-      [input.pickupLocationId],
-    );
-    if (!pickupRows || pickupRows.length === 0) {
-      throw new HttpError(
-        400,
-        "INVALID_REQUEST",
-        `Pickup location not found for ID: ${input.pickupLocationId}`,
-      );
-    }
-    const pickupAddressSnapshot = pickupRows[0].full_address;
-
-    const [dropoffRows] = await this.dbPool.query<RowDataPacket[]>(
-      "SELECT id, full_address, lat, lng FROM locations WHERE id = ?",
-      [input.dropoffLocationId],
-    );
-    if (!dropoffRows || dropoffRows.length === 0) {
-      throw new HttpError(
-        400,
-        "INVALID_REQUEST",
-        `Dropoff location not found for ID: ${input.dropoffLocationId}`,
-      );
-    }
-    const dropoffAddressSnapshot = dropoffRows[0].full_address;
-
     const merchantTradeNo = this.generateMerchantTradeNo();
 
-    // 3. 開啟 DB Transaction 進行雙表原子插入
+    // 2. 開啟 DB Transaction 進行雙表原子插入
     const conn: PoolConnection = await this.dbPool.getConnection();
     try {
       await conn.beginTransaction();
@@ -274,10 +250,10 @@ export class PaymentService {
           //* 這張單服務的 Weave：兩造都能查看與追蹤（DeliveryOrder module access.ts）
           Number(pendingWeaveRows[0].id),
           input.pickupLocationId,
-          pickupAddressSnapshot,
+          input.pickupAddress,
           input.pickupRemarks || null,
           input.dropoffLocationId,
-          dropoffAddressSnapshot,
+          input.dropoffAddress,
           input.dropoffRemarks || null,
           input.senderName,
           input.senderPhone,
@@ -292,7 +268,7 @@ export class PaymentService {
 
       await conn.commit();
 
-      // 4. 呼叫金流 Provider 產生付款 Session
+      // 3. 呼叫金流 Provider 產生付款 Session
       const session = await this.provider.createPaymentSession({
         merchantTradeNo,
         amount: input.feeTotal,

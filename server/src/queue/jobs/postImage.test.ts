@@ -164,6 +164,23 @@ describe("processPostUploadImages", () => {
     expect(peak).toBe(3);
   });
 
+  it.each(["posts/someone-else.webp", "thumbnails/x.webp", "../x"])(
+    "refuses the key %s, which is not in staging, without reading or deleting it",
+    async (stagingKey) => {
+      const job = makeJob(1);
+      job.data.files[0].stagingKey = stagingKey;
+      storage.getObjectBuffer.mockResolvedValue(Buffer.from("not-an-image"));
+
+      await expect(processPostUploadImages(job)).rejects.toThrow(
+        "Not a staging key",
+      );
+
+      expect(storage.getObjectBuffer).not.toHaveBeenCalled();
+      expect(storage.upload).not.toHaveBeenCalled();
+      expect(storage.delete).not.toHaveBeenCalled();
+    },
+  );
+
   it("finishes the other images before failing the job for a retry", async () => {
     storage.getObjectBuffer.mockImplementation(async (key: string) => {
       if (key.endsWith("-0.jpg")) throw new Error("S3 unavailable");

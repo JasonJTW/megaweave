@@ -4344,8 +4344,8 @@ components:
               items: { $ref: "#/components/schemas/PostItem" }
             stagingKeys:
               type: array
-              description: Keys from `POST /api/posts/presigned-urls`; at most `UPLOAD_IMAGE_LIMIT`
-              items: { type: string }
+              description: Keys from `POST /api/posts/presigned-urls`; at most `UPLOAD_IMAGE_LIMIT`. Any other key, or too many, responds 400 INVALID_REQUEST.
+              items: { type: string, pattern: "^staging/posts/[\\w.-]+$" }
     UpdatePostInput:
       allOf:
         - { $ref: "#/components/schemas/PostLocationFields" }
@@ -4374,7 +4374,10 @@ components:
               items: { $ref: "#/components/schemas/UpdatePostItem" }
             deleteImageIds:
               { type: array, items: { type: integer, minimum: 1 } }
-            stagingKeys: { type: array, items: { type: string } }
+            stagingKeys:
+              type: array
+              description: Keys from `POST /api/posts/presigned-urls`; at most `UPLOAD_IMAGE_LIMIT`. Any other key, or too many, responds 400 INVALID_REQUEST.
+              items: { type: string, pattern: "^staging/posts/[\\w.-]+$" }
     Category:
       type: object
       required: [id, name_en, status]

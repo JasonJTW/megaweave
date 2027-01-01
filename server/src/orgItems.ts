@@ -6,7 +6,7 @@ import { z } from "zod";
 import { requireAuth } from "./middleware/auth";
 import { asyncHandler } from "./utils/asyncHandler";
 import { HttpError } from "./utils/httpError";
-import { OrgIdSchema } from "./utils/idSchemas";
+import { OrgIdSchema, PostStagingKeysSchema } from "./utils/idSchemas";
 import { AUDIENCE_TIERS } from "./services/postVisibility";
 import {
   listOrgItemCategories,
@@ -23,7 +23,6 @@ import {
 } from "./services/orgItemService";
 
 const router = Router();
-const UPLOAD_IMAGE_LIMIT = parseInt(process.env.UPLOAD_IMAGE_LIMIT || "5", 10);
 
 //* 使用者打字的欄位 → 失敗時 next(zodError) 回 VALIDATION_FAILED
 const ItemFormSchema = z.object({
@@ -59,10 +58,7 @@ const ItemSelectionSchema = z.object({
   unitId: z.number().int().positive(),
   orgCategory: z.enum(ORG_ITEM_CATEGORY_IDS),
   conditionLevel: z.number().int().min(1).max(5),
-  stagingKeys: z
-    .array(z.string().regex(/^staging\/posts\/[\w.-]+$/))
-    .max(UPLOAD_IMAGE_LIMIT)
-    .default([]),
+  stagingKeys: PostStagingKeysSchema.default([]),
 });
 
 const ItemFiltersSchema = z.object({

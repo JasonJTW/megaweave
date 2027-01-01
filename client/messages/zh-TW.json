@@ -232,6 +232,7 @@
       "calcButton": "開始即時試算",
       "calculating": "運費試算中...",
       "inputAddressError": "請輸入送達地址",
+      "pickPlaceError": "請從建議清單中選擇地點，才能計算運費",
       "quoteFailed": "報價查詢失敗，請確認地址後重試",
       "quoteUpdated": "運費報價已更新",
       "gpsFallback": "GPS 定位 ({lat}, {lng})",

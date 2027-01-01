@@ -76,7 +76,10 @@ beforeEach(async () => {
 afterEach(() => jest.restoreAllMocks());
 afterAll(closeDatabase);
 
-const checkout = (stops: { pickup: object; dropoff: object }) =>
+const checkout = (
+  stops: { pickup: object; dropoff: object },
+  overrides: object = {},
+) =>
   request(app)
     .post("/checkout")
     .send({
@@ -90,6 +93,7 @@ const checkout = (stops: { pickup: object; dropoff: object }) =>
       recipientName: "B",
       recipientPhone: "+886987654321",
       ...stops,
+      ...overrides,
     });
 
 async function deliveryOrders() {
@@ -197,6 +201,41 @@ describe("POST /checkout", () => {
       expect(row?.full_address).toBe(place.full_address);
     },
   );
+
+  it.each([
+    [
+      "the quotation has expired",
+      async () => ({ expiresAt: "2020-01-01T00:00:00Z" }),
+      400,
+    ],
+    [
+      "the caller has no approved Weave",
+      async () => {
+        await dbPool.query("UPDATE weaves SET status = 'cancelled'");
+        return {};
+      },
+      400,
+    ],
+    [
+      "the order cannot be saved",
+      async () => ({ serviceType: "x".repeat(51) }),
+      500,
+    ],
+  ])("keeps no address when %s", async (_reason, arrange, status) => {
+    jest.spyOn(console, "error").mockImplementation(() => {});
+
+    const res = await checkout(
+      { pickup: PICKUP, dropoff: DROPOFF },
+      await arrange(),
+    );
+
+    expect(res.status).toBe(status);
+    const [rows] = await dbPool.query<RowDataPacket[]>(
+      "SELECT id FROM locations WHERE full_address IN (?, ?)",
+      [PICKUP.fullAddress, DROPOFF.fullAddress],
+    );
+    expect(rows).toEqual([]);
+  });
 
   it("creates the delivery order from the addresses sent", async () => {
     const res = await checkout({ pickup: PICKUP, dropoff: DROPOFF });

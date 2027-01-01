@@ -11,11 +11,19 @@ import {
   RefundPaymentResult,
 } from "./types";
 import { CreateOrderParams, GetQuotationParams } from "../lalamove";
+import { locationService } from "../locationService";
 import { predecessorsOf } from "../delivery/status";
 import { cancelOrphanLalamoveOrder } from "../deliveryRecovery";
 import { LalamoveDispatchError } from "../lalamoveErrors";
 import { HttpError } from "../../utils/httpError";
 import type { DeliveryNoticeEvent } from "../deliveryNoticeCopy";
+
+/** 取件或送達地點，由下單的人送出 */
+export interface CheckoutStop {
+  address: string;
+  lat: number;
+  lng: number;
+}
 
 export interface CreateCheckoutOrderInput {
   userId: number;
@@ -24,12 +32,9 @@ export interface CreateCheckoutOrderInput {
   quotationId: string;
   feeTotal: number;
   expiresAt: Date;
-  pickupLocationId: number;
-  /** 使用者送出的地址；不讀 locations 列，那一列是共用的，可能是別人的地址 */
-  pickupAddress: string;
+  pickup: CheckoutStop;
   pickupRemarks?: string;
-  dropoffLocationId: number;
-  dropoffAddress: string;
+  dropoff: CheckoutStop;
   dropoffRemarks?: string;
   senderName: string;
   senderPhone: string;
@@ -245,6 +250,16 @@ export class PaymentService {
       );
       const paymentId = paymentResult.insertId;
 
+      //* 和訂單同一個交易：結帳失敗時不留下沒有訂單的地址
+      const pickupLocationId = await locationService.createDeliveryStop(
+        conn,
+        input.pickup,
+      );
+      const dropoffLocationId = await locationService.createDeliveryStop(
+        conn,
+        input.dropoff,
+      );
+
       // 插入 delivery_orders 表 (含地址快照與 FK)
       await conn.query<ResultSetHeader>(
         `INSERT INTO delivery_orders (
@@ -260,11 +275,11 @@ export class PaymentService {
           input.postId,
           //* 這張單服務的 Weave：兩造都能查看與追蹤（DeliveryOrder module access.ts）
           Number(pendingWeaveRows[0].id),
-          input.pickupLocationId,
-          input.pickupAddress,
+          pickupLocationId,
+          input.pickup.address,
           input.pickupRemarks || null,
-          input.dropoffLocationId,
-          input.dropoffAddress,
+          dropoffLocationId,
+          input.dropoff.address,
           input.dropoffRemarks || null,
           input.senderName,
           input.senderPhone,

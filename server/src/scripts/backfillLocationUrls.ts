@@ -102,7 +102,7 @@ async function main() {
   console.log("🔍 Checking locations with missing URL...");
 
   const [rows] = await dbPool.execute<LocationRow[]>(
-    "SELECT id, place_id, name, full_address, lat, lng, url FROM locations WHERE (url IS NULL OR url = '') AND place_id NOT LIKE 'delivery:%'",
+    "SELECT id, place_id, name, full_address, lat, lng, url FROM locations WHERE url IS NULL OR url = ''",
   );
 
   console.log(`📋 Found ${rows.length} location(s) missing URL.`);

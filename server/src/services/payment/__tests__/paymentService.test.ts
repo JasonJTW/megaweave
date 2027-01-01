@@ -12,6 +12,7 @@ import { Pool } from "mysql2/promise";
 
 interface MockConnection {
   query: jest.Mock;
+  execute: jest.Mock;
   beginTransaction: jest.Mock;
   commit: jest.Mock;
   rollback: jest.Mock;
@@ -40,6 +41,8 @@ describe("PaymentService (Seam 3: Domain Orchestration & Idempotency)", () => {
   beforeEach(() => {
     mockConnection = {
       query: jest.fn(),
+      // the delivery stops
+      execute: jest.fn().mockResolvedValue([{ insertId: 1 }]),
       beginTransaction: jest.fn().mockResolvedValue(undefined),
       commit: jest.fn().mockResolvedValue(undefined),
       rollback: jest.fn().mockResolvedValue(undefined),
@@ -102,10 +105,8 @@ describe("PaymentService (Seam 3: Domain Orchestration & Idempotency)", () => {
         quotationId: "QUOTE_12345",
         feeTotal: 150,
         expiresAt: new Date(Date.now() + 10 * 60 * 1000), // 10 mins in future
-        pickupLocationId: 1,
-        pickupAddress: "Taipei Main Station",
-        dropoffLocationId: 2,
-        dropoffAddress: "Taipei 101",
+        pickup: { address: "Taipei Main Station", lat: 25.0478, lng: 121.517 },
+        dropoff: { address: "Taipei 101", lat: 25.0339, lng: 121.5644 },
         senderName: "Alice",
         senderPhone: "+886912345678",
         recipientName: "Bob",
@@ -136,10 +137,8 @@ describe("PaymentService (Seam 3: Domain Orchestration & Idempotency)", () => {
         quotationId: "QUOTE_12345",
         feeTotal: 150,
         expiresAt: new Date(Date.now() + 10 * 60 * 1000),
-        pickupLocationId: 1,
-        pickupAddress: "Taipei Main Station",
-        dropoffLocationId: 2,
-        dropoffAddress: "Taipei 101",
+        pickup: { address: "Taipei Main Station", lat: 25.0478, lng: 121.517 },
+        dropoff: { address: "Taipei 101", lat: 25.0339, lng: 121.5644 },
         senderName: "Alice",
         senderPhone: "+886912345678",
         recipientName: "Bob",
@@ -169,10 +168,12 @@ describe("PaymentService (Seam 3: Domain Orchestration & Idempotency)", () => {
           quotationId: "QUOTE_12345",
           feeTotal: 150,
           expiresAt: new Date(Date.now() + 10 * 60 * 1000),
-          pickupLocationId: 1,
-          pickupAddress: "Taipei Main Station",
-          dropoffLocationId: 2,
-          dropoffAddress: "Taipei 101",
+          pickup: {
+            address: "Taipei Main Station",
+            lat: 25.0478,
+            lng: 121.517,
+          },
+          dropoff: { address: "Taipei 101", lat: 25.0339, lng: 121.5644 },
           senderName: "Alice",
           senderPhone: "+886912345678",
           recipientName: "Bob",
@@ -195,10 +196,8 @@ describe("PaymentService (Seam 3: Domain Orchestration & Idempotency)", () => {
         quotationId: "EXPIRED_QUOTE",
         feeTotal: 150,
         expiresAt: new Date(Date.now() - 1000), // expired in past
-        pickupLocationId: 1,
-        pickupAddress: "Taipei Main Station",
-        dropoffLocationId: 2,
-        dropoffAddress: "Taipei 101",
+        pickup: { address: "Taipei Main Station", lat: 25.0478, lng: 121.517 },
+        dropoff: { address: "Taipei 101", lat: 25.0339, lng: 121.5644 },
         senderName: "Alice",
         senderPhone: "+886912345678",
         recipientName: "Bob",

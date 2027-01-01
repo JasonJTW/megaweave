@@ -27,8 +27,11 @@ export const LOCATION_SELECT_FIELDS = `
   .replace(/\s+/g, " ")
   .trim();
 
-/** 外送地點的 place_id 前綴：後面接隨機值，別人猜不到；貼文與單位的地點永遠不會沿用這些列 */
-const DELIVERY_STOP_PREFIX = "delivery:";
+/**
+ * 外送地點的 place_id 前綴：後面接隨機值，別人猜不到；貼文與單位的地點永遠不會沿用這些列。
+ * manual: 開頭表示不是 Google 地點（scripts/backfillLocationUrls.ts 不會拿去查）。
+ */
+const DELIVERY_STOP_PREFIX = "manual:delivery:";
 
 export class LocationService {
   /**
@@ -38,13 +41,13 @@ export class LocationService {
    */
   async createDeliveryStop(
     connection: Pool | PoolConnection,
-    stop: { full_address: string; lat: number; lng: number },
+    stop: { address: string; lat: number; lng: number },
   ): Promise<number> {
     const [result] = await connection.execute<ResultSetHeader>(
       "INSERT INTO locations (place_id, full_address, lat, lng) VALUES (?, ?, ?, ?)",
       [
         `${DELIVERY_STOP_PREFIX}${randomUUID()}`,
-        stop.full_address,
+        stop.address,
         stop.lat,
         stop.lng,
       ],

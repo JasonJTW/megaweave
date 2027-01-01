@@ -21,14 +21,19 @@ import { requireAuth, AuthenticatedRequest } from "./middleware/auth";
 import dbPool from "./utils/db";
 import { RowDataPacket } from "mysql2/promise";
 
-import { locationService } from "./services/locationService";
 import { HttpError } from "./utils/httpError";
 
-const LocationSchema = z.object({
-  fullAddress: z.string().min(1),
-  lat: z.number(),
-  lng: z.number(),
-});
+const LocationSchema = z
+  .object({
+    fullAddress: z.string().min(1),
+    lat: z.number(),
+    lng: z.number(),
+  })
+  .transform(({ fullAddress, lat, lng }) => ({
+    address: fullAddress,
+    lat,
+    lng,
+  }));
 
 // 地點只收地址物件，不收 locations 表的 id：下單會把地址複製進外送單，
 // 收 id 等於讓人從 1 開始逐一讀出別人的地址（#255）。
@@ -59,17 +64,6 @@ export interface PaymentRouterOptions {
   paymentService?: PaymentService;
   authMiddleware?: RequestHandler;
 }
-
-const createDeliveryStop = ({
-  fullAddress,
-  lat,
-  lng,
-}: z.infer<typeof LocationSchema>) =>
-  locationService.createDeliveryStop(dbPool, {
-    full_address: fullAddress,
-    lat,
-    lng,
-  });
 
 export function createPaymentRouter(options?: PaymentRouterOptions): Router {
   const router = Router();
@@ -111,11 +105,6 @@ export function createPaymentRouter(options?: PaymentRouterOptions): Router {
         }
 
         const isApp = parsed.data.channel === "app";
-        const [pickupLocationId, dropoffLocationId] = await Promise.all([
-          createDeliveryStop(stops.data.pickup),
-          createDeliveryStop(stops.data.dropoff),
-        ]);
-
         const session = await paymentService.createCheckoutOrder({
           userId,
           postId: parsed.data.postId,
@@ -123,11 +112,9 @@ export function createPaymentRouter(options?: PaymentRouterOptions): Router {
           quotationId: parsed.data.quotationId,
           feeTotal: parsed.data.feeTotal,
           expiresAt: new Date(parsed.data.expiresAt),
-          pickupLocationId,
-          pickupAddress: stops.data.pickup.fullAddress,
+          pickup: stops.data.pickup,
           pickupRemarks: parsed.data.pickupRemarks,
-          dropoffLocationId,
-          dropoffAddress: stops.data.dropoff.fullAddress,
+          dropoff: stops.data.dropoff,
           dropoffRemarks: parsed.data.dropoffRemarks,
           senderName: parsed.data.senderName,
           senderPhone: parsed.data.senderPhone,

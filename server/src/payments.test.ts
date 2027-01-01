@@ -11,15 +11,6 @@ import express, {
   RequestHandler,
 } from "express";
 
-jest.mock("./services/locationService", () => ({
-  locationService: {
-    createDeliveryStop: async (
-      _db: unknown,
-      { full_address }: { full_address: string },
-    ) => (full_address === "Pickup" ? 1 : 2),
-  },
-}));
-
 interface RouterLayer {
   route?: {
     path: string;
@@ -102,10 +93,8 @@ describe("Payment Routes (Seam 4: HTTP Endpoints & Webhook)", () => {
           postId: 99,
           quotationId: "QUOTE_12345",
           feeTotal: 150,
-          pickupLocationId: 1,
-          pickupAddress: "Pickup",
-          dropoffLocationId: 2,
-          dropoffAddress: "Dropoff",
+          pickup: { address: "Pickup", lat: 25.03, lng: 121.56 },
+          dropoff: { address: "Dropoff", lat: 25.01, lng: 121.46 },
         }),
       );
       expect(res.json).toHaveBeenCalledWith(

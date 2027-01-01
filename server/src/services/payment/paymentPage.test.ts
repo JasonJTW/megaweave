@@ -24,10 +24,6 @@ jest.mock("../../utils/redis", () => ({
   }),
 }));
 
-jest.mock("../locationService", () => ({
-  locationService: { createDeliveryStop: async () => 1 },
-}));
-
 const session: PaymentSessionResult = {
   provider: "ECPAY_AIO",
   paymentMethod: "Credit",

@@ -7,6 +7,15 @@ test.describe("smoke", () => {
     await expect(page.locator("body")).toBeVisible();
   });
 
+  test("home page refuses to be framed by another site", async ({
+    request,
+  }) => {
+    const response = await request.get("/");
+    expect(response.headers()["content-security-policy"]).toContain(
+      "frame-ancestors 'none'",
+    );
+  });
+
   test("protected route redirects guest to signin with returnTo", async ({
     page,
   }) => {

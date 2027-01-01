@@ -4,6 +4,7 @@
 import express, { type RequestHandler } from "express";
 import type { RowDataPacket } from "mysql2/promise";
 import { createPaymentRouter } from "./payments";
+import { locationService } from "./services/locationService";
 import { PaymentService } from "./services/payment/paymentService";
 import type { IPaymentProvider } from "./services/payment/types";
 import {
@@ -140,25 +141,62 @@ describe("POST /checkout", () => {
     },
   );
 
-  it("does not tie the order to the coordinates another user stored for the same place id", async () => {
-    await createLocation("Private home", {
-      placeId: "place-x",
-      lat: 24,
-      lng: 120,
-    });
+  it.each([
+    ["place id", "place-x"],
+    ["coordinate key", "manual:25.0375000,121.5637000"],
+  ])(
+    "does not tie the order to the coordinates another user stored under the same %s",
+    async (_match, storedPlaceId) => {
+      await createLocation("Private home", {
+        placeId: storedPlaceId,
+        lat: 24,
+        lng: 120,
+      });
 
-    await checkout({
-      pickup: { ...PICKUP, placeId: "place-x" },
-      dropoff: DROPOFF,
-    });
+      await checkout({
+        pickup: { ...PICKUP, placeId: "place-x" },
+        dropoff: DROPOFF,
+      });
 
-    const [rows] = await dbPool.query<RowDataPacket[]>(
-      "SELECT l.lat, l.lng FROM delivery_orders d JOIN locations l ON l.id = d.pickup_location_id",
-    );
-    expect(rows.map(({ lat, lng }) => [Number(lat), Number(lng)])).toEqual([
-      [PICKUP.lat, PICKUP.lng],
-    ]);
-  });
+      const [rows] = await dbPool.query<RowDataPacket[]>(
+        "SELECT l.lat, l.lng FROM delivery_orders d JOIN locations l ON l.id = d.pickup_location_id",
+      );
+      expect(rows.map(({ lat, lng }) => [Number(lat), Number(lng)])).toEqual([
+        [PICKUP.lat, PICKUP.lng],
+      ]);
+    },
+  );
+
+  it.each([
+    ["coordinates", { full_address: "Anything" }],
+    [
+      "coordinate key as a place id",
+      { full_address: "Anything", place_id: "manual:25.0375000,121.5637000" },
+    ],
+    ["address and coordinates", { full_address: PICKUP.fullAddress }],
+  ])(
+    "never gives a post the row of a delivery stop with the same %s",
+    async (_match, place) => {
+      await checkout({ pickup: PICKUP, dropoff: DROPOFF });
+
+      const postLocationId = await locationService.findOrCreateLocation(
+        dbPool,
+        {
+          ...place,
+          lat: PICKUP.lat,
+          lng: PICKUP.lng,
+        },
+      );
+
+      const [rows] = await dbPool.query<RowDataPacket[]>(
+        "SELECT l.full_address FROM locations l JOIN delivery_orders d ON l.id IN (d.pickup_location_id, d.dropoff_location_id) WHERE l.id = ?",
+        [postLocationId],
+      );
+      expect(rows).toEqual([]);
+      const row = await locationService.getLocationById(postLocationId);
+      expect(row?.full_address).toBe(place.full_address);
+    },
+  );
 
   it("creates the delivery order from the addresses sent", async () => {
     const res = await checkout({ pickup: PICKUP, dropoff: DROPOFF });

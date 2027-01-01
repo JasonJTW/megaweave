@@ -4733,13 +4733,6 @@ components:
         fullAddress: { type: string, minLength: 1 }
         lat: { type: number }
         lng: { type: number }
-        name: { type: string }
-        province: { type: string }
-        city: { type: string }
-        route: { type: string }
-        zipCode: { type: string }
-        zip: { type: string }
-        url: { type: string }
     PublisherDisplay:
       type: string
       enum: [org, org_unit, anonymous]

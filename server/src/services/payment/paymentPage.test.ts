@@ -25,7 +25,7 @@ jest.mock("../../utils/redis", () => ({
 }));
 
 jest.mock("../locationService", () => ({
-  locationService: { findOrCreateLocation: async () => 1 },
+  locationService: { createDeliveryStop: async () => 1 },
 }));
 
 const session: PaymentSessionResult = {

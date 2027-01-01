@@ -28,13 +28,6 @@ const LocationSchema = z.object({
   fullAddress: z.string().min(1),
   lat: z.number(),
   lng: z.number(),
-  name: z.string().optional(),
-  province: z.string().optional(),
-  city: z.string().optional(),
-  route: z.string().optional(),
-  zipCode: z.string().optional(),
-  zip: z.string().optional(),
-  url: z.string().optional(),
 });
 
 // 地點只收地址物件，不收 locations 表的 id：下單會把地址複製進外送單，
@@ -67,25 +60,16 @@ export interface PaymentRouterOptions {
   authMiddleware?: RequestHandler;
 }
 
-/**
- * 取得或建立地點 ID（透過 locationService 統一處理查重、補齊與插入）。
- * 不帶 place_id：同一個 place_id 的既有列可能是別人存的其他地址與座標
- */
-async function resolveLocationId(
-  location: z.infer<typeof LocationSchema>,
-): Promise<number> {
-  return locationService.findOrCreateLocation(dbPool, {
-    name: location.name,
-    full_address: location.fullAddress,
-    province: location.province,
-    city: location.city,
-    route: location.route,
-    zip_code: location.zipCode || location.zip,
-    lat: location.lat,
-    lng: location.lng,
-    url: location.url,
+const createDeliveryStop = ({
+  fullAddress,
+  lat,
+  lng,
+}: z.infer<typeof LocationSchema>) =>
+  locationService.createDeliveryStop(dbPool, {
+    full_address: fullAddress,
+    lat,
+    lng,
   });
-}
 
 export function createPaymentRouter(options?: PaymentRouterOptions): Router {
   const router = Router();
@@ -127,10 +111,9 @@ export function createPaymentRouter(options?: PaymentRouterOptions): Router {
         }
 
         const isApp = parsed.data.channel === "app";
-        // 解析取件/送達地點 → 取得 locations 的 id（必要時自動建立）
         const [pickupLocationId, dropoffLocationId] = await Promise.all([
-          resolveLocationId(stops.data.pickup),
-          resolveLocationId(stops.data.dropoff),
+          createDeliveryStop(stops.data.pickup),
+          createDeliveryStop(stops.data.dropoff),
         ]);
 
         const session = await paymentService.createCheckoutOrder({

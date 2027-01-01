@@ -13,7 +13,7 @@ import express, {
 
 jest.mock("./services/locationService", () => ({
   locationService: {
-    findOrCreateLocation: async (
+    createDeliveryStop: async (
       _db: unknown,
       { full_address }: { full_address: string },
     ) => (full_address === "Pickup" ? 1 : 2),

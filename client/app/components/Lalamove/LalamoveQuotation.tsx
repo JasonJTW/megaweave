@@ -12,13 +12,12 @@ import {
   ChevronDown,
   Sparkles,
   AlertCircle,
-  Van,
-  Bike,
 } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import toast from "react-hot-toast";
 import OrderPlacementModal from "./OrderPlacementModal";
 import QuotationSummaryCard from "./QuotationSummaryCard";
+import VehicleIcon from "./VehicleIcon";
 import { useUser } from "@/app/contexts/UserContext";
 import { useAppDispatch } from "@/app/store/hooks";
 import { openChat } from "@/app/store/chatPopupSlice";
@@ -34,9 +33,7 @@ import { useTranslations } from "next-intl";
 import {
   VEHICLE_TYPES,
   VEHICLE_SIZE_LIMITS,
-  VehicleType,
   isVehicleType,
-  LALAMOVE_LANGUAGE,
   sanitizeTwAddress,
 } from "@/utils/lalamove";
 import {
@@ -46,46 +43,19 @@ import {
 } from "@/utils/locationUtils";
 import { signinUrlForCurrentPage } from "@/lib/returnTo";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
-import { ApiError } from "@/lib/apiError";
 import { api } from "@/lib/api";
+import {
+  pickQuote,
+  requestQuotes,
+  type QuotationItem,
+  type Quotes,
+} from "@/lib/lalamoveQuotes";
 import { openMirroredSource } from "@/lib/weave";
 
 export interface LalamoveQuotationProps {
   post: Post;
   /** Caller already knows a approved weave exists (e.g. rendered under a approved WeavingCard); skips the lookup. */
   hasPendingWeave?: boolean;
-}
-
-const SERVICE_ICONS: Record<VehicleType, "bike" | "van" | "truck"> = {
-  MOTORCYCLE: "bike",
-  SUV: "van",
-  VAN: "van",
-  TRUCK175: "truck",
-  TRUCK330: "truck",
-};
-
-// FIXME: [Lalamove TW API Regional Limitation]
-// FIXME In Taipei (TW_TPE), Lalamove API only supports TRUCK330 (merging 1.75T & 3.49T into 500-1000kg).
-// FIXME Therefore, requesting TRUCK175 in Taipei falls back to TRUCK330 pricing (same price). Waiting for Lalamove support to clarify if 1.75T can be differentiated.
-
-export interface QuotationItem {
-  quotationId: string;
-  serviceType: string;
-  serviceName?: string;
-  serviceDescription?: string;
-  expiresAt: string;
-  priceBreakdown: {
-    total: string;
-    currency: string;
-    base?: string;
-    extraMileage?: string;
-    surcharge?: string;
-  };
-  distance: {
-    value: string;
-    unit: string;
-  };
-  durationMins?: number;
 }
 
 export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
@@ -115,9 +85,7 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
 
   // Quotation states
   const [loading, setLoading] = useState(false);
-  const [quotations, setQuotations] = useState<Record<string, QuotationItem>>(
-    {},
-  );
+  const [quotations, setQuotations] = useState<Quotes>({});
   const [activeQuotation, setActiveQuotation] = useState<QuotationItem | null>(
     null,
   );
@@ -252,7 +220,7 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
 
   // Request quotation function
   const handleFetchQuotation = useCallback(
-    async (serviceTypesToFetch?: string[], targetServiceToSelect?: string) => {
+    async (targetServiceToSelect?: string) => {
       if (!destinationAddress.trim()) {
         setErrorMsg(t("quotation.inputAddressError"));
         return;
@@ -262,77 +230,21 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
       setErrorMsg(null);
       setIsQuoteExpired(false);
 
-      const targetTypes =
-        serviceTypesToFetch && serviceTypesToFetch.length > 0
-          ? serviceTypesToFetch
-          : [...VEHICLE_TYPES];
-
       try {
-        const stops = [
+        const quotes = await requestQuotes(
+          { lat: originLat, lng: originLng, address: originAddress },
           {
-            coordinates: {
-              lat: originLat,
-              lng: originLng,
-            },
-            address: sanitizeTwAddress(originAddress),
+            lat: destinationCoords?.lat || originLat + 0.02,
+            lng: destinationCoords?.lng || originLng + 0.02,
+            address: destinationAddress,
           },
-          {
-            coordinates: {
-              lat: destinationCoords?.lat || originLat + 0.02,
-              lng: destinationCoords?.lng || originLng + 0.02,
-            },
-            address: sanitizeTwAddress(destinationAddress),
-          },
-        ];
+        );
+        setQuotations(quotes);
 
-        const data = await api<{
-          success: boolean;
-          quotations: QuotationItem[];
-        }>("/api/lalamove/quotation", {
-          method: "POST",
-          body: {
-            serviceTypes: targetTypes,
-            stops,
-            language: LALAMOVE_LANGUAGE,
-          },
-        });
-        if (!data.success) throw new ApiError(data);
-
-        const quotesMap: Record<string, QuotationItem> = {};
-        data.quotations.forEach((q: QuotationItem) => {
-          quotesMap[q.serviceType] = q;
-        });
-
-        // 雙北與中南部的貨車代碼互補（TRUCK330 與 TRUCK175）
-        if (quotesMap["TRUCK330"] && !quotesMap["TRUCK175"]) {
-          quotesMap["TRUCK175"] = {
-            ...quotesMap["TRUCK330"],
-            serviceType: "TRUCK175",
-          };
-        }
-        if (quotesMap["TRUCK175"] && !quotesMap["TRUCK330"]) {
-          quotesMap["TRUCK330"] = {
-            ...quotesMap["TRUCK175"],
-            serviceType: "TRUCK330",
-          };
-        }
-
-        // 合併現有報價，避免覆蓋其他車型按鈕上的金額
-        setQuotations((prev) => ({
-          ...prev,
-          ...quotesMap,
-        }));
-
-        const activeServiceId = targetServiceToSelect || selectedService;
-        const current =
-          quotesMap[activeServiceId] ||
-          (activeServiceId === "TRUCK175"
-            ? quotesMap["TRUCK330"]
-            : undefined) ||
-          (activeServiceId === "TRUCK330"
-            ? quotesMap["TRUCK175"]
-            : undefined) ||
-          data.quotations[0];
+        const current = pickQuote(
+          quotes,
+          targetServiceToSelect || selectedService,
+        );
         if (current) {
           setActiveQuotation(current);
           toast.success(t("quotation.quoteUpdated"));
@@ -366,16 +278,13 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
   // Update active quote when user switches service type
   const handleSelectService = (serviceId: string) => {
     setSelectedService(serviceId);
-    const existing =
-      quotations[serviceId] ||
-      (serviceId === "TRUCK175" ? quotations["TRUCK330"] : undefined) ||
-      (serviceId === "TRUCK330" ? quotations["TRUCK175"] : undefined);
+    const existing = quotations[serviceId];
 
     if (existing) {
       setActiveQuotation(existing);
     } else if (destinationAddress) {
       // 點擊任何車型按鈕皆批量請求所有車型報價，確保所有按鈕同時顯示金額
-      handleFetchQuotation(undefined, serviceId);
+      handleFetchQuotation(serviceId);
     }
   };
 
@@ -445,18 +354,6 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
       },
       { timeout: 10000, enableHighAccuracy: true },
     );
-  };
-
-  const renderServiceIcon = (iconType: string, className = "h-5 w-5") => {
-    switch (iconType) {
-      case "bike":
-        return <Bike className={className} />;
-      case "van":
-        return <Van className={className} />;
-      case "truck":
-      default:
-        return <Truck className={className} />;
-    }
   };
 
   const lalamoveAction = getLalamoveAction({
@@ -646,12 +543,7 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                   {VEHICLE_TYPES.map((id) => {
                     const isSelected = selectedService === id;
-                    const quote =
-                      quotations[id] ||
-                      (id === "TRUCK175"
-                        ? quotations["TRUCK330"]
-                        : undefined) ||
-                      (id === "TRUCK330" ? quotations["TRUCK175"] : undefined);
+                    const quote = quotations[id];
 
                     return (
                       <button
@@ -671,7 +563,7 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
                               : "bg-gray-100 text-gray-600"
                           }`}
                         >
-                          {renderServiceIcon(SERVICE_ICONS[id], "h-4 w-4")}
+                          <VehicleIcon vehicle={id} />
                         </div>
                         <span className="text-xs font-bold text-gray-800">
                           {t(`vehicles.${id}.name`)}

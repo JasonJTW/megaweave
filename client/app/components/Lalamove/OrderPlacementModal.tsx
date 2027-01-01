@@ -15,12 +15,11 @@ import {
   X,
   Edit3,
   Check,
-  Bike,
-  Car,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import QuotationSummaryCard from "./QuotationSummaryCard";
 import SandboxNotice from "./SandboxNotice";
+import VehicleIcon from "./VehicleIcon";
 import { useUser } from "@/app/contexts/UserContext";
 import {
   parseGooglePlace,
@@ -33,60 +32,28 @@ import {
   DEFAULT_SENDER_NAME,
   VEHICLE_TYPES,
   VEHICLE_SIZE_LIMITS,
-  VehicleType,
   isVehicleType,
   buildDriverRemarks,
-  LALAMOVE_LANGUAGE,
   sanitizeTwAddress,
 } from "@/utils/lalamove";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 import { ApiError } from "@/lib/apiError";
 import { api } from "@/lib/api";
-
-// FIXME: [Lalamove TW API Limitation] In Taipei, TRUCK175 and TRUCK330 yield the same quotation due to API merging 1.75T/3.49T into TRUCK330.
-const VEHICLE_ICONS: Record<VehicleType, "bike" | "car" | "van" | "truck"> = {
-  MOTORCYCLE: "bike",
-  SUV: "car",
-  VAN: "van",
-  TRUCK175: "truck",
-  TRUCK330: "truck",
-};
-
-export interface QuotationItem {
-  quotationId: string;
-  serviceType: string;
-  serviceName?: string;
-  serviceDescription?: string;
-  expiresAt: string;
-  priceBreakdown: {
-    total: string;
-    currency: string;
-    base?: string;
-    extraMileage?: string;
-    surcharge?: string;
-  };
-  distance: {
-    value: string;
-    unit: string;
-  };
-  durationMins?: number;
-  stops?: Array<{
-    id?: string;
-    coordinates: {
-      lat: string | number;
-      lng: string | number;
-    };
-    address: string;
-  }>;
-}
+import {
+  hasQuoteExpired,
+  pickQuote,
+  requestQuotes,
+  type QuotationItem,
+  type Quotes,
+} from "@/lib/lalamoveQuotes";
 
 interface OrderPlacementModalProps {
   isOpen: boolean;
   onClose: () => void;
   quotation: QuotationItem | null;
-  allQuotations?: Record<string, QuotationItem>;
+  allQuotations: Quotes;
   onQuotationsUpdate?: (
-    quotes: Record<string, QuotationItem>,
+    quotes: Quotes,
     activeQuote: QuotationItem,
     newOriginAddress?: string,
     newDestAddress?: string,
@@ -159,9 +126,7 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
 
   const [currentQuotation, setCurrentQuotation] =
     useState<QuotationItem | null>(initialQuotation);
-  const [quotesMap, setQuotesMap] = useState<Record<string, QuotationItem>>(
-    allQuotations || {},
-  );
+  const [quotesMap, setQuotesMap] = useState<Quotes>(allQuotations);
   const [isQuoteExpired, setIsQuoteExpired] = useState(false);
 
   // 地址狀態
@@ -240,11 +205,7 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
 
     if (wasJustOpened) {
       setCurrentQuotation(initialQuotation);
-      if (allQuotations && Object.keys(allQuotations).length > 0) {
-        setQuotesMap(allQuotations);
-      } else if (initialQuotation) {
-        setQuotesMap({ [initialQuotation.serviceType]: initialQuotation });
-      }
+      setQuotesMap(allQuotations);
       setOriginAddr(initialOriginAddress);
       setDestAddr(initialDestinationAddress);
       setOriginPlaceId(initialOriginPlaceId || post.place_id || undefined);
@@ -401,72 +362,21 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
         }
       }
 
-      const stops = [
-        {
-          coordinates: {
-            lat: Number(finalOriginLat).toFixed(6),
-            lng: Number(finalOriginLng).toFixed(6),
-          },
-          address: sanitizeTwAddress(originAddr),
-        },
-        {
-          coordinates: {
-            lat: Number(finalDestLat).toFixed(6),
-            lng: Number(finalDestLng).toFixed(6),
-          },
-          address: sanitizeTwAddress(destAddr),
-        },
-      ];
-
-      const data = await api<{
-        success: boolean;
-        quotations?: QuotationItem[];
-      }>("/api/lalamove/quotation", {
-        method: "POST",
-        body: {
-          serviceTypes: VEHICLE_TYPES,
-          stops,
-          language: LALAMOVE_LANGUAGE,
-        },
-      });
-      if (!data.success || !data.quotations || data.quotations.length === 0) {
-        throw new ApiError(data);
-      }
-
-      const quotesMapNew: Record<string, QuotationItem> = {};
-      data.quotations.forEach((q: QuotationItem) => {
-        quotesMapNew[q.serviceType] = q;
-      });
-
-      // 雙北與中南部 TRUCK330/TRUCK175 互補
-      if (quotesMapNew["TRUCK330"] && !quotesMapNew["TRUCK175"]) {
-        quotesMapNew["TRUCK175"] = {
-          ...quotesMapNew["TRUCK330"],
-          serviceType: "TRUCK175",
-        };
-      }
-      if (quotesMapNew["TRUCK175"] && !quotesMapNew["TRUCK330"]) {
-        quotesMapNew["TRUCK330"] = {
-          ...quotesMapNew["TRUCK175"],
-          serviceType: "TRUCK330",
-        };
-      }
-
-      setQuotesMap(quotesMapNew);
+      const quotes = await requestQuotes(
+        { lat: finalOriginLat, lng: finalOriginLng, address: originAddr },
+        { lat: finalDestLat, lng: finalDestLng, address: destAddr },
+      );
+      setQuotesMap(quotes);
       setIsQuoteExpired(false);
       setIsEditingAddresses(false);
 
       const activeType =
         targetServiceType || currentQuotation?.serviceType || "MOTORCYCLE";
-      const activeQuote =
-        quotesMapNew[activeType] ||
-        (activeType === "TRUCK175" ? quotesMapNew["TRUCK330"] : undefined) ||
-        (activeType === "TRUCK330" ? quotesMapNew["TRUCK175"] : undefined) ||
-        data.quotations[0];
+      const activeQuote = pickQuote(quotes, activeType);
 
       if (activeQuote) {
         setCurrentQuotation(activeQuote);
-        onQuotationsUpdate?.(quotesMapNew, activeQuote);
+        onQuotationsUpdate?.(quotes, activeQuote);
       }
 
       toast.success(t("order.allQuotesUpdated"));
@@ -482,10 +392,7 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
   // 切換配送車型：未過期時 0 秒無縫切換，過期或無快取時觸發批量請求
   const handleSwitchVehicle = (targetServiceType: string) => {
     if (targetServiceType === currentQuotation?.serviceType) return;
-    const existing =
-      quotesMap[targetServiceType] ||
-      (targetServiceType === "TRUCK175" ? quotesMap["TRUCK330"] : undefined) ||
-      (targetServiceType === "TRUCK330" ? quotesMap["TRUCK175"] : undefined);
+    const existing = quotesMap[targetServiceType];
 
     if (!isQuoteExpired && existing) {
       // 0ms 無縫切換
@@ -535,11 +442,7 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
       setErrorMessage(t("order.quoteRequired"));
       return;
     }
-    if (
-      isQuoteExpired ||
-      (currentQuotation.expiresAt &&
-        new Date(currentQuotation.expiresAt).getTime() <= Date.now())
-    ) {
+    if (isQuoteExpired || hasQuoteExpired(currentQuotation)) {
       setErrorMessage(t("order.quoteExpiredError"));
       setIsQuoteExpired(true);
       return;
@@ -1017,11 +920,7 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {VEHICLE_TYPES.map((id) => {
                   const isSelected = currentQuotation.serviceType === id;
-                  const icon = VEHICLE_ICONS[id];
-                  const quoteForVehicle =
-                    quotesMap[id] ||
-                    (id === "TRUCK175" ? quotesMap["TRUCK330"] : undefined) ||
-                    (id === "TRUCK330" ? quotesMap["TRUCK175"] : undefined);
+                  const quoteForVehicle = quotesMap[id];
 
                   return (
                     <button
@@ -1042,10 +941,7 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
                             : "bg-gray-100 text-gray-500"
                         }`}
                       >
-                        {icon === "bike" && <Bike className="h-4 w-4" />}
-                        {icon === "van" && <Truck className="h-4 w-4" />}
-                        {icon === "car" && <Car className="h-4 w-4" />}
-                        {icon === "truck" && <Truck className="h-4 w-4" />}
+                        <VehicleIcon vehicle={id} />
                       </div>
                       <span className="text-xs font-bold">
                         {t(`vehicles.${id}.name`)}

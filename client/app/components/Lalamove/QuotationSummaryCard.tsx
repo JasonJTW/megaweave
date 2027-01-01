@@ -11,35 +11,8 @@ import {
   RotateCw,
   MapPin,
 } from "lucide-react";
+import type { QuotationItem } from "@/lib/lalamoveQuotes";
 import { QuoteCountdown } from "./QuoteCountdown";
-
-export interface QuotationItem {
-  quotationId: string;
-  serviceType: string;
-  serviceName?: string;
-  serviceDescription?: string;
-  expiresAt: string;
-  priceBreakdown: {
-    total: string;
-    currency: string;
-    base?: string;
-    extraMileage?: string;
-    surcharge?: string;
-  };
-  distance?: {
-    value: string;
-    unit: string;
-  };
-  durationMins?: number;
-  stops?: Array<{
-    id?: string;
-    coordinates: {
-      lat: string | number;
-      lng: string | number;
-    };
-    address: string;
-  }>;
-}
 
 export interface QuotationSummaryCardProps {
   quotation: QuotationItem;

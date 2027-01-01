@@ -6,6 +6,8 @@ import {
 } from "../paymentService";
 import { LalamoveDispatchError } from "../../lalamoveErrors";
 import { IPaymentProvider, ParsedCallbackResult } from "../types";
+import { ECPayAioProvider } from "../ecpay/ECPayAioProvider";
+import { generateCheckMacValue } from "../ecpay/cmv";
 import { Pool } from "mysql2/promise";
 
 interface MockConnection {
@@ -403,6 +405,86 @@ describe("PaymentService (Seam 3: Domain Orchestration & Idempotency)", () => {
         deliveryOrderId: 201,
         reason: "PAID_AFTER_ORDER_CLOSED",
       });
+    });
+  });
+
+  describe("simulated payment callback (SimulatePaid=1, valid CMV)", () => {
+    const config = {
+      merchantId: "3002607",
+      hashKey: "pwFHCqoQZGmho4w6",
+      hashIV: "EkRm7iFT261dpevs",
+      host: "https://payment-stage.ecpay.com.tw",
+    };
+    const nodeEnv = process.env.NODE_ENV;
+
+    const simulatedCallback = (rtnCode: string) => {
+      const payload: Record<string, string> = {
+        MerchantID: config.merchantId,
+        MerchantTradeNo: "MW1234567890",
+        RtnCode: rtnCode,
+        RtnMsg: "simulated",
+        TradeNo: "ECPAY_TRADE_999",
+        TradeAmt: "150",
+        PaymentDate: "2026/03/01 12:05:00",
+        PaymentType: "Credit_CreditCard",
+        SimulatePaid: "1",
+      };
+      payload.CheckMacValue = generateCheckMacValue(
+        payload,
+        config.hashKey,
+        config.hashIV,
+      );
+      return paymentService.handlePaymentCallback(payload);
+    };
+
+    beforeEach(() => {
+      const ecpay = new ECPayAioProvider(config);
+      mockProvider.verifyAndParseCallback.mockImplementation((payload) =>
+        ecpay.verifyAndParseCallback(payload),
+      );
+    });
+
+    afterEach(() => {
+      process.env.NODE_ENV = nodeEnv;
+    });
+
+    it.each(["1", "10100058"])(
+      "production: RtnCode=%s leaves the payment untouched and dispatches nothing",
+      async (rtnCode) => {
+        process.env.NODE_ENV = "production";
+
+        const result = await simulatedCallback(rtnCode);
+
+        // The route answers IGNORED with 1|OK (payments.test.ts)
+        expect(result.status).toBe("IGNORED");
+        expect(mockPool.getConnection).not.toHaveBeenCalled();
+        expect(mockPool.query).not.toHaveBeenCalled();
+        expect(mockScheduleCheck).not.toHaveBeenCalled();
+        expect(mockLalamoveService.createLalamoveOrder).not.toHaveBeenCalled();
+      },
+    );
+
+    it("outside production: marks the payment PAID and dispatches", async () => {
+      mockConnection.query
+        .mockResolvedValueOnce([{ affectedRows: 1 }])
+        .mockResolvedValueOnce([[{ id: 201 }]])
+        .mockResolvedValueOnce([{ affectedRows: 1 }]);
+      claimable();
+      onSql(SQL.recordDispatch, [{ affectedRows: 1 }]);
+      onSql(SQL.event, [{ insertId: 1 }]);
+      mockLalamoveService.createLalamoveOrder.mockResolvedValue({
+        orderId: "LALA_888",
+      });
+
+      const result = await simulatedCallback("1");
+
+      expect(result).toEqual({
+        status: "PROCESSED",
+        message: "Payment processed; dispatch DISPATCHED",
+      });
+      expect(mockConnection.query.mock.calls[0][0]).toContain(
+        "SET status = 'PAID'",
+      );
     });
   });
 

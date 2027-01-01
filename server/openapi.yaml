@@ -2618,7 +2618,9 @@ paths:
                 senderPhone: { type: string, minLength: 1, maxLength: 50 }
                 recipientName: { type: string, minLength: 1, maxLength: 100 }
                 recipientPhone: { type: string, minLength: 1, maxLength: 50 }
-                simulatePaid: { type: boolean }
+                simulatePaid:
+                  type: boolean
+                  description: Ask ECPay for a simulated payment (no real charge). In production `true` is rejected with 400 `INVALID_REQUEST`.
                 channel:
                   type: string
                   enum: [web, app]
@@ -2767,7 +2769,8 @@ paths:
       summary: ECPay ReturnURL (server-to-server payment result)
       description: |
         Verified by CheckMacValue inside the payment service; idempotent. Replies in the ECPay
-        protocol: `1|OK` when processed or already processed, `0|<reason>` otherwise. A 500 makes
+        protocol: `1|OK` when processed, already processed or (in production) a simulated payment,
+        which changes nothing; `0|<reason>` otherwise. A 500 makes
         ECPay retry.
       requestBody:
         required: true
@@ -2779,7 +2782,7 @@ paths:
               additionalProperties: { type: string }
       responses:
         "200":
-          description: Processed or already processed
+          description: Processed, already processed or ignored
           content:
             text/html:
               schema: { type: string, const: "1|OK" }

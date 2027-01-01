@@ -42,6 +42,16 @@ const nextConfig: NextConfig = {
     // The local S3 mock resolves to a loopback IP, which the optimizer blocks by default
     dangerouslyAllowLocalIP: Boolean(e2eImageOrigin),
   },
+  // No site may frame our pages (clickjacking). X-Frame-Options covers browsers without frame-ancestors.
+  headers: async () => [
+    {
+      source: "/:path*",
+      headers: [
+        { key: "X-Frame-Options", value: "DENY" },
+        { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+      ],
+    },
+  ],
   turbopack: {
     root: __dirname,
   },

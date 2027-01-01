@@ -11,11 +11,19 @@ import {
   RefundPaymentResult,
 } from "./types";
 import { CreateOrderParams, GetQuotationParams } from "../lalamove";
+import { locationService } from "../locationService";
 import { predecessorsOf } from "../delivery/status";
 import { cancelOrphanLalamoveOrder } from "../deliveryRecovery";
 import { LalamoveDispatchError } from "../lalamoveErrors";
 import { HttpError } from "../../utils/httpError";
 import type { DeliveryNoticeEvent } from "../deliveryNoticeCopy";
+
+/** 取件或送達地點，由下單的人送出 */
+export interface CheckoutStop {
+  address: string;
+  lat: number;
+  lng: number;
+}
 
 export interface CreateCheckoutOrderInput {
   userId: number;
@@ -24,9 +32,9 @@ export interface CreateCheckoutOrderInput {
   quotationId: string;
   feeTotal: number;
   expiresAt: Date;
-  pickupLocationId: number;
+  pickup: CheckoutStop;
   pickupRemarks?: string;
-  dropoffLocationId: number;
+  dropoff: CheckoutStop;
   dropoffRemarks?: string;
   senderName: string;
   senderPhone: string;
@@ -196,36 +204,9 @@ export class PaymentService {
       );
     }
 
-    // 2. 查詢地點資料庫取得下單當下之地址文字快照
-    const [pickupRows] = await this.dbPool.query<RowDataPacket[]>(
-      "SELECT id, full_address, lat, lng FROM locations WHERE id = ?",
-      [input.pickupLocationId],
-    );
-    if (!pickupRows || pickupRows.length === 0) {
-      throw new HttpError(
-        400,
-        "INVALID_REQUEST",
-        `Pickup location not found for ID: ${input.pickupLocationId}`,
-      );
-    }
-    const pickupAddressSnapshot = pickupRows[0].full_address;
-
-    const [dropoffRows] = await this.dbPool.query<RowDataPacket[]>(
-      "SELECT id, full_address, lat, lng FROM locations WHERE id = ?",
-      [input.dropoffLocationId],
-    );
-    if (!dropoffRows || dropoffRows.length === 0) {
-      throw new HttpError(
-        400,
-        "INVALID_REQUEST",
-        `Dropoff location not found for ID: ${input.dropoffLocationId}`,
-      );
-    }
-    const dropoffAddressSnapshot = dropoffRows[0].full_address;
-
     const merchantTradeNo = this.generateMerchantTradeNo();
 
-    // 3. 開啟 DB Transaction 進行雙表原子插入
+    // 2. 開啟 DB Transaction 進行雙表原子插入
     const conn: PoolConnection = await this.dbPool.getConnection();
     try {
       await conn.beginTransaction();
@@ -269,6 +250,16 @@ export class PaymentService {
       );
       const paymentId = paymentResult.insertId;
 
+      //* 和訂單同一個交易：結帳失敗時不留下沒有訂單的地址
+      const pickupLocationId = await locationService.createDeliveryStop(
+        conn,
+        input.pickup,
+      );
+      const dropoffLocationId = await locationService.createDeliveryStop(
+        conn,
+        input.dropoff,
+      );
+
       // 插入 delivery_orders 表 (含地址快照與 FK)
       await conn.query<ResultSetHeader>(
         `INSERT INTO delivery_orders (
@@ -284,11 +275,11 @@ export class PaymentService {
           input.postId,
           //* 這張單服務的 Weave：兩造都能查看與追蹤（DeliveryOrder module access.ts）
           Number(pendingWeaveRows[0].id),
-          input.pickupLocationId,
-          pickupAddressSnapshot,
+          pickupLocationId,
+          input.pickup.address,
           input.pickupRemarks || null,
-          input.dropoffLocationId,
-          dropoffAddressSnapshot,
+          dropoffLocationId,
+          input.dropoff.address,
           input.dropoffRemarks || null,
           input.senderName,
           input.senderPhone,
@@ -303,7 +294,7 @@ export class PaymentService {
 
       await conn.commit();
 
-      // 4. 呼叫金流 Provider 產生付款 Session
+      // 3. 呼叫金流 Provider 產生付款 Session
       const session = await this.provider.createPaymentSession({
         merchantTradeNo,
         amount: input.feeTotal,

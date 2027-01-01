@@ -21,25 +21,26 @@ import { requireAuth, AuthenticatedRequest } from "./middleware/auth";
 import dbPool from "./utils/db";
 import { RowDataPacket } from "mysql2/promise";
 
-import { locationService } from "./services/locationService";
 import { HttpError } from "./utils/httpError";
 
-// 地點可以用已存在的 ID（後端 locations 表），或在結帳時即時傳入地址物件（後端自動建立）
-const LocationByIdSchema = z.object({
-  locationId: z.number().int().positive(),
-});
-const LocationByDataSchema = z.object({
-  fullAddress: z.string().min(1),
-  lat: z.number(),
-  lng: z.number(),
-  placeId: z.string().optional(),
-  name: z.string().optional(),
-  province: z.string().optional(),
-  city: z.string().optional(),
-  route: z.string().optional(),
-  zipCode: z.string().optional(),
-  zip: z.string().optional(),
-  url: z.string().optional(),
+const LocationSchema = z
+  .object({
+    fullAddress: z.string().min(1),
+    lat: z.number(),
+    lng: z.number(),
+  })
+  .transform(({ fullAddress, lat, lng }) => ({
+    address: fullAddress,
+    lat,
+    lng,
+  }));
+
+// 地點只收地址物件，不收 locations 表的 id：下單會把地址複製進外送單，
+// 收 id 等於讓人從 1 開始逐一讀出別人的地址（#255）。
+// 地址物件由 client 從地點搜尋結果組成，格式錯是 client bug → INVALID_REQUEST
+const CheckoutStopsSchema = z.object({
+  pickup: LocationSchema,
+  dropoff: LocationSchema,
 });
 
 const CheckoutSchema = z.object({
@@ -48,11 +49,7 @@ const CheckoutSchema = z.object({
   quotationId: z.string().min(1, "quotationId is required"),
   feeTotal: z.number().int().positive("feeTotal must be a positive integer"),
   expiresAt: z.string().or(z.date()),
-  // 取件地點：locationId 或 location 物件二擇一
-  pickup: z.union([LocationByIdSchema, LocationByDataSchema]),
   pickupRemarks: z.string().max(255).optional(),
-  // 送達地點：locationId 或 location 物件二擇一
-  dropoff: z.union([LocationByIdSchema, LocationByDataSchema]),
   dropoffRemarks: z.string().max(255).optional(),
   senderName: z.string().min(1).max(100),
   senderPhone: z.string().min(1).max(50),
@@ -66,31 +63,6 @@ const CheckoutSchema = z.object({
 export interface PaymentRouterOptions {
   paymentService?: PaymentService;
   authMiddleware?: RequestHandler;
-}
-
-type LocationInput =
-  z.infer<typeof LocationByIdSchema> | z.infer<typeof LocationByDataSchema>;
-
-/**
- * 取得或建立地點 ID（透過 locationService 統一處理查重、補齊與插入）
- */
-async function resolveLocationId(location: LocationInput): Promise<number> {
-  if ("locationId" in location) {
-    return location.locationId;
-  }
-
-  return locationService.findOrCreateLocation(dbPool, {
-    place_id: location.placeId,
-    name: location.name,
-    full_address: location.fullAddress,
-    province: location.province,
-    city: location.city,
-    route: location.route,
-    zip_code: location.zipCode || location.zip,
-    lat: location.lat,
-    lng: location.lng,
-    url: location.url,
-  });
 }
 
 export function createPaymentRouter(options?: PaymentRouterOptions): Router {
@@ -115,6 +87,12 @@ export function createPaymentRouter(options?: PaymentRouterOptions): Router {
         res: Response,
         next: NextFunction,
       ): Promise<void> => {
+        const stops = CheckoutStopsSchema.safeParse(req.body);
+        if (!stops.success) {
+          return next(
+            new HttpError(400, "INVALID_REQUEST", "Invalid pickup or dropoff"),
+          );
+        }
         const parsed = CheckoutSchema.safeParse(req.body);
         if (!parsed.success) {
           return next(parsed.error);
@@ -127,12 +105,6 @@ export function createPaymentRouter(options?: PaymentRouterOptions): Router {
         }
 
         const isApp = parsed.data.channel === "app";
-        // 解析取件/送達地點 → 取得 locationId（必要時自動建立）
-        const [pickupLocationId, dropoffLocationId] = await Promise.all([
-          resolveLocationId(parsed.data.pickup),
-          resolveLocationId(parsed.data.dropoff),
-        ]);
-
         const session = await paymentService.createCheckoutOrder({
           userId,
           postId: parsed.data.postId,
@@ -140,9 +112,9 @@ export function createPaymentRouter(options?: PaymentRouterOptions): Router {
           quotationId: parsed.data.quotationId,
           feeTotal: parsed.data.feeTotal,
           expiresAt: new Date(parsed.data.expiresAt),
-          pickupLocationId,
+          pickup: stops.data.pickup,
           pickupRemarks: parsed.data.pickupRemarks,
-          dropoffLocationId,
+          dropoff: stops.data.dropoff,
           dropoffRemarks: parsed.data.dropoffRemarks,
           senderName: parsed.data.senderName,
           senderPhone: parsed.data.senderPhone,

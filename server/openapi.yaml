@@ -2581,7 +2581,7 @@ paths:
       tags: [payments]
       operationId: createCheckout
       summary: Create a delivery payment and the ECPay auto-submit form
-      description: "`pickup` and `dropoff` take an existing `locationId` or an address object (created on the fly)."
+      description: "`pickup` and `dropoff` take an address object, never the id of a stored location; anything else is `INVALID_REQUEST`."
       security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       requestBody:
         required: true
@@ -4730,25 +4730,12 @@ components:
         updatedAt: { type: string, format: date-time }
         _source: { type: string, const: db }
     CheckoutLocation:
-      oneOf:
-        - type: object
-          required: [locationId]
-          properties:
-            locationId: { type: integer, minimum: 1 }
-        - type: object
-          required: [fullAddress, lat, lng]
-          properties:
-            fullAddress: { type: string, minLength: 1 }
-            lat: { type: number }
-            lng: { type: number }
-            placeId: { type: string }
-            name: { type: string }
-            province: { type: string }
-            city: { type: string }
-            route: { type: string }
-            zipCode: { type: string }
-            zip: { type: string }
-            url: { type: string }
+      type: object
+      required: [fullAddress, lat, lng]
+      properties:
+        fullAddress: { type: string, minLength: 1 }
+        lat: { type: number }
+        lng: { type: number }
     PublisherDisplay:
       type: string
       enum: [org, org_unit, anonymous]

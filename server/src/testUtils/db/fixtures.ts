@@ -178,6 +178,14 @@ export async function createWeave({
   );
 }
 
+/** A row of `locations`, which every user's posts and deliveries share; returns its id. */
+export async function createLocation(fullAddress: string): Promise<number> {
+  return insert(
+    "INSERT INTO locations (place_id, full_address, lat, lng) VALUES (?, ?, 25.03, 121.56)",
+    [`place-${randomUUID()}`, fullAddress],
+  );
+}
+
 export async function createTierEvent({
   postId,
   orgId,

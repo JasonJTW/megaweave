@@ -1,13 +1,13 @@
 /**
  * Checkout against a real MySQL: which addresses may end up in delivery_orders (#255).
  */
-import { randomUUID } from "node:crypto";
 import express, { type RequestHandler } from "express";
-import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
+import type { RowDataPacket } from "mysql2/promise";
 import { createPaymentRouter } from "./payments";
 import { PaymentService } from "./services/payment/paymentService";
 import type { IPaymentProvider } from "./services/payment/types";
 import {
+  createLocation,
   createPost,
   createUser,
   createWeave,
@@ -75,15 +75,6 @@ beforeEach(async () => {
 afterEach(() => jest.restoreAllMocks());
 afterAll(closeDatabase);
 
-/** An address some other user's delivery left in `locations`. */
-async function strangersLocation(): Promise<number> {
-  const [result] = await dbPool.execute<ResultSetHeader>(
-    "INSERT INTO locations (place_id, full_address, lat, lng) VALUES (?, 'Private home', 24.1, 120.6)",
-    [`place-${randomUUID()}`],
-  );
-  return result.insertId;
-}
-
 const checkout = (stops: { pickup: object; dropoff: object }) =>
   request(app)
     .post("/checkout")
@@ -111,7 +102,7 @@ describe("POST /checkout", () => {
   it.each(["pickup", "dropoff"] as const)(
     "refuses another user's location id as the %s, and creates no delivery order",
     async (stop) => {
-      const locationId = await strangersLocation();
+      const locationId = await createLocation("Private home");
 
       const res = await checkout({
         pickup: PICKUP,

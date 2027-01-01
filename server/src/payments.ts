@@ -39,7 +39,7 @@ const LocationSchema = z.object({
 });
 
 // 地點只收地址物件，不收 locations 表的 id：下單會把地址複製進外送單，
-// 收 id 等於讓人逐一讀出別人的地址（#255）。
+// 收 id 等於讓人從 1 開始逐一讀出別人的地址（#255）。
 // 地址物件由 client 從地點搜尋結果組成，格式錯是 client bug → INVALID_REQUEST
 const CheckoutStopsSchema = z.object({
   pickup: LocationSchema,
@@ -110,14 +110,13 @@ export function createPaymentRouter(options?: PaymentRouterOptions): Router {
         res: Response,
         next: NextFunction,
       ): Promise<void> => {
-        const body = req.body ?? {};
-        const stops = CheckoutStopsSchema.safeParse(body);
+        const stops = CheckoutStopsSchema.safeParse(req.body);
         if (!stops.success) {
           return next(
             new HttpError(400, "INVALID_REQUEST", "Invalid pickup or dropoff"),
           );
         }
-        const parsed = CheckoutSchema.safeParse(body);
+        const parsed = CheckoutSchema.safeParse(req.body);
         if (!parsed.success) {
           return next(parsed.error);
         }

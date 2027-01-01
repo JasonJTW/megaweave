@@ -226,7 +226,7 @@ export function createPaymentRouter(options?: PaymentRouterOptions): Router {
   /**
    * POST /api/payments/ecpay/callback
    * 綠界 Server-to-Server 背景 Webhook (ReturnURL)
-   * 只有處理成功（PROCESSED）或已處理過（IGNORED）才回 "1|OK"；
+   * 只有處理成功（PROCESSED）、已處理過或正式環境的模擬付款（IGNORED）才回 "1|OK"；
    * 處理中丟錯（例如 DB 斷線導致交易 rollback）回 500，讓綠界稍後重送（當天最多 4 次）。
    * 閘門是冪等的，重送多少次都安全。
    */

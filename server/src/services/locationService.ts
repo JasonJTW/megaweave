@@ -4,6 +4,7 @@ import {
   RowDataPacket,
   ResultSetHeader,
 } from "mysql2/promise";
+import { randomUUID } from "node:crypto";
 import dbPool from "../utils/db";
 import { LocationInputData, LocationRecord } from "../types/location";
 
@@ -26,7 +27,34 @@ export const LOCATION_SELECT_FIELDS = `
   .replace(/\s+/g, " ")
   .trim();
 
+/**
+ * 外送地點的 place_id 前綴：後面接隨機值，別人猜不到；貼文與單位的地點永遠不會沿用這些列。
+ * manual: 開頭表示不是 Google 地點（scripts/backfillLocationUrls.ts 不會拿去查）。
+ */
+const DELIVERY_STOP_PREFIX = "manual:delivery:";
+
 export class LocationService {
+  /**
+   * 為一張外送單的取件或送達地點建立專屬的列。
+   * locations 由所有貼文共用，同一個 place_id 或座標會沿用既有的列：外送地址（多半是住家）
+   * 若放進去，別人用同一地點發文就讀得到，外送單也可能連到別人存的座標（#255）。
+   */
+  async createDeliveryStop(
+    connection: Pool | PoolConnection,
+    stop: { address: string; lat: number; lng: number },
+  ): Promise<number> {
+    const [result] = await connection.execute<ResultSetHeader>(
+      "INSERT INTO locations (place_id, full_address, lat, lng) VALUES (?, ?, ?, ?)",
+      [
+        `${DELIVERY_STOP_PREFIX}${randomUUID()}`,
+        stop.address,
+        stop.lat,
+        stop.lng,
+      ],
+    );
+    return result.insertId;
+  }
+
   /**
    * 根據 place_id 查找或建立地點。
    * 若地點已存在，智慧型以 COALESCE 補齊原本為 NULL 的欄位（name, url, province, city, route, zip_code）。
@@ -88,8 +116,9 @@ export class LocationService {
     // 2. 若傳入時沒有 place_id，嘗試依精確地址與經緯度查詢，避免重複建立
     if (!data.place_id) {
       const [addrRows] = await connection.execute<RowDataPacket[]>(
-        "SELECT id FROM locations WHERE full_address = ? AND lat = ? AND lng = ?",
-        [data.full_address, data.lat, data.lng],
+        `SELECT id FROM locations
+         WHERE full_address = ? AND lat = ? AND lng = ? AND place_id NOT LIKE ?`,
+        [data.full_address, data.lat, data.lng, `${DELIVERY_STOP_PREFIX}%`],
       );
       if (addrRows && addrRows.length > 0) {
         return addrRows[0].id as number;

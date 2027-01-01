@@ -1,6 +1,9 @@
 import { invokeHandler } from "./testUtils/invokeHandler";
 import { createPaymentRouter, derivePaymentOutcome } from "./payments";
 import { PaymentService } from "./services/payment/paymentService";
+import { ECPayAioProvider } from "./services/payment/ecpay/ECPayAioProvider";
+import { generateCheckMacValue } from "./services/payment/ecpay/cmv";
+import { Pool } from "mysql2/promise";
 import express, {
   Request,
   Response,
@@ -13,6 +16,16 @@ interface RouterLayer {
     path: string;
     stack: Array<{ handle: RequestHandler }>;
   };
+}
+
+/** The route's own handler, after any auth middleware */
+function routeHandler(router: express.Router, path: string): RequestHandler {
+  const layers = router.stack as unknown as RouterLayer[];
+  const handler = layers
+    .find((l) => l.route?.path === path)
+    ?.route?.stack.at(-1)?.handle;
+  if (!handler) throw new Error(`No route ${path}`);
+  return handler;
 }
 
 describe("Payment Routes (Seam 4: HTTP Endpoints & Webhook)", () => {
@@ -67,15 +80,7 @@ describe("Payment Routes (Seam 4: HTTP Endpoints & Webhook)", () => {
 
       const next = jest.fn();
 
-      // Extract route handler directly
-      const layers = router.stack as unknown as RouterLayer[];
-      const layer = layers.find((l) => l.route?.path === "/checkout");
-      const handler = layer?.route?.stack[1]?.handle;
-      expect(handler).toBeDefined();
-
-      if (handler) {
-        await invokeHandler(handler, req, res, next);
-      }
+      await invokeHandler(routeHandler(router, "/checkout"), req, res, next);
 
       expect(mockPaymentService.createCheckoutOrder).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -111,11 +116,7 @@ describe("Payment Routes (Seam 4: HTTP Endpoints & Webhook)", () => {
         status: jest.fn().mockReturnThis(),
         send: jest.fn(),
       } as unknown as Response;
-      const layers = router.stack as unknown as RouterLayer[];
-      const layer = layers.find((l) => l.route?.path === "/ecpay/callback");
-      const handler = layer?.route?.stack[0]?.handle;
-      expect(handler).toBeDefined();
-      if (handler) await invokeHandler(handler, req, res, jest.fn());
+      await invokeHandler(routeHandler(router, "/ecpay/callback"), req, res);
       return res;
     }
 
@@ -164,6 +165,100 @@ describe("Payment Routes (Seam 4: HTTP Endpoints & Webhook)", () => {
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res.send).not.toHaveBeenCalledWith("1|OK");
     });
+  });
+});
+
+describe("simulated payments in production", () => {
+  const config = {
+    merchantId: "3002607",
+    hashKey: "pwFHCqoQZGmho4w6",
+    hashIV: "EkRm7iFT261dpevs",
+    host: "https://payment.ecpay.com.tw",
+  };
+  const nodeEnv = process.env.NODE_ENV;
+  const dbPool = { query: jest.fn(), getConnection: jest.fn() };
+  const createLalamoveOrder = jest.fn();
+  const findIssuedQuote = jest.fn();
+
+  /** Posts through the route to a real PaymentService and ECPay provider */
+  async function post(path: string, body: Record<string, unknown>) {
+    const router = createPaymentRouter({
+      paymentService: new PaymentService({
+        dbPool: dbPool as unknown as Pool,
+        provider: new ECPayAioProvider(config),
+        lalamoveService: { createLalamoveOrder },
+        findIssuedQuote,
+        enqueueDeliveryRefund: jest.fn(),
+        scheduleDispatchCheck: jest.fn(),
+        notifyDeliveryUser: jest.fn(),
+      }),
+      authMiddleware: (_req, _res, next) => next(),
+    });
+    const res = {
+      status: jest.fn().mockReturnThis(),
+      json: jest.fn(),
+      send: jest.fn(),
+    } as unknown as Response;
+    const req = { user: { userId: 42 }, body } as unknown as Request;
+    await invokeHandler(routeHandler(router, path), req, res);
+    return res;
+  }
+
+  let log: jest.SpyInstance;
+  beforeEach(() => {
+    jest.clearAllMocks();
+    log = jest.spyOn(console, "log").mockImplementation(() => {});
+    process.env.NODE_ENV = "production";
+  });
+  afterEach(() => {
+    process.env.NODE_ENV = nodeEnv;
+  });
+
+  it("rejects a checkout with simulatePaid before creating a payment", async () => {
+    const res = await post("/checkout", {
+      postId: 99,
+      quotationId: "QUOTE_12345",
+      senderName: "Alice",
+      senderPhone: "+886912345678",
+      recipientName: "Bob",
+      recipientPhone: "+886987654321",
+      simulatePaid: true,
+    });
+
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        code: "INVALID_REQUEST",
+        errorMessage: expect.stringContaining("Simulated payments"),
+      }),
+    );
+    expect(dbPool.query).not.toHaveBeenCalled();
+    expect(dbPool.getConnection).not.toHaveBeenCalled();
+  });
+
+  it("acknowledges and logs a simulated callback without touching the payment", async () => {
+    const payload: Record<string, string> = {
+      MerchantID: config.merchantId,
+      MerchantTradeNo: "MW12345",
+      RtnCode: "1",
+      SimulatePaid: "1",
+    };
+    payload.CheckMacValue = generateCheckMacValue(
+      payload,
+      config.hashKey,
+      config.hashIV,
+    );
+
+    const res = await post("/ecpay/callback", payload);
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.send).toHaveBeenCalledWith("1|OK");
+    expect(log).toHaveBeenCalledWith(
+      "[ECPay Callback] MW12345: IGNORED - Simulated payment ignored in production",
+    );
+    expect(dbPool.query).not.toHaveBeenCalled();
+    expect(dbPool.getConnection).not.toHaveBeenCalled();
+    expect(createLalamoveOrder).not.toHaveBeenCalled();
   });
 });
 

@@ -1,6 +1,7 @@
 /**
  * Quote → checkout, over both routers: what the payment, the order and the ECPay form say
- * comes from the quotation this server issued, never from the checkout body (#252).
+ * comes from the quotation this server issued, never from the checkout body (#252), and its
+ * addresses stay out of the `locations` rows that posts share (#255).
  * Only Lalamove, Redis and the session are fakes.
  */
 import express from "express";
@@ -9,6 +10,7 @@ import { request } from "./testUtils/testApi";
 import dbPool from "./utils/db";
 import { closeDatabase, resetDb } from "./testUtils/db/reset";
 import {
+  createLocation,
   createOrg,
   createPost,
   createUnit,
@@ -20,6 +22,7 @@ import { errorMiddleware } from "./utils/errorHandler";
 import lalamoveRouter from "./lalamove";
 import { createPaymentRouter } from "./payments";
 import { requestLalamoveQuotation } from "./services/lalamove";
+import { locationService } from "./services/locationService";
 
 const mockRedis = new Map<string, string>();
 jest.mock("./utils/redis", () => ({
@@ -94,13 +97,19 @@ async function quoteFor(
   user: TestUser,
   {
     total = "2000",
+    serviceType = "TRUCK330",
     expiresAt = fromNow(5 * MINUTE),
     stops = [PICKUP, DROPOFF],
-  }: { total?: string; expiresAt?: Date; stops?: (typeof PICKUP)[] } = {},
+  }: {
+    total?: string;
+    serviceType?: string;
+    expiresAt?: Date;
+    stops?: (typeof PICKUP)[];
+  } = {},
 ) {
   jest.mocked(requestLalamoveQuotation).mockResolvedValue({
     quotationId: "Q-TRUCK",
-    serviceType: "TRUCK330",
+    serviceType,
     expiresAt: expiresAt.toISOString(),
     priceBreakdown: { total, currency: "TWD" },
     distance: { value: "9000", unit: "m" },
@@ -140,6 +149,12 @@ const rows = async (sql: string) =>
 async function expectNothingRecorded() {
   expect(await rows("SELECT id FROM payments")).toEqual([]);
   expect(await rows("SELECT id FROM delivery_orders")).toEqual([]);
+  //* 沒有訂單就不留下地址
+  const [stops] = await dbPool.query<RowDataPacket[]>(
+    "SELECT id FROM locations WHERE full_address IN (?, ?)",
+    [PICKUP.address, DROPOFF.address],
+  );
+  expect(stops).toEqual([]);
 }
 
 it("charges the quoted price, whatever feeTotal the body carries", async () => {
@@ -260,6 +275,74 @@ it("refuses an org item, which is pickup only (PRD 0001 §5.1)", async () => {
   expect(res.body.code).toBe("ORG_ITEM_DELIVERY_UNAVAILABLE");
   await expectNothingRecorded();
 });
+
+it("records nothing when the order cannot be saved", async () => {
+  jest.spyOn(console, "error").mockImplementation(() => {});
+  await quoteFor(receiver, { serviceType: "x".repeat(51) });
+
+  expect((await checkout(receiver)).status).toBe(500);
+
+  await expectNothingRecorded();
+});
+
+it("never reads a stored location the body names by id", async () => {
+  const locationId = await createLocation("Private home");
+  await quoteFor(receiver);
+
+  await checkout(receiver, { pickup: { locationId }, dropoff: { locationId } });
+
+  expect(
+    await rows(
+      "SELECT pickup_address_snapshot AS pickup, dropoff_address_snapshot AS dropoff FROM delivery_orders",
+    ),
+  ).toEqual([{ pickup: PICKUP.address, dropoff: DROPOFF.address }]);
+});
+
+it("does not tie the order to the coordinates a post stored under the same key", async () => {
+  await createLocation("Private home", {
+    placeId: "manual:25.0330000,121.5640000",
+    lat: 24,
+    lng: 120,
+  });
+  await quoteFor(receiver);
+
+  expect((await checkout(receiver)).status).toBe(200);
+
+  expect(
+    await rows(
+      `SELECT CAST(l.lat AS DOUBLE) AS lat, CAST(l.lng AS DOUBLE) AS lng
+       FROM delivery_orders d JOIN locations l ON l.id = d.pickup_location_id`,
+    ),
+  ).toEqual([{ lat: 25.033, lng: 121.564 }]);
+});
+
+it.each([
+  ["coordinates", { full_address: "Anything" }],
+  [
+    "coordinate key as a place id",
+    { full_address: "Anything", place_id: "manual:25.0330000,121.5640000" },
+  ],
+  ["address and coordinates", { full_address: PICKUP.address }],
+])(
+  "never gives a post the row of a delivery stop with the same %s",
+  async (_match, place) => {
+    await quoteFor(receiver);
+    expect((await checkout(receiver)).status).toBe(200);
+    const [order] = await rows(
+      "SELECT pickup_location_id AS pickup, dropoff_location_id AS dropoff FROM delivery_orders",
+    );
+
+    const postLocationId = await locationService.findOrCreateLocation(dbPool, {
+      ...place,
+      lat: 25.033,
+      lng: 121.564,
+    });
+
+    expect([order.pickup, order.dropoff]).not.toContain(postLocationId);
+    const row = await locationService.getLocationById(postLocationId);
+    expect(row?.full_address).toBe(place.full_address);
+  },
+);
 
 it("shows the order's own address when its coordinates were stored before under another one", async () => {
   await dbPool.execute(

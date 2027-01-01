@@ -145,6 +145,9 @@ export interface DeliveryOrderRow extends RowDataPacket {
   recipient_phone: string;
 }
 
+/** 模擬付款沒有真的收款（綠界文件：不可出貨），正式環境一律不接受 */
+const acceptsSimulatedPayments = () => process.env.NODE_ENV !== "production";
+
 export class PaymentService {
   private dbPool: Pool;
   private provider: IPaymentProvider;
@@ -180,6 +183,14 @@ export class PaymentService {
   async createCheckoutOrder(
     input: CreateCheckoutOrderInput,
   ): Promise<PaymentSessionResult> {
+    if (input.simulatePaid && !acceptsSimulatedPayments()) {
+      throw new HttpError(
+        400,
+        "INVALID_REQUEST",
+        "Simulated payments are not available in production",
+      );
+    }
+
     // 1. 價格、期限、車型與起訖點都取自 server 發給這位使用者的報價
     const quote = await this.findIssuedQuote(input.userId, input.quotationId);
     if (!quote) {
@@ -197,20 +208,9 @@ export class PaymentService {
       );
     }
 
-    // 2. 報價的起訖點 → locations（不帶 place_id：同一個 place_id 的舊資料座標可能和報價不同）
-    const [pickupLocationId, dropoffLocationId] = await Promise.all(
-      [quote.pickup, quote.dropoff].map(({ address, lat, lng }) =>
-        locationService.findOrCreateLocation(this.dbPool, {
-          full_address: address,
-          lat,
-          lng,
-        }),
-      ),
-    );
-
     const merchantTradeNo = this.generateMerchantTradeNo();
 
-    // 3. 開啟 DB Transaction 進行雙表原子插入
+    // 2. 開啟 DB Transaction 進行雙表原子插入
     const conn: PoolConnection = await this.dbPool.getConnection();
     try {
       await conn.beginTransaction();
@@ -254,6 +254,16 @@ export class PaymentService {
       );
       const paymentId = paymentResult.insertId;
 
+      //* 和訂單同一個交易：結帳失敗時不留下沒有訂單的地址
+      const pickupLocationId = await locationService.createDeliveryStop(
+        conn,
+        quote.pickup,
+      );
+      const dropoffLocationId = await locationService.createDeliveryStop(
+        conn,
+        quote.dropoff,
+      );
+
       // 插入 delivery_orders 表 (含地址快照與 FK)
       await conn.query<ResultSetHeader>(
         `INSERT INTO delivery_orders (
@@ -288,7 +298,7 @@ export class PaymentService {
 
       await conn.commit();
 
-      // 4. 呼叫金流 Provider 產生付款 Session
+      // 3. 呼叫金流 Provider 產生付款 Session
       const session = await this.provider.createPaymentSession({
         merchantTradeNo,
         amount: quote.feeTotal,
@@ -319,6 +329,14 @@ export class PaymentService {
       await this.provider.verifyAndParseCallback(rawPayload);
     if (!callbackResult.isValid) {
       return { status: "FAILED", message: "Invalid payment signature" };
+    }
+
+    // 綠界後台也能對正式訂單觸發模擬付款：不改動付款狀態，真正的付款結果仍可入帳
+    if (callbackResult.simulatedPaid && !acceptsSimulatedPayments()) {
+      return {
+        status: "IGNORED",
+        message: "Simulated payment ignored in production",
+      };
     }
 
     if (!callbackResult.isSuccess) {

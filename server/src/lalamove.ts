@@ -284,7 +284,7 @@ router.get(
           : null,
         stops: [
           {
-            //* 下單當下的地址：locations 列由同座標的其他訂單共用，文字可能是別人的
+            //* 下單當下的地址：locations 列是共用的，文字可能是別人的
             address: row.pickup_address_snapshot,
             coordinates: {
               lat: String(row.pickup_lat ?? ""),

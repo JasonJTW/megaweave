@@ -309,6 +309,8 @@ describe("staging keys sent to the post routes", () => {
       [["staging/messages/x.webp"]],
       [["staging/posts/../../posts/x.webp"]],
       [["staging/posts/ok.webp", "posts/x.webp"]],
+      //* One more than UPLOAD_IMAGE_LIMIT
+      [Array.from({ length: 6 }, (_, i) => `staging/posts/${i}.webp`)],
       //* Multipart-style bodies send the list JSON-encoded
       ['["posts/x.webp"]'],
     ])("refuses %j and stores nothing", async (stagingKeys) => {

@@ -143,6 +143,9 @@ export interface DeliveryOrderRow extends RowDataPacket {
   recipient_phone: string;
 }
 
+/** 模擬付款沒有真的收款（綠界文件：不可出貨），正式環境一律不接受 */
+const acceptsSimulatedPayments = () => process.env.NODE_ENV !== "production";
+
 export class PaymentService {
   private dbPool: Pool;
   private provider: IPaymentProvider;
@@ -176,6 +179,14 @@ export class PaymentService {
   async createCheckoutOrder(
     input: CreateCheckoutOrderInput,
   ): Promise<PaymentSessionResult> {
+    if (input.simulatePaid && !acceptsSimulatedPayments()) {
+      throw new HttpError(
+        400,
+        "INVALID_REQUEST",
+        "Simulated payments are not available in production",
+      );
+    }
+
     // 1. 檢查報價是否過期
     if (new Date() >= new Date(input.expiresAt)) {
       throw new HttpError(
@@ -323,6 +334,14 @@ export class PaymentService {
       await this.provider.verifyAndParseCallback(rawPayload);
     if (!callbackResult.isValid) {
       return { status: "FAILED", message: "Invalid payment signature" };
+    }
+
+    // 綠界後台也能對正式訂單觸發模擬付款：不改動付款狀態，真正的付款結果仍可入帳
+    if (callbackResult.simulatedPaid && !acceptsSimulatedPayments()) {
+      return {
+        status: "IGNORED",
+        message: "Simulated payment ignored in production",
+      };
     }
 
     if (!callbackResult.isSuccess) {

@@ -18,11 +18,21 @@ import {
   type TestUser,
 } from "./testUtils/db/fixtures";
 import { orgItemService } from "./services/orgItemService";
+import { defaultImageStorage } from "./storage/ImageStorage";
 import postsRouter from "./posts";
 import { request } from "./testUtils/testApi";
 import { errorMiddleware } from "./utils/errorHandler";
 
 let viewer: TestUser;
+
+function api() {
+  const app = express();
+  app.use(express.json());
+  app.use("/api/posts", postsRouter);
+  app.use(errorMiddleware);
+  return request(app);
+}
+
 jest.mock("./middleware/auth", () => ({
   requireAuth: (req: { user?: unknown }, _res: unknown, next: () => void) => {
     req.user = {
@@ -55,7 +65,7 @@ const input: CreatePostInput = {
   type: "share",
   categoryId: 1,
   conditionLevel: 3,
-  stagingKeys: ["staging/chair.webp"],
+  stagingKeys: ["staging/posts/chair.webp"],
   items: [{ title: "Chair", quantity: 1 }],
 };
 
@@ -110,12 +120,8 @@ it.each([enqueuePostUploadImages, enqueuePostEmbedding])(
   async (enqueue) => {
     viewer = await createUser("author");
     jest.mocked(enqueue).mockRejectedValueOnce(new Error("Redis unavailable"));
-    const app = express();
-    app.use(express.json());
-    app.use("/api/posts", postsRouter);
-    app.use(errorMiddleware);
 
-    const response = await request(app)
+    const response = await api()
       .post("/api/posts")
       .send({
         ...input,
@@ -277,3 +283,76 @@ it.each([
     });
   },
 );
+
+describe("staging keys sent to the post routes", () => {
+  const expiresAt = "2030-01-01T00:00:00.000Z";
+
+  beforeEach(async () => {
+    viewer = await createUser("author");
+  });
+
+  async function send(method: "POST" | "PUT", stagingKeys: unknown) {
+    if (method === "POST") {
+      return api()
+        .post("/api/posts")
+        .send({ ...input, expiresAt, stagingKeys });
+    }
+    const existing = await createPost(viewer);
+    return api().put(`/api/posts/${existing.publicId}`).send({ stagingKeys });
+  }
+
+  describe.each(["POST", "PUT"] as const)("%s", (method) => {
+    it.each([
+      [["posts/x.webp"]],
+      [["../x"]],
+      [["thumbnails/x.webp"]],
+      [["staging/messages/x.webp"]],
+      [["staging/posts/../../posts/x.webp"]],
+      [["staging/posts/ok.webp", "posts/x.webp"]],
+      //* Multipart-style bodies send the list JSON-encoded
+      ['["posts/x.webp"]'],
+    ])("refuses %j and stores nothing", async (stagingKeys) => {
+      const response = await send(method, stagingKeys);
+
+      expect(response.status).toBe(400);
+      expect(response.body.code).toBe("INVALID_REQUEST");
+      expect(enqueuePostUploadImages).not.toHaveBeenCalled();
+      const [images] = await dbPool.execute<RowDataPacket[]>(
+        "SELECT id FROM images",
+      );
+      expect(images).toHaveLength(0);
+    });
+
+    it("queues the upload of a staged post image", async () => {
+      const response = await send(method, ["staging/posts/chair.webp"]);
+
+      expect(response.status).toBe(method === "POST" ? 201 : 200);
+      expect(enqueuePostUploadImages).toHaveBeenCalledWith(
+        expect.objectContaining({
+          files: [
+            expect.objectContaining({ stagingKey: "staging/posts/chair.webp" }),
+          ],
+        }),
+      );
+    });
+  });
+
+  it.each(["photo.jpg", "photo.jpg (1)", "photo.照片", "photo"])(
+    "accepts the key it issued for the filename %j",
+    async (filename) => {
+      //* Signing needs a configured bucket, which the test database setup has not
+      jest
+        .spyOn(defaultImageStorage, "getPresignedUploadUrl")
+        .mockResolvedValueOnce("https://s3.test/upload");
+      const issued = await api()
+        .post("/api/posts/presigned-urls")
+        .send({ files: [{ filename, contentType: "image/jpeg" }] });
+      expect(issued.status).toBe(200);
+
+      const response = await send("POST", [issued.body.urls[0].stagingKey]);
+
+      expect(response.status).toBe(201);
+      expect(enqueuePostUploadImages).toHaveBeenCalledTimes(1);
+    },
+  );
+});

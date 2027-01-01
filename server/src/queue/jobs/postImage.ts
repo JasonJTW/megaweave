@@ -114,6 +114,12 @@ async function processStagedImage(
   const fileName = segments.slice(1).join("/");
 
   try {
+    // The storage adapter picks the bucket from this prefix: any other key names a live image,
+    // which this job would copy and then delete.
+    if (!file.stagingKey.startsWith("staging/")) {
+      throw new Error(`Not a staging key: ${file.stagingKey}`);
+    }
+
     if (
       postData &&
       (postData.reconcileAttempts ?? 0) > 0 &&

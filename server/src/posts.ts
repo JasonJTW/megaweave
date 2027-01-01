@@ -24,6 +24,7 @@ import { enqueueUserVectorUpdate } from "./queue/queues";
 import { defaultImageStorage } from "./storage/ImageStorage";
 import { HttpError } from "./utils/httpError";
 import { PaginationQuerySchema } from "./utils/paginationSchema";
+import { PostStagingKeysSchema } from "./utils/idSchemas";
 import { asyncHandler } from "./utils/asyncHandler";
 import dbPool from "./utils/db";
 import { maskOrgPublishers } from "./services/orgPublisher";
@@ -71,6 +72,9 @@ const EditItemIdsSchema = z
   .array(z.looseObject({ id: EditItemSchema.shape.id }))
   .optional();
 
+/// staging key 也是 client 從 presigned-urls 帶回的 → INVALID_REQUEST
+const StagingKeysSchema = PostStagingKeysSchema.optional();
+
 const CreatePostSchema = z.object({
   title: z
     .string()
@@ -100,7 +104,7 @@ const CreatePostSchema = z.object({
   items: itemListSchema(ItemSchema)
     .min(1, "At least one item is required")
     .optional(),
-  stagingKeys: z.array(z.string()).max(parseInt(UPLOAD_IMAGE_LIMIT)).optional(),
+  stagingKeys: StagingKeysSchema,
 });
 
 type CreatePostSchemaType = z.infer<typeof CreatePostSchema>;
@@ -158,7 +162,9 @@ router.post(
         const validationResult = PresignedUrlsSchema.parse(req.body);
         const urls = await Promise.all(
           validationResult.files.map(async (file) => {
-            const ext = path.extname(file.filename) || ".webp";
+            // Only an extension that PostStagingKeysSchema accepts; the worker reads the real format
+            const ext =
+              path.extname(file.filename).match(/^\.\w+$/)?.[0] ?? ".webp";
             const stagingKey = `staging/posts/${Date.now()}-${randomUUID()}${ext}`;
             const presignedUrl =
               await defaultImageStorage.getPresignedUploadUrl(
@@ -224,6 +230,11 @@ router.post(
               : req.body.stagingKeys,
         };
 
+        if (!StagingKeysSchema.safeParse(postData.stagingKeys).success) {
+          return next(
+            new HttpError(400, "INVALID_REQUEST", "Invalid staging keys"),
+          );
+        }
         validationResult = CreatePostSchema.parse(postData);
       } catch (error) {
         return next(error);
@@ -371,7 +382,6 @@ const EditPostSchema = CreatePostSchema.partial().extend({
     .optional(),
   expiresAt: z.string().datetime().optional().nullable(),
   deleteImageIds: z.array(z.number().int().positive()).optional(),
-  stagingKeys: z.array(z.string()).max(parseInt(UPLOAD_IMAGE_LIMIT)).optional(),
 });
 
 type EditPostSchemaType = z.infer<typeof EditPostSchema>;
@@ -439,6 +449,11 @@ router.put(
         if (!EditItemIdsSchema.safeParse(raw.items).success) {
           return next(
             new HttpError(400, "INVALID_REQUEST", "Invalid item ids"),
+          );
+        }
+        if (!StagingKeysSchema.safeParse(raw.stagingKeys).success) {
+          return next(
+            new HttpError(400, "INVALID_REQUEST", "Invalid staging keys"),
           );
         }
         incoming = EditPostSchema.parse(raw);

@@ -8,6 +8,15 @@ import express, {
   RequestHandler,
 } from "express";
 
+jest.mock("./services/locationService", () => ({
+  locationService: {
+    findOrCreateLocation: async (
+      _db: unknown,
+      { full_address }: { full_address: string },
+    ) => (full_address === "Pickup" ? 1 : 2),
+  },
+}));
+
 interface RouterLayer {
   route?: {
     path: string;
@@ -48,10 +57,6 @@ describe("Payment Routes (Seam 4: HTTP Endpoints & Webhook)", () => {
         htmlForm: "<form>...</form>",
       });
 
-      // Mock dbPool.query so resolveLocationId returns a stable id
-      // NOTE: jest.mock hoists to module scope, but since we use { locationId } (not address data),
-      // resolveLocationId short-circuits before querying the DB — no mock needed here.
-
       const req = {
         user: { userId: 42 },
         body: {
@@ -60,13 +65,8 @@ describe("Payment Routes (Seam 4: HTTP Endpoints & Webhook)", () => {
           quotationId: "QUOTE_12345",
           feeTotal: 150,
           expiresAt: "2099-03-01T12:00:00Z",
-          // New schema: pass location objects (backend will resolve/create)
-          pickup: {
-            locationId: 1,
-          },
-          dropoff: {
-            locationId: 2,
-          },
+          pickup: { fullAddress: "Pickup", lat: 25.03, lng: 121.56 },
+          dropoff: { fullAddress: "Dropoff", lat: 25.01, lng: 121.46 },
           senderName: "Alice",
           senderPhone: "+886912345678",
           recipientName: "Bob",

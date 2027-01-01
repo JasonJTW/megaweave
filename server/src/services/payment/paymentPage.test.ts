@@ -24,6 +24,10 @@ jest.mock("../../utils/redis", () => ({
   }),
 }));
 
+jest.mock("../locationService", () => ({
+  locationService: { findOrCreateLocation: async () => 1 },
+}));
+
 const session: PaymentSessionResult = {
   provider: "ECPAY_AIO",
   paymentMethod: "Credit",
@@ -37,8 +41,8 @@ const checkoutBody = {
   quotationId: "Q1",
   feeTotal: 100,
   expiresAt: "2099-01-01T00:00:00Z",
-  pickup: { locationId: 1 },
-  dropoff: { locationId: 2 },
+  pickup: { fullAddress: "Pickup", lat: 25.03, lng: 121.56 },
+  dropoff: { fullAddress: "Dropoff", lat: 25.01, lng: 121.46 },
   senderName: "A",
   senderPhone: "+886912345678",
   recipientName: "B",

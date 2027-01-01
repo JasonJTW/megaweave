@@ -1,6 +1,5 @@
 import {
   PaymentService,
-  CreateCheckoutOrderInput,
   DISPATCH_CHECK_DELAY_MS,
   RefundUnresolvedError,
 } from "../paymentService";
@@ -76,6 +75,7 @@ describe("PaymentService (Seam 3: Domain Orchestration & Idempotency)", () => {
       dbPool: mockPool as unknown as Pool,
       provider: mockProvider,
       lalamoveService: mockLalamoveService,
+      findIssuedQuote: jest.fn(),
       enqueueDeliveryRefund: mockEnqueueRefund,
       scheduleDispatchCheck: mockScheduleCheck,
       notifyDeliveryUser: mockNotify,
@@ -83,156 +83,6 @@ describe("PaymentService (Seam 3: Domain Orchestration & Idempotency)", () => {
 
     jest.spyOn(console, "warn").mockImplementation(() => {});
     jest.spyOn(console, "error").mockImplementation(() => {});
-  });
-
-  describe("createCheckoutOrder", () => {
-    it("should insert payments and delivery_orders atomically within a transaction", async () => {
-      // Mock locations lookup
-      mockPool.query
-        .mockResolvedValueOnce([
-          [
-            {
-              id: 1,
-              full_address: "Taipei Main Station",
-              lat: "25.0478",
-              lng: "121.5170",
-            },
-          ],
-        ]) // pickup
-        .mockResolvedValueOnce([
-          [
-            {
-              id: 2,
-              full_address: "Taipei 101",
-              lat: "25.0339",
-              lng: "121.5644",
-            },
-          ],
-        ]); // dropoff
-
-      // Mock insert payment & delivery_order
-      mockConnection.query
-        .mockResolvedValueOnce([[{ id: 7 }]]) // pending weave lookup
-        .mockResolvedValueOnce([{ insertId: 101 }]) // payments insert
-        .mockResolvedValueOnce([{ insertId: 201 }]); // delivery_orders insert
-
-      const input: CreateCheckoutOrderInput = {
-        userId: 42,
-        postId: 99,
-        serviceType: "MOTORCYCLE",
-        quotationId: "QUOTE_12345",
-        feeTotal: 150,
-        expiresAt: new Date(Date.now() + 10 * 60 * 1000), // 10 mins in future
-        pickupLocationId: 1,
-        dropoffLocationId: 2,
-        senderName: "Alice",
-        senderPhone: "+886912345678",
-        recipientName: "Bob",
-        recipientPhone: "+886987654321",
-      };
-
-      const result = await paymentService.createCheckoutOrder(input);
-
-      expect(mockConnection.beginTransaction).toHaveBeenCalled();
-      expect(mockConnection.commit).toHaveBeenCalled();
-      expect(mockProvider.createPaymentSession).toHaveBeenCalled();
-      expect(result.formData.MerchantTradeNo).toBeDefined();
-      expect(result.htmlForm).toContain("<form>Mock</form>");
-      //* 外送單記下它服務的 Weave（兩造可查看，DeliveryOrder module）
-      const insertCall = mockConnection.query.mock.calls.find(([sql]) =>
-        String(sql).includes("INSERT INTO delivery_orders"),
-      );
-      expect(insertCall?.[1][3]).toBe(7);
-    });
-
-    it("should reject checkout and roll back when the user has no pending weave for the post", async () => {
-      mockPool.query
-        .mockResolvedValueOnce([
-          [{ id: 1, full_address: "Taipei Main Station" }],
-        ]) // pickup
-        .mockResolvedValueOnce([[{ id: 2, full_address: "Taipei 101" }]]); // dropoff
-      mockConnection.query.mockResolvedValueOnce([[]]); // pending weave lookup → none
-
-      const input: CreateCheckoutOrderInput = {
-        userId: 42,
-        postId: 99,
-        serviceType: "MOTORCYCLE",
-        quotationId: "QUOTE_12345",
-        feeTotal: 150,
-        expiresAt: new Date(Date.now() + 10 * 60 * 1000),
-        pickupLocationId: 1,
-        dropoffLocationId: 2,
-        senderName: "Alice",
-        senderPhone: "+886912345678",
-        recipientName: "Bob",
-        recipientPhone: "+886987654321",
-      };
-
-      await expect(paymentService.createCheckoutOrder(input)).rejects.toThrow(
-        /pending weave/i,
-      );
-      expect(mockConnection.query).toHaveBeenCalledWith(
-        expect.stringContaining("FOR UPDATE"),
-        [99, 42, 42],
-      );
-      expect(mockConnection.rollback).toHaveBeenCalled();
-      expect(mockConnection.commit).not.toHaveBeenCalled();
-      expect(mockProvider.createPaymentSession).not.toHaveBeenCalled();
-    });
-
-    it("rejects checkout for an org item: org items are free pickup only (PRD 0001 §5.1)", async () => {
-      mockPool.query
-        .mockResolvedValueOnce([
-          [{ id: 1, full_address: "Taipei Main Station" }],
-        ]) // pickup
-        .mockResolvedValueOnce([[{ id: 2, full_address: "Taipei 101" }]]); // dropoff
-      mockConnection.query.mockResolvedValueOnce([[{ id: 7, org_id: 10 }]]); // approved weave on an org post
-
-      await expect(
-        paymentService.createCheckoutOrder({
-          userId: 42,
-          postId: 99,
-          serviceType: "MOTORCYCLE",
-          quotationId: "QUOTE_12345",
-          feeTotal: 150,
-          expiresAt: new Date(Date.now() + 10 * 60 * 1000),
-          pickupLocationId: 1,
-          dropoffLocationId: 2,
-          senderName: "Alice",
-          senderPhone: "+886912345678",
-          recipientName: "Bob",
-          recipientPhone: "+886987654321",
-        }),
-      ).rejects.toMatchObject({
-        statusCode: 400,
-        code: "ORG_ITEM_DELIVERY_UNAVAILABLE",
-      });
-      expect(mockConnection.rollback).toHaveBeenCalled();
-      expect(mockConnection.commit).not.toHaveBeenCalled();
-      expect(mockProvider.createPaymentSession).not.toHaveBeenCalled();
-    });
-
-    it("should reject checkout if quotation has already expired", async () => {
-      const input: CreateCheckoutOrderInput = {
-        userId: 42,
-        postId: 99,
-        serviceType: "MOTORCYCLE",
-        quotationId: "EXPIRED_QUOTE",
-        feeTotal: 150,
-        expiresAt: new Date(Date.now() - 1000), // expired in past
-        pickupLocationId: 1,
-        dropoffLocationId: 2,
-        senderName: "Alice",
-        senderPhone: "+886912345678",
-        recipientName: "Bob",
-        recipientPhone: "+886987654321",
-      };
-
-      await expect(paymentService.createCheckoutOrder(input)).rejects.toThrow(
-        /quotation has expired/i,
-      );
-      expect(mockConnection.beginTransaction).not.toHaveBeenCalled();
-    });
   });
 
   /**

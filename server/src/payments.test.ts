@@ -48,25 +48,11 @@ describe("Payment Routes (Seam 4: HTTP Endpoints & Webhook)", () => {
         htmlForm: "<form>...</form>",
       });
 
-      // Mock dbPool.query so resolveLocationId returns a stable id
-      // NOTE: jest.mock hoists to module scope, but since we use { locationId } (not address data),
-      // resolveLocationId short-circuits before querying the DB — no mock needed here.
-
       const req = {
         user: { userId: 42 },
         body: {
           postId: 99,
-          serviceType: "MOTORCYCLE",
           quotationId: "QUOTE_12345",
-          feeTotal: 150,
-          expiresAt: "2099-03-01T12:00:00Z",
-          // New schema: pass location objects (backend will resolve/create)
-          pickup: {
-            locationId: 1,
-          },
-          dropoff: {
-            locationId: 2,
-          },
           senderName: "Alice",
           senderPhone: "+886912345678",
           recipientName: "Bob",
@@ -96,9 +82,6 @@ describe("Payment Routes (Seam 4: HTTP Endpoints & Webhook)", () => {
           userId: 42,
           postId: 99,
           quotationId: "QUOTE_12345",
-          feeTotal: 150,
-          pickupLocationId: 1,
-          dropoffLocationId: 2,
         }),
       );
       expect(res.json).toHaveBeenCalledWith(

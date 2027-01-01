@@ -148,7 +148,7 @@ function QuoteForm({ post }: { post: Post }) {
   }
 
   async function pay() {
-    if (!quote || !pickup.place || !dropoff.place) return;
+    if (!quote) return;
     const missing = !pickup.name.trim()
       ? "senderNameRequired"
       : !toPhone(pickup.phone)
@@ -168,10 +168,9 @@ function QuoteForm({ post }: { post: Post }) {
     try {
       const { tradeNo, paymentPath } = await checkout({
         postId: post.id,
-        vehicle,
         quote,
-        pickup: { ...pickup, place: pickup.place },
-        dropoff: { ...dropoff, place: dropoff.place },
+        pickup,
+        dropoff,
       });
       // A quotation pays for one order.
       setQuotes({});

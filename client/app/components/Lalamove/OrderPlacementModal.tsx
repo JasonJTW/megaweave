@@ -24,7 +24,6 @@ import { useUser } from "@/app/contexts/UserContext";
 import {
   parseGooglePlace,
   GOOGLE_AUTOCOMPLETE_FIELDS,
-  ParsedGooglePlace,
 } from "@/utils/locationUtils";
 import { useTranslations } from "next-intl";
 import {
@@ -34,7 +33,6 @@ import {
   VEHICLE_SIZE_LIMITS,
   isVehicleType,
   buildDriverRemarks,
-  sanitizeTwAddress,
 } from "@/utils/lalamove";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 import { ApiError } from "@/lib/apiError";
@@ -61,25 +59,17 @@ interface OrderPlacementModalProps {
   post: Post;
   originAddress: string;
   destinationAddress: string;
-  originPlaceId?: string;
-  destinationPlaceId?: string;
   destinationCoords?: { lat: number; lng: number };
-  initialDestinationDetails?: ParsedGooglePlace;
   currentUser?: {
     username?: string;
     email?: string;
   } | null;
 }
 
-/**
- * 透過 Google Geocoder 將使用者輸入的地址字串解析為經緯度 (lat, lng) 與結構化地址
- */
+/** 透過 Google Geocoder 將使用者輸入的地址字串解析為經緯度 */
 const geocodeAddress = async (
   address: string,
-): Promise<{
-  coords: { lat: number; lng: number };
-  parsed: ParsedGooglePlace;
-} | null> => {
+): Promise<{ lat: number; lng: number } | null> => {
   if (typeof window === "undefined" || !window.google?.maps?.Geocoder) {
     return null;
   }
@@ -88,18 +78,8 @@ const geocodeAddress = async (
     geocoder.geocode(
       { address, componentRestrictions: { country: "tw" } },
       (results, status) => {
-        if (status === "OK" && results?.[0]?.geometry?.location) {
-          const loc = results[0].geometry.location;
-          const parsed = parseGooglePlace(
-            results[0] as unknown as google.maps.places.PlaceResult,
-          );
-          resolve({
-            coords: { lat: loc.lat(), lng: loc.lng() },
-            parsed,
-          });
-        } else {
-          resolve(null);
-        }
+        const loc = status === "OK" && results?.[0]?.geometry?.location;
+        resolve(loc ? { lat: loc.lat(), lng: loc.lng() } : null);
       },
     );
   });
@@ -114,10 +94,7 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
   post,
   originAddress: initialOriginAddress,
   destinationAddress: initialDestinationAddress,
-  originPlaceId: initialOriginPlaceId,
-  destinationPlaceId: initialDestinationPlaceId,
   destinationCoords: initialDestinationCoords,
-  initialDestinationDetails,
   currentUser,
 }) => {
   const router = useRouter();
@@ -132,20 +109,6 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
   // 地址狀態
   const [originAddr, setOriginAddr] = useState(initialOriginAddress);
   const [destAddr, setDestAddr] = useState(initialDestinationAddress);
-  const [originDetails, setOriginDetails] = useState<ParsedGooglePlace | null>(
-    null,
-  );
-  const [destDetails, setDestDetails] = useState<ParsedGooglePlace | null>(
-    initialDestinationDetails || null,
-  );
-  // 取件地點的 Google place_id（初始來自 props 或 post，使用者若重新選取會更新）
-  const [originPlaceId, setOriginPlaceId] = useState<string | undefined>(
-    initialOriginPlaceId || post.place_id || undefined,
-  );
-  // 送達地點的 Google place_id（由外部 autocomplete 或 GPS 取得，或在 modal 內選取時更新）
-  const [destPlaceId, setDestPlaceId] = useState<string | undefined>(
-    initialDestinationPlaceId,
-  );
   const [originCoords, setOriginCoords] = useState<{
     lat: number;
     lng: number;
@@ -208,10 +171,6 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
       setQuotesMap(allQuotations);
       setOriginAddr(initialOriginAddress);
       setDestAddr(initialDestinationAddress);
-      setOriginPlaceId(initialOriginPlaceId || post.place_id || undefined);
-      setDestPlaceId(initialDestinationPlaceId);
-      setDestDetails(initialDestinationDetails || null);
-      setOriginDetails(null);
       setOriginCoords({
         lat: Number(
           initialQuotation?.stops?.[0]?.coordinates?.lat ?? post.lat ?? 25.0831,
@@ -244,13 +203,9 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
     allQuotations,
     initialOriginAddress,
     initialDestinationAddress,
-    initialOriginPlaceId,
-    initialDestinationPlaceId,
     initialDestinationCoords,
-    initialDestinationDetails,
     post.lat,
     post.lng,
-    post.place_id,
   ]);
 
   // Google Places Autocomplete 綁定
@@ -272,12 +227,8 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
       autoOrigin.addListener("place_changed", () => {
         const place = autoOrigin?.getPlace();
         const parsed = parseGooglePlace(place);
-        setOriginDetails(parsed);
         if (parsed.full_address) {
           setOriginAddr(parsed.full_address);
-        }
-        if (parsed.place_id) {
-          setOriginPlaceId(parsed.place_id);
         }
         if (parsed.lat !== undefined && parsed.lng !== undefined) {
           setOriginCoords({
@@ -299,12 +250,8 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
       autoDest.addListener("place_changed", () => {
         const place = autoDest?.getPlace();
         const parsed = parseGooglePlace(place);
-        setDestDetails(parsed);
         if (parsed.full_address) {
           setDestAddr(parsed.full_address);
-        }
-        if (parsed.place_id) {
-          setDestPlaceId(parsed.place_id);
         }
         if (parsed.lat !== undefined && parsed.lng !== undefined) {
           setDestCoords({
@@ -340,26 +287,18 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
       let finalOriginLng = originCoords.lng;
       const geocodedOrigin = await geocodeAddress(originAddr);
       if (geocodedOrigin) {
-        finalOriginLat = geocodedOrigin.coords.lat;
-        finalOriginLng = geocodedOrigin.coords.lng;
-        setOriginCoords(geocodedOrigin.coords);
-        setOriginDetails(geocodedOrigin.parsed);
-        if (geocodedOrigin.parsed.place_id) {
-          setOriginPlaceId(geocodedOrigin.parsed.place_id);
-        }
+        finalOriginLat = geocodedOrigin.lat;
+        finalOriginLng = geocodedOrigin.lng;
+        setOriginCoords(geocodedOrigin);
       }
 
       let finalDestLat = destCoords.lat;
       let finalDestLng = destCoords.lng;
       const geocodedDest = await geocodeAddress(destAddr);
       if (geocodedDest) {
-        finalDestLat = geocodedDest.coords.lat;
-        finalDestLng = geocodedDest.coords.lng;
-        setDestCoords(geocodedDest.coords);
-        setDestDetails(geocodedDest.parsed);
-        if (geocodedDest.parsed.place_id) {
-          setDestPlaceId(geocodedDest.parsed.place_id);
-        }
+        finalDestLat = geocodedDest.lat;
+        finalDestLng = geocodedDest.lng;
+        setDestCoords(geocodedDest);
       }
 
       const quotes = await requestQuotes(
@@ -470,41 +409,9 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
       // 呼叫金流結帳 API
       const checkoutPayload = {
         postId: post.id,
-        serviceType: currentQuotation.serviceType,
+        // 價格、期限、車型與起訖點由 server 依報價決定
         quotationId: currentQuotation.quotationId,
-        feeTotal: Number(currentQuotation.priceBreakdown.total),
-        expiresAt: currentQuotation.expiresAt,
-        // 取件地點：附帶 place_id 與結構化地址
-        pickup: {
-          fullAddress: sanitizeTwAddress(originAddr),
-          lat: originCoords.lat,
-          lng: originCoords.lng,
-          placeId:
-            originPlaceId ||
-            originDetails?.place_id ||
-            post.place_id ||
-            undefined,
-          name: originDetails?.name || post.location_name || undefined,
-          province: originDetails?.province || post.province || undefined,
-          city: originDetails?.city || post.city || undefined,
-          route: originDetails?.route || post.route || undefined,
-          zipCode: originDetails?.zip_code || post.zip_code || undefined,
-          url: originDetails?.url || post.location_url || undefined,
-        },
         pickupRemarks: buildDriverRemarks(senderFloorUnit, senderRemarks),
-        // 送達地點：附帶 place_id 與結構化地址（由 Google Places Autocomplete 取得）
-        dropoff: {
-          fullAddress: sanitizeTwAddress(destAddr),
-          lat: destCoords.lat,
-          lng: destCoords.lng,
-          placeId: destPlaceId || destDetails?.place_id || undefined,
-          name: destDetails?.name || undefined,
-          province: destDetails?.province || undefined,
-          city: destDetails?.city || undefined,
-          route: destDetails?.route || undefined,
-          zipCode: destDetails?.zip_code || undefined,
-          url: destDetails?.url || undefined,
-        },
         dropoffRemarks: buildDriverRemarks(
           recipientFloorUnit,
           recipientRemarks,

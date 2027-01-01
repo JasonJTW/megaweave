@@ -16,6 +16,7 @@ import {
   GetQuotationParams,
   getLalamoveMarketInfo,
 } from "./services/lalamove";
+import { saveIssuedQuotes } from "./services/issuedQuotes";
 import {
   canTransition,
   lalamoveFailureReason,
@@ -124,67 +125,70 @@ router.post(
   requireAuth,
   asyncHandler(
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-      try {
-        const { stops, language, scheduleAt } = req.body;
+      const { stops, language, scheduleAt } = req.body;
 
-        const parsedTypes = QuotationServiceTypesSchema.safeParse(req.body);
-        if (!parsedTypes.success) {
-          return next(
-            new HttpError(400, "INVALID_REQUEST", "Invalid service types"),
-          );
-        }
-        const { serviceType, serviceTypes } = parsedTypes.data;
-
-        if (!stops || !Array.isArray(stops) || stops.length < 2) {
-          return next(
-            new HttpError(
-              400,
-              "INVALID_REQUEST",
-              "Stops are required and must have at least 2 locations (pickup and drop-off)",
-            ),
-          );
-        }
-
-        const [origin, destination] = stops;
-        if (!origin?.address || !destination?.address) {
-          return next(
-            new HttpError(
-              400,
-              "INVALID_REQUEST",
-              "Both pickup and drop-off must provide an address",
-            ),
-          );
-        }
-
-        // Determine target service types
-        const typesToFetch: string[] = serviceTypes ?? [
-          serviceType ?? "MOTORCYCLE",
-        ];
-
-        const quotations = await Promise.all(
-          typesToFetch.map(async (st: string) => {
-            const params: GetQuotationParams = {
-              serviceType: st,
-              stops,
-              language: language || "zh_TW",
-              scheduleAt,
-            };
-            const result = await requestLalamoveQuotation(params);
-            return {
-              ...result,
-              serviceName: st,
-            };
-          }),
+      const parsedTypes = QuotationServiceTypesSchema.safeParse(req.body);
+      if (!parsedTypes.success) {
+        return next(
+          new HttpError(400, "INVALID_REQUEST", "Invalid service types"),
         );
-
-        res.json({
-          success: true,
-          quotations,
-          primary: quotations[0],
-        });
-      } catch (error: unknown) {
-        return next(deliveryProviderError("get quotation", error));
       }
+      const { serviceType, serviceTypes } = parsedTypes.data;
+
+      if (!stops || !Array.isArray(stops) || stops.length < 2) {
+        return next(
+          new HttpError(
+            400,
+            "INVALID_REQUEST",
+            "Stops are required and must have at least 2 locations (pickup and drop-off)",
+          ),
+        );
+      }
+
+      const [origin, destination] = stops;
+      if (!origin?.address || !destination?.address) {
+        return next(
+          new HttpError(
+            400,
+            "INVALID_REQUEST",
+            "Both pickup and drop-off must provide an address",
+          ),
+        );
+      }
+
+      // Determine target service types
+      const typesToFetch: string[] = serviceTypes ?? [
+        serviceType ?? "MOTORCYCLE",
+      ];
+
+      const quotations = await Promise.all(
+        typesToFetch.map(async (st: string) => {
+          const params: GetQuotationParams = {
+            serviceType: st,
+            stops,
+            language: language || "zh_TW",
+            scheduleAt,
+          };
+          const result = await requestLalamoveQuotation(params);
+          return {
+            ...result,
+            serviceName: st,
+          };
+        }),
+      ).catch((error: unknown) => {
+        throw deliveryProviderError("get quotation", error);
+      });
+      //* 結帳只認這裡記下的報價
+      await saveIssuedQuotes(
+        (req as AuthenticatedRequest).user!.userId,
+        quotations,
+      );
+
+      res.json({
+        success: true,
+        quotations,
+        primary: quotations[0],
+      });
     },
   ),
 );
@@ -221,8 +225,8 @@ router.get(
                 d.pickup_address_snapshot, d.dropoff_address_snapshot,
                 d.sender_name, d.sender_phone, d.recipient_name, d.recipient_phone,
                 ${DELIVERY_ACCESS_COLUMNS},
-                pu.full_address AS pickup_full_address, pu.lat AS pickup_lat, pu.lng AS pickup_lng,
-                dr.full_address AS dropoff_full_address, dr.lat AS dropoff_lat, dr.lng AS dropoff_lng
+                pu.lat AS pickup_lat, pu.lng AS pickup_lng,
+                dr.lat AS dropoff_lat, dr.lng AS dropoff_lng
          FROM delivery_orders d
          LEFT JOIN locations pu ON d.pickup_location_id = pu.id
          LEFT JOIN locations dr ON d.dropoff_location_id = dr.id
@@ -280,9 +284,8 @@ router.get(
           : null,
         stops: [
           {
-            // 優先用 locations 表的 full_address，fallback 到 snapshot
-            address:
-              row.pickup_full_address ?? row.pickup_address_snapshot ?? "",
+            //* 下單當下的地址：locations 列由同座標的其他訂單共用，文字可能是別人的
+            address: row.pickup_address_snapshot,
             coordinates: {
               lat: String(row.pickup_lat ?? ""),
               lng: String(row.pickup_lng ?? ""),
@@ -291,8 +294,7 @@ router.get(
             phone: row.sender_phone,
           },
           {
-            address:
-              row.dropoff_full_address ?? row.dropoff_address_snapshot ?? "",
+            address: row.dropoff_address_snapshot,
             coordinates: {
               lat: String(row.dropoff_lat ?? ""),
               lng: String(row.dropoff_lng ?? ""),

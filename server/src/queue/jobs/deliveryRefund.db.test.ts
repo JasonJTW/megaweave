@@ -36,6 +36,7 @@ const provider = {
 const service = new PaymentService({
   dbPool,
   provider,
+  findIssuedQuote: jest.fn(),
   enqueueDeliveryRefund: jest.fn(),
   scheduleDispatchCheck: jest.fn(),
   notifyDeliveryUser: jest.fn(),

@@ -20,39 +20,13 @@ import {
 import { requireAuth, AuthenticatedRequest } from "./middleware/auth";
 import dbPool from "./utils/db";
 import { RowDataPacket } from "mysql2/promise";
-
-import { locationService } from "./services/locationService";
 import { HttpError } from "./utils/httpError";
 
-// 地點可以用已存在的 ID（後端 locations 表），或在結帳時即時傳入地址物件（後端自動建立）
-const LocationByIdSchema = z.object({
-  locationId: z.number().int().positive(),
-});
-const LocationByDataSchema = z.object({
-  fullAddress: z.string().min(1),
-  lat: z.number(),
-  lng: z.number(),
-  placeId: z.string().optional(),
-  name: z.string().optional(),
-  province: z.string().optional(),
-  city: z.string().optional(),
-  route: z.string().optional(),
-  zipCode: z.string().optional(),
-  zip: z.string().optional(),
-  url: z.string().optional(),
-});
-
+//* 價格、期限、車型與起訖點都不在這裡：一律取自 server 發出的報價（services/issuedQuotes.ts）
 const CheckoutSchema = z.object({
   postId: z.number().int().positive(),
-  serviceType: z.string().min(1, "serviceType is required"),
   quotationId: z.string().min(1, "quotationId is required"),
-  feeTotal: z.number().int().positive("feeTotal must be a positive integer"),
-  expiresAt: z.string().or(z.date()),
-  // 取件地點：locationId 或 location 物件二擇一
-  pickup: z.union([LocationByIdSchema, LocationByDataSchema]),
   pickupRemarks: z.string().max(255).optional(),
-  // 送達地點：locationId 或 location 物件二擇一
-  dropoff: z.union([LocationByIdSchema, LocationByDataSchema]),
   dropoffRemarks: z.string().max(255).optional(),
   senderName: z.string().min(1).max(100),
   senderPhone: z.string().min(1).max(50),
@@ -66,31 +40,6 @@ const CheckoutSchema = z.object({
 export interface PaymentRouterOptions {
   paymentService?: PaymentService;
   authMiddleware?: RequestHandler;
-}
-
-type LocationInput =
-  z.infer<typeof LocationByIdSchema> | z.infer<typeof LocationByDataSchema>;
-
-/**
- * 取得或建立地點 ID（透過 locationService 統一處理查重、補齊與插入）
- */
-async function resolveLocationId(location: LocationInput): Promise<number> {
-  if ("locationId" in location) {
-    return location.locationId;
-  }
-
-  return locationService.findOrCreateLocation(dbPool, {
-    place_id: location.placeId,
-    name: location.name,
-    full_address: location.fullAddress,
-    province: location.province,
-    city: location.city,
-    route: location.route,
-    zip_code: location.zipCode || location.zip,
-    lat: location.lat,
-    lng: location.lng,
-    url: location.url,
-  });
 }
 
 export function createPaymentRouter(options?: PaymentRouterOptions): Router {
@@ -127,22 +76,11 @@ export function createPaymentRouter(options?: PaymentRouterOptions): Router {
         }
 
         const isApp = parsed.data.channel === "app";
-        // 解析取件/送達地點 → 取得 locationId（必要時自動建立）
-        const [pickupLocationId, dropoffLocationId] = await Promise.all([
-          resolveLocationId(parsed.data.pickup),
-          resolveLocationId(parsed.data.dropoff),
-        ]);
-
         const session = await paymentService.createCheckoutOrder({
           userId,
           postId: parsed.data.postId,
-          serviceType: parsed.data.serviceType,
           quotationId: parsed.data.quotationId,
-          feeTotal: parsed.data.feeTotal,
-          expiresAt: new Date(parsed.data.expiresAt),
-          pickupLocationId,
           pickupRemarks: parsed.data.pickupRemarks,
-          dropoffLocationId,
           dropoffRemarks: parsed.data.dropoffRemarks,
           senderName: parsed.data.senderName,
           senderPhone: parsed.data.senderPhone,

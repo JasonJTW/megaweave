@@ -239,18 +239,17 @@ describe("the quote", () => {
       expect(app.getPathname()).toBe("/delivery/payment-result"),
     );
     expect(sent(CHECKOUT)).toEqual([
-      expect.objectContaining({
+      // Fare, vehicle and route are the server's, from the quotation.
+      {
         channel: "app",
         postId: 10,
-        serviceType: "TRUCK175",
         quotationId: "Q-TRUCK330",
-        feeTotal: 322,
+        senderName: "ann",
+        recipientName: "me",
         senderPhone: "+886912345678",
         recipientPhone: "+886987654321",
         dropoffRemarks: "樓層門牌：5樓，請先電聯",
-        pickup: expect.objectContaining({ placeId: "place-a", lat: 25.03 }),
-        dropoff: expect.objectContaining({ placeId: "place-b", lat: 25.02 }),
-      }),
+      },
     ]);
     expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith(
       `http://api.test${PAY_PATH}`,

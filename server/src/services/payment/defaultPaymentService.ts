@@ -8,6 +8,7 @@ import {
   enqueueDispatchCheck,
 } from "../../queue/queues";
 import { notifyDeliveryUser } from "../deliveryNotifier";
+import { findIssuedQuote } from "../issuedQuotes";
 import * as lalamoveService from "../lalamove";
 import { ECPayAioProvider } from "./ecpay/ECPayAioProvider";
 import { PaymentService } from "./paymentService";
@@ -27,6 +28,7 @@ export function createPaymentService(): PaymentService {
       orderResultUrl: process.env.ECPAY_ORDER_RESULT_URL,
     }),
     lalamoveService,
+    findIssuedQuote,
     enqueueDeliveryRefund,
     scheduleDispatchCheck: enqueueDispatchCheck,
     notifyDeliveryUser,

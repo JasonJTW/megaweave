@@ -2581,7 +2581,7 @@ paths:
       tags: [payments]
       operationId: createCheckout
       summary: Create a delivery payment and the ECPay auto-submit form
-      description: "`pickup` and `dropoff` take an existing `locationId` or an address object (created on the fly)."
+      description: The price, expiry, vehicle and route come from the quotation as the server issued it to this user. One that was never issued to them, or that is not a single pickup and drop-off, is refused with `INVALID_REQUEST`; an expired one with `QUOTATION_EXPIRED`.
       security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       requestBody:
         required: true
@@ -2592,12 +2592,7 @@ paths:
               required:
                 [
                   postId,
-                  serviceType,
                   quotationId,
-                  feeTotal,
-                  expiresAt,
-                  pickup,
-                  dropoff,
                   senderName,
                   senderPhone,
                   recipientName,
@@ -2605,14 +2600,13 @@ paths:
                 ]
               properties:
                 postId: { type: integer, minimum: 1 }
-                serviceType: { type: string, minLength: 1 }
-                quotationId: { type: string, minLength: 1 }
-                feeTotal: { type: integer, minimum: 1, description: TWD }
-                expiresAt:
-                  { type: string, description: Quotation expiry (date string) }
-                pickup: { $ref: "#/components/schemas/CheckoutLocation" }
+                quotationId:
+                  {
+                    type: string,
+                    minLength: 1,
+                    description: From `POST /api/lalamove/quotation`,
+                  }
                 pickupRemarks: { type: string, maxLength: 255 }
-                dropoff: { $ref: "#/components/schemas/CheckoutLocation" }
                 dropoffRemarks: { type: string, maxLength: 255 }
                 senderName: { type: string, minLength: 1, maxLength: 100 }
                 senderPhone: { type: string, minLength: 1, maxLength: 50 }
@@ -4723,26 +4717,6 @@ components:
               phone: { type: [string, "null"] }
         updatedAt: { type: string, format: date-time }
         _source: { type: string, const: db }
-    CheckoutLocation:
-      oneOf:
-        - type: object
-          required: [locationId]
-          properties:
-            locationId: { type: integer, minimum: 1 }
-        - type: object
-          required: [fullAddress, lat, lng]
-          properties:
-            fullAddress: { type: string, minLength: 1 }
-            lat: { type: number }
-            lng: { type: number }
-            placeId: { type: string }
-            name: { type: string }
-            province: { type: string }
-            city: { type: string }
-            route: { type: string }
-            zipCode: { type: string }
-            zip: { type: string }
-            url: { type: string }
     PublisherDisplay:
       type: string
       enum: [org, org_unit, anonymous]

@@ -11,6 +11,8 @@ import {
   RefundPaymentResult,
 } from "./types";
 import { CreateOrderParams, GetQuotationParams } from "../lalamove";
+import type { IssuedQuote } from "../issuedQuotes";
+import { locationService } from "../locationService";
 import { predecessorsOf } from "../delivery/status";
 import { cancelOrphanLalamoveOrder } from "../deliveryRecovery";
 import { LalamoveDispatchError } from "../lalamoveErrors";
@@ -20,13 +22,8 @@ import type { DeliveryNoticeEvent } from "../deliveryNoticeCopy";
 export interface CreateCheckoutOrderInput {
   userId: number;
   postId: number;
-  serviceType: string;
   quotationId: string;
-  feeTotal: number;
-  expiresAt: Date;
-  pickupLocationId: number;
   pickupRemarks?: string;
-  dropoffLocationId: number;
   dropoffRemarks?: string;
   senderName: string;
   senderPhone: string;
@@ -67,6 +64,11 @@ export interface PaymentServiceDependencies {
   dbPool: Pool;
   provider: IPaymentProvider;
   lalamoveService?: LalamoveServiceDeps;
+  /** 發給這位使用者的報價；查無（或發給別人）回 null */
+  findIssuedQuote: (
+    userId: number,
+    quotationId: string,
+  ) => Promise<IssuedQuote | null>;
   /** 排入自動退款佇列（BullMQ 重試）；由 deliveryRefund worker 確認狀態後呼叫 refund() */
   enqueueDeliveryRefund: (data: {
     deliveryOrderId: number;
@@ -147,6 +149,7 @@ export class PaymentService {
   private dbPool: Pool;
   private provider: IPaymentProvider;
   private lalamoveService?: LalamoveServiceDeps;
+  private findIssuedQuote: PaymentServiceDependencies["findIssuedQuote"];
   private enqueueDeliveryRefund: PaymentServiceDependencies["enqueueDeliveryRefund"];
   private scheduleDispatchCheck: PaymentServiceDependencies["scheduleDispatchCheck"];
   private notifyDeliveryUser: PaymentServiceDependencies["notifyDeliveryUser"];
@@ -155,6 +158,7 @@ export class PaymentService {
     this.dbPool = deps.dbPool;
     this.provider = deps.provider;
     this.lalamoveService = deps.lalamoveService;
+    this.findIssuedQuote = deps.findIssuedQuote;
     this.enqueueDeliveryRefund = deps.enqueueDeliveryRefund;
     this.scheduleDispatchCheck = deps.scheduleDispatchCheck;
     this.notifyDeliveryUser = deps.notifyDeliveryUser;
@@ -176,8 +180,16 @@ export class PaymentService {
   async createCheckoutOrder(
     input: CreateCheckoutOrderInput,
   ): Promise<PaymentSessionResult> {
-    // 1. 檢查報價是否過期
-    if (new Date() >= new Date(input.expiresAt)) {
+    // 1. 價格、期限、車型與起訖點都取自 server 發給這位使用者的報價
+    const quote = await this.findIssuedQuote(input.userId, input.quotationId);
+    if (!quote) {
+      throw new HttpError(
+        400,
+        "INVALID_REQUEST",
+        "Quotation was not issued to this user",
+      );
+    }
+    if (new Date() >= quote.expiresAt) {
       throw new HttpError(
         400,
         "QUOTATION_EXPIRED",
@@ -185,32 +197,16 @@ export class PaymentService {
       );
     }
 
-    // 2. 查詢地點資料庫取得下單當下之地址文字快照
-    const [pickupRows] = await this.dbPool.query<RowDataPacket[]>(
-      "SELECT id, full_address, lat, lng FROM locations WHERE id = ?",
-      [input.pickupLocationId],
+    // 2. 報價的起訖點 → locations（不帶 place_id：同一個 place_id 的舊資料座標可能和報價不同）
+    const [pickupLocationId, dropoffLocationId] = await Promise.all(
+      [quote.pickup, quote.dropoff].map(({ address, lat, lng }) =>
+        locationService.findOrCreateLocation(this.dbPool, {
+          full_address: address,
+          lat,
+          lng,
+        }),
+      ),
     );
-    if (!pickupRows || pickupRows.length === 0) {
-      throw new HttpError(
-        400,
-        "INVALID_REQUEST",
-        `Pickup location not found for ID: ${input.pickupLocationId}`,
-      );
-    }
-    const pickupAddressSnapshot = pickupRows[0].full_address;
-
-    const [dropoffRows] = await this.dbPool.query<RowDataPacket[]>(
-      "SELECT id, full_address, lat, lng FROM locations WHERE id = ?",
-      [input.dropoffLocationId],
-    );
-    if (!dropoffRows || dropoffRows.length === 0) {
-      throw new HttpError(
-        400,
-        "INVALID_REQUEST",
-        `Dropoff location not found for ID: ${input.dropoffLocationId}`,
-      );
-    }
-    const dropoffAddressSnapshot = dropoffRows[0].full_address;
 
     const merchantTradeNo = this.generateMerchantTradeNo();
 
@@ -252,7 +248,7 @@ export class PaymentService {
           input.userId,
           merchantTradeNo,
           this.provider.providerName,
-          input.feeTotal,
+          quote.feeTotal,
           input.simulatePaid ? 1 : 0,
         ],
       );
@@ -273,20 +269,20 @@ export class PaymentService {
           input.postId,
           //* 這張單服務的 Weave：兩造都能查看與追蹤（DeliveryOrder module access.ts）
           Number(pendingWeaveRows[0].id),
-          input.pickupLocationId,
-          pickupAddressSnapshot,
+          pickupLocationId,
+          quote.pickup.address,
           input.pickupRemarks || null,
-          input.dropoffLocationId,
-          dropoffAddressSnapshot,
+          dropoffLocationId,
+          quote.dropoff.address,
           input.dropoffRemarks || null,
           input.senderName,
           input.senderPhone,
           input.recipientName,
           input.recipientPhone,
-          input.serviceType,
-          input.quotationId,
-          input.feeTotal,
-          input.expiresAt,
+          quote.serviceType,
+          quote.quotationId,
+          quote.feeTotal,
+          quote.expiresAt,
         ],
       );
 
@@ -295,8 +291,8 @@ export class PaymentService {
       // 4. 呼叫金流 Provider 產生付款 Session
       const session = await this.provider.createPaymentSession({
         merchantTradeNo,
-        amount: input.feeTotal,
-        itemDescription: `Lalamove 運費 (${input.serviceType})`,
+        amount: quote.feeTotal,
+        itemDescription: `Lalamove 運費 (${quote.serviceType})`,
         tradeDate: new Date(),
         simulatePaid: input.simulatePaid,
         orderResultUrl: input.browserReturnUrl,

@@ -47,7 +47,8 @@ export interface QuotationResult {
     unit: string;
   };
   durationMins?: number;
-  stops?: Array<{
+  /** The quoted route, pickup first */
+  stops: Array<{
     id?: string;
     coordinates: Coordinates;
     address: string;
@@ -425,6 +426,8 @@ export async function requestLalamoveQuotation(
     `[Lalamove Service] ${resolvedServiceType} quotation ${response.quotationId || response.id}: total ${response.priceBreakdown?.total}, expires ${response.expiresAt}`,
   );
 
+  const quotedStops: NonNullable<LalamoveRawQuotationResponse["stops"]> =
+    response.stops ?? formattedStops;
   const distanceMeters = Number(response?.distance?.value || 0);
   const distanceKm = distanceMeters / 1000;
   const durationMins = Math.max(10, Math.round(distanceKm * 4 + 8));
@@ -446,7 +449,7 @@ export async function requestLalamoveQuotation(
       unit: response.distance?.unit || "m",
     },
     durationMins,
-    stops: response.stops?.map((s) => ({
+    stops: quotedStops.map((s) => ({
       id: s.id,
       coordinates: {
         lat: s.coordinates.lat,

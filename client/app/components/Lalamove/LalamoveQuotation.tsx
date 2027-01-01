@@ -39,7 +39,6 @@ import {
 import {
   parseGooglePlace,
   GOOGLE_AUTOCOMPLETE_FIELDS,
-  ParsedGooglePlace,
 } from "@/utils/locationUtils";
 import { signinUrlForCurrentPage } from "@/lib/returnTo";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
@@ -70,15 +69,10 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
   // Destination input
   const destinationInputRef = useRef<HTMLInputElement | null>(null);
   const [destinationAddress, setDestinationAddress] = useState("");
-  const [destinationPlaceId, setDestinationPlaceId] = useState<
-    string | undefined
-  >(undefined);
   const [destinationCoords, setDestinationCoords] = useState<{
     lat: number;
     lng: number;
   } | null>(null);
-  const [destinationDetails, setDestinationDetails] =
-    useState<ParsedGooglePlace | null>(null);
 
   // Selected Service
   const [selectedService, setSelectedService] = useState<string>("MOTORCYCLE");
@@ -189,15 +183,10 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
       const listener = autocomplete.addListener("place_changed", () => {
         const place = autocomplete.getPlace();
         const parsed = parseGooglePlace(place);
-        setDestinationDetails(parsed);
 
         if (parsed.full_address) {
           setDestinationAddress(parsed.full_address);
           setErrorMsg(null);
-        }
-
-        if (parsed.place_id) {
-          setDestinationPlaceId(parsed.place_id);
         }
 
         if (parsed.lat !== undefined && parsed.lng !== undefined) {
@@ -318,17 +307,12 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
                   const parsed = parseGooglePlace(
                     results[0] as unknown as google.maps.places.PlaceResult,
                   );
-                  setDestinationDetails(parsed);
                   setDestinationAddress(
                     sanitizeTwAddress(
                       parsed.full_address || results[0].formatted_address,
                     ),
                   );
-                  if (results[0].place_id) {
-                    setDestinationPlaceId(results[0].place_id);
-                  }
                 } else {
-                  setDestinationDetails(null);
                   // Geocoding API disabled or no results — use coordinates directly
                   setDestinationAddress(fallbackLabel);
                 }
@@ -714,9 +698,7 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
         post={post}
         originAddress={originAddress}
         destinationAddress={destinationAddress}
-        destinationPlaceId={destinationPlaceId}
         destinationCoords={destinationCoords || undefined}
-        initialDestinationDetails={destinationDetails || undefined}
         currentUser={user}
       />
     </div>

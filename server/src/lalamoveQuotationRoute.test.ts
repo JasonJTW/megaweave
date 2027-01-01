@@ -6,6 +6,7 @@ import type { Express } from "express";
 import { request } from "./testUtils/testApi";
 import { authenticateRequest } from "./session";
 import { requestLalamoveQuotation } from "./services/lalamove";
+import { saveIssuedQuotes } from "./services/issuedQuotes";
 import { ALL_SUPPORTED_SERVICE_TYPES } from "./lalamove";
 
 jest.mock("./session", () => ({
@@ -17,6 +18,8 @@ jest.mock("./services/lalamove", () => ({
   ...jest.requireActual("./services/lalamove"),
   requestLalamoveQuotation: jest.fn(),
 }));
+
+jest.mock("./services/issuedQuotes", () => ({ saveIssuedQuotes: jest.fn() }));
 
 const STOPS = [
   {
@@ -42,6 +45,7 @@ describe("POST /api/lalamove/quotation", () => {
   beforeEach(() => {
     jest.mocked(authenticateRequest).mockReset().mockResolvedValue(null);
     jest.mocked(requestLalamoveQuotation).mockReset();
+    jest.mocked(saveIssuedQuotes).mockReset();
   });
 
   it("rejects a request without a session with 401 UNAUTHENTICATED and never calls Lalamove", async () => {
@@ -81,6 +85,36 @@ describe("POST /api/lalamove/quotation", () => {
       serviceName: "MOTORCYCLE",
     });
     expect(requestLalamoveQuotation).toHaveBeenCalledTimes(1);
+    //* 結帳只認發給這位使用者的報價
+    expect(saveIssuedQuotes).toHaveBeenCalledWith(7, [
+      expect.objectContaining({ quotationId: "Q1" }),
+    ]);
+  });
+
+  it.each([
+    [
+      "Lalamove refuses to quote",
+      requestLalamoveQuotation,
+      502,
+      "DELIVERY_PROVIDER_ERROR",
+    ],
+    ["the quote can't be saved", saveIssuedQuotes, 500, "INTERNAL_ERROR"],
+  ])("gives out no quote when %s", async (_name, step, status, code) => {
+    signIn();
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    jest.mocked(requestLalamoveQuotation).mockResolvedValue({
+      quotationId: "Q1",
+    } as Awaited<ReturnType<typeof requestLalamoveQuotation>>);
+    (step as jest.Mock).mockRejectedValue(new Error("down"));
+
+    const res = await request(app)
+      .post("/api/lalamove/quotation")
+      .set("Cookie", "session=abc")
+      .send({ serviceTypes: ["MOTORCYCLE"], stops: STOPS });
+
+    expect(res.status).toBe(status);
+    expect(res.body).toMatchObject({ code });
+    expect(res.body).not.toHaveProperty("quotations");
   });
 
   it("quotes every supported service type in one request", async () => {

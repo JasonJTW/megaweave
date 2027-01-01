@@ -18,6 +18,16 @@ interface RouterLayer {
   };
 }
 
+/** The route's own handler, after any auth middleware */
+function routeHandler(router: express.Router, path: string): RequestHandler {
+  const layers = router.stack as unknown as RouterLayer[];
+  const handler = layers
+    .find((l) => l.route?.path === path)
+    ?.route?.stack.at(-1)?.handle;
+  if (!handler) throw new Error(`No route ${path}`);
+  return handler;
+}
+
 describe("Payment Routes (Seam 4: HTTP Endpoints & Webhook)", () => {
   let mockPaymentService: {
     createCheckoutOrder: jest.Mock;
@@ -84,15 +94,7 @@ describe("Payment Routes (Seam 4: HTTP Endpoints & Webhook)", () => {
 
       const next = jest.fn();
 
-      // Extract route handler directly
-      const layers = router.stack as unknown as RouterLayer[];
-      const layer = layers.find((l) => l.route?.path === "/checkout");
-      const handler = layer?.route?.stack[1]?.handle;
-      expect(handler).toBeDefined();
-
-      if (handler) {
-        await invokeHandler(handler, req, res, next);
-      }
+      await invokeHandler(routeHandler(router, "/checkout"), req, res, next);
 
       expect(mockPaymentService.createCheckoutOrder).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -131,11 +133,7 @@ describe("Payment Routes (Seam 4: HTTP Endpoints & Webhook)", () => {
         status: jest.fn().mockReturnThis(),
         send: jest.fn(),
       } as unknown as Response;
-      const layers = router.stack as unknown as RouterLayer[];
-      const layer = layers.find((l) => l.route?.path === "/ecpay/callback");
-      const handler = layer?.route?.stack[0]?.handle;
-      expect(handler).toBeDefined();
-      if (handler) await invokeHandler(handler, req, res, jest.fn());
+      await invokeHandler(routeHandler(router, "/ecpay/callback"), req, res);
       return res;
     }
 
@@ -211,18 +209,13 @@ describe("simulated payments in production", () => {
       }),
       authMiddleware: (_req, _res, next) => next(),
     });
-    const layers = router.stack as unknown as RouterLayer[];
-    const handler = layers
-      .find((l) => l.route?.path === path)
-      ?.route?.stack.at(-1)?.handle;
-    if (!handler) throw new Error(`No route ${path}`);
     const res = {
       status: jest.fn().mockReturnThis(),
       json: jest.fn(),
       send: jest.fn(),
     } as unknown as Response;
     const req = { user: { userId: 42 }, body } as unknown as Request;
-    await invokeHandler(handler, req, res);
+    await invokeHandler(routeHandler(router, path), req, res);
     return res;
   }
 

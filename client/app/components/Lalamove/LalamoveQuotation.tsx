@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "@/i18n/navigation";
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, { useState, useRef, useCallback } from "react";
 import useSWR from "swr";
 import { Post } from "@/app/types/schema";
 import {
@@ -36,12 +36,10 @@ import {
   isVehicleType,
   sanitizeTwAddress,
 } from "@/utils/lalamove";
-import {
-  parseGooglePlace,
-  GOOGLE_AUTOCOMPLETE_FIELDS,
-} from "@/utils/locationUtils";
+import { parseGooglePlace } from "@/utils/locationUtils";
 import { signinUrlForCurrentPage } from "@/lib/returnTo";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
+import { usePlaceAutocomplete } from "@/hooks/usePlaceAutocomplete";
 import { api } from "@/lib/api";
 import {
   isPicked,
@@ -69,7 +67,6 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
   const searchParams = useSearchParams();
 
   // Destination input
-  const destinationInputRef = useRef<HTMLInputElement | null>(null);
   const [destination, setDestination] = useState<StopInput>({ address: "" });
 
   // Selected Service
@@ -94,16 +91,27 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
   // The newest quote request; an answer to an older one is for other addresses
   const quoteRequestRef = useRef(0);
 
+  // The newest destination; a location found for an older one comes too late
+  const destinationEditRef = useRef(0);
+
   // A quote is only for the addresses it was made for, so changing one drops it
-  const changeDestination = useCallback((next: StopInput) => {
+  const dropQuotes = () => {
     quoteRequestRef.current++;
-    setDestination(next);
     setQuotations({});
     setActiveQuotation(null);
     setIsQuoteExpired(false);
     setLoading(false);
     setErrorMsg(null);
-  }, []);
+  };
+  const changeDestination = (next: StopInput) => {
+    destinationEditRef.current++;
+    setDestination(next);
+    dropQuotes();
+  };
+  const changePickup = (next: StopInput) => {
+    setCustomOrigin(next);
+    dropQuotes();
+  };
 
   // Weaves query to check if there is a approved weave for this post
   const { data: weavesData } = useSWR<{ weaves: WeaveItemCheck[] }>(
@@ -171,44 +179,18 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
       ? `${post.province} ${post.city || ""}`
       : t("quotation.fallbackOrigin"));
 
-  const origin: StopInput = customOrigin ?? {
+  const postOrigin: StopInput = {
     address: postAddress,
     lat: post.lat,
     lng: post.lng,
   };
+  const origin = customOrigin ?? postOrigin;
 
-  // Initialize Google Places Autocomplete for destination
-  useEffect(() => {
-    if (!destinationInputRef.current) return;
-    if (typeof window === "undefined" || !window.google?.maps?.places) return;
+  // A post without a place on the map: the user picks where it leaves from
+  const needsPickup = !isPicked(postOrigin);
 
-    try {
-      const autocomplete = new window.google.maps.places.Autocomplete(
-        destinationInputRef.current,
-        {
-          componentRestrictions: { country: "tw" },
-          fields: GOOGLE_AUTOCOMPLETE_FIELDS,
-        },
-      );
-
-      const listener = autocomplete.addListener("place_changed", () => {
-        const place = autocomplete.getPlace();
-        const { full_address: address, lat, lng } = parseGooglePlace(place);
-        // Enter on typed text reports a place with neither
-        if (address && lat !== undefined && lng !== undefined) {
-          changeDestination({ address, lat, lng });
-        }
-      });
-
-      return () => {
-        if (listener && window.google?.maps?.event) {
-          window.google.maps.event.removeListener(listener);
-        }
-      };
-    } catch (e) {
-      console.warn("Failed to initialize Google Places autocomplete:", e);
-    }
-  }, [isExpanded, changeDestination]);
+  const destinationInputRef = usePlaceAutocomplete(changeDestination);
+  const pickupInputRef = usePlaceAutocomplete(changePickup);
 
   // Request quotation function
   const handleFetchQuotation = async (targetServiceToSelect?: string) => {
@@ -277,11 +259,15 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
     }
 
     setIsLocating(true);
+    const edit = destinationEditRef.current;
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         const { latitude, longitude } = pos.coords;
-        const arriveAt = (address: string) =>
+        const arriveAt = (address: string) => {
+          // The user has entered another destination meanwhile
+          if (edit !== destinationEditRef.current) return;
           changeDestination({ address, lat: latitude, lng: longitude });
+        };
 
         const fallbackLabel = t("quotation.gpsFallback", {
           lat: latitude.toFixed(4),
@@ -458,12 +444,26 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
                     <span className="text-[11px] font-semibold text-emerald-700">
                       {t("quotation.pickupOrigin")}
                     </span>
-                    <p
-                      className="truncate text-xs font-medium text-gray-800"
-                      title={origin.address}
-                    >
-                      {origin.address}
-                    </p>
+                    {needsPickup ? (
+                      <input
+                        ref={pickupInputRef}
+                        type="text"
+                        aria-label={t("quotation.pickupOrigin")}
+                        value={customOrigin?.address ?? ""}
+                        onChange={(e) =>
+                          changePickup({ address: e.target.value })
+                        }
+                        placeholder={t("order.pickupAddressPlaceholder")}
+                        className="mt-1 w-full rounded-lg border border-gray-200 bg-gray-50/50 px-3 py-2 text-xs text-gray-800 placeholder-gray-400 transition-all focus:border-orange-500 focus:bg-white focus:outline-none focus:ring-1 focus:ring-orange-500"
+                      />
+                    ) : (
+                      <p
+                        className="truncate text-xs font-medium text-gray-800"
+                        title={origin.address}
+                      >
+                        {origin.address}
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -674,7 +674,7 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
         quotation={activeQuotation}
         allQuotations={quotations}
         onQuotationsUpdate={(quotes, active, pickup, dropoff) => {
-          setCustomOrigin(pickup);
+          changePickup(pickup);
           changeDestination(dropoff);
           setQuotations(quotes);
           setActiveQuotation(active);

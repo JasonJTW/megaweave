@@ -68,7 +68,17 @@ export const ALL_SUPPORTED_SERVICE_TYPES = [
 const ServiceTypeSchema = z.enum(ALL_SUPPORTED_SERVICE_TYPES);
 
 //* 每個 service type 都是一次付費的 Lalamove 呼叫：只收支援的車型，不重複，最多每種一次
-const QuotationServiceTypesSchema = z.object({
+const coordinate = (limit: number) =>
+  z
+    .union([z.number(), z.string().trim().min(1)])
+    .transform(Number)
+    .pipe(z.number().min(-limit).max(limit));
+const StopSchema = z.object({
+  address: z.string().trim().min(1),
+  coordinates: z.object({ lat: coordinate(90), lng: coordinate(180) }),
+});
+
+const QuotationRequestSchema = z.object({
   serviceType: ServiceTypeSchema.optional(),
   serviceTypes: z
     .array(ServiceTypeSchema)
@@ -78,6 +88,10 @@ const QuotationServiceTypesSchema = z.object({
       message: "serviceTypes must be unique",
     })
     .optional(),
+  //* 取件在前、送達在後；結帳會照這裡的起訖點建單，所以座標一定要有
+  stops: z.array(StopSchema).length(2),
+  language: z.string().optional(),
+  scheduleAt: z.iso.datetime({ offset: true }).optional(),
 });
 
 /**
@@ -125,36 +139,14 @@ router.post(
   requireAuth,
   asyncHandler(
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-      const { stops, language, scheduleAt } = req.body;
-
-      const parsedTypes = QuotationServiceTypesSchema.safeParse(req.body);
-      if (!parsedTypes.success) {
+      const parsed = QuotationRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
         return next(
-          new HttpError(400, "INVALID_REQUEST", "Invalid service types"),
+          new HttpError(400, "INVALID_REQUEST", "Invalid quotation request"),
         );
       }
-      const { serviceType, serviceTypes } = parsedTypes.data;
-
-      if (!stops || !Array.isArray(stops) || stops.length < 2) {
-        return next(
-          new HttpError(
-            400,
-            "INVALID_REQUEST",
-            "Stops are required and must have at least 2 locations (pickup and drop-off)",
-          ),
-        );
-      }
-
-      const [origin, destination] = stops;
-      if (!origin?.address || !destination?.address) {
-        return next(
-          new HttpError(
-            400,
-            "INVALID_REQUEST",
-            "Both pickup and drop-off must provide an address",
-          ),
-        );
-      }
+      const { serviceType, serviceTypes, stops, language, scheduleAt } =
+        parsed.data;
 
       // Determine target service types
       const typesToFetch: string[] = serviceTypes ?? [

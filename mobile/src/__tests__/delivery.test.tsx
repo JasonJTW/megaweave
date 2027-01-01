@@ -256,6 +256,23 @@ describe("the quote", () => {
     );
   });
 
+  it("shows the route the quotation is for, which is what is paid", async () => {
+    routes[QUOTATION] = () => ({
+      quotations: [
+        {
+          ...quotation("MOTORCYCLE", "98"),
+          stops: [{ address: "Quoted pickup" }, { address: "Quoted drop-off" }],
+        },
+      ],
+    });
+    await open("/quote/post-1");
+    await pickDestination();
+    await pressText("Get Instant Quote");
+
+    expect(await screen.findByText(/Quoted pickup/)).toBeOnTheScreen();
+    expect(screen.getByText(/Quoted drop-off/)).toBeOnTheScreen();
+  });
+
   it("drops the fares when an address changes", async () => {
     await open("/quote/post-1");
     await pickDestination();

@@ -2276,7 +2276,7 @@ paths:
       tags: [lalamove]
       operationId: requestLalamoveQuotation
       summary: Delivery quotations for one or more service types
-      description: Calls the paid Lalamove API once per service type, so a session is required. `serviceTypes` wins over `serviceType` (default `MOTORCYCLE`). An unsupported, duplicated or empty service type list is refused with `INVALID_REQUEST`.
+      description: Calls the paid Lalamove API once per service type, so a session is required. `serviceTypes` wins over `serviceType` (default `MOTORCYCLE`). An unsupported, duplicated or empty service type list, or a stop without an address and valid coordinates, is refused with `INVALID_REQUEST`.
       security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       requestBody:
         required: true
@@ -2297,17 +2297,20 @@ paths:
                 stops:
                   type: array
                   minItems: 2
-                  description: Pickup first, then drop-off; both need an address
+                  maxItems: 2
+                  description: Pickup first, then drop-off. Checkout books exactly these stops.
                   items:
                     type: object
-                    required: [address]
+                    required: [address, coordinates]
                     properties:
-                      address: { type: string }
+                      address: { type: string, minLength: 1 }
                       coordinates:
                         type: object
+                        required: [lat, lng]
+                        description: Decimal degrees, as a number or a numeric string
                         properties:
-                          lat: { type: string }
-                          lng: { type: string }
+                          lat: { type: [string, number] }
+                          lng: { type: [string, number] }
                     additionalProperties: true
                 language: { type: string, default: zh_TW }
                 scheduleAt: { type: string, format: date-time }

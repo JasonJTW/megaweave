@@ -50,6 +50,8 @@ export type Quote = {
   priceBreakdown: Fare;
   distance?: { value: string };
   durationMins?: number;
+  /** The quoted route, pickup first: where the order goes. */
+  stops?: { address: string }[];
 };
 export type Quotes = Partial<Record<Vehicle, Quote>>;
 

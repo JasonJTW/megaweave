@@ -173,4 +173,43 @@ describe("POST /api/lalamove/quotation", () => {
     expect(res.body.code).toBe("INVALID_REQUEST");
     expect(requestLalamoveQuotation).not.toHaveBeenCalled();
   });
+
+  //* 報價的起訖點就是訂單的起訖點：缺座標時不能用預設座標代替
+  it.each([
+    ["no stops", undefined],
+    ["one stop", [STOPS[0]]],
+    ["more than two stops", [...STOPS, STOPS[0]]],
+    ["a stop without an address", [STOPS[0], { ...STOPS[1], address: " " }]],
+    ["a stop without coordinates", [STOPS[0], { address: "A" }]],
+    ["empty coordinates", [STOPS[0], { address: "A", coordinates: {} }]],
+    [
+      "a blank coordinate",
+      [STOPS[0], { address: "A", coordinates: { lat: "", lng: "121.5" } }],
+    ],
+    [
+      "a coordinate that is no number",
+      [
+        STOPS[0],
+        { address: "A", coordinates: { lat: "25.0.1", lng: "121.5" } },
+      ],
+    ],
+    [
+      "a coordinate off the globe",
+      [STOPS[0], { address: "A", coordinates: { lat: "95", lng: "121.5" } }],
+    ],
+  ])(
+    "rejects %s as 400 INVALID_REQUEST and never calls Lalamove",
+    async (_label, stops) => {
+      signIn();
+
+      const res = await request(app)
+        .post("/api/lalamove/quotation")
+        .set("Cookie", "session=abc")
+        .send({ serviceTypes: ["MOTORCYCLE"], stops });
+
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe("INVALID_REQUEST");
+      expect(requestLalamoveQuotation).not.toHaveBeenCalled();
+    },
+  );
 });

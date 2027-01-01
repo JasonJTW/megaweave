@@ -21,10 +21,6 @@ import QuotationSummaryCard from "./QuotationSummaryCard";
 import SandboxNotice from "./SandboxNotice";
 import VehicleIcon from "./VehicleIcon";
 import { useUser } from "@/app/contexts/UserContext";
-import {
-  parseGooglePlace,
-  GOOGLE_AUTOCOMPLETE_FIELDS,
-} from "@/utils/locationUtils";
 import { useTranslations } from "next-intl";
 import {
   DEFAULT_RECIPIENT_NAME,
@@ -35,6 +31,7 @@ import {
   buildDriverRemarks,
 } from "@/utils/lalamove";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
+import { usePlaceAutocomplete } from "@/hooks/usePlaceAutocomplete";
 import { ApiError } from "@/lib/apiError";
 import { api } from "@/lib/api";
 import {
@@ -117,9 +114,6 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
 
-  const originInputRef = useRef<HTMLInputElement | null>(null);
-  const destInputRef = useRef<HTMLInputElement | null>(null);
-
   const handleExpireChange = useCallback((expired: boolean) => {
     setIsQuoteExpired(expired);
   }, []);
@@ -148,62 +142,8 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
     }
   }, [isOpen, initialQuotation, allQuotations, initialPickup, initialDropoff]);
 
-  // Google Places Autocomplete 綁定
-  useEffect(() => {
-    if (!isOpen || !isEditingAddresses || typeof window === "undefined") return;
-    if (!window.google?.maps?.places) return;
-
-    let autoOrigin: google.maps.places.Autocomplete | null = null;
-    let autoDest: google.maps.places.Autocomplete | null = null;
-
-    if (originInputRef.current) {
-      autoOrigin = new window.google.maps.places.Autocomplete(
-        originInputRef.current,
-        {
-          componentRestrictions: { country: "tw" },
-          fields: GOOGLE_AUTOCOMPLETE_FIELDS,
-        },
-      );
-      autoOrigin.addListener("place_changed", () => {
-        const {
-          full_address: address,
-          lat,
-          lng,
-        } = parseGooglePlace(autoOrigin?.getPlace());
-        if (address && lat !== undefined && lng !== undefined) {
-          setPickup({ address, lat, lng });
-        }
-      });
-    }
-
-    if (destInputRef.current) {
-      autoDest = new window.google.maps.places.Autocomplete(
-        destInputRef.current,
-        {
-          componentRestrictions: { country: "tw" },
-          fields: GOOGLE_AUTOCOMPLETE_FIELDS,
-        },
-      );
-      autoDest.addListener("place_changed", () => {
-        const {
-          full_address: address,
-          lat,
-          lng,
-        } = parseGooglePlace(autoDest?.getPlace());
-        if (address && lat !== undefined && lng !== undefined) {
-          setDropoff({ address, lat, lng });
-        }
-      });
-    }
-
-    return () => {
-      if (window.google?.maps?.event) {
-        if (autoOrigin)
-          window.google.maps.event.clearInstanceListeners(autoOrigin);
-        if (autoDest) window.google.maps.event.clearInstanceListeners(autoDest);
-      }
-    };
-  }, [isOpen, isEditingAddresses]);
+  const originInputRef = usePlaceAutocomplete(setPickup);
+  const destInputRef = usePlaceAutocomplete(setDropoff);
 
   const stopEditing = () => {
     setPickup(quotedStops.pickup);

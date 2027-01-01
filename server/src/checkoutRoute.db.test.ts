@@ -118,7 +118,7 @@ async function quoteFor(
   const res = await request(app)
     .post("/api/lalamove/quotation")
     .set("X-User", String(user.id))
-    .send({ serviceTypes: ["TRUCK330"], stops });
+    .send({ serviceTypes: ["TRUCK330"], stops: [PICKUP, DROPOFF] });
   expect(res.status).toBe(200);
   return "Q-TRUCK";
 }

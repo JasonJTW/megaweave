@@ -92,8 +92,8 @@ beforeEach(async () => {
 afterEach(() => jest.restoreAllMocks());
 afterAll(closeDatabase);
 
-/** Has the server issue a quotation to the user, as the quote panel does. */
-async function quoteFor(
+/** Asks for a quotation as the quote panel does; Lalamove answers with this one. */
+function requestQuote(
   user: TestUser,
   {
     total = "2000",
@@ -115,12 +115,14 @@ async function quoteFor(
     distance: { value: "9000", unit: "m" },
     stops,
   });
-  const res = await request(app)
+  return request(app)
     .post("/api/lalamove/quotation")
     .set("X-User", String(user.id))
     .send({ serviceTypes: ["TRUCK330"], stops: [PICKUP, DROPOFF] });
-  expect(res.status).toBe(200);
-  return "Q-TRUCK";
+}
+
+async function quoteFor(...args: Parameters<typeof requestQuote>) {
+  expect((await requestQuote(...args)).status).toBe(200);
 }
 
 const checkout = (user: TestUser, body: object = {}) =>
@@ -236,11 +238,15 @@ it.each([
   ["has no price", { total: "0" }],
   ["is not priced in whole dollars", { total: "99.5" }],
   ["has more than one drop-off", { stops: [PICKUP, DROPOFF, PICKUP] }],
-])("refuses a quotation that %s", async (_name, quote) => {
-  await quoteFor(receiver, quote);
+])("neither offers nor books a quotation that %s", async (_name, quote) => {
+  jest.spyOn(console, "error").mockImplementation(() => {});
+
+  const offer = await requestQuote(receiver, quote);
+  expect(offer.status).toBe(502);
+  expect(offer.body).toMatchObject({ code: "DELIVERY_PROVIDER_ERROR" });
+  expect(offer.body).not.toHaveProperty("quotations");
 
   const res = await checkout(receiver);
-
   expect(res.status).toBe(400);
   expect(res.body.code).toBe("INVALID_REQUEST");
   await expectNothingRecorded();

@@ -49,26 +49,31 @@ function toIssuedQuote(quotation: QuotationResult): IssuedQuote | null {
   };
 }
 
-/** Remembers quotations as issued to the user. One that can't be booked is left out, so checkout refuses it. */
-export async function saveIssuedQuotes(
+/**
+ * Remembers quotations as issued to the user, and returns those: one that can't be booked is
+ * left out, so it is neither offered nor accepted at checkout.
+ */
+export async function issueQuotes<T extends QuotationResult>(
   userId: number,
-  quotations: QuotationResult[],
-): Promise<void> {
+  quotations: T[],
+): Promise<T[]> {
   const redis = getCacheRedisClient();
-  await Promise.all(
+  const issued = await Promise.all(
     quotations.map(async (quotation) => {
       const quote = toIssuedQuote(quotation);
       if (!quote) {
         console.warn(
           `[Lalamove Quote] Quotation ${quotation.quotationId} can't be booked: total ${quotation.priceBreakdown.total}, expires ${quotation.expiresAt}, ${quotation.stops.length} stops`,
         );
-        return;
+        return [];
       }
       await redis.set(keyOf(userId, quote.quotationId), JSON.stringify(quote), {
         EX: TTL_SECONDS,
       });
+      return [quotation];
     }),
   );
+  return issued.flat();
 }
 
 /** The quotation as it was issued to this user, expired or not; null when it never was. */

@@ -16,7 +16,7 @@ import {
   GetQuotationParams,
   getLalamoveMarketInfo,
 } from "./services/lalamove";
-import { saveIssuedQuotes } from "./services/issuedQuotes";
+import { issueQuotes } from "./services/issuedQuotes";
 import {
   canTransition,
   lalamoveFailureReason,
@@ -153,7 +153,7 @@ router.post(
         serviceType ?? "MOTORCYCLE",
       ];
 
-      const quotations = await Promise.all(
+      const quoted = await Promise.all(
         typesToFetch.map(async (st: string) => {
           const params: GetQuotationParams = {
             serviceType: st,
@@ -170,11 +170,17 @@ router.post(
       ).catch((error: unknown) => {
         throw deliveryProviderError("get quotation", error);
       });
-      //* 結帳只認這裡記下的報價
-      await saveIssuedQuotes(
+      //* 結帳只認這裡記下的報價，記不下來的（例如金額不是整數）也不給使用者看
+      const quotations = await issueQuotes(
         (req as AuthenticatedRequest).user!.userId,
-        quotations,
+        quoted,
       );
+      if (quotations.length === 0) {
+        throw deliveryProviderError(
+          "get quotation",
+          new Error("No quotation can be booked"),
+        );
+      }
 
       res.json({
         success: true,

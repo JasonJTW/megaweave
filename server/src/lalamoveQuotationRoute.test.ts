@@ -6,7 +6,7 @@ import type { Express } from "express";
 import { request } from "./testUtils/testApi";
 import { authenticateRequest } from "./session";
 import { requestLalamoveQuotation } from "./services/lalamove";
-import { saveIssuedQuotes } from "./services/issuedQuotes";
+import { issueQuotes } from "./services/issuedQuotes";
 import { ALL_SUPPORTED_SERVICE_TYPES } from "./lalamove";
 
 jest.mock("./session", () => ({
@@ -19,7 +19,7 @@ jest.mock("./services/lalamove", () => ({
   requestLalamoveQuotation: jest.fn(),
 }));
 
-jest.mock("./services/issuedQuotes", () => ({ saveIssuedQuotes: jest.fn() }));
+jest.mock("./services/issuedQuotes", () => ({ issueQuotes: jest.fn() }));
 
 const STOPS = [
   {
@@ -45,7 +45,10 @@ describe("POST /api/lalamove/quotation", () => {
   beforeEach(() => {
     jest.mocked(authenticateRequest).mockReset().mockResolvedValue(null);
     jest.mocked(requestLalamoveQuotation).mockReset();
-    jest.mocked(saveIssuedQuotes).mockReset();
+    jest
+      .mocked(issueQuotes)
+      .mockReset()
+      .mockImplementation(async (_userId, quotations) => quotations);
   });
 
   it("rejects a request without a session with 401 UNAUTHENTICATED and never calls Lalamove", async () => {
@@ -86,7 +89,7 @@ describe("POST /api/lalamove/quotation", () => {
     });
     expect(requestLalamoveQuotation).toHaveBeenCalledTimes(1);
     //* 結帳只認發給這位使用者的報價
-    expect(saveIssuedQuotes).toHaveBeenCalledWith(7, [
+    expect(issueQuotes).toHaveBeenCalledWith(7, [
       expect.objectContaining({ quotationId: "Q1" }),
     ]);
   });
@@ -98,7 +101,7 @@ describe("POST /api/lalamove/quotation", () => {
       502,
       "DELIVERY_PROVIDER_ERROR",
     ],
-    ["the quote can't be saved", saveIssuedQuotes, 500, "INTERNAL_ERROR"],
+    ["the quote can't be saved", issueQuotes, 500, "INTERNAL_ERROR"],
   ])("gives out no quote when %s", async (_name, step, status, code) => {
     signIn();
     jest.spyOn(console, "error").mockImplementation(() => {});
@@ -115,6 +118,32 @@ describe("POST /api/lalamove/quotation", () => {
     expect(res.status).toBe(status);
     expect(res.body).toMatchObject({ code });
     expect(res.body).not.toHaveProperty("quotations");
+  });
+
+  it("leaves out a quotation that checkout would refuse", async () => {
+    signIn();
+    jest
+      .mocked(requestLalamoveQuotation)
+      .mockImplementation(
+        async ({ serviceType }) =>
+          ({ quotationId: `Q-${serviceType}` }) as Awaited<
+            ReturnType<typeof requestLalamoveQuotation>
+          >,
+      );
+    jest
+      .mocked(issueQuotes)
+      .mockImplementation(async (_userId, quotations) => quotations.slice(1));
+
+    const res = await request(app)
+      .post("/api/lalamove/quotation")
+      .set("Cookie", "session=abc")
+      .send({ serviceTypes: ["MOTORCYCLE", "VAN"], stops: STOPS });
+
+    expect(res.status).toBe(200);
+    expect(res.body.quotations).toEqual([
+      expect.objectContaining({ quotationId: "Q-VAN" }),
+    ]);
+    expect(res.body.primary.quotationId).toBe("Q-VAN");
   });
 
   it("quotes every supported service type in one request", async () => {

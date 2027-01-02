@@ -348,37 +348,6 @@ paths:
                   user: { $ref: "#/components/schemas/UserSession" }
         "4XX": { $ref: "#/components/responses/ClientError" }
         "5XX": { $ref: "#/components/responses/ServerError" }
-  /api/currentUser/update:
-    post:
-      tags: [auth]
-      operationId: updateCurrentUserSession
-      summary: Merge fields into the session
-      description: Changing `role` or `userId` is refused (403).
-      security: [{ sessionCookie: [] }, { sessionBearer: [] }]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [updates]
-              properties:
-                updates:
-                  type: object
-                  description: Partial `UserSession`
-                  additionalProperties: true
-      responses:
-        "200":
-          description: Updated session
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [updatedUser]
-                properties:
-                  updatedUser: { $ref: "#/components/schemas/UserSession" }
-        "4XX": { $ref: "#/components/responses/ClientError" }
-        "5XX": { $ref: "#/components/responses/ServerError" }
   /api/me:
     get:
       tags: [me]

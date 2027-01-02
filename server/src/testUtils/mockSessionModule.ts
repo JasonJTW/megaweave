@@ -8,7 +8,7 @@ export function mockSessionModule() {
   return {
     getUserFromRequest,
     authenticateRequest: (req: unknown) => getUserFromRequest(req),
-    updateUserSession: jest.fn(),
+    updateSessionsForUser: jest.fn(),
     RedisConnectionError: class RedisConnectionError extends Error {},
   };
 }

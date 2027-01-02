@@ -738,7 +738,6 @@
     "bioUpdateFailed": "Failed to update bio",
     "contactEmailUpdateFailed": "Failed to update contact email",
     "contactPhoneUpdateFailed": "Failed to update contact phone",
-    "sessionUpdateFailed": "Failed to update user session",
     "notSignedIn": "You are not signed in",
     "unexpectedError": "An unexpected error occurred"
   },

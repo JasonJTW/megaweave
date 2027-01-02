@@ -1,5 +1,5 @@
 import { asyncHandler } from "./utils/asyncHandler";
-import { RowDataPacket } from "mysql2";
+import type { PoolConnection, RowDataPacket } from "mysql2/promise";
 import { memoryUpload, updateAvatar } from "./upload";
 import { defaultImageStorage } from "./storage/ImageStorage";
 import { Response, Router, NextFunction } from "express";
@@ -7,12 +7,30 @@ import { requireAuth, AuthenticatedRequest } from "./middleware/auth";
 import { randomUUID } from "crypto";
 import dotenv from "dotenv";
 import dbPool from "./utils/db";
-import { updateUserSession } from "./session";
+import { updateSessionsForUser } from "./session";
 import { HttpError } from "./utils/httpError";
 dotenv.config();
 
 const S3_BUCKET_AVATAR_FOLDER =
   process.env.S3_BUCKET_AVATAR_FOLDER || "avatars";
+
+/**
+ * Copies the saved avatar into the user's sessions, on every device. Call it after the change
+ * is committed: the sessions must never show an avatar that was rolled back.
+ */
+async function syncSessionAvatar(connection: PoolConnection, userId: number) {
+  await connection.beginTransaction();
+  //* Locked until the sessions are written, so of two changes at once the later one ends up there
+  const [[saved]] = await connection.execute<RowDataPacket[]>(
+    "SELECT avatar_url, avatar_key FROM users WHERE id = ? FOR UPDATE",
+    [userId],
+  );
+  await updateSessionsForUser(userId, {
+    avatar_url: saved.avatar_url,
+    avatar_key: saved.avatar_key,
+  });
+  await connection.commit();
+}
 
 const router = Router();
 router.post(
@@ -56,6 +74,7 @@ router.post(
           avatarKey,
         );
         await connection.commit();
+        await syncSessionAvatar(connection, userId);
 
         //! async delete old avatar (file-and-forget)
         const oldAvatarKey = result.oldAvatarKey;
@@ -122,7 +141,7 @@ router.delete(
         );
 
         await connection.commit();
-        await updateUserSession(req, { avatar_url: null, avatar_key: null });
+        await syncSessionAvatar(connection, userId);
         //! async delete avatar from S3 (fire-and-forget)
         // todo:
         if (oldAvatarKey) {

@@ -2597,6 +2597,7 @@ paths:
               required:
                 [
                   postId,
+                  weaveId,
                   quotationId,
                   senderName,
                   senderPhone,
@@ -2608,7 +2609,7 @@ paths:
                 weaveId:
                   type: integer
                   minimum: 1
-                  description: The approved Weave being delivered; its two parties can follow the order. Without it, checkout works only when the caller has exactly one approved Weave on the post, and is refused with `INVALID_REQUEST` when there are several.
+                  description: The approved Weave being delivered; its two parties can follow the order. A missing one is refused with `INVALID_REQUEST`, also when the caller has only one.
                 quotationId:
                   {
                     type: string,

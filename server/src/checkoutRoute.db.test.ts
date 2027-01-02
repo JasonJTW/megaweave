@@ -135,6 +135,7 @@ const checkout = (user: TestUser, body: object = {}) =>
     .set("X-User", String(user.id))
     .send({
       postId,
+      weaveId,
       quotationId: "Q-TRUCK",
       senderName: "Alice",
       senderPhone: "+886912345678",
@@ -333,24 +334,19 @@ describe("with approved Weaves of two receivers on the post", () => {
     },
   );
 
-  it("refuses to guess when the body names no Weave", async () => {
+  it("refuses to guess when the body names no Weave, even if only one is left", async () => {
     await quoteFor(giver);
+    //* 填的是這筆的資料；它取消後不能改掛到剩下的那筆
+    await dbPool.execute(
+      "UPDATE weaves SET status = 'cancelled' WHERE id = ?",
+      [weaveId],
+    );
 
-    const res = await checkout(giver);
+    const res = await checkout(giver, { weaveId: undefined });
 
     expect(res.status).toBe(400);
     expect(res.body.code).toBe("INVALID_REQUEST");
     await expectNothingRecorded();
-  });
-
-  it("needs no name from a receiver, who has one Weave there", async () => {
-    await quoteFor(other);
-
-    expect((await checkout(other)).status).toBe(200);
-
-    expect(await rows("SELECT weave_id FROM delivery_orders")).toEqual([
-      { weave_id: otherWeaveId },
-    ]);
   });
 
   it("refuses a Weave the caller is no party to", async () => {
@@ -404,7 +400,7 @@ it("refuses an org item, which is pickup only (PRD 0001 §5.1)", async () => {
   const org = await createOrg("Org");
   const unitId = await createUnit(org, "Unit");
   const orgPost = await createPost(giver, { org: { orgId: org.id, unitId } });
-  await createWeave({
+  const orgWeaveId = await createWeave({
     postId: orgPost.id,
     giverId: giver.id,
     receiverId: receiver.id,
@@ -412,7 +408,10 @@ it("refuses an org item, which is pickup only (PRD 0001 §5.1)", async () => {
   });
   await quoteFor(receiver);
 
-  const res = await checkout(receiver, { postId: orgPost.id });
+  const res = await checkout(receiver, {
+    postId: orgPost.id,
+    weaveId: orgWeaveId,
+  });
 
   expect(res.status).toBe(400);
   expect(res.body.code).toBe("ORG_ITEM_DELIVERY_UNAVAILABLE");

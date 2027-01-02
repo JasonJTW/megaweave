@@ -5,7 +5,7 @@ import {
   screen,
   waitFor,
 } from "expo-router/testing-library";
-import { Stack } from "expo-router";
+import { router, Stack } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { useEffect } from "react";
 import { Alert, Text } from "react-native";
@@ -406,6 +406,30 @@ describe("the quote", () => {
       expect(app.getPathname()).toBe("/delivery/payment-result"),
     );
     expect(sent(CHECKOUT)[0].weaveId).toBe(3);
+  });
+
+  it("opens no payment for someone who went back while it was checking out", async () => {
+    const answer = routes[CHECKOUT](undefined);
+    let arrive = () => {};
+    routes[CHECKOUT] = () =>
+      new Promise((resolve) => {
+        arrive = () => resolve(answer);
+      });
+    const app = await open("/quote/post-1");
+    await pickDestination();
+    await pressText("Get Instant Quote");
+    await screen.findByText("Pay Securely (NT$ 98)");
+    await type("Sender Phone", "0912-345-678");
+    await type("Recipient Phone", "0987654321");
+    await pressText("Pay Securely (NT$ 98)");
+    await waitFor(() => expect(sent(CHECKOUT)).toHaveLength(1));
+
+    await act(async () => router.back());
+    expect(await screen.findByText("the tabs")).toBeOnTheScreen();
+    await act(async () => arrive());
+
+    expect(app.getPathname()).toBe("/");
+    expect(WebBrowser.openBrowserAsync).not.toHaveBeenCalled();
   });
 
   it("shows the route the quotation is for, which is what is paid", async () => {

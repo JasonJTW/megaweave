@@ -4,12 +4,14 @@ import { closeDatabase, resetDb } from "../../testUtils/db/reset";
 import { createPost, createUser } from "../../testUtils/db/fixtures";
 import { defaultImageStorage } from "../../storage/ImageStorage";
 import { processPostUploadImages, PostUploadImageJobData } from "./postImage";
+import { MAX_IMAGE_UPLOAD_BYTES } from "../concurrency";
 import { processPostReconciliation } from "./postReconcile";
 
 jest.mock("../queues", () => ({}));
 
 jest.mock("../../storage/ImageStorage", () => ({
   defaultImageStorage: {
+    getObjectSize: jest.fn(),
     getObjectBuffer: jest.fn(),
     upload: jest.fn(),
     delete: jest.fn(),
@@ -60,7 +62,10 @@ it("does not upload an image removed while a reconciliation retry reads staging"
     processPostUploadImages(retryJob(post.id)),
   ).resolves.toBeUndefined();
 
-  expect(storage.getObjectBuffer).toHaveBeenCalledWith("staging/image");
+  expect(storage.getObjectBuffer).toHaveBeenCalledWith(
+    "staging/image",
+    MAX_IMAGE_UPLOAD_BYTES,
+  );
   expect(storage.upload).not.toHaveBeenCalled();
 });
 

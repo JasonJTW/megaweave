@@ -1,5 +1,5 @@
 // server/src/benchmark/mocks/mockS3.ts
-// 記憶體內的 S3 替身：支援 image worker 與瀏覽器上傳使用的 path-style GetObject / PutObject / DeleteObject，
+// 記憶體內的 S3 替身：支援 image worker 與瀏覽器上傳使用的 path-style HeadObject / GetObject / PutObject / DeleteObject，
 // 讓 benchmark 執行真實的 AWS SDK 與 sharp 路徑，而不存取任何真實 bucket。
 // API 與 worker 透過 benchmark.env 的 AWS_ENDPOINT_URL_S3 連到此 server。
 
@@ -88,6 +88,17 @@ export async function startMockS3(options: MockS3Options): Promise<MockS3> {
             etag: '"benchmark"',
           })
           .end(object);
+        return;
+      }
+      case "HEAD": {
+        const object = objects.get(id);
+        if (object === undefined) {
+          res.writeHead(404).end();
+          return;
+        }
+        res
+          .writeHead(200, { "content-length": String(object?.length ?? 0) })
+          .end();
         return;
       }
       case "PUT": {

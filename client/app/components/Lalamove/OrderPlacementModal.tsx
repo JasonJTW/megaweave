@@ -118,6 +118,14 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
   const [recipientRemarks, setRecipientRemarks] = useState("");
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // The form goes away when its Weave ends, and nothing is paid from there any more
+  const isMountedRef = useRef(false);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
   const [errorMessage, setErrorMessage] = useState("");
 
   const handleExpireChange = useCallback((expired: boolean) => {
@@ -343,6 +351,7 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
         throw err;
       }
 
+      if (!isMountedRef.current) return;
       if (!data.success) throw new ApiError(data);
 
       // 儲存 MerchantTradeNo 與當前貼文網址到 sessionStorage，供付款後查詢與返回
@@ -387,7 +396,8 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
   return (
     <Dialog.Root
       open={isOpen}
-      onOpenChange={(open: boolean) => !open && onClose()}
+      // Closing would not stop a checkout that is on its way to the payment page
+      onOpenChange={(open: boolean) => !open && !isSubmitting && onClose()}
     >
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[200] bg-black/60 backdrop-blur-sm" />
@@ -428,8 +438,8 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
               </div>
             </div>
             <Dialog.Close
-              onClick={onClose}
-              className="rounded-full p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+              disabled={isSubmitting}
+              className="rounded-full p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600 disabled:opacity-50"
             >
               <X className="h-5 w-5" />
             </Dialog.Close>

@@ -77,11 +77,16 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
     ? [weaveProp]
     : findPendingWeaves(weavesData?.weaves, post.id);
   // The Weave this delivery is for: its two sides will see the addresses and phone numbers.
-  // A single one is taken when the list first has any; after that only the user changes it
-  // (null: still to choose), whatever happens to the list.
-  const [pickedWeaveId, setPickedWeaveId] = useState<number | null>();
-  if (pickedWeaveId === undefined && weaves.length > 0) {
-    setPickedWeaveId(weaves.length === 1 ? weaves[0].id : null);
+  // A single one is taken when the list first has any, and only while it is the only one; after
+  // that the user chooses (null: still to choose), whatever happens to the list.
+  const [picked, setPicked] = useState<{
+    id: number;
+    byUser: boolean;
+  } | null>();
+  if (picked === undefined && weaves.length > 0) {
+    setPicked(weaves.length === 1 ? { id: weaves[0].id, byUser: false } : null);
+  } else if (picked && !picked.byUser && weaves.length > 1) {
+    setPicked(null);
   }
   const [picks, setPicks] = useState(0);
 
@@ -90,9 +95,9 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
       key={picks}
       post={post}
       weaves={weaves}
-      weave={weaves.find(({ id }) => id === pickedWeaveId)}
+      weave={weaves.find(({ id }) => id === picked?.id)}
       onPickWeave={(id) => {
-        setPickedWeaveId(id);
+        setPicked({ id, byUser: true });
         setPicks(picks + 1);
       }}
       isExpanded={isExpanded}
@@ -244,6 +249,10 @@ const QuotationPanel: React.FC<QuotationPanelProps> = ({
 
   // Request quotation function
   const handleFetchQuotation = async (targetServiceToSelect?: string) => {
+    if (weaves.length > 0 && !weave) {
+      setErrorMsg(t("order.weaveRequired"));
+      return;
+    }
     if (!otherStop.address.trim()) {
       setErrorMsg(
         t(isWish ? "order.addressesRequired" : "quotation.inputAddressError"),

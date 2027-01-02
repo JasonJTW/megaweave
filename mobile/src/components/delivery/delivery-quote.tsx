@@ -1,5 +1,5 @@
 import { router } from "expo-router";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -93,11 +93,18 @@ function WeaveQuote({ post }: { post: Post }) {
   );
   const approved = weaves?.weaves ?? [];
   // The Weave this delivery is for: its two sides will see the addresses and phone numbers.
-  // A single one is taken when the list first has any; after that only the user changes it
-  // (null: still to choose), whatever happens to the list.
-  const [pickedWeave, setPickedWeave] = useState<number | null>();
-  if (pickedWeave === undefined && approved.length > 0) {
-    setPickedWeave(approved.length === 1 ? approved[0].id : null);
+  // A single one is taken when the list first has any, and only while it is the only one; after
+  // that the user chooses (null: still to choose), whatever happens to the list.
+  const [picked, setPicked] = useState<{
+    id: number;
+    byUser: boolean;
+  } | null>();
+  if (picked === undefined && approved.length > 0) {
+    setPicked(
+      approved.length === 1 ? { id: approved[0].id, byUser: false } : null,
+    );
+  } else if (picked && !picked.byUser && approved.length > 1) {
+    setPicked(null);
   }
   const [picks, setPicks] = useState(0);
 
@@ -106,10 +113,10 @@ function WeaveQuote({ post }: { post: Post }) {
       key={picks}
       post={post}
       weaves={weaves && approved}
-      weave={approved.find(({ id }) => id === pickedWeave)}
+      weave={approved.find(({ id }) => id === picked?.id)}
       onPickWeave={(id) => {
-        if (id === pickedWeave) return;
-        setPickedWeave(id);
+        if (id === picked?.id) return;
+        setPicked({ id, byUser: true });
         setPicks(picks + 1);
       }}
     />
@@ -170,6 +177,10 @@ function QuoteForm({
   }
 
   async function getQuotes() {
+    if (approved.length > 0 && !weave) {
+      toast(t("order.weaveRequired"), "error");
+      return;
+    }
     if (!pickup.place || !dropoff.place) {
       toast(t("order.addressesRequired"), "error");
       return;
@@ -187,6 +198,15 @@ function QuoteForm({
       if (asked === addresses.current) setQuoting(false);
     }
   }
+
+  // Whoever left this form while it was checking out is not sent on to pay.
+  const isMounted = useRef(false);
+  useEffect(() => {
+    isMounted.current = true;
+    return () => {
+      isMounted.current = false;
+    };
+  }, []);
 
   async function pay() {
     if (!quote || !weave) return;
@@ -214,6 +234,7 @@ function QuoteForm({
         pickup,
         dropoff,
       });
+      if (!isMounted.current) return;
       // A quotation pays for one order.
       setQuotes({});
       router.push(
@@ -242,6 +263,7 @@ function QuoteForm({
         <WeavePicker
           weaves={approved}
           selected={weave?.id}
+          disabled={paying}
           onSelect={onPickWeave}
         />
       )}
@@ -330,10 +352,12 @@ function QuoteForm({
 function WeavePicker({
   weaves,
   selected,
+  disabled,
   onSelect,
 }: {
   weaves: Weave[];
   selected: number | undefined;
+  disabled: boolean;
   onSelect: (id: number) => void;
 }) {
   const t = useTranslations("Lalamove.order");
@@ -345,7 +369,8 @@ function WeavePicker({
           <Pressable
             key={id}
             accessibilityRole="radio"
-            accessibilityState={{ checked: id === selected }}
+            accessibilityState={{ checked: id === selected, disabled }}
+            disabled={disabled}
             onPress={() => onSelect(id)}
             style={[styles.weave, id === selected && styles.selected]}
           >

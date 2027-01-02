@@ -73,9 +73,11 @@ const failure = (status: number, code?: string) => ({ __status: status, code });
 const sent = (key: string) =>
   requests.filter((request) => request.key === key).map(({ body }) => body);
 
+let cache = new Map();
+
 function Root() {
   return (
-    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+    <SWRConfig value={{ provider: () => cache, dedupingInterval: 0 }}>
       <ApiSWRProvider>
         <I18nProvider>
           <ToastProvider>
@@ -123,6 +125,7 @@ let closeBrowser: () => void;
 beforeEach(() => {
   jest.clearAllMocks();
   mockListeners.clear();
+  cache = new Map();
   jest.mocked(useAuth).mockReturnValue({
     status: "signedIn",
     user: { userId: 7, public_id: "pub-me", username: "me" },
@@ -327,6 +330,52 @@ describe("the quote", () => {
     await act(async () => arrive());
 
     expect(screen.queryByLabelText(/Delivery Destination: 106/)).toBeNull();
+  });
+
+  it("asks again when the one Weave it knew turns out to be one of several", async () => {
+    const created_at = "2026-12-30T04:00:00.000Z";
+    const known = { ...weave, created_at };
+    cache.set(WEAVES.replace("GET ", ""), { data: { weaves: [known] } });
+    routes[WEAVES] = () => ({
+      weaves: [
+        known,
+        { id: 4, giver_name: "ann", receiver_name: "bob", created_at },
+      ],
+    });
+    await open("/quote/post-1");
+    await screen.findByText(/ann → bob .*#4/);
+
+    for (const choice of screen.getAllByRole("radio", { name: /ann → / })) {
+      expect(choice).not.toBeChecked();
+    }
+    await pickDestination();
+    await pressText("Get Instant Quote");
+    expect(
+      await screen.findByText("Choose which Weave this delivery is for"),
+    ).toBeOnTheScreen();
+    expect(sent(QUOTATION)).toHaveLength(0);
+  });
+
+  it("keeps the Weave while it is checking out", async () => {
+    const created_at = "2026-12-30T04:00:00.000Z";
+    routes[WEAVES] = () => ({
+      weaves: [
+        { ...weave, created_at },
+        { id: 4, giver_name: "ann", receiver_name: "bob", created_at },
+      ],
+    });
+    routes[CHECKOUT] = () => new Promise(() => {});
+    await open("/quote/post-1");
+    await pressText(/ann → me .*#3/);
+    await pickDestination();
+    await pressText("Get Instant Quote");
+    await screen.findByText("Pay Securely (NT$ 98)");
+    await type("Sender Phone", "0912-345-678");
+    await type("Recipient Phone", "0987654321");
+    await pressText("Pay Securely (NT$ 98)");
+    await waitFor(() => expect(sent(CHECKOUT)).toHaveLength(1));
+
+    expect(screen.getByRole("radio", { name: /ann → bob/ })).toBeDisabled();
   });
 
   it("shows the route the quotation is for, which is what is paid", async () => {

@@ -319,10 +319,10 @@ test.describe("Lalamove delivery quote", () => {
       receivers = ["Receiver Bob", "Receiver Cat"];
       await openPanel(page);
       const choice = page.getByLabel(order.weave);
-      await quoteA(page);
-      await book(page).press("Enter");
+      await pickPlace(destination(page), A);
+      await pressCalculate(page);
       await expect(page.getByText(order.weaveRequired)).toBeVisible();
-      await expect(dialog(page)).toBeHidden();
+      expect(quoted).toEqual([]);
 
       // Nothing entered for one Weave is left for another
       await choice.selectOption("1");
@@ -355,7 +355,6 @@ test.describe("Lalamove delivery quote", () => {
     }) => {
       receivers = ["Receiver Bob", "Receiver Cat"];
       await openPanel(page);
-      await quoteA(page);
 
       receivers = ["", "Receiver Cat"];
       await reloadWeaves(page, () =>
@@ -365,8 +364,65 @@ test.describe("Lalamove delivery quote", () => {
         ),
       );
 
+      await pickPlace(destination(page), A);
+      await pressCalculate(page);
+      await expect(page.getByText(order.weaveRequired)).toBeVisible();
+    });
+
+    test("a Weave taken because it was the only one is asked for when there are more", async ({
+      page,
+    }) => {
+      await quoteA(page);
+
+      receivers = ["Receiver Bob", "Receiver Cat"];
+      await reloadWeaves(page, () =>
+        expect(page.getByLabel(order.weave)).toHaveValue("", { timeout: 500 }),
+      );
+
       await book(page).press("Enter");
       await expect(page.getByText(order.weaveRequired)).toBeVisible();
+      await expect(dialog(page)).toBeHidden();
+    });
+
+    test("a checkout on its way can't be left, and is not paid once its Weave ended", async ({
+      page,
+    }) => {
+      let answer: (() => void) | undefined;
+      await page.route("**/api/payments/checkout", async (route) => {
+        await new Promise<void>((resolve) => (answer = resolve));
+        await route.fulfill({
+          json: {
+            success: true,
+            session: {
+              formData: { MerchantTradeNo: "MW1" },
+              htmlForm: '<form method="get" action="/about"></form>',
+            },
+          },
+        });
+      });
+      await quoteA(page);
+      await book(page).press("Enter");
+      await payFor(page);
+      await expect.poll(() => answer).toBeDefined();
+
+      await page.keyboard.press("Escape");
+      await expect(dialog(page)).toBeVisible();
+
+      receivers = ["", "Receiver Cat"];
+      await reloadWeaves(page, () =>
+        expect(dialog(page)).toBeHidden({ timeout: 500 }),
+      );
+      const answered = page.waitForResponse("**/api/payments/checkout");
+      answer!();
+      await (await answered).finished();
+      await page.getByLabel(order.weave).selectOption("2");
+      await expect(destination(page)).toHaveValue("");
+      expect(page.url()).toContain(publicId);
+      expect(
+        await page.evaluate(() =>
+          sessionStorage.getItem("lastMerchantTradeNo"),
+        ),
+      ).toBeNull();
     });
 
     test("a Weave that ended while booking is not swapped for another one", async ({

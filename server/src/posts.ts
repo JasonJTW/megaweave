@@ -21,6 +21,7 @@ import {
 } from "./benchmark/feedStrategy";
 import type { PostType } from "./types/post";
 import { enqueueUserVectorUpdate } from "./queue/queues";
+import { MAX_IMAGE_UPLOAD_BYTES } from "./queue/concurrency";
 import { defaultImageStorage } from "./storage/ImageStorage";
 import { HttpError } from "./utils/httpError";
 import { PaginationQuerySchema } from "./utils/paginationSchema";
@@ -117,6 +118,7 @@ const PresignedUrlsSchema = z.object({
         contentType: z
           .string()
           .regex(/^image\//, "Content type must be an image"),
+        size: z.number().int().positive(),
       }),
     )
     .min(1, "At least one file is required")
@@ -159,9 +161,26 @@ router.post(
   asyncHandler(
     async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
       try {
-        const validationResult = PresignedUrlsSchema.parse(req.body);
+        const validationResult = PresignedUrlsSchema.safeParse(req.body);
+        if (!validationResult.success) {
+          return next(
+            new HttpError(
+              400,
+              "INVALID_REQUEST",
+              "Invalid image upload request",
+            ),
+          );
+        }
+        const { files } = validationResult.data;
+        if (files.some((file) => file.size > MAX_IMAGE_UPLOAD_BYTES)) {
+          return next(
+            new HttpError(400, "IMAGE_TOO_LARGE", "Image is too large", {
+              maxMb: MAX_IMAGE_UPLOAD_BYTES / 1024 / 1024,
+            }),
+          );
+        }
         const urls = await Promise.all(
-          validationResult.files.map(async (file) => {
+          files.map(async (file) => {
             // Only an extension that PostStagingKeysSchema accepts; the worker reads the real format
             const ext =
               path.extname(file.filename).match(/^\.\w+$/)?.[0] ?? ".webp";
@@ -171,6 +190,7 @@ router.post(
                 stagingKey,
                 file.contentType,
                 300,
+                file.size,
               );
             return {
               stagingKey,

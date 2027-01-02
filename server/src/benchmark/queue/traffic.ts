@@ -154,6 +154,7 @@ async function createPost(
         files: images.map((image, i) => ({
           filename: `photo-${i + 1}.${image.extension}`,
           contentType: image.contentType,
+          size: image.buffer.length,
         })),
       }),
     },

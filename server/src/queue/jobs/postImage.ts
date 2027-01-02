@@ -1,5 +1,5 @@
 import sharp from "sharp";
-import { Job } from "bullmq";
+import { Job, UnrecoverableError } from "bullmq";
 import type { RowDataPacket } from "mysql2/promise";
 import dbPool from "../../utils/db";
 import { defaultImageStorage } from "../../storage/ImageStorage";
@@ -66,10 +66,7 @@ export async function processPostUploadImages(
     );
   }
   // 等所有圖片結束後才拋出，避免 BullMQ retry 時仍有上一輪的上傳在進行
-  const failure = results.find(
-    (result): result is PromiseRejectedResult => result.status === "rejected",
-  );
-  if (failure) throw failure.reason;
+  throwFailure(results);
 
   const finishMsg = `✅ [Worker] S3 upload finished for post #${postId}`;
   console.log(finishMsg);
@@ -94,14 +91,33 @@ export async function processMessageUploadImages(
       )),
     );
   }
-  const failure = results.find(
-    (result): result is PromiseRejectedResult => result.status === "rejected",
-  );
-  if (failure) throw failure.reason;
+  throwFailure(results);
   await dbPool.execute(
     "UPDATE messages SET metadata = JSON_REMOVE(metadata, '$.pendingImageUploads') WHERE id = ?",
     [job.data.messageId],
   );
+}
+
+/** A temporary failure wins over an unrecoverable one, which would stop BullMQ from retrying it. */
+function throwFailure(results: PromiseSettledResult<void>[]): void {
+  const reasons = results.flatMap((result) =>
+    result.status === "rejected" ? [result.reason as unknown] : [],
+  );
+  if (reasons.length === 0) return;
+  throw (
+    reasons.find((reason) => !(reason instanceof UnrecoverableError)) ??
+    reasons[0]
+  );
+}
+
+async function deleteStagingObject(
+  job: Job<PostUploadImageJobData | MessageUploadImageJobData>,
+  stagingKey: string,
+): Promise<void> {
+  await defaultImageStorage.delete([stagingKey]).catch((delErr) => {
+    console.warn(`Failed to delete staging S3 file ${stagingKey}:`, delErr);
+  });
+  await job.log(`🗑️ [S3] Deleted staging file ${stagingKey}`);
 }
 
 async function processStagedImage(
@@ -136,13 +152,19 @@ async function processStagedImage(
     );
     let rawBuffer: Buffer;
     try {
-      rawBuffer = postData
-        ? await defaultImageStorage.getObjectBuffer(file.stagingKey)
-        : await defaultImageStorage.getObjectBuffer(
-            file.stagingKey,
-            MAX_IMAGE_UPLOAD_BYTES,
-          );
+      const size = await defaultImageStorage.getObjectSize(file.stagingKey);
+      if (size > MAX_IMAGE_UPLOAD_BYTES) {
+        await deleteStagingObject(job, file.stagingKey);
+        throw new UnrecoverableError(
+          `Staging image is ${size} bytes, over the ${MAX_IMAGE_UPLOAD_BYTES} limit`,
+        );
+      }
+      rawBuffer = await defaultImageStorage.getObjectBuffer(
+        file.stagingKey,
+        MAX_IMAGE_UPLOAD_BYTES,
+      );
     } catch (stagingError) {
+      if (stagingError instanceof UnrecoverableError) throw stagingError;
       // A previous attempt may have uploaded this image and deleted its staging object.
       if (await defaultImageStorage.exists(file.s3Key)) {
         await job.log(`✅ [S3] Image already uploaded: ${file.s3Key}`);
@@ -220,13 +242,7 @@ async function processStagedImage(
     }
 
     // 4. 清理 S3 暫存原始檔
-    await defaultImageStorage.delete([file.stagingKey]).catch((delErr) => {
-      console.warn(
-        `Failed to delete staging S3 file ${file.stagingKey}:`,
-        delErr,
-      );
-    });
-    await job.log(`🗑️ [S3] Deleted staging file ${file.stagingKey}`);
+    await deleteStagingObject(job, file.stagingKey);
   } catch (uploadError) {
     const errMessage =
       uploadError instanceof Error ? uploadError.message : String(uploadError);

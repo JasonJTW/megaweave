@@ -321,7 +321,7 @@ OpenAI and S3 are replaced by loopback mocks that the runner starts for the dura
 | Service | Variable | Mock behavior |
 | --- | --- | --- |
 | OpenAI embeddings | `OPENAI_BASE_URL=http://127.0.0.1:18090/v1` | Deterministic 1536-dimension unit vector per input text, 150–450 ms latency |
-| S3 | `AWS_ENDPOINT_URL_S3=http://127.0.0.1:18091` | In-memory path-style GetObject / PutObject / DeleteObject and presigned uploads, 20–80 ms latency |
+| S3 | `AWS_ENDPOINT_URL_S3=http://127.0.0.1:18091` | In-memory path-style HeadObject / GetObject / PutObject / DeleteObject and presigned uploads, 20–80 ms latency |
 
 `benchmark.env` also sets placeholder credentials, so an API or worker started with it can never reach the real services. When the mocks are not running, those calls fail. The artifact records the dependency modes as `openai: mock` and `s3: mock`. The throughput therefore measures the worker, MySQL, and Redis, not OpenAI or S3 capacity.
 

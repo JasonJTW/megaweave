@@ -34,7 +34,7 @@ export async function uploadImagesToS3Staging(
         files: images.map((img) => ({
           filename: img.filename,
           contentType: img.blob.type || "image/jpeg",
-          ...(category === "messages" && { size: img.blob.size }),
+          size: img.blob.size,
         })),
       },
     },

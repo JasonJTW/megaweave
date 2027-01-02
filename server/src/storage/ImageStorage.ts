@@ -9,6 +9,7 @@ import {
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import dotenv from "dotenv";
+import { MAX_IMAGE_UPLOAD_BYTES } from "../queue/concurrency";
 
 dotenv.config();
 
@@ -23,12 +24,18 @@ export interface ImageStorage {
   ): Promise<{ key: string; url: string }>;
   delete(fileKeys: string[]): Promise<void>;
   getUrl(s3Key?: string | null, size?: ImageSize): string;
+  /**
+   * The URL accepts exactly `contentLength` bytes, and more than 10 MB is never signed. Omit the
+   * length only for a trusted caller: S3 then takes any size.
+   */
   getPresignedUploadUrl(
     key: string,
     contentType: string,
     expiresInSeconds?: number,
     contentLength?: number,
   ): Promise<string>;
+  /** The stored object's byte length, without downloading it */
+  getObjectSize(key: string): Promise<number>;
   getObjectBuffer(key: string, maxBytes?: number): Promise<Buffer>;
   exists(key: string): Promise<boolean>;
 }
@@ -83,6 +90,9 @@ export class S3ImageStorage implements ImageStorage {
     expiresInSeconds: number = 300,
     contentLength?: number,
   ): Promise<string> {
+    if (contentLength !== undefined && contentLength > MAX_IMAGE_UPLOAD_BYTES) {
+      throw new Error(`Upload exceeds ${MAX_IMAGE_UPLOAD_BYTES} bytes`);
+    }
     const targetBucket = key.startsWith("staging/")
       ? this.stagingBucketName
       : this.bucketName;
@@ -98,6 +108,19 @@ export class S3ImageStorage implements ImageStorage {
         signableHeaders: new Set(["content-length", "content-type"]),
       }),
     });
+  }
+
+  async getObjectSize(key: string): Promise<number> {
+    const targetBucket = key.startsWith("staging/")
+      ? this.stagingBucketName
+      : this.bucketName;
+    const { ContentLength } = await this.s3Client.send(
+      new HeadObjectCommand({ Bucket: targetBucket, Key: key }),
+    );
+    if (ContentLength === undefined) {
+      throw new Error(`S3 object ${key} has no content length`);
+    }
+    return ContentLength;
   }
 
   async getObjectBuffer(key: string, maxBytes?: number): Promise<Buffer> {
@@ -236,6 +259,10 @@ export class InMemoryImageStorage implements ImageStorage {
     _expiresInSeconds: number = 300,
   ): Promise<string> {
     return `${this.baseUrl}/mock-upload/${key}`;
+  }
+
+  async getObjectSize(key: string): Promise<number> {
+    return (await this.getObjectBuffer(key)).length;
   }
 
   async getObjectBuffer(key: string, maxBytes?: number): Promise<Buffer> {

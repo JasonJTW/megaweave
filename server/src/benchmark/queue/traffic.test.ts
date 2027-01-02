@@ -224,6 +224,7 @@ describe("queue burst user traffic", () => {
           JSON.parse(r.body).files as {
             filename: string;
             contentType: string;
+            size: number;
           }[],
       );
     for (const file of requestedTypes) {
@@ -232,6 +233,7 @@ describe("queue burst user traffic", () => {
           file.contentType === "image/webp" ? ".webp" : ".jpg",
         ),
       ).toBe(true);
+      expect(file.size).toBe(Buffer.byteLength("webp-bytes"));
     }
     const uploaded = target.requests
       .filter((r) => r.method === "PUT")

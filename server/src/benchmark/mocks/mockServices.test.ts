@@ -1,6 +1,7 @@
 import {
   DeleteObjectCommand,
   GetObjectCommand,
+  HeadObjectCommand,
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
@@ -36,6 +37,11 @@ describe("mock S3", () => {
 
   it("serves the staging-to-destination flow the image worker performs through the AWS SDK", async () => {
     s3.putObject("staging", "staging/posts/a.jpg", Buffer.from("raw-image"));
+
+    const head = await client.send(
+      new HeadObjectCommand({ Bucket: "staging", Key: "staging/posts/a.jpg" }),
+    );
+    expect(head.ContentLength).toBe("raw-image".length);
 
     const object = await client.send(
       new GetObjectCommand({ Bucket: "staging", Key: "staging/posts/a.jpg" }),

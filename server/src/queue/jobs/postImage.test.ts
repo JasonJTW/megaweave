@@ -3,8 +3,9 @@ jest.mock("../../utils/db", () => ({
   default: { execute: jest.fn().mockResolvedValue([{}]) },
 }));
 import sharp from "sharp";
-import type { Job } from "bullmq";
+import { UnrecoverableError, type Job } from "bullmq";
 import { defaultImageStorage } from "../../storage/ImageStorage";
+import { MAX_IMAGE_UPLOAD_BYTES } from "../concurrency";
 import {
   processMessageUploadImages,
   MessageUploadImageJobData,
@@ -14,6 +15,7 @@ import {
 
 jest.mock("../../storage/ImageStorage", () => ({
   defaultImageStorage: {
+    getObjectSize: jest.fn(),
     getObjectBuffer: jest.fn(),
     upload: jest.fn(),
     delete: jest.fn(),
@@ -193,6 +195,45 @@ describe("processPostUploadImages", () => {
     );
     expect(storage.upload).toHaveBeenCalledTimes(2);
   });
+
+  it("deletes a staging object over 10 MB without downloading it, and uploads the others", async () => {
+    storage.getObjectSize.mockImplementation(async (key) =>
+      key === "staging/posts/1-0.jpg" ? MAX_IMAGE_UPLOAD_BYTES + 1 : 1024,
+    );
+    storage.getObjectBuffer.mockResolvedValue(Buffer.from("not-an-image"));
+
+    //* Its staging object is gone, so another attempt could not succeed
+    await expect(processPostUploadImages(makeJob(2))).rejects.toThrow(
+      UnrecoverableError,
+    );
+
+    expect(storage.getObjectBuffer.mock.calls).toEqual([
+      ["staging/posts/1-1.jpg", MAX_IMAGE_UPLOAD_BYTES],
+    ]);
+    expect(storage.upload.mock.calls.map(([, , name]) => name)).toEqual([
+      "1/image-1.webp",
+    ]);
+    expect(storage.delete).toHaveBeenCalledWith(["staging/posts/1-0.jpg"]);
+  });
+
+  it("downloads an image of exactly 10 MB", async () => {
+    storage.getObjectSize.mockResolvedValue(MAX_IMAGE_UPLOAD_BYTES);
+    storage.getObjectBuffer.mockResolvedValue(Buffer.from("not-an-image"));
+
+    await processPostUploadImages(makeJob(1));
+
+    expect(storage.upload).toHaveBeenCalledTimes(1);
+  });
+
+  it("still retries the job for another image's temporary failure", async () => {
+    const outage = new Error("S3 unavailable");
+    storage.getObjectSize.mockImplementation(async (key) => {
+      if (key === "staging/posts/1-0.jpg") return MAX_IMAGE_UPLOAD_BYTES + 1;
+      throw outage;
+    });
+
+    await expect(processPostUploadImages(makeJob(2))).rejects.toBe(outage);
+  });
 });
 
 describe("message image jobs", () => {
@@ -236,6 +277,15 @@ describe("message image jobs", () => {
       "photo.webp",
       "image/webp",
     ]);
+    expect(storage.delete).toHaveBeenCalledWith(["staging/messages/photo.jpg"]);
+  });
+
+  it("deletes a staged attachment over 10 MB without downloading it", async () => {
+    storage.getObjectSize.mockResolvedValue(MAX_IMAGE_UPLOAD_BYTES + 1);
+    await expect(processMessageUploadImages(messageJob())).rejects.toThrow(
+      UnrecoverableError,
+    );
+    expect(storage.getObjectBuffer).not.toHaveBeenCalled();
     expect(storage.delete).toHaveBeenCalledWith(["staging/messages/photo.jpg"]);
   });
 

@@ -5,6 +5,7 @@ import {
   S3Client,
   S3ServiceException,
 } from "@aws-sdk/client-s3";
+import { MAX_IMAGE_UPLOAD_BYTES } from "../queue/concurrency";
 import {
   defaultImageStorage,
   InMemoryImageStorage,
@@ -191,6 +192,41 @@ describe("bounded image downloads", () => {
       new S3ImageStorage().getObjectBuffer("staging/messages/ok", 4),
     ).resolves.toEqual(Buffer.from("abcd"));
   });
+});
+
+it("reads a staging object's size from the staging bucket without downloading it", async () => {
+  jest.replaceProperty(process, "env", {
+    ...process.env,
+    BUCKET_NAME: "main-bucket",
+    STAGING_BUCKET_NAME: "staging-bucket",
+  });
+  const send = jest
+    .spyOn(S3Client.prototype, "send")
+    .mockResolvedValue({ ContentLength: 5 } as never);
+  try {
+    await expect(
+      new S3ImageStorage().getObjectSize("staging/posts/photo.jpg"),
+    ).resolves.toBe(5);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith(expect.any(HeadObjectCommand));
+    expect(send.mock.calls[0][0].input).toEqual({
+      Bucket: "staging-bucket",
+      Key: "staging/posts/photo.jpg",
+    });
+  } finally {
+    jest.restoreAllMocks();
+  }
+});
+
+it("signs no upload above 10 MB", async () => {
+  await expect(
+    new S3ImageStorage().getPresignedUploadUrl(
+      "staging/posts/photo.jpg",
+      "image/jpeg",
+      300,
+      MAX_IMAGE_UPLOAD_BYTES + 1,
+    ),
+  ).rejects.toThrow("exceeds");
 });
 
 it("signs the exact byte length and content type in message upload authorization", async () => {

@@ -18,6 +18,7 @@ import {
   type TestUser,
 } from "./testUtils/db/fixtures";
 import { orgItemService } from "./services/orgItemService";
+import { MAX_IMAGE_UPLOAD_BYTES } from "./queue/concurrency";
 import { defaultImageStorage } from "./storage/ImageStorage";
 import postsRouter from "./posts";
 import { request } from "./testUtils/testApi";
@@ -348,7 +349,7 @@ describe("staging keys sent to the post routes", () => {
         .mockResolvedValueOnce("https://s3.test/upload");
       const issued = await api()
         .post("/api/posts/presigned-urls")
-        .send({ files: [{ filename, contentType: "image/jpeg" }] });
+        .send({ files: [{ filename, contentType: "image/jpeg", size: 1024 }] });
       expect(issued.status).toBe(200);
 
       const response = await send("POST", [issued.body.urls[0].stagingKey]);
@@ -357,4 +358,54 @@ describe("staging keys sent to the post routes", () => {
       expect(enqueuePostUploadImages).toHaveBeenCalledTimes(1);
     },
   );
+
+  describe("signing an upload", () => {
+    const presign = (size?: unknown) =>
+      api()
+        .post("/api/posts/presigned-urls")
+        .send({
+          files: [{ filename: "photo.jpg", contentType: "image/jpeg", size }],
+        });
+    let sign: jest.SpyInstance;
+    beforeEach(() => {
+      sign = jest
+        .spyOn(defaultImageStorage, "getPresignedUploadUrl")
+        .mockResolvedValue("https://s3.test/upload");
+    });
+    afterEach(() => sign.mockRestore());
+
+    it("binds the URL to the declared size, up to 10 MB", async () => {
+      const response = await presign(MAX_IMAGE_UPLOAD_BYTES);
+
+      expect(response.status).toBe(200);
+      expect(sign).toHaveBeenCalledWith(
+        response.body.urls[0].stagingKey,
+        "image/jpeg",
+        300,
+        MAX_IMAGE_UPLOAD_BYTES,
+      );
+    });
+
+    it("refuses a photo over 10 MB with its own message", async () => {
+      const response = await presign(MAX_IMAGE_UPLOAD_BYTES + 1);
+
+      expect(response.status).toBe(400);
+      expect(response.body).toMatchObject({
+        code: "IMAGE_TOO_LARGE",
+        params: { maxMb: 10 },
+      });
+      expect(sign).not.toHaveBeenCalled();
+    });
+
+    it.each([undefined, 0, -1, 1.5, "1024"])(
+      "refuses the size %j",
+      async (size) => {
+        const response = await presign(size);
+
+        expect(response.status).toBe(400);
+        expect(response.body.code).toBe("INVALID_REQUEST");
+        expect(sign).not.toHaveBeenCalled();
+      },
+    );
+  });
 });

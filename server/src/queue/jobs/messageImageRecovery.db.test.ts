@@ -21,6 +21,7 @@ jest.mock("bullmq", () => ({
 jest.mock("../connection", () => ({ bullmqConnection: {} }));
 jest.mock("../../storage/ImageStorage", () => ({
   defaultImageStorage: {
+    getObjectSize: jest.fn(),
     getObjectBuffer: jest.fn(),
     upload: jest.fn(),
     delete: jest.fn(),

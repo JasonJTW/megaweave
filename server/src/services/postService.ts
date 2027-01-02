@@ -677,16 +677,13 @@ export class PostService {
       throw new Error("FORBIDDEN");
     }
 
-    // 組織物品只能是 Share（PRD 0001 §5.1）；編輯表單送出別的類型是 client bug
-    if (
-      existing.org_id != null &&
-      incoming.type !== undefined &&
-      incoming.type !== "share"
-    ) {
+    //* 類型決定誰是 Giver、誰是 Receiver（ADR 0001），而既有的 Weave 不會跟著改，所以發佈後不能變；
+    //* 編輯表單不送類型，送出別的類型是 client bug
+    if (incoming.type !== undefined && incoming.type !== existing.type) {
       throw new HttpError(
         400,
         "INVALID_REQUEST",
-        "Org items can only be shares",
+        "The type of a post can't be changed",
       );
     }
 
@@ -745,7 +742,6 @@ export class PostService {
           title: incoming.title ?? existing.title,
           content: incoming.content ?? existing.content,
           status: incoming.status ?? existing.status,
-          type: incoming.type ?? existing.type,
           tags: incoming.tags ?? existing.tags ?? null,
           categoryId: incoming.categoryId ?? existing.category_id,
           conditionLevel: incoming.conditionLevel ?? existing.condition_level,
@@ -754,7 +750,7 @@ export class PostService {
 
         await connection.execute(
           `UPDATE posts
-         SET title = ?, content = ?, status = ?, type = ?, tags = ?,
+         SET title = ?, content = ?, status = ?, tags = ?,
              category_id = ?, condition_level = ?, expires_at = ?,
              location_id = ?, updated_at = NOW()
          WHERE id = ?`,
@@ -762,7 +758,6 @@ export class PostService {
             merged.title,
             merged.content,
             merged.status,
-            merged.type,
             merged.tags,
             merged.categoryId,
             merged.conditionLevel,

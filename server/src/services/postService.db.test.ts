@@ -177,6 +177,58 @@ it("returns created and updated posts without internal columns", async () => {
   expect(updated).not.toHaveProperty("deleted_at");
 });
 
+describe("the type of a post", () => {
+  const rowOf = async (id: number) =>
+    (
+      await dbPool.query<RowDataPacket[]>(
+        "SELECT type, title FROM posts WHERE id = ?",
+        [id],
+      )
+    )[0][0];
+
+  it.each([
+    ["share", "wish", "user"],
+    ["wish", "share", "user"],
+    ["share", "commons", "user"],
+    ["share", "wish", "admin"],
+  ] as const)(
+    "can't be changed from %s to %s by the %s",
+    async (type, other, role) => {
+      const author = await createUser("author");
+      const post = await createPost(author, { type });
+
+      await expect(
+        postService.updatePost(
+          post.publicId,
+          author.id,
+          { type: other, title: "Another title" },
+          role,
+        ),
+      ).rejects.toMatchObject({ statusCode: 400, code: "INVALID_REQUEST" });
+
+      expect(await rowOf(post.id)).toEqual({ type, title: `${type} post` });
+    },
+  );
+
+  it.each([
+    ["the same type", { type: "wish" }] as const,
+    ["none", {}] as const,
+  ])("stays when an edit names %s", async (_name, edit) => {
+    const author = await createUser("author");
+    const post = await createPost(author, { type: "wish" });
+
+    await postService.updatePost(post.publicId, author.id, {
+      ...edit,
+      title: "Another title",
+    });
+
+    expect(await rowOf(post.id)).toEqual({
+      type: "wish",
+      title: "Another title",
+    });
+  });
+});
+
 describe("deletePost Redis cleanup", () => {
   const zRem = jest.fn();
   const del = jest.fn();

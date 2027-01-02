@@ -8,6 +8,8 @@ export interface LiveSocket {
   goOnline(): void;
   /** Everything the page sent, over HTTP polling or the WebSocket, in order. */
   sent: string[];
+  /** Every WebSocket frame that reached the page, in order. */
+  received: string[];
   /** Whether the connection has moved from HTTP polling to a WebSocket. */
   isUp(): boolean;
 }
@@ -20,6 +22,7 @@ export async function controlLiveSocket(page: Page): Promise<LiveSocket> {
   let offline = false;
   const upgraded = new Set<WebSocketRoute>();
   const sent: string[] = [];
+  const received: string[] = [];
   const isSocket = (url: URL) => url.pathname.startsWith("/socket.io/");
 
   // Socket.IO starts with HTTP polling and then upgrades
@@ -39,13 +42,17 @@ export async function controlLiveSocket(page: Page): Promise<LiveSocket> {
       sent.push(String(frame));
       server.send(frame);
     });
-    server.onMessage((frame) => ws.send(frame));
+    server.onMessage((frame) => {
+      ws.send(frame);
+      received.push(String(frame));
+    });
     ws.onClose(() => upgraded.delete(ws));
     server.onClose(() => upgraded.delete(ws));
   });
 
   return {
     sent,
+    received,
     isUp: () => upgraded.size > 0,
     goOnline: () => {
       offline = false;

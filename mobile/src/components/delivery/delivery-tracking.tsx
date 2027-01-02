@@ -318,7 +318,7 @@ function Fare({ order }: { order: DeliveryOrder }) {
   const tLalamove = useTranslations("Lalamove");
   const type = order.serviceType ?? "";
   const quoted = `vehicles.${type}.name` as "vehicles.VAN.name";
-  const other = `vehicles.${type}` as "vehicles.TRUCK500";
+  const other = `vehicles.${type}` as "vehicles.TRUCK330";
   const vehicle = tLalamove.has(quoted)
     ? tLalamove(quoted)
     : t.has(other)

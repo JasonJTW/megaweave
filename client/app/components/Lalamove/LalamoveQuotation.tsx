@@ -34,6 +34,7 @@ import {
   VEHICLE_TYPES,
   VEHICLE_SIZE_LIMITS,
   isVehicleType,
+  type VehicleType,
   sanitizeTwAddress,
 } from "@/utils/lalamove";
 import { parseGooglePlace } from "@/utils/locationUtils";
@@ -43,6 +44,7 @@ import { usePlaceAutocomplete } from "@/hooks/usePlaceAutocomplete";
 import { api } from "@/lib/api";
 import {
   isPicked,
+  isUnavailable,
   pickQuote,
   requestQuotes,
   type QuotationItem,
@@ -214,15 +216,22 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
       if (!isCurrent()) return;
       setQuotations(quotes);
 
-      const current = pickQuote(
-        quotes,
-        targetServiceToSelect || selectedService,
-      );
+      const picked = targetServiceToSelect || selectedService;
+      const current = pickQuote(quotes, picked);
       if (current) {
         setActiveQuotation(current);
         // The picked vehicle may not have been quoted
         setSelectedService(current.serviceType);
-        toast.success(t("quotation.quoteUpdated"));
+        if (isUnavailable(quotes, picked)) {
+          toast.error(
+            t("quotation.vehicleReplaced", {
+              vehicle: t(`vehicles.${picked as VehicleType}.name`),
+              other: t(`vehicles.${current.serviceType as VehicleType}.name`),
+            }),
+          );
+        } else {
+          toast.success(t("quotation.quoteUpdated"));
+        }
       }
     } catch (err: unknown) {
       if (!isCurrent()) return;
@@ -248,8 +257,6 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
     if (existing) {
       setActiveQuotation(existing);
     } else if (destination.address) {
-      // The quote on screen is for another vehicle
-      setActiveQuotation(null);
       // 點擊任何車型按鈕皆批量請求所有車型報價，確保所有按鈕同時顯示金額
       handleFetchQuotation(serviceId);
     }
@@ -527,7 +534,7 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
                         key={id}
                         type="button"
                         // The answer on its way selects a vehicle too
-                        disabled={loading}
+                        disabled={loading || isUnavailable(quotations, id)}
                         onClick={() => handleSelectService(id)}
                         className={`relative flex flex-col items-center justify-center rounded-xl p-2.5 text-center transition-all disabled:opacity-50 ${
                           isSelected
@@ -557,6 +564,11 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
                         {quote && (
                           <span className="mt-1 font-ddin text-[13px] font-extrabold text-orange-600">
                             NT$ {quote.priceBreakdown?.total || 0}
+                          </span>
+                        )}
+                        {isUnavailable(quotations, id) && (
+                          <span className="mt-1 text-[10px] text-gray-500">
+                            {t("quotation.vehicleUnavailable")}
                           </span>
                         )}
                       </button>

@@ -155,34 +155,52 @@ test.describe("Lalamove delivery quote", () => {
       await expect(book(page)).toBeVisible();
     }
 
-    test("selects the vehicle that was quoted when the picked one was not", async ({
+    test("a vehicle that was not quoted is unavailable and never booked as another one", async ({
       page,
     }) => {
       const { vehicles } = zhTW.Lalamove;
-      const capacityOf = (vehicle: "VAN" | "MOTORCYCLE") =>
+      const capacityOf = (vehicle: "TRUCK349" | "MOTORCYCLE") =>
         page.getByText(
           panel.capacityLimit
             .split("{size}")[0]
             .replace("{vehicle}", vehicles[vehicle].name),
         );
-      await page
-        .getByRole("button", { name: vehicles.VAN.name })
-        .press("Enter");
-      await expect(capacityOf("VAN")).toBeVisible();
+      const bigTruck = page.getByRole("button", {
+        name: vehicles.TRUCK349.name,
+      });
+      await bigTruck.press("Enter");
+      await expect(capacityOf("TRUCK349")).toBeVisible();
 
       await quoteA(page);
 
+      await expect(
+        page.getByText(
+          panel.vehicleReplaced
+            .replace("{vehicle}", vehicles.TRUCK349.name)
+            .replace("{other}", vehicles.MOTORCYCLE.name),
+        ),
+      ).toBeVisible();
       await expect(capacityOf("MOTORCYCLE")).toBeVisible();
-      await expect(capacityOf("VAN")).toBeHidden();
+      await expect(capacityOf("TRUCK349")).toBeHidden();
+      await expect(bigTruck).toBeDisabled();
+      await expect(bigTruck).toContainText(panel.vehicleUnavailable);
+
+      await book(page).press("Enter");
+      const inOrder = dialog(page).getByRole("button", {
+        name: vehicles.TRUCK349.name,
+      });
+      await expect(inOrder).toBeDisabled();
+      await expect(inOrder).toContainText(panel.vehicleUnavailable);
     });
 
-    test("the vehicle can't change while its quote is on the way, and a failed one leaves no other quote", async ({
+    test("the vehicle can't change while its quote is on the way", async ({
       page,
     }) => {
       const van = page.getByRole("button", {
         name: zhTW.Lalamove.vehicles.VAN.name,
       });
-      await quoteA(page);
+      await pickPlace(destination(page), A);
+      await expect(calculate(page)).toBeEnabled();
       let fail = () => {};
       await page.route("**/api/lalamove/quotation", async (route) => {
         await new Promise<void>((resolve) => (fail = resolve));

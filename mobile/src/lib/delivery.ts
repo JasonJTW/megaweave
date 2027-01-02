@@ -15,7 +15,7 @@ export const VEHICLES = [
   "SUV",
   "VAN",
   "TRUCK175",
-  "TRUCK330",
+  "TRUCK349",
 ] as const;
 export type Vehicle = (typeof VEHICLES)[number];
 export const VEHICLE_SIZES: Record<Vehicle, string> = {
@@ -23,7 +23,7 @@ export const VEHICLE_SIZES: Record<Vehicle, string> = {
   SUV: "100×100×100 cm",
   VAN: "150×100×100 cm",
   TRUCK175: "200×120×120 cm",
-  TRUCK330: "300×150×150 cm",
+  TRUCK349: "300×150×150 cm",
 };
 export const VEHICLE_EMOJI: Record<string, string> = {
   MOTORCYCLE: "🛵",
@@ -32,8 +32,8 @@ export const VEHICLE_EMOJI: Record<string, string> = {
   SUV: "🚙",
   VAN: "🚐",
   TRUCK175: "🚚",
-  TRUCK330: "🚛",
-  TRUCK500: "🚛",
+  TRUCK330: "🚚",
+  TRUCK349: "🚛",
 };
 
 type Fare = {
@@ -70,7 +70,7 @@ export function sanitizeAddress(address: string): string {
     .trim();
 }
 
-/** The fare of every vehicle. Each is a paid Lalamove request. */
+/** The fare of every vehicle that Lalamove offers on the route. Each is a paid Lalamove request. */
 export async function requestQuotes(
   pickup: Place,
   dropoff: Place,
@@ -90,14 +90,13 @@ export async function requestQuotes(
   );
   const quotes: Quotes = {};
   for (const quote of quotations) {
-    if (VEHICLES.includes(quote.serviceType as Vehicle)) {
-      quotes[quote.serviceType as Vehicle] = quote;
+    // Taipei calls the 1.75 t truck TRUCK330, the other cities TRUCK175.
+    const serviceType =
+      quote.serviceType === "TRUCK330" ? "TRUCK175" : quote.serviceType;
+    if (VEHICLES.includes(serviceType as Vehicle)) {
+      quotes[serviceType as Vehicle] = { ...quote, serviceType };
     }
   }
-  // Lalamove offers one of the two trucks, depending on the city.
-  const { TRUCK175: small, TRUCK330: big } = quotes;
-  if (big && !small) quotes.TRUCK175 = { ...big, serviceType: "TRUCK175" };
-  if (small && !big) quotes.TRUCK330 = { ...small, serviceType: "TRUCK330" };
   return quotes;
 }
 

@@ -62,7 +62,7 @@ export const ALL_SUPPORTED_SERVICE_TYPES = [
   "SUV",
   "TRUCK175",
   "TRUCK330",
-  "TRUCK500",
+  "TRUCK349",
 ] as const;
 
 const ServiceTypeSchema = z.enum(ALL_SUPPORTED_SERVICE_TYPES);

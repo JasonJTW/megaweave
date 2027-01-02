@@ -204,7 +204,7 @@
         "weightLimit": "500kg 內",
         "useCase": "小家庭、租屋搬家"
       },
-      "TRUCK330": {
+      "TRUCK349": {
         "name": "3.49噸 貨車",
         "weightLimit": "1,000kg 內",
         "useCase": "家庭搬遷、辦公室大件"
@@ -229,6 +229,8 @@
       "placeholderDestination": "請輸入地址（如：台北市信義區信義路五段...）",
       "selectVehicle": "選擇配送車種",
       "capacityLimit": "📦 {vehicle} 載運上限：{size}（{weight}）",
+      "vehicleUnavailable": "目前無法使用",
+      "vehicleReplaced": "「{vehicle}」目前無法使用，已改選「{other}」",
       "calcButton": "開始即時試算",
       "calculating": "運費試算中...",
       "inputAddressError": "請輸入送達地址",
@@ -907,7 +909,7 @@
     "vehicles": {
       "MOTORCYCLE_LARGELALABAG": "機車大保溫袋",
       "MOTORCYCLE_INTERCITY": "跨區機車",
-      "TRUCK500": "5噸 貨車"
+      "TRUCK330": "1.75噸 貨車"
     },
     "stages": {
       "assigning": {

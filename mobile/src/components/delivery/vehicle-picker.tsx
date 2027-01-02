@@ -27,16 +27,20 @@ export function VehiclePicker({
       {VEHICLES.map((vehicle) => {
         const isSelected = vehicle === selected;
         const total = quotes[vehicle]?.priceBreakdown.total;
+        // The others were quoted, so Lalamove does not offer this one on the route
+        const unavailable = !total && Object.keys(quotes).length > 0;
         return (
           <Pressable
             key={vehicle}
             accessibilityRole="radio"
-            accessibilityState={{ checked: isSelected }}
+            accessibilityState={{ checked: isSelected, disabled: unavailable }}
+            disabled={unavailable}
             onPress={() => onSelect(vehicle)}
             style={({ pressed }) => [
               styles.option,
               isSelected && styles.selected,
               pressed && { opacity: 0.7 },
+              unavailable && { opacity: 0.5 },
             ]}
           >
             <Text style={styles.emoji}>{VEHICLE_EMOJI[vehicle]}</Text>
@@ -51,6 +55,11 @@ export function VehiclePicker({
               </Text>
             </View>
             {total && <Text style={styles.fare}>NT$ {total}</Text>}
+            {unavailable && (
+              <Text style={styles.limits}>
+                {t("quotation.vehicleUnavailable")}
+              </Text>
+            )}
           </Pressable>
         );
       })}

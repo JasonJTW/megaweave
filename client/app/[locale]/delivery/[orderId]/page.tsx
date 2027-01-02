@@ -96,8 +96,8 @@ const VEHICLE_ICONS: Record<string, string> = {
   SUV: "🚙",
   VAN: "🚐",
   TRUCK175: "🚚",
-  TRUCK330: "🚛",
-  TRUCK500: "🚛",
+  TRUCK330: "🚚",
+  TRUCK349: "🚛",
 };
 
 // 各階段徽章顏色

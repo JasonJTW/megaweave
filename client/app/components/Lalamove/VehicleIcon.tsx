@@ -6,7 +6,7 @@ const ICONS: Record<VehicleType, LucideIcon> = {
   SUV: Car,
   VAN: Truck,
   TRUCK175: Truck,
-  TRUCK330: Truck,
+  TRUCK349: Truck,
 };
 
 export default function VehicleIcon({ vehicle }: { vehicle: VehicleType }) {

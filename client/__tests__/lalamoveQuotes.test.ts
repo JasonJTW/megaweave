@@ -46,7 +46,7 @@ describe("requestQuotes", () => {
     assert.equal(requests.length, 1);
     assert.match(requests[0].url, /\/api\/lalamove\/quotation$/);
     assert.deepEqual(requests[0].body, {
-      serviceTypes: ["MOTORCYCLE", "SUV", "VAN", "TRUCK175", "TRUCK330"],
+      serviceTypes: ["MOTORCYCLE", "SUV", "VAN", "TRUCK175", "TRUCK349"],
       stops: [
         {
           coordinates: { lat: "25.033912", lng: "121.564500" },
@@ -76,40 +76,26 @@ describe("requestQuotes", () => {
     });
   });
 
-  it("fills in TRUCK175 from TRUCK330 where only the larger truck is quoted", async () => {
-    response = { success: true, quotations: [quote("TRUCK330", "800")] };
+  it("shows the 1.75 t truck as one vehicle, whichever code the city has for it", async () => {
+    for (const code of ["TRUCK175", "TRUCK330"]) {
+      response = { success: true, quotations: [quote(code, "800")] };
 
-    const quotes = await requestQuotes(PICKUP, DROPOFF);
-
-    assert.deepEqual(quotes.TRUCK175, {
-      ...quote("TRUCK330", "800"),
-      serviceType: "TRUCK175",
-    });
-    assert.deepEqual(quotes.TRUCK330, quote("TRUCK330", "800"));
+      assert.deepEqual(await requestQuotes(PICKUP, DROPOFF), {
+        TRUCK175: { ...quote(code, "800"), serviceType: "TRUCK175" },
+      });
+    }
   });
 
-  it("fills in TRUCK330 from TRUCK175 where only the smaller truck is quoted", async () => {
-    response = { success: true, quotations: [quote("TRUCK175", "600")] };
-
-    const quotes = await requestQuotes(PICKUP, DROPOFF);
-
-    assert.deepEqual(quotes.TRUCK330, {
-      ...quote("TRUCK175", "600"),
-      serviceType: "TRUCK330",
-    });
-    assert.deepEqual(quotes.TRUCK175, quote("TRUCK175", "600"));
-  });
-
-  it("keeps both trucks' own quotes when both are quoted", async () => {
+  it("keeps the two trucks' own quotes", async () => {
     response = {
       success: true,
-      quotations: [quote("TRUCK175", "600"), quote("TRUCK330", "800")],
+      quotations: [quote("TRUCK330", "800"), quote("TRUCK349", "1500")],
     };
 
     const quotes = await requestQuotes(PICKUP, DROPOFF);
 
-    assert.equal(quotes.TRUCK175?.priceBreakdown.total, "600");
-    assert.equal(quotes.TRUCK330?.priceBreakdown.total, "800");
+    assert.equal(quotes.TRUCK175?.priceBreakdown.total, "800");
+    assert.equal(quotes.TRUCK349?.priceBreakdown.total, "1500");
   });
 
   it("fails with ApiError when nothing was quoted", async () => {

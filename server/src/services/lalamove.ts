@@ -336,6 +336,15 @@ function formatLng(val: string | number | undefined): string {
 }
 
 /**
+ * 同一種 1.75 噸貨車的兩個代碼：台北只收 TRUCK330，台中、台南、高雄只收 TRUCK175。
+ * 3.49 噸是 TRUCK349，載重是兩倍，不可以用這兩個代替（Lalamove sandbox 還沒有它，見 #3）。
+ */
+const SAME_TRUCK: Partial<Record<string, string>> = {
+  TRUCK175: "TRUCK330",
+  TRUCK330: "TRUCK175",
+};
+
+/**
  * 試算運費報價
  */
 export async function requestLalamoveQuotation(
@@ -351,12 +360,15 @@ export async function requestLalamoveQuotation(
     address: stop.address,
   }));
 
-  const payloadBuilder = QuotationPayloadBuilder.quotationPayload()
-    .withLanguage(params.language || "zh_TW")
-    .withServiceType(params.serviceType)
-    .withStops(formattedStops);
-
-  const payload = payloadBuilder.build();
+  const create = (serviceType: string): Promise<unknown> =>
+    client.Quotation.create(
+      LALAMOVE_MARKET,
+      QuotationPayloadBuilder.quotationPayload()
+        .withLanguage(params.language || "zh_TW")
+        .withServiceType(serviceType)
+        .withStops(formattedStops)
+        .build(),
+    );
   console.log(
     `[Lalamove Service] Requesting ${params.serviceType} quotation for ${params.stops.length} stops`,
   );
@@ -364,46 +376,16 @@ export async function requestLalamoveQuotation(
   let rawResponse: unknown;
   let resolvedServiceType = params.serviceType;
   try {
-    rawResponse = await client.Quotation.create(LALAMOVE_MARKET, payload);
+    rawResponse = await create(params.serviceType);
   } catch (err: unknown) {
+    const otherCode = SAME_TRUCK[params.serviceType];
     const errMsg = err instanceof Error ? err.message : String(err);
-    // FIXME: [Lalamove TW API Regional Limitation]
-    // In Taipei (TW_TPE), Lalamove API only accepts TRUCK330 (and merges 1.75T & 3.49T into 500-1000kg).
-    // In Central/South Taiwan (TW_TXG, TW_TNN, TW_KHH), it only accepts TRUCK175.
-    // In Taipei, TRUCK175 and TRUCK330 yield identical quotation pricing until Lalamove support clarifies tonnage differentiation parameters.
-    if (params.serviceType === "TRUCK175" && errMsg.includes("TRUCK330")) {
-      console.log(
-        "[Lalamove Service] TRUCK175 not available in this region, falling back to TRUCK330",
-      );
-      const fallbackBuilder = QuotationPayloadBuilder.quotationPayload()
-        .withLanguage(params.language || "zh_TW")
-        .withServiceType("TRUCK330")
-        .withStops(formattedStops);
-      rawResponse = await client.Quotation.create(
-        LALAMOVE_MARKET,
-        fallbackBuilder.build(),
-      );
-      resolvedServiceType = "TRUCK330";
-    } else if (
-      params.serviceType === "TRUCK330" &&
-      errMsg.includes("TRUCK175")
-    ) {
-      // 中南部地區 TRUCK330 自動回退至 TRUCK175
-      console.log(
-        "[Lalamove Service] TRUCK330 not available in this region, falling back to TRUCK175",
-      );
-      const fallbackBuilder = QuotationPayloadBuilder.quotationPayload()
-        .withLanguage(params.language || "zh_TW")
-        .withServiceType("TRUCK175")
-        .withStops(formattedStops);
-      rawResponse = await client.Quotation.create(
-        LALAMOVE_MARKET,
-        fallbackBuilder.build(),
-      );
-      resolvedServiceType = "TRUCK175";
-    } else {
-      throw err;
-    }
+    if (!otherCode || !errMsg.includes(otherCode)) throw err;
+    console.log(
+      `[Lalamove Service] The 1.75 t truck is ${otherCode} here, not ${params.serviceType}`,
+    );
+    rawResponse = await create(otherCode);
+    resolvedServiceType = otherCode;
   }
 
   const response = rawResponse as unknown as LalamoveRawQuotationResponse;

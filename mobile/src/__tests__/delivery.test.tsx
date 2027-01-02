@@ -208,8 +208,9 @@ describe("the quote", () => {
     await pressText("Get Instant Quote");
 
     expect(await screen.findAllByText("NT$ 98")).toHaveLength(2);
-    // Lalamove offers one of the trucks; it stands in for the other.
-    expect(screen.getAllByText("NT$ 322")).toHaveLength(2);
+    // Taipei's code for the 1.75 t truck; it never stands in for the 3.49 t one.
+    expect(screen.getAllByText("NT$ 322")).toHaveLength(1);
+    expect(screen.getByRole("radio", { name: /3\.49T Truck/ })).toBeDisabled();
     expect(sent(QUOTATION)[0].stops).toEqual([
       {
         coordinates: { lat: "25.030000", lng: "121.560000" },
@@ -415,6 +416,15 @@ describe("tracking", () => {
     expect(await screen.findByText("Wang")).toBeOnTheScreen();
     expect(screen.getByText("Picked up and on the way")).toBeOnTheScreen();
     expect(screen.queryByText("Cancel delivery")).toBeNull();
+  });
+
+  it("names the truck of a Taipei order by its real size", async () => {
+    routes[`GET ${ORDER}`] = () => ({
+      order: { ...order, serviceType: "TRUCK330" },
+    });
+    await open("/delivery/55");
+
+    expect(await screen.findByText(/1\.75T Truck/)).toBeOnTheScreen();
   });
 
   it("cancels after a confirmation", async () => {

@@ -4667,7 +4667,10 @@ components:
       additionalProperties: true
     LalamoveServiceType:
       type: string
-      description: Supported Lalamove TW vehicle types (`ALL_SUPPORTED_SERVICE_TYPES`)
+      description: |
+        Supported Lalamove TW vehicle types (`ALL_SUPPORTED_SERVICE_TYPES`). TRUCK330 (Taipei) and
+        TRUCK175 (central and southern Taiwan) are the same 1.75 t truck, so either one is quoted
+        under the city's own code. TRUCK349 is the 3.49 t truck and is never replaced.
       enum:
         [
           MOTORCYCLE,
@@ -4677,7 +4680,7 @@ components:
           SUV,
           TRUCK175,
           TRUCK330,
-          TRUCK500,
+          TRUCK349,
         ]
     LalamoveQuotation:
       type: object

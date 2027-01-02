@@ -2605,6 +2605,10 @@ paths:
                 ]
               properties:
                 postId: { type: integer, minimum: 1 }
+                weaveId:
+                  type: integer
+                  minimum: 1
+                  description: The approved Weave being delivered; its two parties can follow the order. Without it, checkout works only when the caller has exactly one approved Weave on the post, and is refused with `INVALID_REQUEST` when there are several.
                 quotationId:
                   {
                     type: string,

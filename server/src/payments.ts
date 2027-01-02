@@ -25,6 +25,8 @@ import { HttpError } from "./utils/httpError";
 //* 價格、期限、車型與起訖點都不在這裡：一律取自 server 發出的報價（services/issuedQuotes.ts）
 const CheckoutSchema = z.object({
   postId: z.number().int().positive(),
+  //* 這次配送的 Weave；已安裝的舊版 App 不會送
+  weaveId: z.number().int().positive().optional(),
   quotationId: z.string().min(1, "quotationId is required"),
   pickupRemarks: z.string().max(255).optional(),
   dropoffRemarks: z.string().max(255).optional(),
@@ -79,6 +81,7 @@ export function createPaymentRouter(options?: PaymentRouterOptions): Router {
         const session = await paymentService.createCheckoutOrder({
           userId,
           postId: parsed.data.postId,
+          weaveId: parsed.data.weaveId,
           quotationId: parsed.data.quotationId,
           pickupRemarks: parsed.data.pickupRemarks,
           dropoffRemarks: parsed.data.dropoffRemarks,

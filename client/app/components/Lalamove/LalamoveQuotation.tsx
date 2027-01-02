@@ -23,7 +23,7 @@ import { useAppDispatch } from "@/app/store/hooks";
 import { openChat } from "@/app/store/chatPopupSlice";
 import { ArrowRight } from "lucide-react";
 import WeavingIcon from "@/app/components/icons/WeavingIcon";
-import { findPendingWeave, getLalamoveAction } from "@/utils/weaveGuard";
+import { findPendingWeaves, getLalamoveAction } from "@/utils/weaveGuard";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import {
@@ -119,7 +119,16 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
     user && !weaveProp ? `/api/weaves?postId=${post.id}&status=approved` : null,
   );
 
-  const weave = weaveProp ?? findPendingWeave(weavesData?.weaves, post.id);
+  // With several, the user says which one this delivery is for. Once booking started it is
+  // never swapped for another one, whose two sides would see these addresses.
+  const weaves = weaveProp
+    ? [weaveProp]
+    : findPendingWeaves(weavesData?.weaves, post.id);
+  const [pickedWeaveId, setPickedWeaveId] = useState<number>();
+  const weave =
+    weaves.length === 1 && pickedWeaveId === undefined
+      ? weaves[0]
+      : weaves.find(({ id }) => id === pickedWeaveId);
 
   const handleWeaveThisClick = async () => {
     //* Mirrored Posts take no Weaves: the exchange happens on the Source Post (ADR 0015)
@@ -332,7 +341,7 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
 
   const lalamoveAction = getLalamoveAction({
     isQuoteExpired,
-    hasPendingWeave: weave !== undefined,
+    hasPendingWeave: weaves.length > 0,
   });
 
   const pickupLabel = t(
@@ -690,6 +699,7 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
                           onClick={() => {
                             // A location found from now on comes too late
                             otherStopEditRef.current++;
+                            setPickedWeaveId(weave?.id);
                             setIsOrderModalOpen(true);
                           }}
                           className="flex w-full items-center justify-center gap-2 rounded-xl bg-orange-500 py-3 font-ddin text-sm font-bold text-white shadow-md shadow-orange-500/25 transition-all hover:bg-orange-600 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
@@ -729,6 +739,9 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
         post={post}
         pickup={pickup}
         dropoff={dropoff}
+        weaves={weaves}
+        weave={weave}
+        onPickWeave={setPickedWeaveId}
         senderName={senderName}
         recipientName={recipientName}
         currentUser={user}

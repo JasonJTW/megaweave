@@ -244,6 +244,7 @@ describe("the quote", () => {
       {
         channel: "app",
         postId: 10,
+        weaveId: 3,
         quotationId: "Q-TRUCK330",
         senderName: "ann",
         recipientName: "me",
@@ -255,6 +256,39 @@ describe("the quote", () => {
     expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith(
       `http://api.test${PAY_PATH}`,
     );
+  });
+
+  it("asks which Weave it is for when the post has several", async () => {
+    routes[WEAVES] = () => ({
+      weaves: [
+        weave,
+        {
+          id: 4,
+          giver_name: "ann",
+          receiver_name: "bob",
+          items: [{ title: "Shelf" }],
+        },
+      ],
+    });
+    await open("/quote/post-1");
+    await pickDestination();
+    await pressText("Get Instant Quote");
+    await screen.findByText("Weave to deliver");
+    expect(screen.queryByText(/Pay Securely/)).toBeNull();
+
+    await pressText("ann → me");
+    expect(screen.getByLabelText("Recipient Name").props.value).toBe("me");
+    await pressText("ann → bob · Shelf");
+    expect(screen.getByLabelText("Recipient Name").props.value).toBe("bob");
+    await type("Sender Phone", "0912-345-678");
+    await type("Recipient Phone", "0987654321");
+    await pressText("Pay Securely (NT$ 98)");
+
+    await waitFor(() => expect(sent(CHECKOUT)).toHaveLength(1));
+    expect(sent(CHECKOUT)[0]).toMatchObject({
+      weaveId: 4,
+      recipientName: "bob",
+    });
   });
 
   it("shows the route the quotation is for, which is what is paid", async () => {

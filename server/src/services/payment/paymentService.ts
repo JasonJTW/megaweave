@@ -22,6 +22,8 @@ import type { DeliveryNoticeEvent } from "../deliveryNoticeCopy";
 export interface CreateCheckoutOrderInput {
   userId: number;
   postId: number;
+  /** The Weave being delivered. Needed when the user has several approved ones on the post. */
+  weaveId?: number;
   quotationId: string;
   pickupRemarks?: string;
   dropoffRemarks?: string;
@@ -221,14 +223,29 @@ export class PaymentService {
         `SELECT w.id, p.org_id FROM weaves w
          JOIN posts p ON p.id = w.post_id
          WHERE w.post_id = ? AND w.status = 'approved' AND (w.giver_id = ? OR w.receiver_id = ?)
-         LIMIT 1 FOR UPDATE`,
-        [input.postId, input.userId, input.userId],
+           AND (? IS NULL OR w.id = ?)
+         LIMIT 2 FOR UPDATE`,
+        [
+          input.postId,
+          input.userId,
+          input.userId,
+          input.weaveId ?? null,
+          input.weaveId ?? null,
+        ],
       );
       if (!pendingWeaveRows || pendingWeaveRows.length === 0) {
         throw new HttpError(
           400,
           "WEAVE_REQUIRED_FOR_DELIVERY",
           "A pending weave for this post is required to book Lalamove delivery.",
+        );
+      }
+      //* 掛錯 Weave 會讓另一筆的對方看到這次的地址與電話，所以不猜
+      if (pendingWeaveRows.length > 1) {
+        throw new HttpError(
+          400,
+          "INVALID_REQUEST",
+          "Several approved weaves match; weaveId is required",
         );
       }
       if (pendingWeaveRows[0].org_id != null) {

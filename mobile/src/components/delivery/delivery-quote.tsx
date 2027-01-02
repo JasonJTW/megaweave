@@ -2,6 +2,7 @@ import { router } from "expo-router";
 import { useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -16,6 +17,7 @@ import { LoadError } from "@/components/chat/load-error";
 import { AddressField } from "@/components/delivery/address-field";
 import {
   ActionButton,
+  Orange,
   Panel,
   SandboxNotice,
 } from "@/components/delivery/parts";
@@ -93,7 +95,14 @@ function QuoteForm({ post }: { post: Post }) {
   const { data: weaves } = useSWR<{ weaves: Weave[] }>(
     `/api/weaves?postId=${post.id}&status=approved`,
   );
-  const weave = weaves?.weaves[0];
+  const approved = weaves?.weaves ?? [];
+  // A post with several items can have several: the user says which one this is for. It is
+  // never swapped for another one, whose two sides would see these addresses.
+  const [pickedWeave, setPickedWeave] = useState<number>();
+  const weave =
+    approved.length === 1 && pickedWeave === undefined
+      ? approved[0]
+      : approved.find(({ id }) => id === pickedWeave);
 
   // The item leaves from a Share's address and goes to a Wish's.
   const isWish = post.type === "wish";
@@ -107,9 +116,20 @@ function QuoteForm({ post }: { post: Post }) {
   }));
   const [filledFor, setFilledFor] = useState<number>();
   if (weave && filledFor !== weave.id) {
+    // Names the user typed stay; those of another Weave do not.
+    const last = approved.find(({ id }) => id === filledFor);
+    const fill = (typed: string, lastName: string | undefined, name: string) =>
+      typed && typed !== lastName ? typed : name;
     setFilledFor(weave.id);
-    setPickup({ ...pickup, name: pickup.name || weave.giver_name });
-    setDropoff({ ...dropoff, name: dropoff.name || weave.receiver_name });
+    setPickedWeave(weave.id);
+    setPickup({
+      ...pickup,
+      name: fill(pickup.name, last?.giver_name, weave.giver_name),
+    });
+    setDropoff({
+      ...dropoff,
+      name: fill(dropoff.name, last?.receiver_name, weave.receiver_name),
+    });
   }
 
   const [vehicle, setVehicle] = useState<Vehicle>("MOTORCYCLE");
@@ -148,7 +168,7 @@ function QuoteForm({ post }: { post: Post }) {
   }
 
   async function pay() {
-    if (!quote) return;
+    if (!quote || !weave) return;
     const missing = !pickup.name.trim()
       ? "senderNameRequired"
       : !toPhone(pickup.phone)
@@ -168,6 +188,7 @@ function QuoteForm({ post }: { post: Post }) {
     try {
       const { tradeNo, paymentPath } = await checkout({
         postId: post.id,
+        weaveId: weave.id,
         quote,
         pickup,
         dropoff,
@@ -195,7 +216,7 @@ function QuoteForm({ post }: { post: Post }) {
         { paddingBottom: insets.bottom + 24 },
       ]}
     >
-      <SandboxNotice showCard={weave !== undefined} />
+      <SandboxNotice showCard={approved.length > 0} />
       <Panel title={post.title}>
         <AddressField
           label={t(isWish ? "order.pickupAddress" : "quotation.pickupOrigin")}
@@ -236,7 +257,7 @@ function QuoteForm({ post }: { post: Post }) {
           disabled={!pickup.place || !dropoff.place}
           onPress={() => void getQuotes()}
         />
-      ) : weaves && !weave ? (
+      ) : weaves && approved.length === 0 ? (
         <ActionButton
           icon="weaving"
           label={t("quotation.weaveThis")}
@@ -244,6 +265,13 @@ function QuoteForm({ post }: { post: Post }) {
           onPress={() => void openWeave.open("all")}
         />
       ) : null}
+      {quote && approved.length > (weave ? 1 : 0) && (
+        <WeavePicker
+          weaves={approved}
+          selected={weave?.id}
+          onSelect={setPickedWeave}
+        />
+      )}
       {quote && weave && (
         <>
           <Contact
@@ -275,6 +303,40 @@ function QuoteForm({ post }: { post: Post }) {
         </>
       )}
     </ScrollView>
+  );
+}
+
+function WeavePicker({
+  weaves,
+  selected,
+  onSelect,
+}: {
+  weaves: Weave[];
+  selected: number | undefined;
+  onSelect: (id: number) => void;
+}) {
+  const t = useTranslations("Lalamove.order");
+  return (
+    <Panel title={t("weave")}>
+      <View accessibilityRole="radiogroup" style={styles.field}>
+        {weaves.map(({ id, giver_name, receiver_name, items }) => (
+          <Pressable
+            key={id}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: id === selected }}
+            onPress={() => onSelect(id)}
+            style={[styles.weave, id === selected && styles.selected]}
+          >
+            <Text style={styles.label}>
+              {[
+                `${giver_name} → ${receiver_name}`,
+                ...(items ?? []).flatMap(({ title }) => title ?? []),
+              ].join(" · ")}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+    </Panel>
   );
 }
 
@@ -360,6 +422,19 @@ const styles = StyleSheet.create({
     gap: 16,
     paddingHorizontal: 16,
     paddingTop: 8,
+  },
+  weave: {
+    minHeight: 44,
+    justifyContent: "center",
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: "#E5E7EB",
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  selected: {
+    borderColor: Orange.button,
+    backgroundColor: Orange.tint,
   },
   field: {
     gap: 6,

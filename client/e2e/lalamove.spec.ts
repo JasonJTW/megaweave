@@ -66,12 +66,15 @@ test.describe("Lalamove delivery quote", () => {
     };
 
     type Stop = { address: string; coordinates: { lat: string; lng: string } };
+    /** Who has an approved Weave on the post. */
+    let receivers: string[];
     /** The vehicles that Lalamove quotes. */
     let answered: string[];
     let quoted: string[];
     let quotedRoute: string[];
     let checkouts: {
       quotationId: string;
+      weaveId: number;
       senderName: string;
       recipientName: string;
     }[];
@@ -127,6 +130,7 @@ test.describe("Lalamove delivery quote", () => {
     }
 
     test.beforeEach(async ({ page }) => {
+      receivers = ["Receiver Bob"];
       answered = ["MOTORCYCLE"];
       quoted = [];
       checkouts = [];
@@ -139,14 +143,13 @@ test.describe("Lalamove delivery quote", () => {
         );
         await route.fulfill({
           json: {
-            weaves: [
-              {
-                status: "approved",
-                post_id: postId,
-                giver_name: "Giver Ann",
-                receiver_name: "Receiver Bob",
-              },
-            ],
+            weaves: receivers.map((receiver_name, i) => ({
+              id: i + 1,
+              status: receiver_name ? "approved" : "cancelled",
+              post_id: postId,
+              giver_name: "Giver Ann",
+              receiver_name,
+            })),
           },
         });
       });
@@ -281,7 +284,11 @@ test.describe("Lalamove delivery quote", () => {
       await expect
         .poll(() => checkouts)
         .toMatchObject([
-          { senderName: "Giver Ann", recipientName: "Receiver Bob" },
+          {
+            weaveId: 1,
+            senderName: "Giver Ann",
+            recipientName: "Receiver Bob",
+          },
         ]);
       await dialog(page)
         .getByRole("button", { name: order.cancel, exact: true })
@@ -289,6 +296,54 @@ test.describe("Lalamove delivery quote", () => {
       await expect(page.getByLabel(panel.pickupAddress)).toHaveValue(
         B.formatted_address,
       );
+    });
+
+    test("with several Weaves on the post the user says which one is delivered", async ({
+      page,
+    }) => {
+      receivers = ["Receiver Bob", "Receiver Cat"];
+      await openPanel(page);
+      await quoteA(page);
+      await book(page).press("Enter");
+      const pay = dialog(page).getByRole("button", {
+        name: order.paySecurely.replace("{total}", "120"),
+      });
+
+      await pay.click();
+      expect(checkouts).toEqual([]);
+
+      await dialog(page)
+        .getByLabel(order.weave)
+        .selectOption("Giver Ann → Receiver Cat");
+      await pay.click();
+      await expect
+        .poll(() => checkouts)
+        .toMatchObject([{ weaveId: 2, recipientName: "Receiver Cat" }]);
+    });
+
+    test("a Weave that ended while booking is not swapped for another one", async ({
+      page,
+    }) => {
+      await quoteA(page);
+      await book(page).press("Enter");
+      await expect(dialog(page).getByLabel(order.weave)).toBeHidden();
+
+      // Bob's Weave ends and Cat's is approved
+      receivers = ["", "Receiver Cat"];
+      await expect(async () => {
+        // SWR asks again when the network is back, but not twice in two seconds
+        await page.evaluate(() => window.dispatchEvent(new Event("online")));
+        await expect(dialog(page).getByLabel(order.weave)).toBeVisible({
+          timeout: 500,
+        });
+      }).toPass({ timeout: 15_000 });
+
+      await dialog(page)
+        .getByRole("button", {
+          name: order.paySecurely.replace("{total}", "120"),
+        })
+        .click();
+      expect(checkouts).toEqual([]);
     });
 
     test("a vehicle that failed once can be quoted again", async ({ page }) => {

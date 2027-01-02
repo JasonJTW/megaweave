@@ -7,12 +7,12 @@ export interface WeaveItemCheck {
   status?: WeaveStatus;
 }
 
-/** The approved Weave for the post, if the list has one. */
-export const findPendingWeave = <T extends WeaveItemCheck>(
+/** The approved Weaves for the post: a post with several items can have more than one. */
+export const findPendingWeaves = <T extends WeaveItemCheck>(
   weaves: T[] | null | undefined,
   postId: number,
-): T | undefined =>
-  weaves?.find((w) => w.post_id === postId && w.status === "approved");
+): T[] =>
+  (weaves ?? []).filter((w) => w.post_id === postId && w.status === "approved");
 
 export type LalamoveAction = "recalculate" | "book" | "weave_this";
 

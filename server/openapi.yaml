@@ -2597,6 +2597,7 @@ paths:
               required:
                 [
                   postId,
+                  weaveId,
                   quotationId,
                   senderName,
                   senderPhone,
@@ -2605,6 +2606,10 @@ paths:
                 ]
               properties:
                 postId: { type: integer, minimum: 1 }
+                weaveId:
+                  type: integer
+                  minimum: 1
+                  description: The approved Weave being delivered; its two parties can follow the order. A missing one is refused with `INVALID_REQUEST`, also when the caller has only one.
                 quotationId:
                   {
                     type: string,

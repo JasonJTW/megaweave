@@ -15,7 +15,7 @@ const card = zhTW.WeaveCard;
 async function requestedWeave(
   author: Account,
   initiator: Account,
-  { withLocation = true } = {},
+  { withLocation = true, address = "台北市信義區信義路五段7號" } = {},
 ) {
   const unique = randomUUID().slice(0, 8);
   const post = await author.api.post(`${API_URL}/api/posts`, {
@@ -30,7 +30,7 @@ async function requestedWeave(
         // Parallel workers inserting the same place_id race on the locations table
         place_id: `e2e-weave-${unique}`,
         location_name: "Taipei 101",
-        full_address: "台北市信義區信義路五段7號",
+        full_address: address,
         city: "台北市",
         lat: 25.0339,
         lng: 121.5645,
@@ -38,7 +38,10 @@ async function requestedWeave(
     },
   });
   expect(post.ok(), await post.text()).toBeTruthy();
-  const { id: postId } = (await post.json()).post as { id: number };
+  const { id: postId, public_id: publicId } = (await post.json()).post as {
+    id: number;
+    public_id: string;
+  };
 
   const request = await initiator.api.post(`${API_URL}/api/weaves`, {
     data: { postId, items: [] },
@@ -51,7 +54,7 @@ async function requestedWeave(
   const { conversation_id: conversationId } = (await detail.json()).weave as {
     conversation_id: number;
   };
-  return { weaveId, conversationId };
+  return { weaveId, conversationId, postId, publicId };
 }
 
 /** Opens the chat as `party` (copies their session cookie into the browser). */
@@ -232,6 +235,92 @@ test.describe("personal Weave lifecycle in the chat", () => {
         name: panel.bookLalamove.replace("{total}", "120"),
       }),
     ).toBeVisible();
+    expect(stops.map(({ address }) => address)).toEqual([
+      "台北市中正區A路1號",
+      "台北市大安區B路2號",
+    ]);
+  });
+
+  test("a delivery booked in a chat is for the card's post, not for the one the chat was opened from", async ({
+    page,
+  }) => {
+    const { quotation: panel, order } = zhTW.Lalamove;
+    const booked = await requestedWeave(author, initiator, {
+      address: "台北市中正區A路1號",
+    });
+    const openedFrom = await requestedWeave(author, initiator);
+    expect(openedFrom.conversationId).toBe(booked.conversationId);
+    const approve = await author.api.patch(
+      `${API_URL}/api/weaves/${booked.weaveId}/status`,
+      { data: { status: "approved" } },
+    );
+    expect(approve.ok(), await approve.text()).toBeTruthy();
+
+    let stops: { address: string }[] = [];
+    let checkout: { postId: number; weaveId: number } | undefined;
+    await stubGooglePlaces(page);
+    await page.route("**/api/lalamove/quotation", async (route) => {
+      ({ stops } = route.request().postDataJSON());
+      await route.fulfill({
+        json: {
+          success: true,
+          quotations: [
+            {
+              quotationId: "Q1",
+              serviceType: "MOTORCYCLE",
+              expiresAt: new Date(Date.now() + 300_000).toISOString(),
+              priceBreakdown: { total: "120", currency: "TWD" },
+              distance: { value: "5000", unit: "m" },
+              stops,
+            },
+          ],
+        },
+      });
+    });
+    await page.route("**/api/payments/checkout", async (route) => {
+      checkout = route.request().postDataJSON();
+      await route.fulfill({
+        status: 400,
+        json: { code: "INVALID_REQUEST", errorMessage: "stubbed" },
+      });
+    });
+
+    await page.context().clearCookies();
+    await page
+      .context()
+      .addCookies((await initiator.api.storageState()).cookies);
+    await page.goto(`/item/${openedFrom.publicId}`, { timeout: 30_000 });
+    await page
+      .getByRole("button", { name: zhTW.Comments.messageAboutItem })
+      .filter({ visible: true })
+      .first()
+      .click();
+    // The post page has a panel of its own; this one is next to the card in the chat
+    const chatCard = weaveCard(page, booked.weaveId);
+    await chatCard
+      .getByRole("button", { name: panel.expand })
+      .click({ timeout: 15_000 });
+    await pickPlace(chatCard.getByPlaceholder(panel.placeholderDestination), {
+      formatted_address: "台北市大安區B路2號",
+    });
+    const calculate = chatCard.getByRole("button", { name: panel.calcButton });
+    await expect(calculate).toBeEnabled();
+    await calculate.press("Enter");
+    await chatCard
+      .getByRole("button", {
+        name: panel.bookLalamove.replace("{total}", "120"),
+      })
+      .press("Enter");
+    await page
+      .getByRole("dialog")
+      .getByRole("button", {
+        name: order.paySecurely.replace("{total}", "120"),
+      })
+      .click();
+
+    await expect
+      .poll(() => checkout)
+      .toMatchObject({ postId: booked.postId, weaveId: booked.weaveId });
     expect(stops.map(({ address }) => address)).toEqual([
       "台北市中正區A路1號",
       "台北市大安區B路2號",

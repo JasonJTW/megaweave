@@ -6,15 +6,16 @@ import { pickPlace, stubGooglePlaces } from "./fixtures/googlePlaces";
 
 test.describe("Lalamove delivery quote", () => {
   let publicId: string;
+  let authorId: number;
+  let isWish: boolean;
 
-  test.beforeEach(async ({ page }) => {
+  async function createPost(page: Page, type: "share" | "wish" = "share") {
     const unique = randomUUID().slice(0, 8);
-    // A post with coordinates is the only thing that shows the quote panel
     const res = await page.request.post(`${API_URL}/api/posts`, {
       data: {
         title: `E2E Lalamove ${unique}`,
         content: "Created by Playwright",
-        type: "share",
+        type,
         categoryId: 1,
         conditionLevel: 2,
         expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
@@ -28,8 +29,11 @@ test.describe("Lalamove delivery quote", () => {
       },
     });
     expect(res.ok(), await res.text()).toBeTruthy();
-    ({ public_id: publicId } = (await res.json()).post);
-  });
+    ({ public_id: publicId, user_id: authorId } = (await res.json()).post);
+    isWish = type === "wish";
+  }
+
+  test.beforeEach(({ page }) => createPost(page));
 
   test("shows the quote panel in Chinese on the unprefixed post page", async ({
     page,
@@ -65,30 +69,39 @@ test.describe("Lalamove delivery quote", () => {
     };
 
     type Stop = { address: string; coordinates: { lat: string; lng: string } };
+    /** Who has an approved Weave on the post. */
+    let receivers: string[];
+    /** The vehicles that Lalamove quotes. */
+    let answered: string[];
     let quoted: string[];
-    let checkouts: { quotationId: string }[];
+    let quotedRoute: string[];
+    let checkouts: {
+      quotationId: string;
+      weaveId: number;
+      senderName: string;
+      recipientName: string;
+    }[];
     /** Holds the answers back until called. */
     let release: (() => void) | undefined;
 
     async function answerQuote(route: Route) {
       const { stops } = route.request().postDataJSON() as { stops: Stop[] };
       const id = `Q${quoted.push(stops[1].address)}`;
+      quotedRoute = stops.map(({ address }) => address);
       if (release) {
         await new Promise<void>((resolve) => (release = resolve));
       }
       await route.fulfill({
         json: {
           success: true,
-          quotations: [
-            {
-              quotationId: id,
-              serviceType: "MOTORCYCLE",
-              expiresAt: new Date(Date.now() + 300_000).toISOString(),
-              priceBreakdown: { total: "120", currency: "TWD" },
-              distance: { value: "5000", unit: "m" },
-              stops,
-            },
-          ],
+          quotations: answered.map((serviceType, i) => ({
+            quotationId: i ? `${id}-${serviceType}` : id,
+            serviceType,
+            expiresAt: new Date(Date.now() + 300_000).toISOString(),
+            priceBreakdown: { total: "120", currency: "TWD" },
+            distance: { value: "5000", unit: "m" },
+            stops,
+          })),
         },
       });
     }
@@ -120,6 +133,8 @@ test.describe("Lalamove delivery quote", () => {
     }
 
     test.beforeEach(async ({ page }) => {
+      receivers = ["Receiver Bob"];
+      answered = ["MOTORCYCLE"];
       quoted = [];
       checkouts = [];
       release = undefined;
@@ -130,7 +145,17 @@ test.describe("Lalamove delivery quote", () => {
           new URL(route.request().url()).searchParams.get("postId"),
         );
         await route.fulfill({
-          json: { weaves: [{ status: "approved", post_id: postId }] },
+          json: {
+            weaves: receivers.map((receiver_name, i) => ({
+              id: i + 1,
+              status: receiver_name ? "approved" : "cancelled",
+              post_id: postId,
+              giver_name: "Giver Ann",
+              receiver_id: isWish ? authorId : authorId + 1,
+              receiver_name,
+              created_at: "2026-12-30T04:00:00.000Z",
+            })),
+          },
         });
       });
       await page.route("**/api/payments/checkout", async (route) => {
@@ -140,14 +165,18 @@ test.describe("Lalamove delivery quote", () => {
           json: { code: "INVALID_REQUEST", errorMessage: "stop here" },
         });
       });
+      await openPanel(page);
+    });
+
+    async function openPanel(page: Page, query = "") {
       // The post page loads again once it knows the user, which closes the panel
       const loadedForUser = page.waitForResponse("**/api/posts/*/like");
-      await page.goto(`/item/${publicId}`);
+      await page.goto(`/item/${publicId}${query}`);
       await loadedForUser;
       await page
         .getByRole("button", { name: panel.expand })
         .click({ timeout: 20_000 });
-    });
+    }
 
     async function quoteA(page: Page) {
       await pickPlace(destination(page), A);
@@ -220,6 +249,316 @@ test.describe("Lalamove delivery quote", () => {
       await expect(van).toBeEnabled();
       await expect(book(page)).toBeHidden();
       await expect(calculate(page)).toBeVisible();
+    });
+
+    test("a Wish is delivered to the post's address, from the Giver to the Receiver", async ({
+      page,
+    }) => {
+      const postAddress = "台北市信義區信義路五段7號";
+      await createPost(page, "wish");
+      await openPanel(page);
+
+      await pickPlace(page.getByLabel(panel.pickupAddress), A);
+      await pressCalculate(page);
+      await book(page).press("Enter");
+
+      expect(quotedRoute).toEqual([A.formatted_address, postAddress]);
+      await expect(dialog(page).getByText(postAddress)).toHaveCount(2);
+
+      // A change in the order form lands on the same ends in the panel
+      await dialog(page)
+        .getByRole("button", { name: order.editAddress })
+        .first()
+        .click();
+      const pickup = dialog(page).getByPlaceholder(
+        order.pickupAddressPlaceholder,
+      );
+      await pickPlace(pickup, B);
+      await expect(pickup).toHaveValue(B.formatted_address);
+      await dialog(page)
+        .getByRole("button", { name: order.saveAndRecalculate })
+        .click();
+      await expect(dialog(page).getByText(B.formatted_address)).toHaveCount(2);
+      expect(quotedRoute).toEqual([B.formatted_address, postAddress]);
+
+      await dialog(page)
+        .getByRole("button", {
+          name: order.paySecurely.replace("{total}", "120"),
+        })
+        .click();
+      await expect
+        .poll(() => checkouts)
+        .toMatchObject([
+          {
+            weaveId: 1,
+            senderName: "Giver Ann",
+            recipientName: "Receiver Bob",
+          },
+        ]);
+      await dialog(page)
+        .getByRole("button", { name: order.cancel, exact: true })
+        .click();
+      await expect(page.getByLabel(panel.pickupAddress)).toHaveValue(
+        B.formatted_address,
+      );
+    });
+
+    /** Makes the page ask for the Weaves again, until `done` holds. */
+    const reloadWeaves = (page: Page, done: () => Promise<void>) =>
+      expect(async () => {
+        // SWR asks when the network is back, but not twice in two seconds
+        await page.evaluate(() => window.dispatchEvent(new Event("online")));
+        await done();
+      }).toPass({ timeout: 15_000 });
+    /** Makes the page ask for the Weaves again, and waits until it has the answer. */
+    const getWeavesAgain = async (page: Page) => {
+      const answer = page.waitForResponse("**/api/weaves?postId=*");
+      await reloadWeaves(page, async () => {
+        await Promise.race([
+          answer,
+          new Promise((_, reject) => setTimeout(reject, 500)),
+        ]);
+      });
+      await (await answer).finished();
+    };
+
+    const payFor = (page: Page) =>
+      dialog(page)
+        .getByRole("button", {
+          name: order.paySecurely.replace("{total}", "120"),
+        })
+        .click();
+
+    test("with several Weaves on the post the user says which one is delivered", async ({
+      page,
+    }) => {
+      receivers = ["Receiver Bob", "Receiver Cat"];
+      await openPanel(page);
+      const choice = page.getByLabel(order.weave);
+      await pickPlace(destination(page), A);
+      await pressCalculate(page);
+      await expect(page.getByText(order.weaveRequired)).toBeVisible();
+      expect(quoted).toEqual([]);
+
+      // Nothing entered for one Weave is left for another
+      await choice.selectOption("1");
+      await quoteA(page);
+      await book(page).press("Enter");
+      await dialog(page)
+        .getByPlaceholder(order.recipientPhonePlaceholder)
+        .fill("0911111111");
+      await dialog(page)
+        .getByRole("button", { name: order.cancel, exact: true })
+        .click();
+      await choice.selectOption("2");
+      await expect(destination(page)).toHaveValue("");
+      await expect(book(page)).toBeHidden();
+
+      await pickPlace(destination(page), B);
+      await pressCalculate(page);
+      await book(page).press("Enter");
+      await expect(
+        dialog(page).getByPlaceholder(order.recipientPhonePlaceholder),
+      ).not.toHaveValue("0911111111");
+      await payFor(page);
+      await expect
+        .poll(() => checkouts)
+        .toMatchObject([{ weaveId: 2, recipientName: "Receiver Cat" }]);
+    });
+
+    test("a Weave still to be chosen is not chosen by the other one ending", async ({
+      page,
+    }) => {
+      receivers = ["Receiver Bob", "Receiver Cat"];
+      await openPanel(page);
+
+      receivers = ["", "Receiver Cat"];
+      await reloadWeaves(page, () =>
+        expect(page.getByLabel(order.weave).getByRole("option")).toHaveCount(
+          2,
+          { timeout: 500 },
+        ),
+      );
+
+      await pickPlace(destination(page), A);
+      await pressCalculate(page);
+      await expect(page.getByText(order.weaveRequired)).toBeVisible();
+    });
+
+    test("the Weave that the page was opened for is not swapped for another one", async ({
+      page,
+    }) => {
+      receivers = ["", "Receiver Cat"];
+      await openPanel(page, "?weaveId=1");
+      await expect(page.getByLabel(order.weave)).toHaveValue("");
+
+      receivers = ["Receiver Bob", "Receiver Cat"];
+      await openPanel(page, "?weaveId=2");
+      await expect(page.getByLabel(order.weave)).toHaveValue("2");
+    });
+
+    for (const query of ["", "?weaveId=1"]) {
+      test(`nothing entered before there was a Weave is left for it (${query || "no Weave named"})`, async ({
+        page,
+      }) => {
+        receivers = [];
+        await openPanel(page, query);
+        await pickPlace(destination(page), A);
+        await pressCalculate(page);
+        await expect(
+          page.getByRole("button", { name: panel.weaveThis }),
+        ).toBeVisible();
+
+        receivers = ["Receiver Cat"];
+        await getWeavesAgain(page);
+        await expect(destination(page)).toHaveValue("");
+        await expect(book(page)).toBeHidden();
+
+        await quoteA(page);
+        await book(page).press("Enter");
+        await payFor(page);
+        await expect
+          .poll(() => checkouts)
+          .toMatchObject([{ weaveId: 1, recipientName: "Receiver Cat" }]);
+      });
+    }
+
+    test("no address is asked for until the Weaves are known", async ({
+      page,
+    }) => {
+      let answer: (() => void) | undefined;
+      await page.route("**/api/weaves?postId=*", async (route) => {
+        await new Promise<void>((resolve) => (answer = resolve));
+        await route.fallback();
+      });
+      await openPanel(page);
+      await expect.poll(() => answer).toBeDefined();
+      await expect(
+        page.getByRole("button", { name: panel.collapse, exact: true }),
+      ).toBeVisible();
+      await expect(destination(page)).toHaveCount(0);
+
+      answer!();
+      await expect(destination(page)).toBeVisible();
+    });
+
+    test("a Weave taken because it was the only one is asked for when there are more", async ({
+      page,
+    }) => {
+      await quoteA(page);
+
+      receivers = ["Receiver Bob", "Receiver Cat"];
+      await reloadWeaves(page, () =>
+        expect(page.getByLabel(order.weave)).toHaveValue("", { timeout: 500 }),
+      );
+
+      await book(page).press("Enter");
+      await expect(page.getByText(order.weaveRequired)).toBeVisible();
+      await expect(dialog(page)).toBeHidden();
+    });
+
+    for (const [name, after] of [
+      ["another one is approved", ["Receiver Bob", "Receiver Cat"]],
+      ["its Weave ended", ["", "Receiver Cat"]],
+    ] as const) {
+      test(`a checkout on its way can't be left, and is paid also when ${name}`, async ({
+        page,
+      }) => {
+        let answer: (() => void) | undefined;
+        await page.route("**/api/payments/checkout", async (route) => {
+          await new Promise<void>((resolve) => (answer = resolve));
+          await route.fulfill({
+            json: {
+              success: true,
+              session: {
+                formData: { MerchantTradeNo: "MW1" },
+                htmlForm: '<form method="get" action="/about"></form>',
+              },
+            },
+          });
+        });
+        await quoteA(page);
+        await book(page).press("Enter");
+        await payFor(page);
+        await expect.poll(() => answer).toBeDefined();
+
+        await page.keyboard.press("Escape");
+        receivers = [...after];
+        await getWeavesAgain(page);
+        await expect(dialog(page)).toBeVisible();
+
+        answer!();
+        await page.waitForURL("**/about*");
+      });
+    }
+
+    test("a booking stays with its Weave when that ended, and another one is asked for after it", async ({
+      page,
+    }) => {
+      await quoteA(page);
+      await book(page).press("Enter");
+      await expect(dialog(page)).toBeVisible();
+
+      // Bob's Weave ends and Cat's is approved
+      receivers = ["", "Receiver Cat"];
+      await getWeavesAgain(page);
+      await payFor(page);
+      await expect
+        .poll(() => checkouts)
+        .toMatchObject([{ weaveId: 1, recipientName: "Receiver Bob" }]);
+
+      await dialog(page)
+        .getByRole("button", { name: order.cancel, exact: true })
+        .click();
+      await expect(page.getByLabel(order.weave)).toHaveValue("");
+      await page.getByLabel(order.weave).selectOption("2");
+      await expect(destination(page)).toHaveValue("");
+      await expect(dialog(page)).toBeHidden();
+    });
+
+    test("a late answer for one Weave does not reach another one", async ({
+      page,
+    }) => {
+      receivers = ["Receiver Bob", "Receiver Cat"];
+      await openPanel(page);
+      const choice = page.getByLabel(order.weave);
+      await choice.selectOption("1");
+      await quoteA(page);
+      await book(page).press("Enter");
+      release = () => {};
+      await dialog(page)
+        .getByRole("button", { name: zhTW.Lalamove.recalculate, exact: true })
+        .press("Enter");
+      await expect.poll(() => quoted).toHaveLength(2);
+
+      // The form is closed while it is still waiting for its quotes
+      await dialog(page)
+        .getByRole("button", { name: order.cancel, exact: true })
+        .click();
+      await choice.selectOption("2");
+      const late = page.waitForResponse("**/api/lalamove/quotation");
+      release();
+      await (await late).finished();
+
+      await expect(calculate(page)).toBeVisible();
+      await expect(destination(page)).toHaveValue("");
+      await expect(book(page)).toBeHidden();
+    });
+
+    test("a vehicle that failed once can be quoted again", async ({ page }) => {
+      const van = page.getByRole("button", {
+        name: zhTW.Lalamove.vehicles.VAN.name,
+      });
+      await quoteA(page);
+      await expect(van).toBeDisabled();
+
+      answered = ["MOTORCYCLE", "VAN"];
+      await page
+        .getByRole("button", { name: zhTW.Lalamove.recalculate, exact: true })
+        .press("Enter");
+
+      await expect(van).toBeEnabled();
+      await expect(book(page)).toBeVisible();
     });
 
     test("another destination drops the quote", async ({ page }) => {
@@ -344,6 +683,38 @@ test.describe("Lalamove delivery quote", () => {
         page.getByRole("button", { name: panel.useCurrentLocation }),
       ).toBeEnabled();
       await expect(destination(page)).toHaveValue(B.formatted_address);
+    });
+
+    test("a location found while booking does not replace the booked destination", async ({
+      page,
+    }) => {
+      await page.evaluate(() => {
+        Object.defineProperty(navigator, "geolocation", {
+          configurable: true,
+          value: {
+            getCurrentPosition: (found: PositionCallback) =>
+              Object.assign(window, { found }),
+          },
+        });
+      });
+      await quoteA(page);
+      await page
+        .getByRole("button", { name: panel.useCurrentLocation })
+        .click();
+      await book(page).press("Enter");
+      await expect(dialog(page)).toBeVisible();
+
+      await page.evaluate(() =>
+        (window as unknown as { found: PositionCallback }).found({
+          coords: { latitude: 25.1, longitude: 121.6 },
+        } as GeolocationPosition),
+      );
+      await dialog(page)
+        .getByRole("button", { name: order.cancel, exact: true })
+        .click();
+
+      await expect(destination(page)).toHaveValue(A.formatted_address);
+      await expect(book(page)).toBeVisible();
     });
 
     test("cancelling an address edit brings the quoted address back", async ({

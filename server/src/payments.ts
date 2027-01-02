@@ -25,6 +25,8 @@ import { HttpError } from "./utils/httpError";
 //* 價格、期限、車型與起訖點都不在這裡：一律取自 server 發出的報價（services/issuedQuotes.ts）
 const CheckoutSchema = z.object({
   postId: z.number().int().positive(),
+  //* 這次配送的 Weave；沒送就拒絕，不能猜（#388）
+  weaveId: z.number().int().positive(),
   quotationId: z.string().min(1, "quotationId is required"),
   pickupRemarks: z.string().max(255).optional(),
   dropoffRemarks: z.string().max(255).optional(),
@@ -36,6 +38,16 @@ const CheckoutSchema = z.object({
   // app：付款頁由 App 內的瀏覽器開啟，回應多帶 paymentPagePath
   channel: z.enum(["web", "app"]).default("web"),
 });
+
+//* 使用者自己填的欄位
+const TYPED_FIELDS = new Set([
+  "pickupRemarks",
+  "dropoffRemarks",
+  "senderName",
+  "senderPhone",
+  "recipientName",
+  "recipientPhone",
+]);
 
 export interface PaymentRouterOptions {
   paymentService?: PaymentService;
@@ -66,7 +78,19 @@ export function createPaymentRouter(options?: PaymentRouterOptions): Router {
       ): Promise<void> => {
         const parsed = CheckoutSchema.safeParse(req.body);
         if (!parsed.success) {
-          return next(parsed.error);
+          //* 其餘欄位由 client 產生，錯了是 client 的 bug，不是使用者填錯（AGENTS.md, API Error Codes）
+          const isClientBug = parsed.error.issues.some(
+            ({ path }) => !TYPED_FIELDS.has(String(path[0])),
+          );
+          return next(
+            isClientBug
+              ? new HttpError(
+                  400,
+                  "INVALID_REQUEST",
+                  "Invalid checkout request",
+                )
+              : parsed.error,
+          );
         }
 
         const authReq = req as unknown as AuthenticatedRequest;
@@ -79,6 +103,7 @@ export function createPaymentRouter(options?: PaymentRouterOptions): Router {
         const session = await paymentService.createCheckoutOrder({
           userId,
           postId: parsed.data.postId,
+          weaveId: parsed.data.weaveId,
           quotationId: parsed.data.quotationId,
           pickupRemarks: parsed.data.pickupRemarks,
           dropoffRemarks: parsed.data.dropoffRemarks,

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "@/i18n/navigation";
-import React, { useState, useRef, useCallback } from "react";
+import React, { useState, useRef, useCallback, useEffect } from "react";
 import useSWR from "swr";
 import { Post } from "@/app/types/schema";
 import {
@@ -23,13 +23,9 @@ import { useAppDispatch } from "@/app/store/hooks";
 import { openChat } from "@/app/store/chatPopupSlice";
 import { ArrowRight } from "lucide-react";
 import WeavingIcon from "@/app/components/icons/WeavingIcon";
-import {
-  hasPendingWeaveForPost,
-  getLalamoveAction,
-  type WeaveItemCheck,
-} from "@/utils/weaveGuard";
+import { findPendingWeaves, getLalamoveAction } from "@/utils/weaveGuard";
 import { useSearchParams } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import {
   VEHICLE_TYPES,
   VEHICLE_SIZE_LIMITS,
@@ -43,6 +39,9 @@ import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 import { usePlaceAutocomplete } from "@/hooks/usePlaceAutocomplete";
 import { api } from "@/lib/api";
 import {
+  deliveryEnds,
+  goesToPost,
+  inPostOrder,
   isPicked,
   isUnavailable,
   pickQuote,
@@ -51,25 +50,106 @@ import {
   type Quotes,
   type StopInput,
 } from "@/lib/lalamoveQuotes";
-import { openMirroredSource } from "@/lib/weave";
+import { openMirroredSource, type Weave } from "@/lib/weave";
 
 export interface LalamoveQuotationProps {
   post: Post;
-  /** Caller already knows a approved weave exists (e.g. rendered under a approved WeavingCard); skips the lookup. */
-  hasPendingWeave?: boolean;
+  /** The approved Weave the delivery is for, when the caller has it; otherwise it is looked up. */
+  weave?: Weave;
 }
 
+/** Picks the Weave, and keeps what was entered before a pick from reaching it. */
 export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
   post,
-  hasPendingWeave: hasPendingWeaveProp,
+  weave: weaveProp,
+}) => {
+  const { user } = useUser();
+  const searchParams = useSearchParams();
+  // Auto-expand when returning from /signin with ?expand=1
+  const [isExpanded, setIsExpanded] = useState(
+    () => searchParams.get("expand") === "1",
+  );
+
+  // The user's approved Weaves for this post: only their two sides can book
+  const { data: weavesData, error: weavesError } = useSWR<{ weaves: Weave[] }>(
+    user && !weaveProp ? `/api/weaves?postId=${post.id}&status=approved` : null,
+  );
+  // The form waits for the answer, which may pick a Weave and so start the form anew
+  const isLoadingWeaves = Boolean(
+    user && !weaveProp && !weavesData && !weavesError,
+  );
+  const weaves = weaveProp
+    ? [weaveProp]
+    : findPendingWeaves(weavesData?.weaves, post.id);
+  // The Weave this delivery is for: its two sides will see the addresses and phone numbers.
+  // When the list first has any, the one this was opened for is taken, or else a single one,
+  // which stays only while it is the only one; after that the user chooses (null: still to
+  // choose), whatever happens to the list.
+  // Every pick gets a new form, the automatic one too: what was entered before may be meant for
+  // someone else.
+  // The app's chat card opens this page for its own Weave
+  const openedFor = weaveProp?.id ?? Number(searchParams.get("weaveId"));
+  const [picked, setPicked] = useState<{
+    id: number;
+    byUser: boolean;
+  } | null>();
+  const [picks, setPicks] = useState(0);
+  const pick = (id: number, byUser: boolean) => {
+    setPicked({ id, byUser });
+    setPicks(picks + 1);
+  };
+  if (picked === undefined && weaves.length > 0) {
+    const first = openedFor
+      ? weaves.find(({ id }) => id === openedFor)
+      : weaves.length === 1
+        ? weaves[0]
+        : undefined;
+    if (first) pick(first.id, !!openedFor);
+    else setPicked(null);
+  } else if (picked && !picked.byUser && weaves.length > 1) {
+    setPicked(null);
+  }
+
+  return (
+    <QuotationPanel
+      key={picks}
+      post={post}
+      weaves={weaves}
+      weave={weaves.find(({ id }) => id === picked?.id)}
+      onPickWeave={(id) => pick(id, true)}
+      isLoadingWeaves={isLoadingWeaves}
+      isExpanded={isExpanded}
+      setIsExpanded={setIsExpanded}
+    />
+  );
+};
+
+interface QuotationPanelProps {
+  post: Post;
+  weaves: Weave[];
+  /** The one the delivery is for; undefined while there is none or the user has to choose. */
+  weave: Weave | undefined;
+  onPickWeave: (id: number) => void;
+  isLoadingWeaves: boolean;
+  isExpanded: boolean;
+  setIsExpanded: (isExpanded: boolean) => void;
+}
+
+const QuotationPanel: React.FC<QuotationPanelProps> = ({
+  post,
+  weaves,
+  weave,
+  onPickWeave,
+  isLoadingWeaves,
+  isExpanded,
+  setIsExpanded,
 }) => {
   const t = useTranslations("Lalamove");
+  const format = useFormatter();
   const apiErrorMessage = useApiErrorMessage();
   const router = useRouter();
-  const searchParams = useSearchParams();
 
-  // Destination input
-  const [destination, setDestination] = useState<StopInput>({ address: "" });
+  const [otherStop, setOtherStop] = useState<StopInput>({ address: "" });
 
   // Selected Service
   const [selectedService, setSelectedService] = useState<string>("MOTORCYCLE");
@@ -81,20 +161,28 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
     null,
   );
   const [isQuoteExpired, setIsQuoteExpired] = useState(false);
-  // Auto-expand when returning from /signin with ?expand=1
-  const [isExpanded, setIsExpanded] = useState(
-    () => searchParams.get("expand") === "1",
-  );
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isLocating, setIsLocating] = useState(false);
   const { user } = useUser();
   const dispatch = useAppDispatch();
-  const [isOrderModalOpen, setIsOrderModalOpen] = useState(false);
+  // The Weave of the open order form. It stays the same whatever happens to the list; the
+  // server checks at checkout that it is still approved.
+  const [booking, setBooking] = useState<Weave>();
+  const delivered = booking ?? weave;
+  // The user enters the end that is not the post's
+  const toPost = goesToPost(post, delivered);
   // The newest quote request; an answer to an older one is for other addresses
   const quoteRequestRef = useRef(0);
+  // Another Weave's form must not show this one's answer
+  useEffect(
+    () => () => {
+      quoteRequestRef.current++;
+    },
+    [],
+  );
 
-  // The newest destination; a location found for an older one comes too late
-  const destinationEditRef = useRef(0);
+  // The newest entered address; a location found for an older one comes too late
+  const otherStopEditRef = useRef(0);
 
   // A quote is only for the addresses it was made for, so changing one drops it
   const dropQuotes = () => {
@@ -105,25 +193,15 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
     setLoading(false);
     setErrorMsg(null);
   };
-  const changeDestination = (next: StopInput) => {
-    destinationEditRef.current++;
-    setDestination(next);
+  const changeOtherStop = (next: StopInput) => {
+    otherStopEditRef.current++;
+    setOtherStop(next);
     dropQuotes();
   };
-  const changePickup = (next: StopInput) => {
-    setCustomOrigin(next);
+  const changePostStop = (next: StopInput) => {
+    setCustomPostStop(next);
     dropQuotes();
   };
-
-  // Weaves query to check if there is a approved weave for this post
-  const { data: weavesData } = useSWR<{ weaves: WeaveItemCheck[] }>(
-    user && hasPendingWeaveProp === undefined
-      ? `/api/weaves?postId=${post.id}&status=approved`
-      : null,
-  );
-
-  const hasPendingWeave =
-    hasPendingWeaveProp ?? hasPendingWeaveForPost(weavesData?.weaves, post.id);
 
   const handleWeaveThisClick = async () => {
     //* Mirrored Posts take no Weaves: the exchange happens on the Source Post (ADR 0015)
@@ -171,8 +249,8 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
     }
   };
 
-  // Origin info from post (allows overriding from modal)
-  const [customOrigin, setCustomOrigin] = useState<StopInput | null>(null);
+  // The post's own end (the order form can change it)
+  const [customPostStop, setCustomPostStop] = useState<StopInput | null>(null);
   const postAddress =
     post.full_address ||
     post.location_name ||
@@ -181,26 +259,37 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
       ? `${post.province} ${post.city || ""}`
       : t("quotation.fallbackOrigin"));
 
-  const postOrigin: StopInput = {
+  const postPlace: StopInput = {
     address: postAddress,
     lat: post.lat,
     lng: post.lng,
   };
-  const origin = customOrigin ?? postOrigin;
+  // A post without a place on the map: the user picks that end too
+  const needsPostStop = !isPicked(postPlace);
 
-  // A post without a place on the map: the user picks where it leaves from
-  const needsPickup = !isPicked(postOrigin);
+  const { pickup, dropoff, senderName, recipientName } = deliveryEnds(
+    toPost,
+    delivered,
+    customPostStop ?? postPlace,
+    otherStop,
+  );
 
-  const destinationInputRef = usePlaceAutocomplete(changeDestination);
-  const pickupInputRef = usePlaceAutocomplete(changePickup);
+  const otherInputRef = usePlaceAutocomplete(changeOtherStop);
+  const postInputRef = usePlaceAutocomplete(changePostStop);
 
   // Request quotation function
   const handleFetchQuotation = async (targetServiceToSelect?: string) => {
-    if (!destination.address.trim()) {
-      setErrorMsg(t("quotation.inputAddressError"));
+    if (weaves.length > 0 && !weave) {
+      setErrorMsg(t("order.weaveRequired"));
       return;
     }
-    if (!isPicked(origin) || !isPicked(destination)) {
+    if (!otherStop.address.trim()) {
+      setErrorMsg(
+        t(toPost ? "order.addressesRequired" : "quotation.inputAddressError"),
+      );
+      return;
+    }
+    if (!isPicked(pickup) || !isPicked(dropoff)) {
       setErrorMsg(t("quotation.pickPlaceError"));
       return;
     }
@@ -212,7 +301,7 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
     setIsQuoteExpired(false);
 
     try {
-      const quotes = await requestQuotes(origin, destination);
+      const quotes = await requestQuotes(pickup, dropoff);
       if (!isCurrent()) return;
       setQuotations(quotes);
 
@@ -256,7 +345,7 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
 
     if (existing) {
       setActiveQuotation(existing);
-    } else if (destination.address) {
+    } else if (otherStop.address) {
       // 點擊任何車型按鈕皆批量請求所有車型報價，確保所有按鈕同時顯示金額
       handleFetchQuotation(serviceId);
     }
@@ -270,14 +359,14 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
     }
 
     setIsLocating(true);
-    const edit = destinationEditRef.current;
+    const edit = otherStopEditRef.current;
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         const { latitude, longitude } = pos.coords;
         const arriveAt = (address: string) => {
-          // The user has entered another destination meanwhile
-          if (edit !== destinationEditRef.current) return;
-          changeDestination({ address, lat: latitude, lng: longitude });
+          // The user has entered another address, or is booking, meanwhile
+          if (edit !== otherStopEditRef.current) return;
+          changeOtherStop({ address, lat: latitude, lng: longitude });
         };
 
         const fallbackLabel = t("quotation.gpsFallback", {
@@ -329,8 +418,78 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
 
   const lalamoveAction = getLalamoveAction({
     isQuoteExpired,
-    hasPendingWeave,
+    hasPendingWeave: weaves.length > 0,
   });
+
+  const pickupLabel = t(
+    toPost ? "quotation.pickupAddress" : "quotation.pickupOrigin",
+  );
+  const pickupPlaceholder = t("order.pickupAddressPlaceholder");
+  const dropoffLabel = t("quotation.dropoffDestination");
+  const dropoffPlaceholder = t("quotation.placeholderDestination");
+  const [postLabel, otherLabel] = inPostOrder(toPost, [
+    pickupLabel,
+    dropoffLabel,
+  ]);
+  const [postPlaceholder, otherPlaceholder] = inPostOrder(toPost, [
+    pickupPlaceholder,
+    dropoffPlaceholder,
+  ]);
+
+  const postField = (
+    <>
+      <span className="text-[11px] font-semibold">{postLabel}</span>
+      {needsPostStop ? (
+        <input
+          ref={postInputRef}
+          type="text"
+          aria-label={postLabel}
+          value={customPostStop?.address ?? ""}
+          onChange={(e) => changePostStop({ address: e.target.value })}
+          placeholder={postPlaceholder}
+          className="w-full rounded-lg border border-gray-200 bg-gray-50/50 px-3 py-2 text-xs text-gray-800 placeholder-gray-400 transition-all focus:border-orange-500 focus:bg-white focus:outline-none focus:ring-1 focus:ring-orange-500"
+        />
+      ) : (
+        <p
+          className="truncate text-xs font-medium text-gray-800"
+          title={(customPostStop ?? postPlace).address}
+        >
+          {(customPostStop ?? postPlace).address}
+        </p>
+      )}
+    </>
+  );
+  const otherField = (
+    <>
+      <div className="flex items-center justify-between">
+        <span className="text-[11px] font-semibold">{otherLabel}</span>
+        <button
+          type="button"
+          onClick={handleGetCurrentLocation}
+          disabled={isLocating}
+          className="flex items-center gap-1 text-[11px] font-medium text-orange-600 hover:text-orange-700 disabled:opacity-50"
+        >
+          <Navigation className="h-3 w-3" />
+          {isLocating
+            ? t("quotation.locating")
+            : t("quotation.useCurrentLocation")}
+        </button>
+      </div>
+      <input
+        ref={otherInputRef}
+        type="text"
+        aria-label={otherLabel}
+        value={otherStop.address}
+        onChange={(e) => changeOtherStop({ address: e.target.value })}
+        placeholder={otherPlaceholder}
+        className="w-full rounded-lg border border-gray-200 bg-gray-50/50 px-3 py-2 text-xs text-gray-800 placeholder-gray-400 transition-all focus:border-orange-500 focus:bg-white focus:outline-none focus:ring-1 focus:ring-orange-500"
+      />
+    </>
+  );
+  const [pickupField, dropoffField] = inPostOrder(toPost, [
+    postField,
+    otherField,
+  ]);
 
   return (
     <div className="my-5 overflow-hidden rounded-2xl border border-orange-200/70 bg-gradient-to-br from-orange-50/40 via-white to-amber-50/30 p-4 shadow-sm transition-all sm:p-5">
@@ -434,7 +593,7 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
 
       {/* Expanded Content */}
       <AnimatePresence initial={false}>
-        {isExpanded && (
+        {isExpanded && !isLoadingWeaves && (
           <motion.div
             key="lalamove-expanded-content"
             initial={{ opacity: 0, height: 0 }}
@@ -444,77 +603,63 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
             className="overflow-hidden"
           >
             <div className="mt-4 space-y-4 border-t border-orange-100/80 pt-3">
+              {weaves.length > (weave ? 1 : 0) && (
+                <label className="block text-xs font-semibold text-gray-700">
+                  {t("order.weave")}
+                  <select
+                    value={weave?.id ?? ""}
+                    onChange={(e) => onPickWeave(Number(e.target.value))}
+                    className="mt-1.5 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-normal text-gray-800 focus:border-orange-500 focus:outline-none"
+                  >
+                    <option value="" disabled>
+                      {t("order.weavePlaceholder")}
+                    </option>
+                    {weaves.map(
+                      ({
+                        id,
+                        giver_name,
+                        receiver_name,
+                        items,
+                        created_at,
+                      }) => (
+                        <option key={id} value={id}>
+                          {[
+                            `${giver_name} → ${receiver_name}`,
+                            ...(items ?? []).flatMap(
+                              ({ title }) => title ?? [],
+                            ),
+                            format.dateTime(new Date(created_at), {
+                              dateStyle: "short",
+                              timeStyle: "short",
+                            }),
+                            `#${id}`,
+                          ].join(" · ")}
+                        </option>
+                      ),
+                    )}
+                  </select>
+                </label>
+              )}
+
               {/* 1. Origin & Destination Inputs */}
               <div className="shadow-xs space-y-2.5 rounded-xl border border-gray-100 bg-white/90 p-3.5">
-                {/* Origin (From Post) */}
                 <div className="flex items-start gap-2.5">
                   <div className="mt-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
                     <MapPin className="h-3.5 w-3.5" />
                   </div>
-                  <div className="min-w-0 flex-1">
-                    <span className="text-[11px] font-semibold text-emerald-700">
-                      {t("quotation.pickupOrigin")}
-                    </span>
-                    {needsPickup ? (
-                      <input
-                        ref={pickupInputRef}
-                        type="text"
-                        aria-label={t("quotation.pickupOrigin")}
-                        value={customOrigin?.address ?? ""}
-                        onChange={(e) =>
-                          changePickup({ address: e.target.value })
-                        }
-                        placeholder={t("order.pickupAddressPlaceholder")}
-                        className="mt-1 w-full rounded-lg border border-gray-200 bg-gray-50/50 px-3 py-2 text-xs text-gray-800 placeholder-gray-400 transition-all focus:border-orange-500 focus:bg-white focus:outline-none focus:ring-1 focus:ring-orange-500"
-                      />
-                    ) : (
-                      <p
-                        className="truncate text-xs font-medium text-gray-800"
-                        title={origin.address}
-                      >
-                        {origin.address}
-                      </p>
-                    )}
+                  <div className="min-w-0 flex-1 space-y-1 text-emerald-700">
+                    {pickupField}
                   </div>
                 </div>
 
                 <div className="ml-2.5 h-3 border-l-2 border-dashed border-gray-200"></div>
 
-                {/* Destination (User Input) */}
                 <div className="flex items-start gap-2.5">
                   <div className="mt-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-orange-100 text-orange-600">
                     <Navigation className="h-3.5 w-3.5" />
                   </div>
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-semibold text-orange-700">
-                        {t("quotation.dropoffDestination")}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={handleGetCurrentLocation}
-                        disabled={isLocating}
-                        className="flex items-center gap-1 text-[11px] font-medium text-orange-600 hover:text-orange-700 disabled:opacity-50"
-                      >
-                        <Navigation className="h-3 w-3" />
-                        {isLocating
-                          ? t("quotation.locating")
-                          : t("quotation.useCurrentLocation")}
-                      </button>
-                    </div>
-
-                    <div className="relative">
-                      <input
-                        ref={destinationInputRef}
-                        type="text"
-                        value={destination.address}
-                        onChange={(e) =>
-                          changeDestination({ address: e.target.value })
-                        }
-                        placeholder={t("quotation.placeholderDestination")}
-                        className="w-full rounded-lg border border-gray-200 bg-gray-50/50 px-3 py-2 text-xs text-gray-800 placeholder-gray-400 transition-all focus:border-orange-500 focus:bg-white focus:outline-none focus:ring-1 focus:ring-orange-500"
-                      />
-                    </div>
+                  <div className="min-w-0 flex-1 space-y-1 text-orange-700">
+                    {dropoffField}
                   </div>
                 </div>
               </div>
@@ -595,7 +740,7 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
                 <button
                   type="button"
                   onClick={() => handleFetchQuotation()}
-                  disabled={loading || !destination.address.trim()}
+                  disabled={loading || !otherStop.address.trim()}
                   className="flex w-full items-center justify-center gap-2 rounded-xl bg-orange-500 py-2.5 font-ddin text-sm font-bold text-white shadow-sm shadow-orange-500/20 transition-all hover:bg-orange-600 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {loading ? (
@@ -631,6 +776,12 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
                   <QuotationSummaryCard
                     quotation={activeQuotation}
                     onExpireChange={handleExpireChange}
+                    // A vehicle may have failed only this time
+                    showSmallRecalculateButton={
+                      lalamoveAction !== "recalculate"
+                    }
+                    onRecalculate={() => handleFetchQuotation()}
+                    isRecalculating={loading}
                     actionButton={
                       lalamoveAction === "recalculate" ? (
                         <button
@@ -660,7 +811,15 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
                       ) : (
                         <button
                           type="button"
-                          onClick={() => setIsOrderModalOpen(true)}
+                          onClick={() => {
+                            if (!weave) {
+                              setErrorMsg(t("order.weaveRequired"));
+                              return;
+                            }
+                            // A location found from now on comes too late
+                            otherStopEditRef.current++;
+                            setBooking(weave);
+                          }}
                           className="flex w-full items-center justify-center gap-2 rounded-xl bg-orange-500 py-3 font-ddin text-sm font-bold text-white shadow-md shadow-orange-500/25 transition-all hover:bg-orange-600 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           <Truck className="h-4 w-4" />
@@ -682,23 +841,29 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
       </AnimatePresence>
 
       {/* Order Placement Modal */}
-      <OrderPlacementModal
-        isOpen={isOrderModalOpen}
-        onClose={() => setIsOrderModalOpen(false)}
-        quotation={activeQuotation}
-        allQuotations={quotations}
-        onQuotationsUpdate={(quotes, active, pickup, dropoff) => {
-          changePickup(pickup);
-          changeDestination(dropoff);
-          setQuotations(quotes);
-          setActiveQuotation(active);
-          setSelectedService(active.serviceType);
-        }}
-        post={post}
-        pickup={origin}
-        dropoff={destination}
-        currentUser={user}
-      />
+      {delivered && (
+        <OrderPlacementModal
+          weaveId={delivered.id}
+          isOpen={!!booking}
+          onClose={() => setBooking(undefined)}
+          quotation={activeQuotation}
+          allQuotations={quotations}
+          onQuotationsUpdate={(quotes, active, pickup, dropoff) => {
+            const [postStop, other] = inPostOrder(toPost, [pickup, dropoff]);
+            changePostStop(postStop);
+            changeOtherStop(other);
+            setQuotations(quotes);
+            setActiveQuotation(active);
+            setSelectedService(active.serviceType);
+          }}
+          post={post}
+          pickup={pickup}
+          dropoff={dropoff}
+          senderName={senderName}
+          recipientName={recipientName}
+          currentUser={user}
+        />
+      )}
     </div>
   );
 };

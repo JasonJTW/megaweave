@@ -15,9 +15,12 @@ import { canSearchPlaces } from "@/lib/places";
 /** Leads to the quote of a Lalamove delivery for a post's item. */
 export function DeliveryLink({
   postId,
+  weaveId,
   style,
 }: {
   postId: string;
+  /** The Weave to deliver, when the link belongs to one. */
+  weaveId?: number;
   style?: StyleProp<ViewStyle>;
 }) {
   const t = useTranslations("Lalamove.quotation");
@@ -27,9 +30,14 @@ export function DeliveryLink({
       accessibilityRole="link"
       onPress={() =>
         canSearchPlaces
-          ? router.push(`/quote/${postId}`)
+          ? router.push(
+              `/quote/${postId}${weaveId ? `?weaveId=${weaveId}` : ""}`,
+            )
           : // On the website's post page, `expand=1` unfolds the quote.
-            void openWeb(`/item/${postId}?expand=1`, locale)
+            void openWeb(
+              `/item/${postId}?expand=1${weaveId ? `&weaveId=${weaveId}` : ""}`,
+              locale,
+            )
       }
       style={({ pressed }) => [styles.link, style, pressed && { opacity: 0.6 }]}
     >

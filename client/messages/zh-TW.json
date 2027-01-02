@@ -222,6 +222,7 @@
       "approxDistance": "約 {km} km",
       "change": "變更",
       "pickupOrigin": "取件起點 (此商品所在地)",
+      "pickupAddress": "取件地點",
       "fallbackOrigin": "商品所在地點",
       "dropoffDestination": "送達地點 (目的地)",
       "useCurrentLocation": "使用目前位置",
@@ -264,6 +265,9 @@
     "order": {
       "title": "確認 Lalamove 配送訂單",
       "description": "可在此切換車型、修改地址與聯絡人資訊。",
+      "weave": "這次配送的交織",
+      "weavePlaceholder": "請選擇",
+      "weaveRequired": "請選擇這次要配送哪一筆交織",
       "senderSection": "1. 取件 / 寄件人資訊",
       "recipientSection": "2. 送達 / 收件人資訊",
       "editAddress": "修改地址",

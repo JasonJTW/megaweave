@@ -228,7 +228,8 @@ const WeavingCard = ({
     hasIConfirmed ? "actions.confirmed" : "actions.confirm",
   );
 
-  const quotationPost = post || activeWeave?.post;
+  //* The Weave's own post: in a chat `post` is the one being drafted for, which can be another
+  const quotationPost = activeWeave?.post;
   const showQuotation = shouldShowLalamoveQuotation({
     isInChatWindow,
     status: currentStatus,
@@ -503,11 +504,11 @@ const WeavingCard = ({
       </div>
 
       {/* Pending weave in ChatWindow → show Lalamove quotation below the card */}
-      {showQuotation && quotationPost && (
+      {showQuotation && activeWeave && (
         <LalamoveQuotation
-          key={quotationPost.id}
-          post={quotationPost}
-          hasPendingWeave
+          key={activeWeave.id}
+          post={activeWeave.post}
+          weave={activeWeave}
         />
       )}
     </>

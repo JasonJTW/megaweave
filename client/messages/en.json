@@ -222,6 +222,7 @@
       "approxDistance": "approx. {km} km",
       "change": "Change",
       "pickupOrigin": "Pickup Location (Item Address)",
+      "pickupAddress": "Pickup Address",
       "fallbackOrigin": "Item Location",
       "dropoffDestination": "Delivery Destination",
       "useCurrentLocation": "Use Current Location",
@@ -264,6 +265,9 @@
     "order": {
       "title": "Confirm Lalamove Delivery Order",
       "description": "Confirm details, vehicle type, edit addresses or remarks.",
+      "weave": "Weave to deliver",
+      "weavePlaceholder": "Choose one",
+      "weaveRequired": "Choose which Weave this delivery is for",
       "senderSection": "1. Pickup / Sender Info",
       "recipientSection": "2. Drop-off / Recipient Info",
       "editAddress": "Edit Address",

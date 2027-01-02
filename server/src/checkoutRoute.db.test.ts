@@ -21,6 +21,7 @@ import {
 import { errorMiddleware } from "./utils/errorHandler";
 import lalamoveRouter from "./lalamove";
 import { createPaymentRouter } from "./payments";
+import { deliveryAccessFor } from "./services/delivery/access";
 import { requestLalamoveQuotation } from "./services/lalamove";
 import { locationService } from "./services/locationService";
 
@@ -134,6 +135,7 @@ const checkout = (user: TestUser, body: object = {}) =>
     .set("X-User", String(user.id))
     .send({
       postId,
+      weaveId,
       quotationId: "Q-TRUCK",
       senderName: "Alice",
       senderPhone: "+886912345678",
@@ -296,11 +298,115 @@ it("refuses someone without an approved Weave for the post", async () => {
   await expectNothingRecorded();
 });
 
+describe("with approved Weaves of two receivers on the post", () => {
+  let other: TestUser;
+  let otherWeaveId: number;
+
+  beforeEach(async () => {
+    other = await createUser("other");
+    otherWeaveId = await createWeave({
+      postId,
+      giverId: giver.id,
+      receiverId: other.id,
+      status: "approved",
+    });
+  });
+
+  it.each(["first", "second"])(
+    "gives the delivery to the named Weave, the %s, and only its parties may see it",
+    async (which) => {
+      const [named, sees, blind] =
+        which === "first"
+          ? [weaveId, receiver, other]
+          : [otherWeaveId, other, receiver];
+      await quoteFor(giver);
+      expect((await checkout(giver, { weaveId: named })).status).toBe(200);
+
+      const [order] = await rows("SELECT id, weave_id FROM delivery_orders");
+      expect(order.weave_id).toBe(named);
+      const access = (user: TestUser) =>
+        deliveryAccessFor(dbPool, String(order.id), {
+          userId: user.id,
+          role: "user",
+        });
+      expect(await access(sees)).toBe(true);
+      expect(await access(blind)).toBe(false);
+    },
+  );
+
+  it("refuses to guess when the body names no Weave, even if only one is left", async () => {
+    await quoteFor(giver);
+    //* 填的是這筆的資料；它取消後不能改掛到剩下的那筆
+    await dbPool.execute(
+      "UPDATE weaves SET status = 'cancelled' WHERE id = ?",
+      [weaveId],
+    );
+
+    const res = await checkout(giver, { weaveId: undefined });
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("INVALID_REQUEST");
+    await expectNothingRecorded();
+  });
+
+  it("refuses a Weave the caller is no party to", async () => {
+    await quoteFor(receiver);
+
+    const res = await checkout(receiver, { weaveId: otherWeaveId });
+
+    expect(res.status).toBe(400);
+    await expectNothingRecorded();
+  });
+
+  it.each([
+    ["weaveId", "1", "INVALID_REQUEST"],
+    ["channel", "fax", "INVALID_REQUEST"],
+    ["simulatePaid", "yes", "INVALID_REQUEST"],
+    ["senderName", "", "VALIDATION_FAILED"],
+    ["dropoffRemarks", "x".repeat(256), "VALIDATION_FAILED"],
+  ])("refuses a bad %s (%j) with %s", async (field, value, code) => {
+    await quoteFor(giver);
+
+    const res = await checkout(giver, { [field]: value });
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe(code);
+  });
+
+  it("refuses a Weave of another post", async () => {
+    const elsewhere = await createWeave({
+      postId: (await createPost(giver)).id,
+      giverId: giver.id,
+      receiverId: receiver.id,
+      status: "approved",
+    });
+    await quoteFor(giver);
+
+    const res = await checkout(giver, { weaveId: elsewhere });
+
+    expect(res.status).toBe(400);
+    await expectNothingRecorded();
+  });
+
+  it("refuses a Weave that is not approved", async () => {
+    await dbPool.execute(
+      "UPDATE weaves SET status = 'cancelled' WHERE id = ?",
+      [otherWeaveId],
+    );
+    await quoteFor(giver);
+
+    const res = await checkout(giver, { weaveId: otherWeaveId });
+
+    expect(res.status).toBe(400);
+    await expectNothingRecorded();
+  });
+});
+
 it("refuses an org item, which is pickup only (PRD 0001 §5.1)", async () => {
   const org = await createOrg("Org");
   const unitId = await createUnit(org, "Unit");
   const orgPost = await createPost(giver, { org: { orgId: org.id, unitId } });
-  await createWeave({
+  const orgWeaveId = await createWeave({
     postId: orgPost.id,
     giverId: giver.id,
     receiverId: receiver.id,
@@ -308,7 +414,10 @@ it("refuses an org item, which is pickup only (PRD 0001 §5.1)", async () => {
   });
   await quoteFor(receiver);
 
-  const res = await checkout(receiver, { postId: orgPost.id });
+  const res = await checkout(receiver, {
+    postId: orgPost.id,
+    weaveId: orgWeaveId,
+  });
 
   expect(res.status).toBe(400);
   expect(res.body.code).toBe("ORG_ITEM_DELIVERY_UNAVAILABLE");

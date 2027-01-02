@@ -17,6 +17,7 @@ it.each([
   ["/item/abc?utm_source=x#comments", page("/item/abc")],
   // The website unfolds the delivery quote on the post's page.
   ["/item/abc?expand=1", page("/quote/abc")],
+  ["/item/abc?expand=1&weaveId=7", page("/quote/abc?weaveId=7")],
   ["/profile/pub-ann", page("/profile/pub-ann")],
   ["/history", page("/history")],
   ["/org/items", web("/org/items")],

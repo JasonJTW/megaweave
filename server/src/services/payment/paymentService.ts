@@ -22,6 +22,8 @@ import type { DeliveryNoticeEvent } from "../deliveryNoticeCopy";
 export interface CreateCheckoutOrderInput {
   userId: number;
   postId: number;
+  /** The Weave being delivered: its other party will see the addresses and phone numbers. */
+  weaveId: number;
   quotationId: string;
   pickupRemarks?: string;
   dropoffRemarks?: string;
@@ -215,14 +217,14 @@ export class PaymentService {
     try {
       await conn.beginTransaction();
 
-      // 必須是該貼文某筆 pending weave 的 giver 或 receiver 才能叫車（鎖定該 weave 列避免同時被取消/完成）
+      // 必須是該貼文這筆 pending weave 的 giver 或 receiver 才能叫車（鎖定該 weave 列避免同時被取消/完成）
       // 組織物品只能免費面交或自取，不開放 ECPay 與 Lalamove（PRD 0001 §5.1）
       const [pendingWeaveRows] = await conn.query<RowDataPacket[]>(
         `SELECT w.id, p.org_id FROM weaves w
          JOIN posts p ON p.id = w.post_id
-         WHERE w.post_id = ? AND w.status = 'approved' AND (w.giver_id = ? OR w.receiver_id = ?)
-         LIMIT 1 FOR UPDATE`,
-        [input.postId, input.userId, input.userId],
+         WHERE w.id = ? AND w.post_id = ? AND w.status = 'approved' AND (w.giver_id = ? OR w.receiver_id = ?)
+         FOR UPDATE`,
+        [input.weaveId, input.postId, input.userId, input.userId],
       );
       if (!pendingWeaveRows || pendingWeaveRows.length === 0) {
         throw new HttpError(

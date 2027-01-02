@@ -65,6 +65,7 @@ describe("Payment Routes (Seam 4: HTTP Endpoints & Webhook)", () => {
         user: { userId: 42 },
         body: {
           postId: 99,
+          weaveId: 7,
           quotationId: "QUOTE_12345",
           senderName: "Alice",
           senderPhone: "+886912345678",
@@ -86,6 +87,7 @@ describe("Payment Routes (Seam 4: HTTP Endpoints & Webhook)", () => {
         expect.objectContaining({
           userId: 42,
           postId: 99,
+          weaveId: 7,
           quotationId: "QUOTE_12345",
         }),
       );
@@ -217,6 +219,7 @@ describe("simulated payments in production", () => {
   it("rejects a checkout with simulatePaid before creating a payment", async () => {
     const res = await post("/checkout", {
       postId: 99,
+      weaveId: 7,
       quotationId: "QUOTE_12345",
       senderName: "Alice",
       senderPhone: "+886912345678",

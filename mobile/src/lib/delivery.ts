@@ -145,6 +145,8 @@ function remarks({ floor, note }: Stop): string | undefined {
  */
 export async function checkout(order: {
   postId: number;
+  /** The approved Weave being delivered: its two sides can follow the order. */
+  weaveId: number;
   quote: Quote;
   pickup: Stop;
   dropoff: Stop;
@@ -156,6 +158,7 @@ export async function checkout(order: {
   }>("/api/payments/checkout", {
     channel: "app",
     postId: order.postId,
+    weaveId: order.weaveId,
     quotationId: quote.quotationId,
     pickupRemarks: remarks(pickup),
     dropoffRemarks: remarks(dropoff),

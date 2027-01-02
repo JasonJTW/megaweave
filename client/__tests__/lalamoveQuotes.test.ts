@@ -2,7 +2,10 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { ApiError } from "@/lib/apiError";
 import {
+  deliveryEnds,
+  goesToPost,
   hasQuoteExpired,
+  inPostOrder,
   pickQuote,
   requestQuotes,
   type QuotationItem,
@@ -34,6 +37,72 @@ beforeEach(() => {
 
 afterEach(() => {
   globalThis.fetch = realFetch;
+});
+
+describe("deliveryEnds", () => {
+  const ann = { id: 1, name: "ann" };
+  const bob = { id: 2, name: "bob" };
+  const atPost = { address: "post" };
+  const entered = { address: "entered" };
+
+  // The author is ann: she gives on a Share and receives on a Wish (ADR 0001)
+  for (const [type, giver, receiver, stops] of [
+    ["share", ann, bob, { pickup: atPost, dropoff: entered }],
+    ["wish", bob, ann, { pickup: entered, dropoff: atPost }],
+  ] as const) {
+    for (const booker of ["giver", "receiver"] as const) {
+      it(`goes from the Giver to the Receiver on a ${type} the ${booker} books`, () => {
+        const weave = {
+          giver_name: giver.name,
+          receiver_id: receiver.id,
+          receiver_name: receiver.name,
+          viewer: { role: booker },
+        };
+
+        const toPost = goesToPost({ type, user_id: ann.id }, weave);
+        assert.deepEqual(deliveryEnds(toPost, weave, atPost, entered), {
+          ...stops,
+          senderName: giver.name,
+          recipientName: receiver.name,
+        });
+      });
+    }
+
+    it(`tells the post's end of a ${type} from the pickup and drop-off again`, () => {
+      assert.deepEqual(
+        inPostOrder(type === "wish", [stops.pickup, stops.dropoff]),
+        [atPost, entered],
+      );
+    });
+
+    it(`keeps the direction of a Weave made on a ${type} whose type was edited`, () => {
+      const edited = type === "share" ? "wish" : "share";
+      assert.equal(
+        goesToPost(
+          { type: edited, user_id: ann.id },
+          { receiver_id: receiver.id },
+        ),
+        type === "wish",
+      );
+    });
+
+    it(`follows the type of a ${type} before there is a Weave`, () => {
+      assert.equal(
+        goesToPost({ type, user_id: ann.id }, undefined),
+        type === "wish",
+      );
+    });
+  }
+
+  it("names nobody before there is a Weave", () => {
+    const { senderName, recipientName } = deliveryEnds(
+      false,
+      undefined,
+      atPost,
+      entered,
+    );
+    assert.deepEqual([senderName, recipientName], [undefined, undefined]);
+  });
 });
 
 describe("requestQuotes", () => {

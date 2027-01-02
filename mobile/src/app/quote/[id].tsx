@@ -8,10 +8,13 @@ import { PageHeader } from "@/components/page-header";
 /** The delivery quote the website unfolds on a post's page. */
 export default function QuoteScreen() {
   const t = useTranslations("Lalamove.quotation");
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, weaveId } = useLocalSearchParams<{
+    id: string;
+    weaveId?: string;
+  }>();
   return (
     <SignedInOnly hint={t("signInForQuote")} header={<PageHeader />}>
-      <DeliveryQuote postId={id} />
+      <DeliveryQuote postId={id} weaveId={Number(weaveId) || undefined} />
     </SignedInOnly>
   );
 }

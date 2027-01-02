@@ -1,7 +1,8 @@
 import { router } from "expo-router";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -10,12 +11,13 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import useSWR from "swr";
-import { useTranslations } from "use-intl";
+import { useFormatter, useTranslations } from "use-intl";
 
 import { LoadError } from "@/components/chat/load-error";
 import { AddressField } from "@/components/delivery/address-field";
 import {
   ActionButton,
+  Orange,
   Panel,
   SandboxNotice,
 } from "@/components/delivery/parts";
@@ -47,7 +49,14 @@ import type { Weave } from "@/lib/weave";
  * Quotes a delivery for a post's item. Anyone may ask for the fare; the two sides of an
  * approved Weave can book it.
  */
-export function DeliveryQuote({ postId }: { postId: string }) {
+export function DeliveryQuote({
+  postId,
+  weaveId,
+}: {
+  postId: string;
+  /** The Weave it was opened for; without it, the only approved one is taken. */
+  weaveId?: number;
+}) {
   const t = useTranslations("Lalamove");
   const tPost = useTranslations("PostDetail");
   const { post, error, refresh } = usePost(postId, { cached: true });
@@ -59,7 +68,7 @@ export function DeliveryQuote({ postId }: { postId: string }) {
         </Text>
       </PageHeader>
       {post && post.org_id == null ? (
-        <QuoteForm post={post} />
+        <WeaveQuote post={post} weaveId={weaveId} />
       ) : (
         <View style={styles.status}>
           {post ? (
@@ -84,26 +93,92 @@ const EMPTY_STOP: Stop = {
   note: "",
 };
 
-function QuoteForm({ post }: { post: Post }) {
+/** Picks the Weave, and keeps what was entered before a pick from reaching it. */
+function WeaveQuote({ post, weaveId }: { post: Post; weaveId?: number }) {
+  const { data: weaves, error } = useSWR<{ weaves: Weave[] }>(
+    `/api/weaves?postId=${post.id}&status=approved`,
+  );
+  const approved = weaves?.weaves ?? [];
+  // The Weave this delivery is for: its two sides will see the addresses and phone numbers.
+  // When the list first has any, the one this was opened for is taken, or else a single one,
+  // which stays only while it is the only one; after that the user chooses (null: still to
+  // choose), whatever happens to the list.
+  // Every pick gets a new form, the automatic one too: what was entered before may be meant for
+  // someone else.
+  const [picked, setPicked] = useState<{
+    id: number;
+    byUser: boolean;
+  } | null>();
+  const [picks, setPicks] = useState(0);
+  const pick = (id: number, byUser: boolean) => {
+    setPicked({ id, byUser });
+    setPicks(picks + 1);
+  };
+  if (picked === undefined && approved.length > 0) {
+    const first = weaveId
+      ? approved.find(({ id }) => id === weaveId)
+      : approved.length === 1
+        ? approved[0]
+        : undefined;
+    if (first) pick(first.id, !!weaveId);
+    else setPicked(null);
+  } else if (picked && !picked.byUser && approved.length > 1) {
+    setPicked(null);
+  }
+
+  // The form waits for the answer, which may pick a Weave and so start the form anew.
+  if (!weaves && !error) {
+    return (
+      <View style={styles.status}>
+        <ActivityIndicator color={Brand.primary} />
+      </View>
+    );
+  }
+  return (
+    <QuoteForm
+      key={picks}
+      post={post}
+      weaves={weaves && approved}
+      weave={approved.find(({ id }) => id === picked?.id)}
+      onPickWeave={(id) => {
+        if (id !== picked?.id) pick(id, true);
+      }}
+    />
+  );
+}
+
+function QuoteForm({
+  post,
+  weaves,
+  weave,
+  onPickWeave,
+}: {
+  post: Post;
+  /** The user's approved Weaves for the post; undefined when they could not be loaded. */
+  weaves: Weave[] | undefined;
+  /** The one the delivery is for; undefined while there is none or the user has to choose. */
+  weave: Weave | undefined;
+  onPickWeave: (id: number) => void;
+}) {
   const t = useTranslations("Lalamove");
   const insets = useSafeAreaInsets();
   const toast = useToast();
   const apiErrorMessage = useApiErrorMessage();
   const openWeave = useOpenWeave(post);
-  const { data: weaves } = useSWR<{ weaves: Weave[] }>(
-    `/api/weaves?postId=${post.id}&status=approved`,
-  );
-  const weave = weaves?.weaves[0];
+  const approved = weaves ?? [];
 
-  // The item leaves from a Share's address and goes to a Wish's.
-  const isWish = post.type === "wish";
+  // The item leaves from a Share's address and goes to a Wish's (ADR 0001). A Weave keeps its
+  // Giver and Receiver when the post's type is edited later.
+  const [toPost] = useState(
+    weave ? weave.receiver_id === post.user_id : post.type === "wish",
+  );
   const [pickup, setPickup] = useState<Stop>(() => ({
     ...EMPTY_STOP,
-    place: isWish ? null : placeOf(post),
+    place: toPost ? null : placeOf(post),
   }));
   const [dropoff, setDropoff] = useState<Stop>(() => ({
     ...EMPTY_STOP,
-    place: isWish ? placeOf(post) : null,
+    place: toPost ? placeOf(post) : null,
   }));
   const [filledFor, setFilledFor] = useState<number>();
   if (weave && filledFor !== weave.id) {
@@ -115,7 +190,10 @@ function QuoteForm({ post }: { post: Post }) {
   const [vehicle, setVehicle] = useState<Vehicle>("MOTORCYCLE");
   const [quotes, setQuotes] = useState<Quotes>({});
   const [quoting, setQuoting] = useState(false);
-  const [paying, setPaying] = useState(false);
+  // The Weave that is being checked out. It stays the same whatever happens to the list; the
+  // server checks that it is still approved.
+  const [paying, setPaying] = useState<Weave>();
+  const delivered = paying ?? weave;
   // Tells an answer for addresses that were changed meanwhile.
   const addresses = useRef(0);
   const quote = quotes[vehicle];
@@ -129,6 +207,10 @@ function QuoteForm({ post }: { post: Post }) {
   }
 
   async function getQuotes() {
+    if (approved.length > 0 && !weave) {
+      toast(t("order.weaveRequired"), "error");
+      return;
+    }
     if (!pickup.place || !dropoff.place) {
       toast(t("order.addressesRequired"), "error");
       return;
@@ -147,8 +229,19 @@ function QuoteForm({ post }: { post: Post }) {
     }
   }
 
+  // Whoever left this form while it was checking out is not sent on to pay.
+  const isMounted = useRef(false);
+  useEffect(() => {
+    isMounted.current = true;
+    return () => {
+      isMounted.current = false;
+      // Another Weave's form must not show this one's fares either.
+      addresses.current += 1;
+    };
+  }, []);
+
   async function pay() {
-    if (!quote) return;
+    if (!quote || !weave) return;
     const missing = !pickup.name.trim()
       ? "senderNameRequired"
       : !toPhone(pickup.phone)
@@ -164,14 +257,16 @@ function QuoteForm({ post }: { post: Post }) {
       toast(t(`order.${missing}`), "error");
       return;
     }
-    setPaying(true);
+    setPaying(weave);
     try {
       const { tradeNo, paymentPath } = await checkout({
         postId: post.id,
+        weaveId: weave.id,
         quote,
         pickup,
         dropoff,
       });
+      if (!isMounted.current) return;
       // A quotation pays for one order.
       setQuotes({});
       router.push(
@@ -180,7 +275,7 @@ function QuoteForm({ post }: { post: Post }) {
     } catch (error) {
       toast(apiErrorMessage(error, t("order.orderFailed")), "error");
     } finally {
-      setPaying(false);
+      setPaying(undefined);
     }
   }
 
@@ -195,14 +290,22 @@ function QuoteForm({ post }: { post: Post }) {
         { paddingBottom: insets.bottom + 24 },
       ]}
     >
-      <SandboxNotice showCard={weave !== undefined} />
+      <SandboxNotice showCard={approved.length > 0} />
+      {approved.length > (delivered ? 1 : 0) && (
+        <WeavePicker
+          weaves={approved}
+          selected={delivered?.id}
+          disabled={!!paying}
+          onSelect={onPickWeave}
+        />
+      )}
       <Panel title={post.title}>
         <AddressField
-          label={t(isWish ? "order.pickupAddress" : "quotation.pickupOrigin")}
+          label={t(toPost ? "order.pickupAddress" : "quotation.pickupOrigin")}
           placeholder={t("order.pickupAddressPlaceholder")}
           place={pickup.place}
           onChange={(place) =>
-            changePlace(() => setPickup({ ...pickup, place }))
+            changePlace(() => setPickup((stop) => ({ ...stop, place })))
           }
         />
         <AddressField
@@ -210,7 +313,7 @@ function QuoteForm({ post }: { post: Post }) {
           placeholder={t("quotation.placeholderDestination")}
           place={dropoff.place}
           onChange={(place) =>
-            changePlace(() => setDropoff({ ...dropoff, place }))
+            changePlace(() => setDropoff((stop) => ({ ...stop, place })))
           }
         />
       </Panel>
@@ -236,7 +339,7 @@ function QuoteForm({ post }: { post: Post }) {
           disabled={!pickup.place || !dropoff.place}
           onPress={() => void getQuotes()}
         />
-      ) : weaves && !weave ? (
+      ) : weaves && approved.length === 0 && !paying ? (
         <ActionButton
           icon="weaving"
           label={t("quotation.weaveThis")}
@@ -244,7 +347,7 @@ function QuoteForm({ post }: { post: Post }) {
           onPress={() => void openWeave.open("all")}
         />
       ) : null}
-      {quote && weave && (
+      {quote && delivered && (
         <>
           <Contact
             title={t("order.senderSection")}
@@ -268,13 +371,56 @@ function QuoteForm({ post }: { post: Post }) {
                       total: quote.priceBreakdown.total,
                     })
               }
-              busy={paying}
+              busy={!!paying}
               onPress={() => void pay()}
             />
           )}
         </>
       )}
     </ScrollView>
+  );
+}
+
+function WeavePicker({
+  weaves,
+  selected,
+  disabled,
+  onSelect,
+}: {
+  weaves: Weave[];
+  selected: number | undefined;
+  disabled: boolean;
+  onSelect: (id: number) => void;
+}) {
+  const t = useTranslations("Lalamove.order");
+  const format = useFormatter();
+  return (
+    <Panel title={t("weave")}>
+      <View accessibilityRole="radiogroup" style={styles.field}>
+        {weaves.map(({ id, giver_name, receiver_name, items, created_at }) => (
+          <Pressable
+            key={id}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: id === selected, disabled }}
+            disabled={disabled}
+            onPress={() => onSelect(id)}
+            style={[styles.weave, id === selected && styles.selected]}
+          >
+            <Text style={styles.label}>
+              {[
+                `${giver_name} → ${receiver_name}`,
+                ...(items ?? []).flatMap(({ title }) => title ?? []),
+                format.dateTime(new Date(created_at), {
+                  dateStyle: "short",
+                  timeStyle: "short",
+                }),
+                `#${id}`,
+              ].join(" · ")}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+    </Panel>
   );
 }
 
@@ -360,6 +506,19 @@ const styles = StyleSheet.create({
     gap: 16,
     paddingHorizontal: 16,
     paddingTop: 8,
+  },
+  weave: {
+    minHeight: 44,
+    justifyContent: "center",
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: "#E5E7EB",
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  selected: {
+    borderColor: Orange.button,
+    backgroundColor: Orange.tint,
   },
   field: {
     gap: 6,

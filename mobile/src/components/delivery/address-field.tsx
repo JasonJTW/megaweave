@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -113,11 +113,21 @@ function AddressSearch({
     };
   }, [query, isSearch, session]);
 
+  // A place that arrives after the search was closed is no longer wanted.
+  const isOpen = useRef(false);
+  useEffect(() => {
+    isOpen.current = true;
+    return () => {
+      isOpen.current = false;
+    };
+  }, []);
+
   async function pick({ id }: PlaceSuggestion) {
     setPicking(true);
     setPickFailed(false);
     try {
-      onPick(await getPlace(id, session));
+      const place = await getPlace(id, session);
+      if (isOpen.current) onPick(place);
     } catch (error) {
       console.warn("Could not read the place", error);
       setPicking(false);

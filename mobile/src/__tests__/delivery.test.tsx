@@ -5,10 +5,11 @@ import {
   screen,
   waitFor,
 } from "expo-router/testing-library";
-import { Stack } from "expo-router";
+import { router, Stack } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
+import { useEffect } from "react";
 import { Alert, Text } from "react-native";
-import { SWRConfig } from "swr";
+import { SWRConfig, useSWRConfig } from "swr";
 
 import DeliveryScreen from "@/app/delivery/[orderId]";
 import PaymentResultScreen from "@/app/delivery/payment-result";
@@ -57,7 +58,12 @@ const post = {
   lat: "25.03",
   lng: "121.56",
 };
-const weave = { id: 3, giver_name: "ann", receiver_name: "me" };
+const weave = {
+  id: 3,
+  giver_name: "ann",
+  receiver_id: 7,
+  receiver_name: "me",
+};
 const quotation = (serviceType: string, total: string, minutes = 5) => ({
   quotationId: `Q-${serviceType}`,
   serviceType,
@@ -73,12 +79,25 @@ const failure = (status: number, code?: string) => ({ __status: status, code });
 const sent = (key: string) =>
   requests.filter((request) => request.key === key).map(({ body }) => body);
 
+let cache = new Map();
+
+let reloadWeaves: () => Promise<unknown>;
+
+function Reloader() {
+  const { mutate } = useSWRConfig();
+  useEffect(() => {
+    reloadWeaves = () => mutate(WEAVES.replace("GET ", ""));
+  }, [mutate]);
+  return null;
+}
+
 function Root() {
   return (
-    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+    <SWRConfig value={{ provider: () => cache, dedupingInterval: 0 }}>
       <ApiSWRProvider>
         <I18nProvider>
           <ToastProvider>
+            <Reloader />
             <Stack screenOptions={{ headerShown: false }} />
           </ToastProvider>
         </I18nProvider>
@@ -104,6 +123,11 @@ const type = (label: string, text: string) =>
   fireEvent.changeText(screen.getByLabelText(label), text);
 
 async function pickDestination() {
+  await choosePlace();
+  await screen.findByText("106臺北市大安區和平東路一段162號");
+}
+
+async function choosePlace() {
   await fireEvent.press(
     await screen.findByLabelText(/^Delivery Destination: /),
   );
@@ -111,7 +135,6 @@ async function pickDestination() {
   await fireEvent.press(
     await screen.findByLabelText("和平東路一段162號, 台北市大安區"),
   );
-  await screen.findByText("106臺北市大安區和平東路一段162號");
 }
 
 let closeBrowser: () => void;
@@ -119,6 +142,7 @@ let closeBrowser: () => void;
 beforeEach(() => {
   jest.clearAllMocks();
   mockListeners.clear();
+  cache = new Map();
   jest.mocked(useAuth).mockReturnValue({
     status: "signedIn",
     user: { userId: 7, public_id: "pub-me", username: "me" },
@@ -244,6 +268,7 @@ describe("the quote", () => {
       {
         channel: "app",
         postId: 10,
+        weaveId: 3,
         quotationId: "Q-TRUCK330",
         senderName: "ann",
         recipientName: "me",
@@ -255,6 +280,264 @@ describe("the quote", () => {
     expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith(
       `http://api.test${PAY_PATH}`,
     );
+  });
+
+  it("asks which Weave it is for when the post has several, and keeps nothing of another", async () => {
+    const created_at = "2026-12-30T04:00:00.000Z";
+    routes[WEAVES] = () => ({
+      weaves: [
+        { ...weave, created_at },
+        { ...weave, id: 4, receiver_id: 8, receiver_name: "bob", created_at },
+      ],
+    });
+    await open("/quote/post-1");
+    await pressText(/ann → me .*#3/);
+    await pickDestination();
+    await pressText("Get Instant Quote");
+    await type("Sender Phone", "0912-345-678");
+    await type("Recipient Phone", "0911111111");
+    await type("Recipient Name", "my flatmate");
+
+    await pressText(/ann → bob .*#4/);
+    expect(screen.queryByText(/Pay Securely/)).toBeNull();
+    await pickDestination();
+    await pressText("Get Instant Quote");
+    expect(await screen.findByLabelText("Recipient Name")).toHaveProp(
+      "value",
+      "bob",
+    );
+    expect(screen.getByLabelText("Recipient Phone").props.value).toBe("");
+    await type("Sender Phone", "0912-345-678");
+    await type("Recipient Phone", "0987654321");
+    await pressText("Pay Securely (NT$ 98)");
+
+    await waitFor(() => expect(sent(CHECKOUT)).toHaveLength(1));
+    expect(sent(CHECKOUT)[0]).toMatchObject({
+      weaveId: 4,
+      recipientName: "bob",
+      recipientPhone: "+886987654321",
+    });
+  });
+
+  it.each([
+    ["the search was closed", false],
+    ["another Weave was picked", true],
+  ])("ignores a place that arrives after %s", async (_name, pickAnother) => {
+    const created_at = "2026-12-30T04:00:00.000Z";
+    routes[WEAVES] = () => ({
+      weaves: [
+        { ...weave, created_at },
+        { ...weave, id: 4, receiver_id: 8, receiver_name: "bob", created_at },
+      ],
+    });
+    const PLACE = "GET https://places.googleapis.com/v1/places/place-b";
+    const answer = routes[PLACE];
+    let arrive = () => {};
+    routes[PLACE] = () =>
+      new Promise((resolve) => {
+        arrive = () => resolve(answer(undefined));
+      }) as never;
+    await open("/quote/post-1");
+    await pressText(/ann → me .*#3/);
+    await choosePlace();
+    await waitFor(() => expect(sent(PLACE)).toHaveLength(1));
+
+    await fireEvent.press(screen.getByLabelText("Close address search"));
+    if (pickAnother) await pressText(/ann → bob .*#4/);
+    await act(async () => arrive());
+
+    expect(screen.queryByLabelText(/Delivery Destination: 106/)).toBeNull();
+  });
+
+  it("asks again when the one Weave it knew turns out to be one of several", async () => {
+    const created_at = "2026-12-30T04:00:00.000Z";
+    const known = { ...weave, created_at };
+    cache.set(WEAVES.replace("GET ", ""), { data: { weaves: [known] } });
+    routes[WEAVES] = () => ({
+      weaves: [
+        known,
+        { ...weave, id: 4, receiver_id: 8, receiver_name: "bob", created_at },
+      ],
+    });
+    await open("/quote/post-1");
+    await screen.findByText(/ann → bob .*#4/);
+
+    for (const choice of screen.getAllByRole("radio", { name: /ann → / })) {
+      expect(choice).not.toBeChecked();
+    }
+    await pickDestination();
+    await pressText("Get Instant Quote");
+    expect(
+      await screen.findByText("Choose which Weave this delivery is for"),
+    ).toBeOnTheScreen();
+    expect(sent(QUOTATION)).toHaveLength(0);
+  });
+
+  it.each([
+    ["another one is approved", [3, 4]],
+    ["its Weave ended", [4]],
+  ])("keeps the Weave it is checking out when %s", async (_name, after) => {
+    const created_at = "2026-12-30T04:00:00.000Z";
+    const both = [
+      { ...weave, created_at },
+      { ...weave, id: 4, receiver_id: 8, receiver_name: "bob", created_at },
+    ];
+    let weaves = [both[0]];
+    routes[WEAVES] = () => ({ weaves });
+    const answer = routes[CHECKOUT](undefined);
+    let arrive = () => {};
+    routes[CHECKOUT] = () =>
+      new Promise((resolve) => {
+        arrive = () => resolve(answer);
+      });
+    const app = await open("/quote/post-1");
+    await pickDestination();
+    await pressText("Get Instant Quote");
+    await screen.findByText("Pay Securely (NT$ 98)");
+    await type("Sender Phone", "0912-345-678");
+    await type("Recipient Phone", "0987654321");
+    await pressText("Pay Securely (NT$ 98)");
+    await waitFor(() => expect(sent(CHECKOUT)).toHaveLength(1));
+
+    weaves = both.filter(({ id }) => after.includes(id));
+    await act(() => reloadWeaves());
+    expect(screen.getByLabelText("Recipient Name").props.value).toBe("me");
+    for (const choice of screen.queryAllByRole("radio", { name: /ann → / })) {
+      expect(choice).toBeDisabled();
+    }
+
+    await act(async () => arrive());
+    await waitFor(() =>
+      expect(app.getPathname()).toBe("/delivery/payment-result"),
+    );
+    expect(sent(CHECKOUT)[0].weaveId).toBe(3);
+  });
+
+  it("never swaps the Weave it was opened for with another one", async () => {
+    routes[WEAVES] = () => ({
+      weaves: [
+        {
+          ...weave,
+          id: 4,
+          receiver_id: 8,
+          receiver_name: "bob",
+          created_at: "2026-12-30T04:00:00.000Z",
+        },
+      ],
+    });
+    await open("/quote/post-1?weaveId=3");
+
+    expect(
+      await screen.findByRole("radio", { name: /ann → bob/ }),
+    ).not.toBeChecked();
+    await pickDestination();
+    await pressText("Get Instant Quote");
+    expect(
+      await screen.findByText("Choose which Weave this delivery is for"),
+    ).toBeOnTheScreen();
+    expect(sent(QUOTATION)).toHaveLength(0);
+  });
+
+  it("starts anew when the Weave it was opened for is known late", async () => {
+    // A Wish that was edited into a Share: only the Weave tells where the item goes.
+    let weaves: object[] = [];
+    routes[WEAVES] = () => ({ weaves });
+    await open("/quote/post-1?weaveId=3");
+    await pickDestination();
+    await pressText("Get Instant Quote");
+    await screen.findByText("weave this");
+
+    weaves = [{ ...weave, receiver_id: post.user_id }];
+    await act(() => reloadWeaves());
+
+    expect(
+      await screen.findByLabelText(
+        "Delivery Destination: 110台北市信義區信義路五段7號",
+      ),
+    ).toBeOnTheScreen();
+    expect(screen.queryByText(/Pay Securely/)).toBeNull();
+  });
+
+  it("keeps nothing that was entered before there was a Weave", async () => {
+    let weaves: object[] = [];
+    routes[WEAVES] = () => ({ weaves });
+    await open("/quote/post-1");
+    await pickDestination();
+    await pressText("Get Instant Quote");
+    await screen.findByText("weave this");
+
+    weaves = [weave];
+    await act(() => reloadWeaves());
+
+    await waitFor(() =>
+      expect(screen.queryByLabelText(/Delivery Destination: 106/)).toBeNull(),
+    );
+    expect(screen.queryByText(/Pay Securely/)).toBeNull();
+  });
+
+  it("asks for no address until it knows the Weaves", async () => {
+    let arrive = () => {};
+    routes[WEAVES] = () =>
+      new Promise((resolve) => {
+        arrive = () => resolve({ weaves: [weave] });
+      });
+    await open("/quote/post-1");
+    await waitFor(() => expect(sent(WEAVES)).toHaveLength(1));
+    expect(screen.queryByLabelText(/^Delivery Destination: /)).toBeNull();
+
+    await act(async () => arrive());
+    expect(
+      await screen.findByLabelText(/^Delivery Destination: /),
+    ).toBeOnTheScreen();
+  });
+
+  it("says nothing of a late quote once another Weave was picked", async () => {
+    const created_at = "2026-12-30T04:00:00.000Z";
+    routes[WEAVES] = () => ({
+      weaves: [
+        { ...weave, created_at },
+        { ...weave, id: 4, receiver_id: 8, receiver_name: "bob", created_at },
+      ],
+    });
+    let fail = () => {};
+    routes[QUOTATION] = () =>
+      new Promise((resolve) => {
+        fail = () => resolve(failure(502, "DELIVERY_PROVIDER_ERROR"));
+      });
+    await open("/quote/post-1");
+    await pressText(/ann → me .*#3/);
+    await pickDestination();
+    await pressText("Get Instant Quote");
+    await waitFor(() => expect(sent(QUOTATION)).toHaveLength(1));
+
+    await pressText(/ann → bob .*#4/);
+    await act(async () => fail());
+
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("opens no payment for someone who went back while it was checking out", async () => {
+    const answer = routes[CHECKOUT](undefined);
+    let arrive = () => {};
+    routes[CHECKOUT] = () =>
+      new Promise((resolve) => {
+        arrive = () => resolve(answer);
+      });
+    const app = await open("/quote/post-1");
+    await pickDestination();
+    await pressText("Get Instant Quote");
+    await screen.findByText("Pay Securely (NT$ 98)");
+    await type("Sender Phone", "0912-345-678");
+    await type("Recipient Phone", "0987654321");
+    await pressText("Pay Securely (NT$ 98)");
+    await waitFor(() => expect(sent(CHECKOUT)).toHaveLength(1));
+
+    await act(async () => router.back());
+    expect(await screen.findByText("the tabs")).toBeOnTheScreen();
+    await act(async () => arrive());
+
+    expect(app.getPathname()).toBe("/");
+    expect(WebBrowser.openBrowserAsync).not.toHaveBeenCalled();
   });
 
   it("shows the route the quotation is for, which is what is paid", async () => {
@@ -322,9 +605,13 @@ describe("the quote", () => {
     expect(screen.getByText("Get Instant Quote")).toBeEnabled();
   });
 
-  it("delivers to the address of a Wish", async () => {
-    routes["GET /api/posts/post-1"] = () => ({
-      post: { ...post, type: "wish" },
+  it.each([
+    ["a Wish", "wish"],
+    ["a Wish that was edited into a Share later", "share"],
+  ])("delivers to the address of %s", async (_name, type) => {
+    routes["GET /api/posts/post-1"] = () => ({ post: { ...post, type } });
+    routes[WEAVES] = () => ({
+      weaves: [{ ...weave, receiver_id: post.user_id }],
     });
     await open("/quote/post-1");
     expect(

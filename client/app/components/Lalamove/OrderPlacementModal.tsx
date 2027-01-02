@@ -61,6 +61,11 @@ interface OrderPlacementModalProps {
   /** The stops `quotation` was made for. */
   pickup: StopInput;
   dropoff: StopInput;
+  /** The approved Weave the delivery is for. */
+  weaveId: number;
+  /** The Weave's Giver and Receiver, to start with. */
+  senderName?: string;
+  recipientName?: string;
   currentUser?: {
     username?: string;
     email?: string;
@@ -76,6 +81,9 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
   post,
   pickup: initialPickup,
   dropoff: initialDropoff,
+  weaveId,
+  senderName: giverName = DEFAULT_SENDER_NAME,
+  recipientName: receiverName = DEFAULT_RECIPIENT_NAME,
   currentUser,
 }) => {
   const router = useRouter();
@@ -99,16 +107,12 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
   const [isRecalculating, setIsRecalculating] = useState(false);
 
   // 聯絡人狀態
-  const [senderName, setSenderName] = useState(
-    post.username || DEFAULT_SENDER_NAME,
-  );
+  const [senderName, setSenderName] = useState(giverName);
   const [senderPhone, setSenderPhone] = useState("+886912345678");
   const [senderFloorUnit, setSenderFloorUnit] = useState("");
   const [senderRemarks, setSenderRemarks] = useState("");
 
-  const [recipientName, setRecipientName] = useState(
-    currentUser?.username || DEFAULT_RECIPIENT_NAME,
-  );
+  const [recipientName, setRecipientName] = useState(receiverName);
   const [recipientPhone, setRecipientPhone] = useState("+886987654321");
   const [recipientFloorUnit, setRecipientFloorUnit] = useState("");
   const [recipientRemarks, setRecipientRemarks] = useState("");
@@ -123,6 +127,12 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
   // 當彈窗開啟瞬間初始化表單資料（避免在彈窗內部重算時被重新覆蓋）
   const prevIsOpenRef = useRef(isOpen);
   const recalculationRef = useRef(0);
+  useEffect(
+    () => () => {
+      recalculationRef.current++;
+    },
+    [],
+  );
   useEffect(() => {
     const wasJustOpened = !prevIsOpenRef.current && isOpen;
     if (prevIsOpenRef.current !== isOpen) {
@@ -299,6 +309,7 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
       // 呼叫金流結帳 API
       const checkoutPayload = {
         postId: post.id,
+        weaveId,
         // 價格、期限、車型與起訖點由 server 依報價決定
         quotationId: currentQuotation.quotationId,
         pickupRemarks: buildDriverRemarks(senderFloorUnit, senderRemarks),
@@ -382,7 +393,8 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
   return (
     <Dialog.Root
       open={isOpen}
-      onOpenChange={(open: boolean) => !open && onClose()}
+      // Closing would not stop a checkout that is on its way to the payment page
+      onOpenChange={(open: boolean) => !open && !isSubmitting && onClose()}
     >
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[200] bg-black/60 backdrop-blur-sm" />
@@ -423,8 +435,8 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
               </div>
             </div>
             <Dialog.Close
-              onClick={onClose}
-              className="rounded-full p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+              disabled={isSubmitting}
+              className="rounded-full p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600 disabled:opacity-50"
             >
               <X className="h-5 w-5" />
             </Dialog.Close>

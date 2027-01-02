@@ -42,6 +42,9 @@ it.each(["+00:00", "+08:00", "-08:00"])(
     await createAccount("old-same", CUTOFF - 1, sameAsLogin);
     await createAccount("old-case", CUTOFF - 1, (email) => email.toUpperCase());
     await createAccount("old-other", CUTOFF - 1, () => "shop@test.local");
+    await createAccount("old-accent", CUTOFF - 1, (email) =>
+      email.replace("old", "öld"),
+    );
     await createAccount("old-null", CUTOFF - 1, () => null);
     await createAccount("new-same", CUTOFF + 1, sameAsLogin);
 
@@ -63,6 +66,11 @@ it.each(["+00:00", "+08:00", "-08:00"])(
       { username: "old-same", contact_email: null, ...untouched },
       { username: "old-case", contact_email: null, ...untouched },
       { username: "old-other", contact_email: "shop@test.local", ...untouched },
+      {
+        username: "old-accent",
+        contact_email: "öld-accent@test.local",
+        ...untouched,
+      },
       { username: "old-null", contact_email: null, ...untouched },
       {
         username: "new-same",

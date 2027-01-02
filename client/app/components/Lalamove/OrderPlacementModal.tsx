@@ -118,14 +118,6 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
   const [recipientRemarks, setRecipientRemarks] = useState("");
 
   const [isSubmitting, setIsSubmitting] = useState(false);
-  // The form goes away when its Weave ends, and nothing is paid from there any more
-  const isMountedRef = useRef(false);
-  useEffect(() => {
-    isMountedRef.current = true;
-    return () => {
-      isMountedRef.current = false;
-    };
-  }, []);
   const [errorMessage, setErrorMessage] = useState("");
 
   const handleExpireChange = useCallback((expired: boolean) => {
@@ -351,7 +343,6 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
         throw err;
       }
 
-      if (!isMountedRef.current) return;
       if (!data.success) throw new ApiError(data);
 
       // 儲存 MerchantTradeNo 與當前貼文網址到 sessionStorage，供付款後查詢與返回

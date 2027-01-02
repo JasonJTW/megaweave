@@ -7,8 +7,9 @@ import {
 } from "expo-router/testing-library";
 import { Stack } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
+import { useEffect } from "react";
 import { Alert, Text } from "react-native";
-import { SWRConfig } from "swr";
+import { SWRConfig, useSWRConfig } from "swr";
 
 import DeliveryScreen from "@/app/delivery/[orderId]";
 import PaymentResultScreen from "@/app/delivery/payment-result";
@@ -75,12 +76,23 @@ const sent = (key: string) =>
 
 let cache = new Map();
 
+let reloadWeaves: () => Promise<unknown>;
+
+function Reloader() {
+  const { mutate } = useSWRConfig();
+  useEffect(() => {
+    reloadWeaves = () => mutate(WEAVES.replace("GET ", ""));
+  }, [mutate]);
+  return null;
+}
+
 function Root() {
   return (
     <SWRConfig value={{ provider: () => cache, dedupingInterval: 0 }}>
       <ApiSWRProvider>
         <I18nProvider>
           <ToastProvider>
+            <Reloader />
             <Stack screenOptions={{ headerShown: false }} />
           </ToastProvider>
         </I18nProvider>
@@ -356,17 +368,24 @@ describe("the quote", () => {
     expect(sent(QUOTATION)).toHaveLength(0);
   });
 
-  it("keeps the Weave while it is checking out", async () => {
+  it.each([
+    ["another one is approved", [3, 4]],
+    ["its Weave ended", [4]],
+  ])("keeps the Weave it is checking out when %s", async (_name, after) => {
     const created_at = "2026-12-30T04:00:00.000Z";
-    routes[WEAVES] = () => ({
-      weaves: [
-        { ...weave, created_at },
-        { id: 4, giver_name: "ann", receiver_name: "bob", created_at },
-      ],
-    });
-    routes[CHECKOUT] = () => new Promise(() => {});
-    await open("/quote/post-1");
-    await pressText(/ann → me .*#3/);
+    const both = [
+      { ...weave, created_at },
+      { id: 4, giver_name: "ann", receiver_name: "bob", created_at },
+    ];
+    let weaves = [both[0]];
+    routes[WEAVES] = () => ({ weaves });
+    const answer = routes[CHECKOUT](undefined);
+    let arrive = () => {};
+    routes[CHECKOUT] = () =>
+      new Promise((resolve) => {
+        arrive = () => resolve(answer);
+      });
+    const app = await open("/quote/post-1");
     await pickDestination();
     await pressText("Get Instant Quote");
     await screen.findByText("Pay Securely (NT$ 98)");
@@ -375,7 +394,18 @@ describe("the quote", () => {
     await pressText("Pay Securely (NT$ 98)");
     await waitFor(() => expect(sent(CHECKOUT)).toHaveLength(1));
 
-    expect(screen.getByRole("radio", { name: /ann → bob/ })).toBeDisabled();
+    weaves = both.filter(({ id }) => after.includes(id));
+    await act(() => reloadWeaves());
+    expect(screen.getByLabelText("Recipient Name").props.value).toBe("me");
+    for (const choice of screen.queryAllByRole("radio", { name: /ann → / })) {
+      expect(choice).toBeDisabled();
+    }
+
+    await act(async () => arrive());
+    await waitFor(() =>
+      expect(app.getPathname()).toBe("/delivery/payment-result"),
+    );
+    expect(sent(CHECKOUT)[0].weaveId).toBe(3);
   });
 
   it("shows the route the quotation is for, which is what is paid", async () => {

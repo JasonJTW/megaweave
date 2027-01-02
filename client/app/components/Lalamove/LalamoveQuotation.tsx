@@ -147,7 +147,10 @@ const QuotationPanel: React.FC<QuotationPanelProps> = ({
   const [isLocating, setIsLocating] = useState(false);
   const { user } = useUser();
   const dispatch = useAppDispatch();
-  const [isOrderModalOpen, setIsOrderModalOpen] = useState(false);
+  // The Weave of the open order form. It stays the same whatever happens to the list; the
+  // server checks at checkout that it is still approved.
+  const [booking, setBooking] = useState<Weave>();
+  const delivered = booking ?? weave;
   // The newest quote request; an answer to an older one is for other addresses
   const quoteRequestRef = useRef(0);
 
@@ -239,7 +242,7 @@ const QuotationPanel: React.FC<QuotationPanelProps> = ({
 
   const { pickup, dropoff, senderName, recipientName } = deliveryEnds(
     post,
-    weave,
+    delivered,
     customPostStop ?? postPlace,
     otherStop,
   );
@@ -788,7 +791,7 @@ const QuotationPanel: React.FC<QuotationPanelProps> = ({
                             }
                             // A location found from now on comes too late
                             otherStopEditRef.current++;
-                            setIsOrderModalOpen(true);
+                            setBooking(weave);
                           }}
                           className="flex w-full items-center justify-center gap-2 rounded-xl bg-orange-500 py-3 font-ddin text-sm font-bold text-white shadow-md shadow-orange-500/25 transition-all hover:bg-orange-600 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
                         >
@@ -811,11 +814,11 @@ const QuotationPanel: React.FC<QuotationPanelProps> = ({
       </AnimatePresence>
 
       {/* Order Placement Modal */}
-      {weave && (
+      {delivered && (
         <OrderPlacementModal
-          weaveId={weave.id}
-          isOpen={isOrderModalOpen}
-          onClose={() => setIsOrderModalOpen(false)}
+          weaveId={delivered.id}
+          isOpen={!!booking}
+          onClose={() => setBooking(undefined)}
           quotation={activeQuotation}
           allQuotations={quotations}
           onQuotationsUpdate={(quotes, active, pickup, dropoff) => {

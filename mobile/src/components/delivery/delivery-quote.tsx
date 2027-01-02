@@ -163,7 +163,10 @@ function QuoteForm({
   const [vehicle, setVehicle] = useState<Vehicle>("MOTORCYCLE");
   const [quotes, setQuotes] = useState<Quotes>({});
   const [quoting, setQuoting] = useState(false);
-  const [paying, setPaying] = useState(false);
+  // The Weave that is being checked out. It stays the same whatever happens to the list; the
+  // server checks that it is still approved.
+  const [paying, setPaying] = useState<Weave>();
+  const delivered = paying ?? weave;
   // Tells an answer for addresses that were changed meanwhile.
   const addresses = useRef(0);
   const quote = quotes[vehicle];
@@ -225,7 +228,7 @@ function QuoteForm({
       toast(t(`order.${missing}`), "error");
       return;
     }
-    setPaying(true);
+    setPaying(weave);
     try {
       const { tradeNo, paymentPath } = await checkout({
         postId: post.id,
@@ -243,7 +246,7 @@ function QuoteForm({
     } catch (error) {
       toast(apiErrorMessage(error, t("order.orderFailed")), "error");
     } finally {
-      setPaying(false);
+      setPaying(undefined);
     }
   }
 
@@ -259,11 +262,11 @@ function QuoteForm({
       ]}
     >
       <SandboxNotice showCard={approved.length > 0} />
-      {approved.length > (weave ? 1 : 0) && (
+      {approved.length > (delivered ? 1 : 0) && (
         <WeavePicker
           weaves={approved}
-          selected={weave?.id}
-          disabled={paying}
+          selected={delivered?.id}
+          disabled={!!paying}
           onSelect={onPickWeave}
         />
       )}
@@ -307,7 +310,7 @@ function QuoteForm({
           disabled={!pickup.place || !dropoff.place}
           onPress={() => void getQuotes()}
         />
-      ) : weaves && approved.length === 0 ? (
+      ) : weaves && approved.length === 0 && !paying ? (
         <ActionButton
           icon="weaving"
           label={t("quotation.weaveThis")}
@@ -315,7 +318,7 @@ function QuoteForm({
           onPress={() => void openWeave.open("all")}
         />
       ) : null}
-      {quote && weave && (
+      {quote && delivered && (
         <>
           <Contact
             title={t("order.senderSection")}
@@ -339,7 +342,7 @@ function QuoteForm({
                       total: quote.priceBreakdown.total,
                     })
               }
-              busy={paying}
+              busy={!!paying}
               onPress={() => void pay()}
             />
           )}

@@ -384,48 +384,54 @@ test.describe("Lalamove delivery quote", () => {
       await expect(dialog(page)).toBeHidden();
     });
 
-    test("a checkout on its way can't be left, and is not paid once its Weave ended", async ({
-      page,
-    }) => {
-      let answer: (() => void) | undefined;
-      await page.route("**/api/payments/checkout", async (route) => {
-        await new Promise<void>((resolve) => (answer = resolve));
-        await route.fulfill({
-          json: {
-            success: true,
-            session: {
-              formData: { MerchantTradeNo: "MW1" },
-              htmlForm: '<form method="get" action="/about"></form>',
-            },
-          },
-        });
+    /** Makes the page ask for the Weaves again, and waits until it has the answer. */
+    const getWeavesAgain = async (page: Page) => {
+      const answer = page.waitForResponse("**/api/weaves?postId=*");
+      await reloadWeaves(page, async () => {
+        await Promise.race([
+          answer,
+          new Promise((_, reject) => setTimeout(reject, 500)),
+        ]);
       });
-      await quoteA(page);
-      await book(page).press("Enter");
-      await payFor(page);
-      await expect.poll(() => answer).toBeDefined();
+      await (await answer).finished();
+    };
 
-      await page.keyboard.press("Escape");
-      await expect(dialog(page)).toBeVisible();
+    for (const [name, after] of [
+      ["another one is approved", ["Receiver Bob", "Receiver Cat"]],
+      ["its Weave ended", ["", "Receiver Cat"]],
+    ] as const) {
+      test(`a checkout on its way can't be left, and is paid also when ${name}`, async ({
+        page,
+      }) => {
+        let answer: (() => void) | undefined;
+        await page.route("**/api/payments/checkout", async (route) => {
+          await new Promise<void>((resolve) => (answer = resolve));
+          await route.fulfill({
+            json: {
+              success: true,
+              session: {
+                formData: { MerchantTradeNo: "MW1" },
+                htmlForm: '<form method="get" action="/about"></form>',
+              },
+            },
+          });
+        });
+        await quoteA(page);
+        await book(page).press("Enter");
+        await payFor(page);
+        await expect.poll(() => answer).toBeDefined();
 
-      receivers = ["", "Receiver Cat"];
-      await reloadWeaves(page, () =>
-        expect(dialog(page)).toBeHidden({ timeout: 500 }),
-      );
-      const answered = page.waitForResponse("**/api/payments/checkout");
-      answer!();
-      await (await answered).finished();
-      await page.getByLabel(order.weave).selectOption("2");
-      await expect(destination(page)).toHaveValue("");
-      expect(page.url()).toContain(publicId);
-      expect(
-        await page.evaluate(() =>
-          sessionStorage.getItem("lastMerchantTradeNo"),
-        ),
-      ).toBeNull();
-    });
+        await page.keyboard.press("Escape");
+        receivers = [...after];
+        await getWeavesAgain(page);
+        await expect(dialog(page)).toBeVisible();
 
-    test("a Weave that ended while booking is not swapped for another one", async ({
+        answer!();
+        await page.waitForURL("**/about*");
+      });
+    }
+
+    test("a booking stays with its Weave when that ended, and another one is asked for after it", async ({
       page,
     }) => {
       await quoteA(page);
@@ -434,11 +440,16 @@ test.describe("Lalamove delivery quote", () => {
 
       // Bob's Weave ends and Cat's is approved
       receivers = ["", "Receiver Cat"];
-      await reloadWeaves(page, () =>
-        expect(page.getByLabel(order.weave)).toBeVisible({ timeout: 500 }),
-      );
+      await getWeavesAgain(page);
+      await payFor(page);
+      await expect
+        .poll(() => checkouts)
+        .toMatchObject([{ weaveId: 1, recipientName: "Receiver Bob" }]);
 
-      await expect(dialog(page)).toBeHidden();
+      await dialog(page)
+        .getByRole("button", { name: order.cancel, exact: true })
+        .click();
+      await expect(page.getByLabel(order.weave)).toHaveValue("");
       await page.getByLabel(order.weave).selectOption("2");
       await expect(destination(page)).toHaveValue("");
       await expect(dialog(page)).toBeHidden();
@@ -459,11 +470,10 @@ test.describe("Lalamove delivery quote", () => {
         .press("Enter");
       await expect.poll(() => quoted).toHaveLength(2);
 
-      // Bob's Weave ends, which closes the form that is still waiting for its quotes
-      receivers = ["", "Receiver Cat"];
-      await reloadWeaves(page, () =>
-        expect(dialog(page)).toBeHidden({ timeout: 500 }),
-      );
+      // The form is closed while it is still waiting for its quotes
+      await dialog(page)
+        .getByRole("button", { name: order.cancel, exact: true })
+        .click();
       await choice.selectOption("2");
       const late = page.waitForResponse("**/api/lalamove/quotation");
       release();

@@ -7,7 +7,7 @@ import { asyncHandler } from "./utils/asyncHandler";
 import { requireAuth, requireSession } from "./middleware/auth";
 import { withAccountLocked } from "./services/accountService";
 import { HttpError } from "./utils/httpError";
-import { createRateLimiter } from "./middleware/rateLimiter";
+import { byAccount, createRateLimiter } from "./middleware/rateLimiter";
 import { enqueuePushDelivery } from "./queue/queues";
 import {
   appBadgeCount,
@@ -26,13 +26,12 @@ const router = Router();
 const DeviceSchema = z.object({ endpoint: z.string().min(1).max(1024) });
 
 // A test Push reaches a push service on the user's behalf: a few a minute per account.
-// Counted by account, so it must come after requireAuth.
 const testPushLimiter = createRateLimiter({
   windowMs: 60 * 1000,
   limit: 3,
   prefix: "rl:push-test:",
   errorMessage: "Too many test Pushes, please try again in a minute.",
-  keyGenerator: (req) => `user:${req.user!.userId}`,
+  keyGenerator: byAccount,
 });
 
 // GET /public-key — null when Push is not configured on this server

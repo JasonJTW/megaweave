@@ -2277,7 +2277,7 @@ paths:
       tags: [lalamove]
       operationId: requestLalamoveQuotation
       summary: Delivery quotations for one or more service types
-      description: Calls the paid Lalamove API once per service type, so a session is required. `serviceTypes` wins over `serviceType` (default `MOTORCYCLE`). An unsupported, duplicated or empty service type list, or a stop without an address and valid coordinates, is refused with `INVALID_REQUEST`.
+      description: Calls the paid Lalamove API once per service type, so a session is required. `serviceTypes` wins over `serviceType` (default `MOTORCYCLE`). An unsupported, duplicated or empty service type list, or a stop without an address and valid coordinates, is refused with `INVALID_REQUEST`; more than 10 requests a minute per account with `RATE_LIMITED`.
       security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       requestBody:
         required: true

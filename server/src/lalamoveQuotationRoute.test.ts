@@ -64,9 +64,9 @@ describe("POST /api/lalamove/quotation", () => {
     expect(requestLalamoveQuotation).not.toHaveBeenCalled();
   });
 
-  const signIn = () =>
+  const signIn = (userId = 7) =>
     jest.mocked(authenticateRequest).mockResolvedValue({
-      userId: 7,
+      userId,
       role: "user",
       username: "alice",
       email: "alice@example.com",
@@ -251,6 +251,7 @@ describe("POST /api/lalamove/quotation", () => {
     ["no stops", undefined],
     ["one stop", [STOPS[0]]],
     ["more than two stops", [...STOPS, STOPS[0]]],
+    ["50 stops", Array(50).fill(STOPS[0])],
     ["a stop without an address", [STOPS[0], { ...STOPS[1], address: " " }]],
     ["a stop without coordinates", [STOPS[0], { address: "A" }]],
     ["empty coordinates", [STOPS[0], { address: "A", coordinates: {} }]],
@@ -284,4 +285,38 @@ describe("POST /api/lalamove/quotation", () => {
       expect(requestLalamoveQuotation).not.toHaveBeenCalled();
     },
   );
+
+  describe("with the rate limits on", () => {
+    //* 限流關著時不計數，所以前面的測試沒有留下次數
+    beforeEach(() => {
+      process.env.ENABLE_RATE_LIMIT_TEST = "true";
+    });
+    afterEach(() => {
+      delete process.env.ENABLE_RATE_LIMIT_TEST;
+    });
+
+    it("refuses an account's 11th request in a minute with 429 RATE_LIMITED, and no other account's", async () => {
+      jest.mocked(requestLalamoveQuotation).mockResolvedValue({
+        quotationId: "Q1",
+      } as Awaited<ReturnType<typeof requestLalamoveQuotation>>);
+      const quote = () =>
+        request(app)
+          .post("/api/lalamove/quotation")
+          .set("Cookie", "session=abc")
+          .send({ serviceTypes: ["MOTORCYCLE"], stops: STOPS });
+
+      signIn(7);
+      const statuses: number[] = [];
+      for (let i = 0; i < 10; i++) statuses.push((await quote()).status);
+      const eleventh = await quote();
+
+      expect(statuses).toEqual(Array(10).fill(200));
+      expect(eleventh.status).toBe(429);
+      expect(eleventh.body.code).toBe("RATE_LIMITED");
+      expect(requestLalamoveQuotation).toHaveBeenCalledTimes(10);
+
+      signIn(8);
+      expect((await quote()).status).toBe(200);
+    });
+  });
 });

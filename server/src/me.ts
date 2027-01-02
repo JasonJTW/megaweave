@@ -20,7 +20,11 @@ import {
   ShownAccountSchema,
   UpdateLocaleSchema,
 } from "./validations";
-import { authRateLimiter, createRateLimiter } from "./middleware/rateLimiter";
+import {
+  authRateLimiter,
+  byAccount,
+  createRateLimiter,
+} from "./middleware/rateLimiter";
 import {
   needsEmailVerification,
   setPassword,
@@ -184,13 +188,12 @@ router.put(
 
 // ─── Email verification (ADR 0017) ────────────────────────────────────────────
 
-//* Counted by account, so it must come after requireAuth
 const verificationMailLimiter = createRateLimiter({
   windowMs: 10 * 60 * 1000,
   limit: 3,
   prefix: "rl:verify-email:",
   errorMessage: "Too many verification emails, please try again later.",
-  keyGenerator: (req) => `user:${req.user!.userId}`,
+  keyGenerator: byAccount,
 });
 
 // POST /api/me/email-verification — sends the link again; nothing when it isn't needed

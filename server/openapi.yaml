@@ -4359,7 +4359,9 @@ components:
             title: { type: string, minLength: 5, maxLength: 60 }
             content: { type: string, minLength: 3, maxLength: 1000 }
             status: { type: string, enum: [active, inactive] }
-            type: { $ref: "#/components/schemas/PostType" }
+            type:
+              $ref: "#/components/schemas/PostType"
+              description: A post keeps its type; any other than the current one responds 400 INVALID_REQUEST.
             tags: { type: string, maxLength: 500 }
             categoryId: { type: integer, minimum: 1 }
             conditionLevel: { type: integer, minimum: 1, maximum: 5 }

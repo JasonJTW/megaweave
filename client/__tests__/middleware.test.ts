@@ -102,6 +102,33 @@ describe("Middleware Route Guard & Route Taxonomy", () => {
       assert.equal(getSafeReturnTo("javascript:alert(1)"), "/");
     });
 
+    for (const returnTo of [
+      "/.//evil.com",
+      "/%2e//evil.com",
+      "/./\\evil.com",
+      "/..//evil.com",
+    ]) {
+      it(`blocks ${returnTo}, which normalizes to //evil.com`, () => {
+        assert.equal(getSafeReturnTo(returnTo), "/");
+      });
+    }
+
+    it("blocks a value that parses to another origin", () => {
+      // The URL parser drops the tab, leaving //evil.com/messages
+      assert.equal(getSafeReturnTo("/\t/evil.com/messages"), "/");
+    });
+
+    it("keeps a signed-in user on the site when returnTo has dot segments", async () => {
+      const response = await middleware(
+        createMockRequest(
+          `/signin?returnTo=${encodeURIComponent("/.//evil.com")}`,
+          { cookies: { "session-id": "valid-session", "user-role": "user" } },
+        ),
+      );
+      assert.equal(response.status, 307);
+      assert.equal(response.headers.get("location"), "https://megaweave.test/");
+    });
+
     it("prevents redirect loops back to auth pages", () => {
       assert.equal(getSafeReturnTo("/signin"), "/");
       assert.equal(getSafeReturnTo("/signin/"), "/");

@@ -365,12 +365,13 @@ describe("the quote", () => {
     for (const choice of screen.getAllByRole("radio", { name: /ann → / })) {
       expect(choice).not.toBeChecked();
     }
-    await pickDestination();
-    await pressText("Get Instant Quote");
     expect(
-      await screen.findByText("Choose which Weave this delivery is for"),
+      screen.getByText("Choose which Weave this delivery is for"),
     ).toBeOnTheScreen();
-    expect(sent(QUOTATION)).toHaveLength(0);
+    expect(screen.queryByLabelText(/^Delivery Destination: /)).toBeNull();
+
+    await pressText(/ann → bob .*#4/);
+    expect(screen.getByLabelText(/^Delivery Destination: /)).toBeOnTheScreen();
   });
 
   it.each([
@@ -430,12 +431,13 @@ describe("the quote", () => {
     expect(
       await screen.findByRole("radio", { name: /ann → bob/ }),
     ).not.toBeChecked();
-    await pickDestination();
-    await pressText("Get Instant Quote");
     expect(
-      await screen.findByText("Choose which Weave this delivery is for"),
+      screen.getByText("Choose which Weave this delivery is for"),
     ).toBeOnTheScreen();
-    expect(sent(QUOTATION)).toHaveLength(0);
+    expect(screen.queryByLabelText(/^Delivery Destination: /)).toBeNull();
+
+    await pressText(/ann → bob .*#4/);
+    expect(screen.getByLabelText(/^Delivery Destination: /)).toBeOnTheScreen();
   });
 
   it("starts anew when the Weave it was opened for is known late", async () => {

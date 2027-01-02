@@ -194,6 +194,8 @@ function QuoteForm({
   // server checks that it is still approved.
   const [paying, setPaying] = useState<Weave>();
   const delivered = paying ?? weave;
+  // A pick starts a new form, so there is none to fill in before it.
+  const mustPickWeave = approved.length > 0 && !delivered;
   // Tells an answer for addresses that were changed meanwhile.
   const addresses = useRef(0);
   const quote = quotes[vehicle];
@@ -207,10 +209,6 @@ function QuoteForm({
   }
 
   async function getQuotes() {
-    if (approved.length > 0 && !weave) {
-      toast(t("order.weaveRequired"), "error");
-      return;
-    }
     if (!pickup.place || !dropoff.place) {
       toast(t("order.addressesRequired"), "error");
       return;
@@ -299,81 +297,89 @@ function QuoteForm({
           onSelect={onPickWeave}
         />
       )}
-      <Panel title={post.title}>
-        <AddressField
-          label={t(toPost ? "order.pickupAddress" : "quotation.pickupOrigin")}
-          placeholder={t("order.pickupAddressPlaceholder")}
-          place={pickup.place}
-          onChange={(place) =>
-            changePlace(() => setPickup((stop) => ({ ...stop, place })))
-          }
-        />
-        <AddressField
-          label={t("quotation.dropoffDestination")}
-          placeholder={t("quotation.placeholderDestination")}
-          place={dropoff.place}
-          onChange={(place) =>
-            changePlace(() => setDropoff((stop) => ({ ...stop, place })))
-          }
-        />
-      </Panel>
-      <Panel title={t("quotation.selectVehicle")}>
-        <VehiclePicker
-          selected={vehicle}
-          quotes={quotes}
-          onSelect={setVehicle}
-        />
-      </Panel>
-      {quote && <QuoteSummary quote={quote} />}
-      {!quote || expired ? (
-        <ActionButton
-          icon="refresh"
-          label={
-            quoting
-              ? t("quotation.calculating")
-              : quote
-                ? t("quoteExpiredRecalculate")
-                : t("quotation.calcButton")
-          }
-          busy={quoting}
-          disabled={!pickup.place || !dropoff.place}
-          onPress={() => void getQuotes()}
-        />
-      ) : weaves && approved.length === 0 && !paying ? (
-        <ActionButton
-          icon="weaving"
-          label={t("quotation.weaveThis")}
-          busy={openWeave.opening}
-          onPress={() => void openWeave.open("all")}
-        />
-      ) : null}
-      {quote && delivered && (
+      {mustPickWeave ? (
+        <Text style={styles.label}>{t("order.weaveRequired")}</Text>
+      ) : (
         <>
-          <Contact
-            title={t("order.senderSection")}
-            fields="sender"
-            stop={pickup}
-            onChange={setPickup}
-          />
-          <Contact
-            title={t("order.recipientSection")}
-            fields="recipient"
-            stop={dropoff}
-            onChange={setDropoff}
-          />
-          {!expired && (
-            <ActionButton
-              kind="pay"
-              label={
-                paying
-                  ? t("order.connectingPayment")
-                  : t("order.paySecurely", {
-                      total: quote.priceBreakdown.total,
-                    })
+          <Panel title={post.title}>
+            <AddressField
+              label={t(
+                toPost ? "order.pickupAddress" : "quotation.pickupOrigin",
+              )}
+              placeholder={t("order.pickupAddressPlaceholder")}
+              place={pickup.place}
+              onChange={(place) =>
+                changePlace(() => setPickup((stop) => ({ ...stop, place })))
               }
-              busy={!!paying}
-              onPress={() => void pay()}
             />
+            <AddressField
+              label={t("quotation.dropoffDestination")}
+              placeholder={t("quotation.placeholderDestination")}
+              place={dropoff.place}
+              onChange={(place) =>
+                changePlace(() => setDropoff((stop) => ({ ...stop, place })))
+              }
+            />
+          </Panel>
+          <Panel title={t("quotation.selectVehicle")}>
+            <VehiclePicker
+              selected={vehicle}
+              quotes={quotes}
+              onSelect={setVehicle}
+            />
+          </Panel>
+          {quote && <QuoteSummary quote={quote} />}
+          {!quote || expired ? (
+            <ActionButton
+              icon="refresh"
+              label={
+                quoting
+                  ? t("quotation.calculating")
+                  : quote
+                    ? t("quoteExpiredRecalculate")
+                    : t("quotation.calcButton")
+              }
+              busy={quoting}
+              disabled={!pickup.place || !dropoff.place}
+              onPress={() => void getQuotes()}
+            />
+          ) : weaves && approved.length === 0 && !paying ? (
+            <ActionButton
+              icon="weaving"
+              label={t("quotation.weaveThis")}
+              busy={openWeave.opening}
+              onPress={() => void openWeave.open("all")}
+            />
+          ) : null}
+          {quote && delivered && (
+            <>
+              <Contact
+                title={t("order.senderSection")}
+                fields="sender"
+                stop={pickup}
+                onChange={setPickup}
+              />
+              <Contact
+                title={t("order.recipientSection")}
+                fields="recipient"
+                stop={dropoff}
+                onChange={setDropoff}
+              />
+              {!expired && (
+                <ActionButton
+                  kind="pay"
+                  label={
+                    paying
+                      ? t("order.connectingPayment")
+                      : t("order.paySecurely", {
+                          total: quote.priceBreakdown.total,
+                        })
+                  }
+                  busy={!!paying}
+                  onPress={() => void pay()}
+                />
+              )}
+            </>
           )}
         </>
       )}

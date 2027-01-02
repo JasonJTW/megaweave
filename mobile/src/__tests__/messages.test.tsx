@@ -638,6 +638,7 @@ describe("Weave card", () => {
     receiver_confirmed: false,
     giver_name: "me",
     giver_avatar: null,
+    receiver_id: 7,
     receiver_name: "ann",
     receiver_avatar: null,
     post: { public_id: "post-1", org_id: null },

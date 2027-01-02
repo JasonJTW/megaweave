@@ -127,6 +127,12 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
   // 當彈窗開啟瞬間初始化表單資料（避免在彈窗內部重算時被重新覆蓋）
   const prevIsOpenRef = useRef(isOpen);
   const recalculationRef = useRef(0);
+  useEffect(
+    () => () => {
+      recalculationRef.current++;
+    },
+    [],
+  );
   useEffect(() => {
     const wasJustOpened = !prevIsOpenRef.current && isOpen;
     if (prevIsOpenRef.current !== isOpen) {

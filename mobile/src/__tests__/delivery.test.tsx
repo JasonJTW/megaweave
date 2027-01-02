@@ -58,7 +58,12 @@ const post = {
   lat: "25.03",
   lng: "121.56",
 };
-const weave = { id: 3, giver_name: "ann", receiver_name: "me" };
+const weave = {
+  id: 3,
+  giver_name: "ann",
+  receiver_id: 7,
+  receiver_name: "me",
+};
 const quotation = (serviceType: string, total: string, minutes = 5) => ({
   quotationId: `Q-${serviceType}`,
   serviceType,
@@ -282,7 +287,7 @@ describe("the quote", () => {
     routes[WEAVES] = () => ({
       weaves: [
         { ...weave, created_at },
-        { id: 4, giver_name: "ann", receiver_name: "bob", created_at },
+        { ...weave, id: 4, receiver_id: 8, receiver_name: "bob", created_at },
       ],
     });
     await open("/quote/post-1");
@@ -322,7 +327,7 @@ describe("the quote", () => {
     routes[WEAVES] = () => ({
       weaves: [
         { ...weave, created_at },
-        { id: 4, giver_name: "ann", receiver_name: "bob", created_at },
+        { ...weave, id: 4, receiver_id: 8, receiver_name: "bob", created_at },
       ],
     });
     const PLACE = "GET https://places.googleapis.com/v1/places/place-b";
@@ -351,7 +356,7 @@ describe("the quote", () => {
     routes[WEAVES] = () => ({
       weaves: [
         known,
-        { id: 4, giver_name: "ann", receiver_name: "bob", created_at },
+        { ...weave, id: 4, receiver_id: 8, receiver_name: "bob", created_at },
       ],
     });
     await open("/quote/post-1");
@@ -375,7 +380,7 @@ describe("the quote", () => {
     const created_at = "2026-12-30T04:00:00.000Z";
     const both = [
       { ...weave, created_at },
-      { id: 4, giver_name: "ann", receiver_name: "bob", created_at },
+      { ...weave, id: 4, receiver_id: 8, receiver_name: "bob", created_at },
     ];
     let weaves = [both[0]];
     routes[WEAVES] = () => ({ weaves });
@@ -439,6 +444,31 @@ describe("the quote", () => {
     expect(
       await screen.findByLabelText(/^Delivery Destination: /),
     ).toBeOnTheScreen();
+  });
+
+  it("says nothing of a late quote once another Weave was picked", async () => {
+    const created_at = "2026-12-30T04:00:00.000Z";
+    routes[WEAVES] = () => ({
+      weaves: [
+        { ...weave, created_at },
+        { ...weave, id: 4, receiver_id: 8, receiver_name: "bob", created_at },
+      ],
+    });
+    let fail = () => {};
+    routes[QUOTATION] = () =>
+      new Promise((resolve) => {
+        fail = () => resolve(failure(502, "DELIVERY_PROVIDER_ERROR"));
+      });
+    await open("/quote/post-1");
+    await pressText(/ann → me .*#3/);
+    await pickDestination();
+    await pressText("Get Instant Quote");
+    await waitFor(() => expect(sent(QUOTATION)).toHaveLength(1));
+
+    await pressText(/ann → bob .*#4/);
+    await act(async () => fail());
+
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("opens no payment for someone who went back while it was checking out", async () => {
@@ -530,9 +560,13 @@ describe("the quote", () => {
     expect(screen.getByText("Get Instant Quote")).toBeEnabled();
   });
 
-  it("delivers to the address of a Wish", async () => {
-    routes["GET /api/posts/post-1"] = () => ({
-      post: { ...post, type: "wish" },
+  it.each([
+    ["a Wish", "wish"],
+    ["a Wish that was edited into a Share later", "share"],
+  ])("delivers to the address of %s", async (_name, type) => {
+    routes["GET /api/posts/post-1"] = () => ({ post: { ...post, type } });
+    routes[WEAVES] = () => ({
+      weaves: [{ ...weave, receiver_id: post.user_id }],
     });
     await open("/quote/post-1");
     expect(

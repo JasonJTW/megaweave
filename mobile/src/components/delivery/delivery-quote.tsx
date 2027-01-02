@@ -154,15 +154,18 @@ function QuoteForm({
   const openWeave = useOpenWeave(post);
   const approved = weaves ?? [];
 
-  // The item leaves from a Share's address and goes to a Wish's.
-  const isWish = post.type === "wish";
+  // The item leaves from a Share's address and goes to a Wish's (ADR 0001). A Weave keeps its
+  // Giver and Receiver when the post's type is edited later.
+  const [toPost] = useState(
+    weave ? weave.receiver_id === post.user_id : post.type === "wish",
+  );
   const [pickup, setPickup] = useState<Stop>(() => ({
     ...EMPTY_STOP,
-    place: isWish ? null : placeOf(post),
+    place: toPost ? null : placeOf(post),
   }));
   const [dropoff, setDropoff] = useState<Stop>(() => ({
     ...EMPTY_STOP,
-    place: isWish ? placeOf(post) : null,
+    place: toPost ? placeOf(post) : null,
   }));
   const [filledFor, setFilledFor] = useState<number>();
   if (weave && filledFor !== weave.id) {
@@ -219,6 +222,8 @@ function QuoteForm({
     isMounted.current = true;
     return () => {
       isMounted.current = false;
+      // Another Weave's form must not show this one's fares either.
+      addresses.current += 1;
     };
   }, []);
 
@@ -283,7 +288,7 @@ function QuoteForm({
       )}
       <Panel title={post.title}>
         <AddressField
-          label={t(isWish ? "order.pickupAddress" : "quotation.pickupOrigin")}
+          label={t(toPost ? "order.pickupAddress" : "quotation.pickupOrigin")}
           placeholder={t("order.pickupAddressPlaceholder")}
           place={pickup.place}
           onChange={(place) =>

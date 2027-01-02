@@ -6,6 +6,8 @@ import { pickPlace, stubGooglePlaces } from "./fixtures/googlePlaces";
 
 test.describe("Lalamove delivery quote", () => {
   let publicId: string;
+  let authorId: number;
+  let isWish: boolean;
 
   async function createPost(page: Page, type: "share" | "wish" = "share") {
     const unique = randomUUID().slice(0, 8);
@@ -27,7 +29,8 @@ test.describe("Lalamove delivery quote", () => {
       },
     });
     expect(res.ok(), await res.text()).toBeTruthy();
-    ({ public_id: publicId } = (await res.json()).post);
+    ({ public_id: publicId, user_id: authorId } = (await res.json()).post);
+    isWish = type === "wish";
   }
 
   test.beforeEach(({ page }) => createPost(page));
@@ -148,6 +151,7 @@ test.describe("Lalamove delivery quote", () => {
               status: receiver_name ? "approved" : "cancelled",
               post_id: postId,
               giver_name: "Giver Ann",
+              receiver_id: isWish ? authorId : authorId + 1,
               receiver_name,
               created_at: "2026-12-30T04:00:00.000Z",
             })),

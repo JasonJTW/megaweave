@@ -48,6 +48,7 @@ export type Weave = {
   giver_confirmed: boolean;
   receiver_confirmed: boolean;
   giver_name: string;
+  receiver_id: number;
   giver_avatar: string | null;
   receiver_name: string;
   receiver_avatar: string | null;

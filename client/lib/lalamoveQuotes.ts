@@ -54,26 +54,35 @@ export const isPicked = (stop: StopInput): stop is QuoteStop =>
   stop.lat != null && stop.lng != null;
 
 /**
- * Which way a delivery for the post goes: the item leaves from a Share's address and arrives
- * at a Wish's (ADR 0001). Given (pickup, drop-off) it answers (the post's end, the other end)
- * too.
+ * Whether the item goes to the post's address: to the author of a Wish, from the author of a
+ * Share (ADR 0001). A Weave keeps its Giver and Receiver when the post's type is edited later.
+ */
+export const goesToPost = (
+  post: Pick<Post, "type" | "user_id">,
+  weave: Pick<Weave, "receiver_id"> | undefined,
+): boolean =>
+  weave ? weave.receiver_id === post.user_id : post.type === "wish";
+
+/**
+ * (the post's end, the other end) as (pickup, drop-off). Given (pickup, drop-off) it answers
+ * (the post's end, the other end) too.
  */
 export const inPostOrder = <T>(
-  post: Pick<Post, "type">,
+  toPost: boolean,
   [first, second]: readonly [T, T],
-): [T, T] => (post.type === "wish" ? [second, first] : [first, second]);
+): [T, T] => (toPost ? [second, first] : [first, second]);
 
 /**
  * The stops and contacts of a delivery: the Giver sends and the Receiver receives, whoever
  * books. Without a Weave nobody can book yet, so the names are still unknown.
  */
 export function deliveryEnds(
-  post: Pick<Post, "type">,
+  toPost: boolean,
   weave: Pick<Weave, "giver_name" | "receiver_name"> | undefined,
   postStop: StopInput,
   otherStop: StopInput,
 ) {
-  const [pickup, dropoff] = inPostOrder(post, [postStop, otherStop]);
+  const [pickup, dropoff] = inPostOrder(toPost, [postStop, otherStop]);
   return {
     pickup,
     dropoff,

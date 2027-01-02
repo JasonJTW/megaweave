@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "@/i18n/navigation";
-import React, { useState, useRef, useCallback } from "react";
+import React, { useState, useRef, useCallback, useEffect } from "react";
 import useSWR from "swr";
 import { Post } from "@/app/types/schema";
 import {
@@ -40,6 +40,7 @@ import { usePlaceAutocomplete } from "@/hooks/usePlaceAutocomplete";
 import { api } from "@/lib/api";
 import {
   deliveryEnds,
+  goesToPost,
   inPostOrder,
   isPicked,
   isUnavailable,
@@ -140,8 +141,6 @@ const QuotationPanel: React.FC<QuotationPanelProps> = ({
   const apiErrorMessage = useApiErrorMessage();
   const router = useRouter();
 
-  // The item leaves from a Share's address and goes to a Wish's; the user enters the other end
-  const isWish = post.type === "wish";
   const [otherStop, setOtherStop] = useState<StopInput>({ address: "" });
 
   // Selected Service
@@ -162,8 +161,17 @@ const QuotationPanel: React.FC<QuotationPanelProps> = ({
   // server checks at checkout that it is still approved.
   const [booking, setBooking] = useState<Weave>();
   const delivered = booking ?? weave;
+  // The user enters the end that is not the post's
+  const toPost = goesToPost(post, delivered);
   // The newest quote request; an answer to an older one is for other addresses
   const quoteRequestRef = useRef(0);
+  // Another Weave's form must not show this one's answer
+  useEffect(
+    () => () => {
+      quoteRequestRef.current++;
+    },
+    [],
+  );
 
   // The newest entered address; a location found for an older one comes too late
   const otherStopEditRef = useRef(0);
@@ -252,7 +260,7 @@ const QuotationPanel: React.FC<QuotationPanelProps> = ({
   const needsPostStop = !isPicked(postPlace);
 
   const { pickup, dropoff, senderName, recipientName } = deliveryEnds(
-    post,
+    toPost,
     delivered,
     customPostStop ?? postPlace,
     otherStop,
@@ -269,7 +277,7 @@ const QuotationPanel: React.FC<QuotationPanelProps> = ({
     }
     if (!otherStop.address.trim()) {
       setErrorMsg(
-        t(isWish ? "order.addressesRequired" : "quotation.inputAddressError"),
+        t(toPost ? "order.addressesRequired" : "quotation.inputAddressError"),
       );
       return;
     }
@@ -406,16 +414,16 @@ const QuotationPanel: React.FC<QuotationPanelProps> = ({
   });
 
   const pickupLabel = t(
-    isWish ? "quotation.pickupAddress" : "quotation.pickupOrigin",
+    toPost ? "quotation.pickupAddress" : "quotation.pickupOrigin",
   );
   const pickupPlaceholder = t("order.pickupAddressPlaceholder");
   const dropoffLabel = t("quotation.dropoffDestination");
   const dropoffPlaceholder = t("quotation.placeholderDestination");
-  const [postLabel, otherLabel] = inPostOrder(post, [
+  const [postLabel, otherLabel] = inPostOrder(toPost, [
     pickupLabel,
     dropoffLabel,
   ]);
-  const [postPlaceholder, otherPlaceholder] = inPostOrder(post, [
+  const [postPlaceholder, otherPlaceholder] = inPostOrder(toPost, [
     pickupPlaceholder,
     dropoffPlaceholder,
   ]);
@@ -470,7 +478,7 @@ const QuotationPanel: React.FC<QuotationPanelProps> = ({
       />
     </>
   );
-  const [pickupField, dropoffField] = inPostOrder(post, [
+  const [pickupField, dropoffField] = inPostOrder(toPost, [
     postField,
     otherField,
   ]);
@@ -833,7 +841,7 @@ const QuotationPanel: React.FC<QuotationPanelProps> = ({
           quotation={activeQuotation}
           allQuotations={quotations}
           onQuotationsUpdate={(quotes, active, pickup, dropoff) => {
-            const [postStop, other] = inPostOrder(post, [pickup, dropoff]);
+            const [postStop, other] = inPostOrder(toPost, [pickup, dropoff]);
             changePostStop(postStop);
             changeOtherStop(other);
             setQuotations(quotes);

@@ -81,7 +81,6 @@ const QuotationRequestSchema = z.object({
   //* 取件在前、送達在後；結帳會照這裡的起訖點建單，所以座標一定要有
   stops: z.array(StopSchema).length(2),
   language: z.string().optional(),
-  scheduleAt: z.iso.datetime({ offset: true }).optional(),
 });
 
 /**
@@ -135,21 +134,20 @@ router.post(
           new HttpError(400, "INVALID_REQUEST", "Invalid quotation request"),
         );
       }
-      const { serviceType, serviceTypes, stops, language, scheduleAt } =
-        parsed.data;
+      const { serviceType, serviceTypes, stops, language } = parsed.data;
 
       // Determine target service types
       const typesToFetch: string[] = serviceTypes ?? [
         serviceType ?? "MOTORCYCLE",
       ];
 
-      const quoted = await Promise.all(
+      //* 一種車型報不了價，不影響其他車型
+      const answers = await Promise.allSettled(
         typesToFetch.map(async (st: string) => {
           const params: GetQuotationParams = {
             serviceType: st,
             stops,
             language: language || "zh_TW",
-            scheduleAt,
           };
           const result = await requestLalamoveQuotation(params);
           return {
@@ -157,8 +155,14 @@ router.post(
             serviceName: st,
           };
         }),
-      ).catch((error: unknown) => {
-        throw deliveryProviderError("get quotation", error);
+      );
+      const quoted = answers.flatMap((answer, i) => {
+        if (answer.status === "fulfilled") return [answer.value];
+        console.warn(
+          `[Lalamove Quote] No ${typesToFetch[i]} quotation:`,
+          answer.reason,
+        );
+        return [];
       });
       //* 結帳只認這裡記下的報價，記不下來的（例如金額不是整數）也不給使用者看
       const quotations = await issueQuotes(
@@ -168,7 +172,8 @@ router.post(
       if (quotations.length === 0) {
         throw deliveryProviderError(
           "get quotation",
-          new Error("No quotation can be booked"),
+          answers.find((answer) => answer.status === "rejected")?.reason ??
+            new Error("No quotation can be booked"),
         );
       }
 

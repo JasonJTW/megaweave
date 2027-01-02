@@ -89,7 +89,10 @@ beforeEach(async () => {
     status: "approved",
   });
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => {
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+});
 afterAll(closeDatabase);
 
 /** Asks for a quotation as the quote panel does; Lalamove answers with this one. */
@@ -207,7 +210,22 @@ it("books the quoted vehicle, expiry and route for the Weave", async () => {
 });
 
 it("refuses an expired quotation, whatever expiresAt the body carries", async () => {
-  await quoteFor(receiver, { expiresAt: fromNow(-MINUTE) });
+  await quoteFor(receiver, { expiresAt: fromNow(5 * MINUTE) });
+  jest.useFakeTimers({
+    now: fromNow(6 * MINUTE),
+    doNotFake: [
+      "hrtime",
+      "nextTick",
+      "performance",
+      "queueMicrotask",
+      "setImmediate",
+      "clearImmediate",
+      "setInterval",
+      "clearInterval",
+      "setTimeout",
+      "clearTimeout",
+    ],
+  });
 
   const res = await checkout(receiver, { expiresAt: "2099-01-01T00:00:00Z" });
 
@@ -237,6 +255,8 @@ it("refuses a quotation issued to the other party of the Weave", async () => {
 it.each<[string, Parameters<typeof requestQuote>[1]]>([
   ["has no price", { total: "0" }],
   ["is not priced in whole dollars", { total: "99.5" }],
+  ["has a price that is no number", { total: true as unknown as string }],
+  ["has expired", { expiresAt: fromNow(-MINUTE) }],
   ["has more than one drop-off", { stops: [PICKUP, DROPOFF, PICKUP] }],
   [
     "has a stop without an address",

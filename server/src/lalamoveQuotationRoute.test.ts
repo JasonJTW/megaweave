@@ -149,6 +149,29 @@ describe("POST /api/lalamove/quotation", () => {
     expect(res.body.primary.quotationId).toBe("Q-VAN");
   });
 
+  it("quotes the other vehicles when Lalamove fails to quote one", async () => {
+    signIn();
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+    jest
+      .mocked(requestLalamoveQuotation)
+      .mockImplementation(async ({ serviceType }) => {
+        if (serviceType === "MOTORCYCLE") throw new Error("no expiry");
+        return { quotationId: `Q-${serviceType}` } as Awaited<
+          ReturnType<typeof requestLalamoveQuotation>
+        >;
+      });
+
+    const res = await request(app)
+      .post("/api/lalamove/quotation")
+      .set("Cookie", "session=abc")
+      .send({ serviceTypes: ["MOTORCYCLE", "VAN"], stops: STOPS });
+
+    expect(res.status).toBe(200);
+    expect(res.body.quotations).toEqual([
+      expect.objectContaining({ quotationId: "Q-VAN", serviceName: "VAN" }),
+    ]);
+  });
+
   it("quotes every supported service type in one request", async () => {
     signIn();
     jest.mocked(requestLalamoveQuotation).mockResolvedValue({

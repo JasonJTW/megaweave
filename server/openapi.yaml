@@ -2313,10 +2313,9 @@ paths:
                           lng: { type: [string, number] }
                     additionalProperties: true
                 language: { type: string, default: zh_TW }
-                scheduleAt: { type: string, format: date-time }
       responses:
         "200":
-          description: One quotation per service type, without those that checkout could not book; `primary` is the first
+          description: One quotation per service type, without those that Lalamove failed to quote or checkout could not book; `primary` is the first
           content:
             application/json:
               schema:

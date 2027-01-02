@@ -28,7 +28,6 @@ export interface GetQuotationParams {
   serviceType: string; // e.g. "MOTORCYCLE", "VAN", "SUV", "TRUCK330"
   stops: StopLocation[];
   language?: string;
-  scheduleAt?: string;
 }
 
 export interface QuotationResult {
@@ -352,14 +351,10 @@ export async function requestLalamoveQuotation(
     address: stop.address,
   }));
 
-  let payloadBuilder = QuotationPayloadBuilder.quotationPayload()
+  const payloadBuilder = QuotationPayloadBuilder.quotationPayload()
     .withLanguage(params.language || "zh_TW")
     .withServiceType(params.serviceType)
     .withStops(formattedStops);
-
-  if (params.scheduleAt) {
-    payloadBuilder = payloadBuilder.withScheduleAt(new Date(params.scheduleAt));
-  }
 
   const payload = payloadBuilder.build();
   console.log(
@@ -380,15 +375,10 @@ export async function requestLalamoveQuotation(
       console.log(
         "[Lalamove Service] TRUCK175 not available in this region, falling back to TRUCK330",
       );
-      let fallbackBuilder = QuotationPayloadBuilder.quotationPayload()
+      const fallbackBuilder = QuotationPayloadBuilder.quotationPayload()
         .withLanguage(params.language || "zh_TW")
         .withServiceType("TRUCK330")
         .withStops(formattedStops);
-      if (params.scheduleAt) {
-        fallbackBuilder = fallbackBuilder.withScheduleAt(
-          new Date(params.scheduleAt),
-        );
-      }
       rawResponse = await client.Quotation.create(
         LALAMOVE_MARKET,
         fallbackBuilder.build(),
@@ -402,15 +392,10 @@ export async function requestLalamoveQuotation(
       console.log(
         "[Lalamove Service] TRUCK330 not available in this region, falling back to TRUCK175",
       );
-      let fallbackBuilder = QuotationPayloadBuilder.quotationPayload()
+      const fallbackBuilder = QuotationPayloadBuilder.quotationPayload()
         .withLanguage(params.language || "zh_TW")
         .withServiceType("TRUCK175")
         .withStops(formattedStops);
-      if (params.scheduleAt) {
-        fallbackBuilder = fallbackBuilder.withScheduleAt(
-          new Date(params.scheduleAt),
-        );
-      }
       rawResponse = await client.Quotation.create(
         LALAMOVE_MARKET,
         fallbackBuilder.build(),

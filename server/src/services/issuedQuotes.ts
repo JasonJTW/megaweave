@@ -40,16 +40,23 @@ const toStop = ({
   coordinates,
 }: z.infer<typeof StopSchema>): QuotedStop => ({ address, ...coordinates });
 
-/** A quotation checkout can book: a whole-dollar price, an expiry, one pickup and one drop-off. */
+/** A quotation checkout can book: a whole-dollar price, still valid, one pickup and one drop-off. */
 const BookableQuotationSchema = z
   .object({
     quotationId: z.string().min(1),
     serviceType: z.string().min(1),
     priceBreakdown: z.object({
-      total: z.coerce.number().int().positive(),
+      total: z
+        .union([z.number(), z.string().regex(/^\d+(\.\d+)?$/)])
+        .transform(Number)
+        .pipe(z.number().int().positive()),
       currency: z.literal("TWD"),
     }),
-    expiresAt: z.string().min(1).pipe(z.coerce.date()),
+    expiresAt: z
+      .string()
+      .min(1)
+      .pipe(z.coerce.date())
+      .refine((at) => at.getTime() > Date.now(), "has passed"),
     stops: z.tuple([StopSchema, StopSchema]),
   })
   .transform(

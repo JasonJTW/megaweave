@@ -104,6 +104,11 @@ const type = (label: string, text: string) =>
   fireEvent.changeText(screen.getByLabelText(label), text);
 
 async function pickDestination() {
+  await choosePlace();
+  await screen.findByText("106臺北市大安區和平東路一段162號");
+}
+
+async function choosePlace() {
   await fireEvent.press(
     await screen.findByLabelText(/^Delivery Destination: /),
   );
@@ -111,7 +116,6 @@ async function pickDestination() {
   await fireEvent.press(
     await screen.findByLabelText("和平東路一段162號, 台北市大安區"),
   );
-  await screen.findByText("106臺北市大安區和平東路一段162號");
 }
 
 let closeBrowser: () => void;
@@ -293,6 +297,36 @@ describe("the quote", () => {
       recipientName: "bob",
       recipientPhone: "+886987654321",
     });
+  });
+
+  it.each([
+    ["the search was closed", false],
+    ["another Weave was picked", true],
+  ])("ignores a place that arrives after %s", async (_name, pickAnother) => {
+    const created_at = "2026-12-30T04:00:00.000Z";
+    routes[WEAVES] = () => ({
+      weaves: [
+        { ...weave, created_at },
+        { id: 4, giver_name: "ann", receiver_name: "bob", created_at },
+      ],
+    });
+    const PLACE = "GET https://places.googleapis.com/v1/places/place-b";
+    const answer = routes[PLACE];
+    let arrive = () => {};
+    routes[PLACE] = () =>
+      new Promise((resolve) => {
+        arrive = () => resolve(answer(undefined));
+      }) as never;
+    await open("/quote/post-1");
+    await pressText(/ann → me .*#3/);
+    await choosePlace();
+    await waitFor(() => expect(sent(PLACE)).toHaveLength(1));
+
+    await fireEvent.press(screen.getByLabelText("Close address search"));
+    if (pickAnother) await pressText(/ann → bob .*#4/);
+    await act(async () => arrive());
+
+    expect(screen.queryByLabelText(/Delivery Destination: 106/)).toBeNull();
   });
 
   it("shows the route the quotation is for, which is what is paid", async () => {

@@ -61,7 +61,7 @@ export function DeliveryQuote({ postId }: { postId: string }) {
         </Text>
       </PageHeader>
       {post && post.org_id == null ? (
-        <QuoteForm post={post} />
+        <WeaveQuote post={post} />
       ) : (
         <View style={styles.status}>
           {post ? (
@@ -86,12 +86,8 @@ const EMPTY_STOP: Stop = {
   note: "",
 };
 
-function QuoteForm({ post }: { post: Post }) {
-  const t = useTranslations("Lalamove");
-  const insets = useSafeAreaInsets();
-  const toast = useToast();
-  const apiErrorMessage = useApiErrorMessage();
-  const openWeave = useOpenWeave(post);
+/** Picks the Weave; every pick gets a new form, so nothing of another Weave can reach it. */
+function WeaveQuote({ post }: { post: Post }) {
   const { data: weaves } = useSWR<{ weaves: Weave[] }>(
     `/api/weaves?postId=${post.id}&status=approved`,
   );
@@ -103,28 +99,58 @@ function QuoteForm({ post }: { post: Post }) {
   if (pickedWeave === undefined && approved.length > 0) {
     setPickedWeave(approved.length === 1 ? approved[0].id : null);
   }
-  const weave = approved.find(({ id }) => id === pickedWeave);
+  const [picks, setPicks] = useState(0);
+
+  return (
+    <QuoteForm
+      key={picks}
+      post={post}
+      weaves={weaves && approved}
+      weave={approved.find(({ id }) => id === pickedWeave)}
+      onPickWeave={(id) => {
+        if (id === pickedWeave) return;
+        setPickedWeave(id);
+        setPicks(picks + 1);
+      }}
+    />
+  );
+}
+
+function QuoteForm({
+  post,
+  weaves,
+  weave,
+  onPickWeave,
+}: {
+  post: Post;
+  /** The user's approved Weaves for the post; undefined while they load. */
+  weaves: Weave[] | undefined;
+  /** The one the delivery is for; undefined while there is none or the user has to choose. */
+  weave: Weave | undefined;
+  onPickWeave: (id: number) => void;
+}) {
+  const t = useTranslations("Lalamove");
+  const insets = useSafeAreaInsets();
+  const toast = useToast();
+  const apiErrorMessage = useApiErrorMessage();
+  const openWeave = useOpenWeave(post);
+  const approved = weaves ?? [];
 
   // The item leaves from a Share's address and goes to a Wish's.
   const isWish = post.type === "wish";
-  const emptyPickup = { ...EMPTY_STOP, place: isWish ? null : placeOf(post) };
-  const emptyDropoff = { ...EMPTY_STOP, place: isWish ? placeOf(post) : null };
-  const [pickup, setPickup] = useState<Stop>(emptyPickup);
-  const [dropoff, setDropoff] = useState<Stop>(emptyDropoff);
+  const [pickup, setPickup] = useState<Stop>(() => ({
+    ...EMPTY_STOP,
+    place: isWish ? null : placeOf(post),
+  }));
+  const [dropoff, setDropoff] = useState<Stop>(() => ({
+    ...EMPTY_STOP,
+    place: isWish ? placeOf(post) : null,
+  }));
   const [filledFor, setFilledFor] = useState<number>();
   if (weave && filledFor !== weave.id) {
     setFilledFor(weave.id);
     setPickup({ ...pickup, name: pickup.name || weave.giver_name });
     setDropoff({ ...dropoff, name: dropoff.name || weave.receiver_name });
-  }
-  function pickWeave(id: number) {
-    if (id === pickedWeave) return;
-    // What was entered was for another Weave.
-    changePlace(() => {
-      setPickedWeave(id);
-      setPickup(emptyPickup);
-      setDropoff(emptyDropoff);
-    });
   }
 
   const [vehicle, setVehicle] = useState<Vehicle>("MOTORCYCLE");
@@ -216,7 +242,7 @@ function QuoteForm({ post }: { post: Post }) {
         <WeavePicker
           weaves={approved}
           selected={weave?.id}
-          onSelect={pickWeave}
+          onSelect={onPickWeave}
         />
       )}
       <Panel title={post.title}>
@@ -225,7 +251,7 @@ function QuoteForm({ post }: { post: Post }) {
           placeholder={t("order.pickupAddressPlaceholder")}
           place={pickup.place}
           onChange={(place) =>
-            changePlace(() => setPickup({ ...pickup, place }))
+            changePlace(() => setPickup((stop) => ({ ...stop, place })))
           }
         />
         <AddressField
@@ -233,7 +259,7 @@ function QuoteForm({ post }: { post: Post }) {
           placeholder={t("quotation.placeholderDestination")}
           place={dropoff.place}
           onChange={(place) =>
-            changePlace(() => setDropoff({ ...dropoff, place }))
+            changePlace(() => setDropoff((stop) => ({ ...stop, place })))
           }
         />
       </Panel>

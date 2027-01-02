@@ -57,15 +57,72 @@ export interface LalamoveQuotationProps {
   weave?: Weave;
 }
 
+/** Picks the Weave; every pick gets a new panel, so nothing of another Weave can reach it. */
 export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
   post,
   weave: weaveProp,
+}) => {
+  const { user } = useUser();
+  const searchParams = useSearchParams();
+  // Auto-expand when returning from /signin with ?expand=1
+  const [isExpanded, setIsExpanded] = useState(
+    () => searchParams.get("expand") === "1",
+  );
+
+  // The user's approved Weaves for this post: only their two sides can book
+  const { data: weavesData } = useSWR<{ weaves: Weave[] }>(
+    user && !weaveProp ? `/api/weaves?postId=${post.id}&status=approved` : null,
+  );
+  const weaves = weaveProp
+    ? [weaveProp]
+    : findPendingWeaves(weavesData?.weaves, post.id);
+  // The Weave this delivery is for: its two sides will see the addresses and phone numbers.
+  // A single one is taken when the list first has any; after that only the user changes it
+  // (null: still to choose), whatever happens to the list.
+  const [pickedWeaveId, setPickedWeaveId] = useState<number | null>();
+  if (pickedWeaveId === undefined && weaves.length > 0) {
+    setPickedWeaveId(weaves.length === 1 ? weaves[0].id : null);
+  }
+  const [picks, setPicks] = useState(0);
+
+  return (
+    <QuotationPanel
+      key={picks}
+      post={post}
+      weaves={weaves}
+      weave={weaves.find(({ id }) => id === pickedWeaveId)}
+      onPickWeave={(id) => {
+        setPickedWeaveId(id);
+        setPicks(picks + 1);
+      }}
+      isExpanded={isExpanded}
+      setIsExpanded={setIsExpanded}
+    />
+  );
+};
+
+interface QuotationPanelProps {
+  post: Post;
+  weaves: Weave[];
+  /** The one the delivery is for; undefined while there is none or the user has to choose. */
+  weave: Weave | undefined;
+  onPickWeave: (id: number) => void;
+  isExpanded: boolean;
+  setIsExpanded: (isExpanded: boolean) => void;
+}
+
+const QuotationPanel: React.FC<QuotationPanelProps> = ({
+  post,
+  weaves,
+  weave,
+  onPickWeave,
+  isExpanded,
+  setIsExpanded,
 }) => {
   const t = useTranslations("Lalamove");
   const format = useFormatter();
   const apiErrorMessage = useApiErrorMessage();
   const router = useRouter();
-  const searchParams = useSearchParams();
 
   // The item leaves from a Share's address and goes to a Wish's; the user enters the other end
   const isWish = post.type === "wish";
@@ -81,10 +138,6 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
     null,
   );
   const [isQuoteExpired, setIsQuoteExpired] = useState(false);
-  // Auto-expand when returning from /signin with ?expand=1
-  const [isExpanded, setIsExpanded] = useState(
-    () => searchParams.get("expand") === "1",
-  );
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isLocating, setIsLocating] = useState(false);
   const { user } = useUser();
@@ -113,30 +166,6 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
   const changePostStop = (next: StopInput) => {
     setCustomPostStop(next);
     dropQuotes();
-  };
-
-  // Weaves query to check if there is a approved weave for this post
-  const { data: weavesData } = useSWR<{ weaves: Weave[] }>(
-    user && !weaveProp ? `/api/weaves?postId=${post.id}&status=approved` : null,
-  );
-
-  const weaves = weaveProp
-    ? [weaveProp]
-    : findPendingWeaves(weavesData?.weaves, post.id);
-  // The Weave this delivery is for: its two sides will see the addresses and phone numbers.
-  // A single one is taken when the list first has any; after that only the user changes it
-  // (null: still to choose), whatever happens to the list.
-  const [pickedWeaveId, setPickedWeaveId] = useState<number | null>();
-  if (pickedWeaveId === undefined && weaves.length > 0) {
-    setPickedWeaveId(weaves.length === 1 ? weaves[0].id : null);
-  }
-  const weave = weaves.find(({ id }) => id === pickedWeaveId);
-  const pickWeave = (id: number) => {
-    setPickedWeaveId(id);
-    setIsOrderModalOpen(false);
-    // What was entered was for another Weave
-    setCustomPostStop(null);
-    changeOtherStop({ address: "" });
   };
 
   const handleWeaveThisClick = async () => {
@@ -540,7 +569,7 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
                   {t("order.weave")}
                   <select
                     value={weave?.id ?? ""}
-                    onChange={(e) => pickWeave(Number(e.target.value))}
+                    onChange={(e) => onPickWeave(Number(e.target.value))}
                     className="mt-1.5 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-normal text-gray-800 focus:border-orange-500 focus:outline-none"
                   >
                     <option value="" disabled>
@@ -775,7 +804,6 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
       {/* Order Placement Modal */}
       {weave && (
         <OrderPlacementModal
-          key={weave.id}
           weaveId={weave.id}
           isOpen={isOrderModalOpen}
           onClose={() => setIsOrderModalOpen(false)}

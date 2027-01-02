@@ -61,7 +61,7 @@ interface OrderPlacementModalProps {
   /** The stops `quotation` was made for. */
   pickup: StopInput;
   dropoff: StopInput;
-  /** The approved Weave the delivery is for. Mount a new form for another one. */
+  /** The approved Weave the delivery is for. */
   weaveId: number;
   /** The Weave's Giver and Receiver, to start with. */
   senderName?: string;

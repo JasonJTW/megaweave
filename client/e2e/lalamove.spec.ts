@@ -388,6 +388,36 @@ test.describe("Lalamove delivery quote", () => {
       await expect(dialog(page)).toBeHidden();
     });
 
+    test("a late answer for one Weave does not reach another one", async ({
+      page,
+    }) => {
+      receivers = ["Receiver Bob", "Receiver Cat"];
+      await openPanel(page);
+      const choice = page.getByLabel(order.weave);
+      await choice.selectOption("1");
+      await quoteA(page);
+      await book(page).press("Enter");
+      release = () => {};
+      await dialog(page)
+        .getByRole("button", { name: zhTW.Lalamove.recalculate, exact: true })
+        .press("Enter");
+      await expect.poll(() => quoted).toHaveLength(2);
+
+      // Bob's Weave ends, which closes the form that is still waiting for its quotes
+      receivers = ["", "Receiver Cat"];
+      await reloadWeaves(page, () =>
+        expect(dialog(page)).toBeHidden({ timeout: 500 }),
+      );
+      await choice.selectOption("2");
+      const late = page.waitForResponse("**/api/lalamove/quotation");
+      release();
+      await (await late).finished();
+
+      await expect(calculate(page)).toBeVisible();
+      await expect(destination(page)).toHaveValue("");
+      await expect(book(page)).toBeHidden();
+    });
+
     test("a vehicle that failed once can be quoted again", async ({ page }) => {
       const van = page.getByRole("button", {
         name: zhTW.Lalamove.vehicles.VAN.name,

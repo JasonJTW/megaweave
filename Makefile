@@ -80,10 +80,12 @@ dev-worker:
 # -----------------------------------------------------------------------------
 # --no-recreate：每個 worktree 的 bind mount 路徑不同，沒有它會砍掉別的 worktree 正在用的容器
 # （見 scripts/ensure-test-db.sh）；改了 docker-compose.dev.yml 要套用時跑 make dev-services-recreate
+# dev-db-migrate.mjs：schema.sql 只在 volume 全新時匯入，之後合併的 migration 由它補上（保留資料）
 dev-services:
 	@sh scripts/ensure-docker.sh
 	docker compose -f docker-compose.dev.yml up -d --wait --no-recreate redis-cache redis-queue redis-vector mysql s3
 	docker compose -f docker-compose.dev.yml run --rm dev-marker
+	@node scripts/dev-db-migrate.mjs
 	@echo "✅ 開發服務已啟動："
 	@echo "   [Cache]  redis://localhost:6379 (Session, Socket.IO, Cooldowns, Trending)"
 	@echo "   [Queue]  redis://localhost:6380 (BullMQ, AOF enabled)"

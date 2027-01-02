@@ -35,7 +35,7 @@ Every worktree shares these containers. `make dev-services` and the DB tests' `s
 | Service                                   | Address                                                                   | Notes                                                                                                                            |
 | ----------------------------------------- | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | Redis cache / queue / vector              | `localhost:6379` / `6380` / `6381`                                        | Redis Insight on `http://localhost:8001`                                                                                         |
-| MySQL 8.0                                 | `127.0.0.1:3307`, database `megaweave_dev`, user and password `megaweave` | Created from `server/db/schema.sql` and `reference-data.sql` when the volume is new                                              |
+| MySQL 8.0                                 | `127.0.0.1:3307`, database `megaweave_dev`, user and password `megaweave` | Created from `server/db/schema.sql` and `reference-data.sql` when the volume is new, then [migrated](#dev-database-migrations)   |
 | MySQL 8.0 for the DB tests (`mysql-test`) | `127.0.0.1:3308`, user `root`, password `megaweave-root`                  | In memory; started by `scripts/ensure-test-db.sh` (`make test`, `make test-db`, the pre-commit hook), not by `make dev-services` |
 | S3 mock (`adobe/s3mock`, as in E2E)       | `http://127.0.0.1:9000` (HTTPS, self-signed: `127.0.0.1:9443`)            | Buckets `megaweave-dev` and `megaweave-dev-staging`; no auth, anonymous reads                                                    |
 
@@ -45,7 +45,13 @@ Every worktree shares these containers. `make dev-services` and the DB tests' `s
 - **Seed data**: `make dev-seed` runs the E2E seed (`server/src/scripts/e2eSeed.ts`) against the dev stores, using the `E2E_*` accounts from `server/.env.development`. It only runs against stores that carry the isolation marker that `docker-compose.dev.yml` and `make dev-services` write, so it can never wipe production.
 - **Reset**: `make dev-db-reset` deletes the MySQL, S3 and Redis volumes and reinitialises them; `make redis-stop` stops the containers and keeps the data.
 
-`schema.sql` is always current. An existing database is upgraded by applying the files in `server/db/migrations/` that it has not run yet, in version order (dbmate, ADR 0009); `make dev-db-reset` rebuilds the dev database from the current schema instead.
+### Dev database migrations
+
+`schema.sql` is always current, but MySQL loads it only into a new volume. `make dev-services` (and so `make dev`) then runs `scripts/dev-db-migrate.mjs`, which brings the database to the checkout's latest migration and keeps its data:
+
+- **Migration history exists**: it applies the files in `server/db/migrations/` that the database has not run yet, in version order (dbmate, ADR 0009). Worktrees share the database, so versions from another branch are ignored, and a pending file older than one of them still applies (no `--strict`, unlike the deploy).
+- **No history** (a new volume, or a database older than this script): when the schema equals `schema.sql`, it records every migration as applied without running it. A migration that only changes data is recorded too, even if it never ran. The comparison starts a throwaway MySQL, so the command takes longer until the database has a history. When the schema differs, it changes nothing, prints the difference and continues; either patch the database until it matches or run `make dev-db-reset`, which deletes all dev data.
+- **A migration fails**: `make dev-services` stops with MySQL's error. A file with several DDL statements may have applied the first ones already. If the database already has the change, typically because a branch applied the file before it was renamed, record the new version by hand: `INSERT INTO schema_migrations (version) VALUES ('<14 digits>')`.
 
 ## Local HTTPS
 

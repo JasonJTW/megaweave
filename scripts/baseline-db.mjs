@@ -21,7 +21,7 @@ import { DBMATE_IMAGE, checkMigrationFiles, run, writeBaselineStubs } from "./ch
 import { checkProdSchema, clientContainer, targetFromEnv } from "./check-prod-schema.mjs";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..");
-const MIGRATIONS = join(REPO, "server/db/migrations");
+export const MIGRATIONS = join(REPO, "server/db/migrations");
 
 /** Runs scripts/dbmate.sh <args> against the target with the migrations in `dir`. */
 export function dbmateCommand(target, args, dir = MIGRATIONS) {
@@ -57,45 +57,49 @@ export function recordBaseline(target, names) {
   }
 }
 
-function main() {
-  const target = targetFromEnv();
-  const names = readdirSync(MIGRATIONS).filter((name) => name.endsWith(".sql")).sort();
+/** `dbmate status` of the files in `dir`: { applied, pending, output }. Never writes; throws when it fails. */
+export function readStatus(target, dir = MIGRATIONS) {
+  const res = dbmateCommand(target, ["status"], dir);
+  const applied = appliedCount(res.stdout);
+  if (res.status !== 0 || applied === null) throw new Error(`dbmate status failed:\n${res.stderr.trim()}`);
+  const pending = [...res.stdout.matchAll(/^\[ \] (.+)$/gm)].map((match) => match[1]);
+  return { applied, pending, output: res.stdout };
+}
+
+/**
+ * Records every file in `dir` as applied when the target's schema equals schema.sql (leaving
+ * `ignoreTables` of the target out). Returns { equal, diff, output }, `output` being the final
+ * `dbmate status`; when they differ nothing is written. Throws when a file is not a dbmate migration, one is already applied, or dbmate fails.
+ */
+export function baseline(target, { dir = MIGRATIONS, ignoreTables = [] } = {}) {
+  const names = readdirSync(dir).filter((name) => name.endsWith(".sql")).sort();
   const invalid = checkMigrationFiles({ added: [], existing: names });
   if (names.length === 0 || invalid.length > 0) {
-    console.error(`ERROR: server/db/migrations has no valid dbmate migrations:\n${invalid.join("\n")}`);
-    return 1;
+    throw new Error(`${dir} has no valid dbmate migrations:\n${invalid.join("\n")}`);
   }
+  const { applied, output } = readStatus(target, dir);
+  if (applied > 0) throw new Error(`dbmate already reports ${applied} applied migration(s); the baseline runs once.\n${output}`);
 
-  const status = dbmateCommand(target, ["status"]);
-  const applied = appliedCount(status.stdout);
-  if (status.status !== 0 || applied === null) {
-    console.error(`ERROR: dbmate status failed:\n${status.stderr.trim()}`);
-    return 1;
+  const result = checkProdSchema(target, { ignoreTables });
+  if (!result.equal) return result;
+  const recorded = recordBaseline(target, names);
+  if (recorded.status !== 0) throw new Error(`baseline failed:\n${recorded.stderr.trim()}`);
+  const after = readStatus(target, dir);
+  if (after.applied !== names.length) {
+    throw new Error(`dbmate status does not list every migration as applied after the baseline.\n${after.output}`);
   }
-  if (applied > 0) {
-    console.error(`ERROR: dbmate already reports ${applied} applied migration(s); the baseline runs once.\n${status.stdout}`);
-    return 1;
-  }
+  return { ...result, output: after.output };
+}
 
-  const { equal, diff } = checkProdSchema(target);
+function main() {
+  const target = targetFromEnv();
+  const { equal, diff, output } = baseline(target);
   if (!equal) {
     console.error(`ERROR: the schema differs from server/db/schema.sql; nothing recorded. Diff (- target, + schema.sql):\n${diff}`);
     return 1;
   }
-  console.log("Schema matches server/db/schema.sql; recording the baseline.");
-
-  const baseline = recordBaseline(target, names);
-  if (baseline.status !== 0) {
-    console.error(`ERROR: baseline failed:\n${baseline.stderr.trim()}`);
-    return 1;
-  }
-  const after = dbmateCommand(target, ["status"]);
-  process.stdout.write(after.stdout);
-  if (appliedCount(after.stdout) !== names.length) {
-    console.error("ERROR: dbmate status does not list every migration as applied after the baseline.");
-    return 1;
-  }
-  console.log("Recorded every migration as applied, without running it.");
+  process.stdout.write(output);
+  console.log("Schema matches server/db/schema.sql; recorded every migration as applied, without running it.");
   return 0;
 }
 

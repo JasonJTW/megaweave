@@ -98,8 +98,8 @@ export function clientContainer(target, { volumes = [], env = {}, image = MYSQL_
   return { args, env: { ...process.env, ...env } };
 }
 
-/** The target's schema: one consistent snapshot, no locks, no data. */
-export function dumpTarget(target) {
+/** The target's schema without `ignoreTables`: one consistent snapshot, no locks, no data. */
+export function dumpTarget(target, ignoreTables = []) {
   const { args, env } = clientContainer(target, { env: { MYSQL_PWD: target.password } });
   const res = run(
     "docker",
@@ -107,7 +107,7 @@ export function dumpTarget(target) {
       ...args,
       "mysqldump", "--protocol=TCP", "-h", target.host, "-P", String(target.port), "-u", target.user,
       "--single-transaction", "--skip-lock-tables", "--no-data", "--skip-comments", "--skip-dump-date",
-      "--no-tablespaces", ...DUMP_FLAGS, `--ignore-table=${target.database}.${TRACKING_TABLE}`, target.database,
+      "--no-tablespaces", ...DUMP_FLAGS, ...[TRACKING_TABLE, ...ignoreTables].map((table) => `--ignore-table=${target.database}.${table}`), target.database,
     ],
     { env, allowFail: true },
   );
@@ -129,10 +129,10 @@ export function dumpSchemaSql() {
   }
 }
 
-/** { equal, diff }: the target's schema against schema.sql. Never writes to the target. */
-export function checkProdSchema(target) {
+/** { equal, diff }: the target's schema, without `ignoreTables`, against schema.sql. Never writes to the target. */
+export function checkProdSchema(target, { ignoreTables = [] } = {}) {
   console.log(`Dumping the schema of ${target.database} at ${target.host}:${target.port} as ${target.user} (mysqldump --no-data, reads only)`);
-  const actual = normalize(dumpTarget(target));
+  const actual = normalize(dumpTarget(target, ignoreTables));
   if (!/CREATE TABLE/.test(actual)) throw new Error(`the dump of ${target.database} has no tables; wrong database?`);
   console.log("Building server/db/schema.sql in a throwaway MySQL 8.0");
   const expected = normalize(dumpSchemaSql());

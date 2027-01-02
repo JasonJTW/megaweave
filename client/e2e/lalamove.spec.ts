@@ -213,6 +213,31 @@ test.describe("Lalamove delivery quote", () => {
       await expect(calculate(page)).toBeVisible();
     });
 
+    test("booking a quote as it is dropped does not block the next one", async ({
+      page,
+    }) => {
+      await quoteA(page);
+      const staleBook = await book(page).elementHandle();
+
+      await pickPlace(destination(page), B);
+      await expect(calculate(page)).toBeVisible();
+      await staleBook!.evaluate((button: HTMLElement) => button.click());
+
+      await pressCalculate(page);
+      await expect(book(page)).toBeVisible();
+      await expect(dialog(page)).toBeHidden();
+      await book(page).press("Enter");
+      await expect(dialog(page).getByText(B.formatted_address)).toHaveCount(2);
+      await dialog(page)
+        .getByRole("button", {
+          name: order.paySecurely.replace("{total}", "120"),
+        })
+        .click();
+      await expect
+        .poll(() => checkouts.map(({ quotationId }) => quotationId))
+        .toEqual(["Q2"]);
+    });
+
     test("a late answer for the previous destination is not shown", async ({
       page,
     }) => {

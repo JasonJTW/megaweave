@@ -608,66 +608,62 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
               )}
 
               {/* 3. Quotation Result Card (Shared Component) */}
-              <AnimatePresence initial={false}>
-                {activeQuotation && (
-                  <motion.div
-                    key="lalamove-expanded-content"
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: "auto" }}
-                    exit={{ opacity: 0, height: 0 }}
-                    transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-                    className="overflow-hidden"
-                  >
-                    <QuotationSummaryCard
-                      quotation={activeQuotation}
-                      onExpireChange={handleExpireChange}
-                      actionButton={
-                        lalamoveAction === "recalculate" ? (
-                          <button
-                            type="button"
-                            onClick={() => handleFetchQuotation()}
-                            disabled={loading}
-                            className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 py-3 font-ddin text-sm font-bold text-white shadow-md shadow-orange-500/20 transition-all hover:from-amber-600 hover:to-orange-600 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
-                          >
-                            <RotateCw
-                              className={`h-4 w-4 ${loading ? "animate-spin" : ""}`}
-                            />
-                            <span>
-                              {loading
-                                ? t("quotation.calculating")
-                                : t("quoteExpiredRecalculate")}
-                            </span>
-                          </button>
-                        ) : lalamoveAction === "weave_this" ? (
-                          <button
-                            type="button"
-                            onClick={handleWeaveThisClick}
-                            className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-primary py-3 font-ddin text-sm font-semibold tracking-wider text-white shadow-md shadow-primary/20 transition-all hover:bg-primary/90 active:scale-[0.99]"
-                          >
-                            <WeavingIcon className="!h-[19px] !w-[19px] text-white" />
-                            <span>{t("quotation.weaveThis")}</span>
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setIsOrderModalOpen(true)}
-                            className="flex w-full items-center justify-center gap-2 rounded-xl bg-orange-500 py-3 font-ddin text-sm font-bold text-white shadow-md shadow-orange-500/25 transition-all hover:bg-orange-600 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
-                          >
-                            <Truck className="h-4 w-4" />
-                            <span>
-                              {t("quotation.bookLalamove", {
-                                total:
-                                  activeQuotation.priceBreakdown?.total || 0,
-                              })}
-                            </span>
-                            <ArrowRight className="h-4 w-4" />
-                          </button>
-                        )
-                      }
-                    />
-                  </motion.div>
-                )}
-              </AnimatePresence>
+              {/* No exit animation: a dropped quote must not stay bookable while it fades */}
+              {activeQuotation && (
+                <motion.div
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: "auto" }}
+                  transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+                  className="overflow-hidden"
+                >
+                  <QuotationSummaryCard
+                    quotation={activeQuotation}
+                    onExpireChange={handleExpireChange}
+                    actionButton={
+                      lalamoveAction === "recalculate" ? (
+                        <button
+                          type="button"
+                          onClick={() => handleFetchQuotation()}
+                          disabled={loading}
+                          className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 py-3 font-ddin text-sm font-bold text-white shadow-md shadow-orange-500/20 transition-all hover:from-amber-600 hover:to-orange-600 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <RotateCw
+                            className={`h-4 w-4 ${loading ? "animate-spin" : ""}`}
+                          />
+                          <span>
+                            {loading
+                              ? t("quotation.calculating")
+                              : t("quoteExpiredRecalculate")}
+                          </span>
+                        </button>
+                      ) : lalamoveAction === "weave_this" ? (
+                        <button
+                          type="button"
+                          onClick={handleWeaveThisClick}
+                          className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-primary py-3 font-ddin text-sm font-semibold tracking-wider text-white shadow-md shadow-primary/20 transition-all hover:bg-primary/90 active:scale-[0.99]"
+                        >
+                          <WeavingIcon className="!h-[19px] !w-[19px] text-white" />
+                          <span>{t("quotation.weaveThis")}</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setIsOrderModalOpen(true)}
+                          className="flex w-full items-center justify-center gap-2 rounded-xl bg-orange-500 py-3 font-ddin text-sm font-bold text-white shadow-md shadow-orange-500/25 transition-all hover:bg-orange-600 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <Truck className="h-4 w-4" />
+                          <span>
+                            {t("quotation.bookLalamove", {
+                              total: activeQuotation.priceBreakdown?.total || 0,
+                            })}
+                          </span>
+                          <ArrowRight className="h-4 w-4" />
+                        </button>
+                      )
+                    }
+                  />
+                </motion.div>
+              )}
             </div>
           </motion.div>
         )}

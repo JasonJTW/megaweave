@@ -2586,7 +2586,7 @@ paths:
       tags: [payments]
       operationId: createCheckout
       summary: Create a delivery payment and the ECPay auto-submit form
-      description: The price, expiry, vehicle and route come from the quotation as the server issued it to this user. One that was never issued to them, or that is not a single pickup and drop-off, is refused with `INVALID_REQUEST`; an expired one with `QUOTATION_EXPIRED`.
+      description: The price, expiry, vehicle and route come from the quotation as the server issued it to this user. An expired one is refused with `QUOTATION_EXPIRED`. One that was never issued to them, or that is no longer stored (kept for up to 24 hours after it was issued), is refused with `INVALID_REQUEST`.
       security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       requestBody:
         required: true

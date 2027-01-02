@@ -397,29 +397,31 @@ test.describe("Lalamove delivery quote", () => {
       await expect(page.getByLabel(order.weave)).toHaveValue("2");
     });
 
-    test("nothing entered before there was a Weave is left for it", async ({
-      page,
-    }) => {
-      receivers = [];
-      await openPanel(page);
-      await pickPlace(destination(page), A);
-      await pressCalculate(page);
-      await expect(
-        page.getByRole("button", { name: panel.weaveThis }),
-      ).toBeVisible();
+    for (const query of ["", "?weaveId=1"]) {
+      test(`nothing entered before there was a Weave is left for it (${query || "no Weave named"})`, async ({
+        page,
+      }) => {
+        receivers = [];
+        await openPanel(page, query);
+        await pickPlace(destination(page), A);
+        await pressCalculate(page);
+        await expect(
+          page.getByRole("button", { name: panel.weaveThis }),
+        ).toBeVisible();
 
-      receivers = ["Receiver Cat"];
-      await getWeavesAgain(page);
-      await expect(destination(page)).toHaveValue("");
-      await expect(book(page)).toBeHidden();
+        receivers = ["Receiver Cat"];
+        await getWeavesAgain(page);
+        await expect(destination(page)).toHaveValue("");
+        await expect(book(page)).toBeHidden();
 
-      await quoteA(page);
-      await book(page).press("Enter");
-      await payFor(page);
-      await expect
-        .poll(() => checkouts)
-        .toMatchObject([{ weaveId: 1, recipientName: "Receiver Cat" }]);
-    });
+        await quoteA(page);
+        await book(page).press("Enter");
+        await payFor(page);
+        await expect
+          .poll(() => checkouts)
+          .toMatchObject([{ weaveId: 1, recipientName: "Receiver Cat" }]);
+      });
+    }
 
     test("no address is asked for until the Weaves are known", async ({
       page,

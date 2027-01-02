@@ -438,6 +438,26 @@ describe("the quote", () => {
     expect(sent(QUOTATION)).toHaveLength(0);
   });
 
+  it("starts anew when the Weave it was opened for is known late", async () => {
+    // A Wish that was edited into a Share: only the Weave tells where the item goes.
+    let weaves: object[] = [];
+    routes[WEAVES] = () => ({ weaves });
+    await open("/quote/post-1?weaveId=3");
+    await pickDestination();
+    await pressText("Get Instant Quote");
+    await screen.findByText("weave this");
+
+    weaves = [{ ...weave, receiver_id: post.user_id }];
+    await act(() => reloadWeaves());
+
+    expect(
+      await screen.findByLabelText(
+        "Delivery Destination: 110台北市信義區信義路五段7號",
+      ),
+    ).toBeOnTheScreen();
+    expect(screen.queryByText(/Pay Securely/)).toBeNull();
+  });
+
   it("keeps nothing that was entered before there was a Weave", async () => {
     let weaves: object[] = [];
     routes[WEAVES] = () => ({ weaves });

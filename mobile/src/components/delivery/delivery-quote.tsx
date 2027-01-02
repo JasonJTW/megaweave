@@ -100,25 +100,27 @@ function WeaveQuote({ post, weaveId }: { post: Post; weaveId?: number }) {
   );
   const approved = weaves?.weaves ?? [];
   // The Weave this delivery is for: its two sides will see the addresses and phone numbers.
-  // A single one is taken when the list first has any, and only while it is the only one; after
-  // that the user chooses (null: still to choose), whatever happens to the list.
+  // When the list first has any, the one this was opened for is taken, or else a single one,
+  // which stays only while it is the only one; after that the user chooses (null: still to
+  // choose), whatever happens to the list.
   // Every pick gets a new form, the automatic one too: what was entered before may be meant for
   // someone else.
-  const [picked, setPicked] = useState<
-    | {
-        id: number;
-        byUser: boolean;
-      }
-    | null
-    | undefined
-  >(weaveId ? { id: weaveId, byUser: true } : undefined);
+  const [picked, setPicked] = useState<{
+    id: number;
+    byUser: boolean;
+  } | null>();
   const [picks, setPicks] = useState(0);
   const pick = (id: number, byUser: boolean) => {
     setPicked({ id, byUser });
     setPicks(picks + 1);
   };
   if (picked === undefined && approved.length > 0) {
-    if (approved.length === 1) pick(approved[0].id, false);
+    const first = weaveId
+      ? approved.find(({ id }) => id === weaveId)
+      : approved.length === 1
+        ? approved[0]
+        : undefined;
+    if (first) pick(first.id, !!weaveId);
     else setPicked(null);
   } else if (picked && !picked.byUser && approved.length > 1) {
     setPicked(null);

@@ -2298,7 +2298,7 @@ paths:
                   type: array
                   minItems: 2
                   maxItems: 2
-                  description: Pickup first, then drop-off. Checkout books exactly these stops.
+                  description: Pickup first, then drop-off. Checkout books the stops of the issued quotation, which are these when Lalamove returns none.
                   items:
                     type: object
                     required: [address, coordinates]
@@ -2313,6 +2313,9 @@ paths:
                           lng: { type: [string, number] }
                     additionalProperties: true
                 language: { type: string, default: zh_TW }
+                scheduleAt:
+                  not: {}
+                  description: Scheduled deliveries are not supported; a request with this field is refused.
       responses:
         "200":
           description: One quotation per service type, without those that Lalamove failed to quote or checkout could not book; `primary` is the first

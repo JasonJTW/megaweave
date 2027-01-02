@@ -81,6 +81,8 @@ const QuotationRequestSchema = z.object({
   //* 取件在前、送達在後；結帳會照這裡的起訖點建單，所以座標一定要有
   stops: z.array(StopSchema).length(2),
   language: z.string().optional(),
+  //* 不支援預約：忽略它會讓要預約的人買到立即派車
+  scheduleAt: z.undefined().optional(),
 });
 
 /**

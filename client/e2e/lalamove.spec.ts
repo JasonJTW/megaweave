@@ -176,6 +176,34 @@ test.describe("Lalamove delivery quote", () => {
       await expect(capacityOf("VAN")).toBeHidden();
     });
 
+    test("the vehicle can't change while its quote is on the way, and a failed one leaves no other quote", async ({
+      page,
+    }) => {
+      const van = page.getByRole("button", {
+        name: zhTW.Lalamove.vehicles.VAN.name,
+      });
+      await quoteA(page);
+      let fail = () => {};
+      await page.route("**/api/lalamove/quotation", async (route) => {
+        await new Promise<void>((resolve) => (fail = resolve));
+        await route.fulfill({
+          status: 502,
+          json: { code: "DELIVERY_PROVIDER_ERROR", errorMessage: "down" },
+        });
+      });
+
+      const asked = page.waitForRequest("**/api/lalamove/quotation");
+      await van.press("Enter");
+      await asked;
+      await expect(van).toBeDisabled();
+      await expect(book(page)).toBeHidden();
+
+      fail();
+      await expect(van).toBeEnabled();
+      await expect(book(page)).toBeHidden();
+      await expect(calculate(page)).toBeVisible();
+    });
+
     test("another destination drops the quote", async ({ page }) => {
       await quoteA(page);
 

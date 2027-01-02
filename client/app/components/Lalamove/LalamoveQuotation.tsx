@@ -248,6 +248,8 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
     if (existing) {
       setActiveQuotation(existing);
     } else if (destination.address) {
+      // The quote on screen is for another vehicle
+      setActiveQuotation(null);
       // 點擊任何車型按鈕皆批量請求所有車型報價，確保所有按鈕同時顯示金額
       handleFetchQuotation(serviceId);
     }
@@ -524,8 +526,10 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
                       <button
                         key={id}
                         type="button"
+                        // The answer on its way selects a vehicle too
+                        disabled={loading}
                         onClick={() => handleSelectService(id)}
-                        className={`relative flex flex-col items-center justify-center rounded-xl p-2.5 text-center transition-all ${
+                        className={`relative flex flex-col items-center justify-center rounded-xl p-2.5 text-center transition-all disabled:opacity-50 ${
                           isSelected
                             ? "shadow-xs border-2 border-orange-500 bg-orange-50/80 ring-1 ring-orange-400/20"
                             : "border border-gray-200 bg-white hover:border-orange-200 hover:bg-orange-50/30"

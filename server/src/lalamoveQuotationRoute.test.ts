@@ -229,6 +229,23 @@ describe("POST /api/lalamove/quotation", () => {
     expect(requestLalamoveQuotation).not.toHaveBeenCalled();
   });
 
+  it("rejects a scheduled delivery instead of quoting an immediate one", async () => {
+    signIn();
+
+    const res = await request(app)
+      .post("/api/lalamove/quotation")
+      .set("Cookie", "session=abc")
+      .send({
+        serviceTypes: ["MOTORCYCLE"],
+        stops: STOPS,
+        scheduleAt: "2099-01-01T10:00:00+08:00",
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("INVALID_REQUEST");
+    expect(requestLalamoveQuotation).not.toHaveBeenCalled();
+  });
+
   //* 報價的起訖點就是訂單的起訖點：缺座標時不能用預設座標代替
   it.each([
     ["no stops", undefined],

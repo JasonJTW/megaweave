@@ -35,7 +35,6 @@ import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 import { usePlaceAutocomplete } from "@/hooks/usePlaceAutocomplete";
 import { ApiError } from "@/lib/apiError";
 import { api } from "@/lib/api";
-import type { Weave } from "@/lib/weave";
 import {
   hasQuoteExpired,
   isPicked,
@@ -62,11 +61,9 @@ interface OrderPlacementModalProps {
   /** The stops `quotation` was made for. */
   pickup: StopInput;
   dropoff: StopInput;
-  /** The approved Weaves the delivery can be for, and the one it is for, once known. */
-  weaves: Weave[];
-  weave: Weave | undefined;
-  onPickWeave: (weaveId: number) => void;
-  /** The Weave's Giver and Receiver, filled in until the user types another name. */
+  /** The approved Weave the delivery is for. Mount a new form for another one. */
+  weaveId: number;
+  /** The Weave's Giver and Receiver, to start with. */
   senderName?: string;
   recipientName?: string;
   currentUser?: {
@@ -84,9 +81,7 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
   post,
   pickup: initialPickup,
   dropoff: initialDropoff,
-  weaves,
-  weave,
-  onPickWeave,
+  weaveId,
   senderName: giverName = DEFAULT_SENDER_NAME,
   recipientName: receiverName = DEFAULT_RECIPIENT_NAME,
   currentUser,
@@ -112,14 +107,12 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
   const [isRecalculating, setIsRecalculating] = useState(false);
 
   // 聯絡人狀態
-  const [typedSender, setSenderName] = useState<string>();
-  const senderName = typedSender ?? giverName;
+  const [senderName, setSenderName] = useState(giverName);
   const [senderPhone, setSenderPhone] = useState("+886912345678");
   const [senderFloorUnit, setSenderFloorUnit] = useState("");
   const [senderRemarks, setSenderRemarks] = useState("");
 
-  const [typedRecipient, setRecipientName] = useState<string>();
-  const recipientName = typedRecipient ?? receiverName;
+  const [recipientName, setRecipientName] = useState(receiverName);
   const [recipientPhone, setRecipientPhone] = useState("+886987654321");
   const [recipientFloorUnit, setRecipientFloorUnit] = useState("");
   const [recipientRemarks, setRecipientRemarks] = useState("");
@@ -287,10 +280,6 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
       setIsQuoteExpired(true);
       return;
     }
-    if (!weave) {
-      setErrorMessage(t("order.weaveRequired"));
-      return;
-    }
     if (!senderName.trim()) {
       setErrorMessage(t("order.senderNameRequired"));
       return;
@@ -314,7 +303,7 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
       // 呼叫金流結帳 API
       const checkoutPayload = {
         postId: post.id,
-        weaveId: weave.id,
+        weaveId,
         // 價格、期限、車型與起訖點由 server 依報價決定
         quotationId: currentQuotation.quotationId,
         pickupRemarks: buildDriverRemarks(senderFloorUnit, senderRemarks),
@@ -449,35 +438,6 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
           <SandboxNotice showTestCard className="mb-3" />
 
           <form onSubmit={handleSubmitOrder} className="mt-2 space-y-3.5">
-            {/* 同一篇貼文有多筆 Weave：先選這次送哪一筆，訂單只給那筆的兩造看 */}
-            {(weaves.length > 1 || !weave) && (
-              <label className="block rounded-2xl border border-gray-200 p-3.5 text-xs font-bold text-gray-900">
-                {t("order.weave")}
-                <select
-                  required
-                  value={weave?.id ?? ""}
-                  onChange={(e) => {
-                    onPickWeave(Number(e.target.value));
-                    setSenderName(undefined);
-                    setRecipientName(undefined);
-                  }}
-                  className="mt-2 w-full rounded-xl border border-gray-200 bg-white p-2 text-xs font-normal focus:border-orange-500 focus:outline-none"
-                >
-                  <option value="" disabled>
-                    {t("order.weavePlaceholder")}
-                  </option>
-                  {weaves.map(({ id, giver_name, receiver_name, items }) => (
-                    <option key={id} value={id}>
-                      {[
-                        `${giver_name} → ${receiver_name}`,
-                        ...(items ?? []).flatMap(({ title }) => title ?? []),
-                      ].join(" · ")}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-
             {/* 1. 取件 / 寄件人資訊 */}
             <div className="rounded-2xl border border-gray-200 p-3.5">
               <div className="mb-2.5 flex items-center justify-between">

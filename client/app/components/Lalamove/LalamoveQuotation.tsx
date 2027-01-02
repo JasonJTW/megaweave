@@ -25,7 +25,7 @@ import { ArrowRight } from "lucide-react";
 import WeavingIcon from "@/app/components/icons/WeavingIcon";
 import { findPendingWeaves, getLalamoveAction } from "@/utils/weaveGuard";
 import { useSearchParams } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import {
   VEHICLE_TYPES,
   VEHICLE_SIZE_LIMITS,
@@ -62,6 +62,7 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
   weave: weaveProp,
 }) => {
   const t = useTranslations("Lalamove");
+  const format = useFormatter();
   const apiErrorMessage = useApiErrorMessage();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -119,16 +120,24 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
     user && !weaveProp ? `/api/weaves?postId=${post.id}&status=approved` : null,
   );
 
-  // With several, the user says which one this delivery is for. Once booking started it is
-  // never swapped for another one, whose two sides would see these addresses.
   const weaves = weaveProp
     ? [weaveProp]
     : findPendingWeaves(weavesData?.weaves, post.id);
-  const [pickedWeaveId, setPickedWeaveId] = useState<number>();
-  const weave =
-    weaves.length === 1 && pickedWeaveId === undefined
-      ? weaves[0]
-      : weaves.find(({ id }) => id === pickedWeaveId);
+  // The Weave this delivery is for: its two sides will see the addresses and phone numbers.
+  // A single one is taken when the list first has any; after that only the user changes it
+  // (null: still to choose), whatever happens to the list.
+  const [pickedWeaveId, setPickedWeaveId] = useState<number | null>();
+  if (pickedWeaveId === undefined && weaves.length > 0) {
+    setPickedWeaveId(weaves.length === 1 ? weaves[0].id : null);
+  }
+  const weave = weaves.find(({ id }) => id === pickedWeaveId);
+  const pickWeave = (id: number) => {
+    setPickedWeaveId(id);
+    setIsOrderModalOpen(false);
+    // What was entered was for another Weave
+    setCustomPostStop(null);
+    changeOtherStop({ address: "" });
+  };
 
   const handleWeaveThisClick = async () => {
     //* Mirrored Posts take no Weaves: the exchange happens on the Source Post (ADR 0015)
@@ -526,6 +535,44 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
             className="overflow-hidden"
           >
             <div className="mt-4 space-y-4 border-t border-orange-100/80 pt-3">
+              {weaves.length > (weave ? 1 : 0) && (
+                <label className="block text-xs font-semibold text-gray-700">
+                  {t("order.weave")}
+                  <select
+                    value={weave?.id ?? ""}
+                    onChange={(e) => pickWeave(Number(e.target.value))}
+                    className="mt-1.5 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-normal text-gray-800 focus:border-orange-500 focus:outline-none"
+                  >
+                    <option value="" disabled>
+                      {t("order.weavePlaceholder")}
+                    </option>
+                    {weaves.map(
+                      ({
+                        id,
+                        giver_name,
+                        receiver_name,
+                        items,
+                        created_at,
+                      }) => (
+                        <option key={id} value={id}>
+                          {[
+                            `${giver_name} → ${receiver_name}`,
+                            ...(items ?? []).flatMap(
+                              ({ title }) => title ?? [],
+                            ),
+                            format.dateTime(new Date(created_at), {
+                              dateStyle: "short",
+                              timeStyle: "short",
+                            }),
+                            `#${id}`,
+                          ].join(" · ")}
+                        </option>
+                      ),
+                    )}
+                  </select>
+                </label>
+              )}
+
               {/* 1. Origin & Destination Inputs */}
               <div className="shadow-xs space-y-2.5 rounded-xl border border-gray-100 bg-white/90 p-3.5">
                 <div className="flex items-start gap-2.5">
@@ -697,9 +744,12 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
                         <button
                           type="button"
                           onClick={() => {
+                            if (!weave) {
+                              setErrorMsg(t("order.weaveRequired"));
+                              return;
+                            }
                             // A location found from now on comes too late
                             otherStopEditRef.current++;
-                            setPickedWeaveId(weave?.id);
                             setIsOrderModalOpen(true);
                           }}
                           className="flex w-full items-center justify-center gap-2 rounded-xl bg-orange-500 py-3 font-ddin text-sm font-bold text-white shadow-md shadow-orange-500/25 transition-all hover:bg-orange-600 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
@@ -723,29 +773,30 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
       </AnimatePresence>
 
       {/* Order Placement Modal */}
-      <OrderPlacementModal
-        isOpen={isOrderModalOpen}
-        onClose={() => setIsOrderModalOpen(false)}
-        quotation={activeQuotation}
-        allQuotations={quotations}
-        onQuotationsUpdate={(quotes, active, pickup, dropoff) => {
-          const [postStop, other] = inPostOrder(post, [pickup, dropoff]);
-          changePostStop(postStop);
-          changeOtherStop(other);
-          setQuotations(quotes);
-          setActiveQuotation(active);
-          setSelectedService(active.serviceType);
-        }}
-        post={post}
-        pickup={pickup}
-        dropoff={dropoff}
-        weaves={weaves}
-        weave={weave}
-        onPickWeave={setPickedWeaveId}
-        senderName={senderName}
-        recipientName={recipientName}
-        currentUser={user}
-      />
+      {weave && (
+        <OrderPlacementModal
+          key={weave.id}
+          weaveId={weave.id}
+          isOpen={isOrderModalOpen}
+          onClose={() => setIsOrderModalOpen(false)}
+          quotation={activeQuotation}
+          allQuotations={quotations}
+          onQuotationsUpdate={(quotes, active, pickup, dropoff) => {
+            const [postStop, other] = inPostOrder(post, [pickup, dropoff]);
+            changePostStop(postStop);
+            changeOtherStop(other);
+            setQuotations(quotes);
+            setActiveQuotation(active);
+            setSelectedService(active.serviceType);
+          }}
+          post={post}
+          pickup={pickup}
+          dropoff={dropoff}
+          senderName={senderName}
+          recipientName={recipientName}
+          currentUser={user}
+        />
+      )}
     </div>
   );
 };

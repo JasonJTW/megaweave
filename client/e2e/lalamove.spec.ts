@@ -149,6 +149,7 @@ test.describe("Lalamove delivery quote", () => {
               post_id: postId,
               giver_name: "Giver Ann",
               receiver_name,
+              created_at: "2026-12-30T04:00:00.000Z",
             })),
           },
         });
@@ -298,27 +299,74 @@ test.describe("Lalamove delivery quote", () => {
       );
     });
 
+    /** Makes the page ask for the Weaves again, until `done` holds. */
+    const reloadWeaves = (page: Page, done: () => Promise<void>) =>
+      expect(async () => {
+        // SWR asks when the network is back, but not twice in two seconds
+        await page.evaluate(() => window.dispatchEvent(new Event("online")));
+        await done();
+      }).toPass({ timeout: 15_000 });
+    const payFor = (page: Page) =>
+      dialog(page)
+        .getByRole("button", {
+          name: order.paySecurely.replace("{total}", "120"),
+        })
+        .click();
+
     test("with several Weaves on the post the user says which one is delivered", async ({
       page,
     }) => {
       receivers = ["Receiver Bob", "Receiver Cat"];
       await openPanel(page);
+      const choice = page.getByLabel(order.weave);
       await quoteA(page);
       await book(page).press("Enter");
-      const pay = dialog(page).getByRole("button", {
-        name: order.paySecurely.replace("{total}", "120"),
-      });
+      await expect(page.getByText(order.weaveRequired)).toBeVisible();
+      await expect(dialog(page)).toBeHidden();
 
-      await pay.click();
-      expect(checkouts).toEqual([]);
-
+      // Nothing entered for one Weave is left for another
+      await choice.selectOption("1");
+      await quoteA(page);
+      await book(page).press("Enter");
       await dialog(page)
-        .getByLabel(order.weave)
-        .selectOption("Giver Ann → Receiver Cat");
-      await pay.click();
+        .getByPlaceholder(order.recipientPhonePlaceholder)
+        .fill("0911111111");
+      await dialog(page)
+        .getByRole("button", { name: order.cancel, exact: true })
+        .click();
+      await choice.selectOption("2");
+      await expect(destination(page)).toHaveValue("");
+      await expect(book(page)).toBeHidden();
+
+      await pickPlace(destination(page), B);
+      await pressCalculate(page);
+      await book(page).press("Enter");
+      await expect(
+        dialog(page).getByPlaceholder(order.recipientPhonePlaceholder),
+      ).not.toHaveValue("0911111111");
+      await payFor(page);
       await expect
         .poll(() => checkouts)
         .toMatchObject([{ weaveId: 2, recipientName: "Receiver Cat" }]);
+    });
+
+    test("a Weave still to be chosen is not chosen by the other one ending", async ({
+      page,
+    }) => {
+      receivers = ["Receiver Bob", "Receiver Cat"];
+      await openPanel(page);
+      await quoteA(page);
+
+      receivers = ["", "Receiver Cat"];
+      await reloadWeaves(page, () =>
+        expect(page.getByLabel(order.weave).getByRole("option")).toHaveCount(
+          2,
+          { timeout: 500 },
+        ),
+      );
+
+      await book(page).press("Enter");
+      await expect(page.getByText(order.weaveRequired)).toBeVisible();
     });
 
     test("a Weave that ended while booking is not swapped for another one", async ({
@@ -326,24 +374,18 @@ test.describe("Lalamove delivery quote", () => {
     }) => {
       await quoteA(page);
       await book(page).press("Enter");
-      await expect(dialog(page).getByLabel(order.weave)).toBeHidden();
+      await expect(dialog(page)).toBeVisible();
 
       // Bob's Weave ends and Cat's is approved
       receivers = ["", "Receiver Cat"];
-      await expect(async () => {
-        // SWR asks again when the network is back, but not twice in two seconds
-        await page.evaluate(() => window.dispatchEvent(new Event("online")));
-        await expect(dialog(page).getByLabel(order.weave)).toBeVisible({
-          timeout: 500,
-        });
-      }).toPass({ timeout: 15_000 });
+      await reloadWeaves(page, () =>
+        expect(page.getByLabel(order.weave)).toBeVisible({ timeout: 500 }),
+      );
 
-      await dialog(page)
-        .getByRole("button", {
-          name: order.paySecurely.replace("{total}", "120"),
-        })
-        .click();
-      expect(checkouts).toEqual([]);
+      await expect(dialog(page)).toBeHidden();
+      await page.getByLabel(order.weave).selectOption("2");
+      await expect(destination(page)).toHaveValue("");
+      await expect(dialog(page)).toBeHidden();
     });
 
     test("a vehicle that failed once can be quoted again", async ({ page }) => {

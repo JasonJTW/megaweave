@@ -505,7 +505,7 @@ const WeavingCard = ({
       {/* Pending weave in ChatWindow → show Lalamove quotation below the card */}
       {showQuotation && quotationPost && (
         <LalamoveQuotation
-          key={quotationPost.id}
+          key={activeWeave?.id ?? quotationPost.id}
           post={quotationPost}
           weave={activeWeave}
         />

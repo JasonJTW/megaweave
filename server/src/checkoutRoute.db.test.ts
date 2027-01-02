@@ -362,6 +362,15 @@ describe("with approved Weaves of two receivers on the post", () => {
     await expectNothingRecorded();
   });
 
+  it("refuses an ID that is none as a client error", async () => {
+    await quoteFor(giver);
+
+    const res = await checkout(giver, { weaveId: "1" });
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("INVALID_REQUEST");
+  });
+
   it("refuses a Weave of another post", async () => {
     const elsewhere = await createWeave({
       postId: (await createPost(giver)).id,

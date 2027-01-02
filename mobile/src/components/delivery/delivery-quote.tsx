@@ -11,7 +11,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import useSWR from "swr";
-import { useTranslations } from "use-intl";
+import { useFormatter, useTranslations } from "use-intl";
 
 import { LoadError } from "@/components/chat/load-error";
 import { AddressField } from "@/components/delivery/address-field";
@@ -96,39 +96,34 @@ function QuoteForm({ post }: { post: Post }) {
     `/api/weaves?postId=${post.id}&status=approved`,
   );
   const approved = weaves?.weaves ?? [];
-  // A post with several items can have several: the user says which one this is for. It is
-  // never swapped for another one, whose two sides would see these addresses.
-  const [pickedWeave, setPickedWeave] = useState<number>();
-  const weave =
-    approved.length === 1 && pickedWeave === undefined
-      ? approved[0]
-      : approved.find(({ id }) => id === pickedWeave);
+  // The Weave this delivery is for: its two sides will see the addresses and phone numbers.
+  // A single one is taken when the list first has any; after that only the user changes it
+  // (null: still to choose), whatever happens to the list.
+  const [pickedWeave, setPickedWeave] = useState<number | null>();
+  if (pickedWeave === undefined && approved.length > 0) {
+    setPickedWeave(approved.length === 1 ? approved[0].id : null);
+  }
+  const weave = approved.find(({ id }) => id === pickedWeave);
 
   // The item leaves from a Share's address and goes to a Wish's.
   const isWish = post.type === "wish";
-  const [pickup, setPickup] = useState<Stop>(() => ({
-    ...EMPTY_STOP,
-    place: isWish ? null : placeOf(post),
-  }));
-  const [dropoff, setDropoff] = useState<Stop>(() => ({
-    ...EMPTY_STOP,
-    place: isWish ? placeOf(post) : null,
-  }));
+  const emptyPickup = { ...EMPTY_STOP, place: isWish ? null : placeOf(post) };
+  const emptyDropoff = { ...EMPTY_STOP, place: isWish ? placeOf(post) : null };
+  const [pickup, setPickup] = useState<Stop>(emptyPickup);
+  const [dropoff, setDropoff] = useState<Stop>(emptyDropoff);
   const [filledFor, setFilledFor] = useState<number>();
   if (weave && filledFor !== weave.id) {
-    // Names the user typed stay; those of another Weave do not.
-    const last = approved.find(({ id }) => id === filledFor);
-    const fill = (typed: string, lastName: string | undefined, name: string) =>
-      typed && typed !== lastName ? typed : name;
     setFilledFor(weave.id);
-    setPickedWeave(weave.id);
-    setPickup({
-      ...pickup,
-      name: fill(pickup.name, last?.giver_name, weave.giver_name),
-    });
-    setDropoff({
-      ...dropoff,
-      name: fill(dropoff.name, last?.receiver_name, weave.receiver_name),
+    setPickup({ ...pickup, name: pickup.name || weave.giver_name });
+    setDropoff({ ...dropoff, name: dropoff.name || weave.receiver_name });
+  }
+  function pickWeave(id: number) {
+    if (id === pickedWeave) return;
+    // What was entered was for another Weave.
+    changePlace(() => {
+      setPickedWeave(id);
+      setPickup(emptyPickup);
+      setDropoff(emptyDropoff);
     });
   }
 
@@ -217,6 +212,13 @@ function QuoteForm({ post }: { post: Post }) {
       ]}
     >
       <SandboxNotice showCard={approved.length > 0} />
+      {approved.length > (weave ? 1 : 0) && (
+        <WeavePicker
+          weaves={approved}
+          selected={weave?.id}
+          onSelect={pickWeave}
+        />
+      )}
       <Panel title={post.title}>
         <AddressField
           label={t(isWish ? "order.pickupAddress" : "quotation.pickupOrigin")}
@@ -265,13 +267,6 @@ function QuoteForm({ post }: { post: Post }) {
           onPress={() => void openWeave.open("all")}
         />
       ) : null}
-      {quote && approved.length > (weave ? 1 : 0) && (
-        <WeavePicker
-          weaves={approved}
-          selected={weave?.id}
-          onSelect={setPickedWeave}
-        />
-      )}
       {quote && weave && (
         <>
           <Contact
@@ -316,10 +311,11 @@ function WeavePicker({
   onSelect: (id: number) => void;
 }) {
   const t = useTranslations("Lalamove.order");
+  const format = useFormatter();
   return (
     <Panel title={t("weave")}>
       <View accessibilityRole="radiogroup" style={styles.field}>
-        {weaves.map(({ id, giver_name, receiver_name, items }) => (
+        {weaves.map(({ id, giver_name, receiver_name, items, created_at }) => (
           <Pressable
             key={id}
             accessibilityRole="radio"
@@ -331,6 +327,11 @@ function WeavePicker({
               {[
                 `${giver_name} → ${receiver_name}`,
                 ...(items ?? []).flatMap(({ title }) => title ?? []),
+                format.dateTime(new Date(created_at), {
+                  dateStyle: "short",
+                  timeStyle: "short",
+                }),
+                `#${id}`,
               ].join(" · ")}
             </Text>
           </Pressable>

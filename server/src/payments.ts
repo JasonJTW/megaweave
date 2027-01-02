@@ -68,7 +68,15 @@ export function createPaymentRouter(options?: PaymentRouterOptions): Router {
       ): Promise<void> => {
         const parsed = CheckoutSchema.safeParse(req.body);
         if (!parsed.success) {
-          return next(parsed.error);
+          //* ID 由 client 產生，錯了是 client 的 bug，不是使用者填錯（AGENTS.md, API Error Codes）
+          const badId = parsed.error.issues.some(({ path }) =>
+            ["postId", "weaveId", "quotationId"].includes(String(path[0])),
+          );
+          return next(
+            badId
+              ? new HttpError(400, "INVALID_REQUEST", "Invalid checkout IDs")
+              : parsed.error,
+          );
         }
 
         const authReq = req as unknown as AuthenticatedRequest;

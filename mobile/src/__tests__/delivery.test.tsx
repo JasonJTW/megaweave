@@ -258,28 +258,31 @@ describe("the quote", () => {
     );
   });
 
-  it("asks which Weave it is for when the post has several", async () => {
+  it("asks which Weave it is for when the post has several, and keeps nothing of another", async () => {
+    const created_at = "2026-12-30T04:00:00.000Z";
     routes[WEAVES] = () => ({
       weaves: [
-        weave,
-        {
-          id: 4,
-          giver_name: "ann",
-          receiver_name: "bob",
-          items: [{ title: "Shelf" }],
-        },
+        { ...weave, created_at },
+        { id: 4, giver_name: "ann", receiver_name: "bob", created_at },
       ],
     });
     await open("/quote/post-1");
+    await pressText(/ann → me .*#3/);
     await pickDestination();
     await pressText("Get Instant Quote");
-    await screen.findByText("Weave to deliver");
-    expect(screen.queryByText(/Pay Securely/)).toBeNull();
+    await type("Sender Phone", "0912-345-678");
+    await type("Recipient Phone", "0911111111");
+    await type("Recipient Name", "my flatmate");
 
-    await pressText("ann → me");
-    expect(screen.getByLabelText("Recipient Name").props.value).toBe("me");
-    await pressText("ann → bob · Shelf");
-    expect(screen.getByLabelText("Recipient Name").props.value).toBe("bob");
+    await pressText(/ann → bob .*#4/);
+    expect(screen.queryByText(/Pay Securely/)).toBeNull();
+    await pickDestination();
+    await pressText("Get Instant Quote");
+    expect(await screen.findByLabelText("Recipient Name")).toHaveProp(
+      "value",
+      "bob",
+    );
+    expect(screen.getByLabelText("Recipient Phone").props.value).toBe("");
     await type("Sender Phone", "0912-345-678");
     await type("Recipient Phone", "0987654321");
     await pressText("Pay Securely (NT$ 98)");
@@ -288,6 +291,7 @@ describe("the quote", () => {
     expect(sent(CHECKOUT)[0]).toMatchObject({
       weaveId: 4,
       recipientName: "bob",
+      recipientPhone: "+886987654321",
     });
   });
 

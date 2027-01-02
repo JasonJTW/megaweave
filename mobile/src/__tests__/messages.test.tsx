@@ -633,6 +633,7 @@ describe("Weave card", () => {
     post_title: "搬家出清",
     items: [{ item_id: 3, title: "檯燈", quantity: 2 }],
     status: "requested",
+    created_at: "2026-12-30T04:00:00.000Z",
     giver_confirmed: false,
     receiver_confirmed: false,
     giver_name: "me",

@@ -169,6 +169,8 @@ const QuotationPanel: React.FC<QuotationPanelProps> = ({
   // server checks at checkout that it is still approved.
   const [booking, setBooking] = useState<Weave>();
   const delivered = booking ?? weave;
+  // A pick starts a new form, so there is none to fill in before it
+  const mustPickWeave = weaves.length > 0 && !delivered;
   // The user enters the end that is not the post's
   const toPost = goesToPost(post, delivered);
   // The newest quote request; an answer to an older one is for other addresses
@@ -279,10 +281,6 @@ const QuotationPanel: React.FC<QuotationPanelProps> = ({
 
   // Request quotation function
   const handleFetchQuotation = async (targetServiceToSelect?: string) => {
-    if (weaves.length > 0 && !weave) {
-      setErrorMsg(t("order.weaveRequired"));
-      return;
-    }
     if (!otherStop.address.trim()) {
       setErrorMsg(
         t(toPost ? "order.addressesRequired" : "quotation.inputAddressError"),
@@ -551,7 +549,7 @@ const QuotationPanel: React.FC<QuotationPanelProps> = ({
 
       {/* Quick summary preview if collapsed */}
       <AnimatePresence>
-        {!isExpanded && activeQuotation && (
+        {!isExpanded && activeQuotation && !mustPickWeave && (
           <motion.div
             initial={{ opacity: 0, height: 0, marginTop: 0 }}
             animate={{ opacity: 1, height: "auto", marginTop: 12 }}
@@ -641,199 +639,206 @@ const QuotationPanel: React.FC<QuotationPanelProps> = ({
                 </label>
               )}
 
-              {/* 1. Origin & Destination Inputs */}
-              <div className="shadow-xs space-y-2.5 rounded-xl border border-gray-100 bg-white/90 p-3.5">
-                <div className="flex items-start gap-2.5">
-                  <div className="mt-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
-                    <MapPin className="h-3.5 w-3.5" />
+              {mustPickWeave ? (
+                <p className="text-xs text-gray-600">
+                  {t("order.weaveRequired")}
+                </p>
+              ) : (
+                <>
+                  {/* 1. Origin & Destination Inputs */}
+                  <div className="shadow-xs space-y-2.5 rounded-xl border border-gray-100 bg-white/90 p-3.5">
+                    <div className="flex items-start gap-2.5">
+                      <div className="mt-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
+                        <MapPin className="h-3.5 w-3.5" />
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-1 text-emerald-700">
+                        {pickupField}
+                      </div>
+                    </div>
+
+                    <div className="ml-2.5 h-3 border-l-2 border-dashed border-gray-200"></div>
+
+                    <div className="flex items-start gap-2.5">
+                      <div className="mt-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-orange-100 text-orange-600">
+                        <Navigation className="h-3.5 w-3.5" />
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-1 text-orange-700">
+                        {dropoffField}
+                      </div>
+                    </div>
                   </div>
-                  <div className="min-w-0 flex-1 space-y-1 text-emerald-700">
-                    {pickupField}
-                  </div>
-                </div>
 
-                <div className="ml-2.5 h-3 border-l-2 border-dashed border-gray-200"></div>
+                  {/* 2. Vehicle Selector */}
+                  <div>
+                    <label className="mb-1.5 block text-xs font-semibold text-gray-700">
+                      {t("quotation.selectVehicle")}
+                    </label>
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      {VEHICLE_TYPES.map((id) => {
+                        const isSelected = selectedService === id;
+                        const quote = quotations[id];
 
-                <div className="flex items-start gap-2.5">
-                  <div className="mt-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-orange-100 text-orange-600">
-                    <Navigation className="h-3.5 w-3.5" />
-                  </div>
-                  <div className="min-w-0 flex-1 space-y-1 text-orange-700">
-                    {dropoffField}
-                  </div>
-                </div>
-              </div>
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            // The answer on its way selects a vehicle too
+                            disabled={loading || isUnavailable(quotations, id)}
+                            onClick={() => handleSelectService(id)}
+                            className={`relative flex flex-col items-center justify-center rounded-xl p-2.5 text-center transition-all disabled:opacity-50 ${
+                              isSelected
+                                ? "shadow-xs border-2 border-orange-500 bg-orange-50/80 ring-1 ring-orange-400/20"
+                                : "border border-gray-200 bg-white hover:border-orange-200 hover:bg-orange-50/30"
+                            }`}
+                          >
+                            <div
+                              className={`mb-1 flex h-7 w-7 items-center justify-center rounded-full ${
+                                isSelected
+                                  ? "bg-orange-500 text-white"
+                                  : "bg-gray-100 text-gray-600"
+                              }`}
+                            >
+                              <VehicleIcon vehicle={id} />
+                            </div>
+                            <span className="text-xs font-bold text-gray-800">
+                              {t(`vehicles.${id}.name`)}
+                            </span>
+                            <span className="text-[10px] text-gray-500">
+                              {t(`vehicles.${id}.weightLimit`)}
+                            </span>
+                            <span className="text-[9px] text-gray-400">
+                              {VEHICLE_SIZE_LIMITS[id]}
+                            </span>
 
-              {/* 2. Vehicle Selector */}
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold text-gray-700">
-                  {t("quotation.selectVehicle")}
-                </label>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  {VEHICLE_TYPES.map((id) => {
-                    const isSelected = selectedService === id;
-                    const quote = quotations[id];
-
-                    return (
-                      <button
-                        key={id}
-                        type="button"
-                        // The answer on its way selects a vehicle too
-                        disabled={loading || isUnavailable(quotations, id)}
-                        onClick={() => handleSelectService(id)}
-                        className={`relative flex flex-col items-center justify-center rounded-xl p-2.5 text-center transition-all disabled:opacity-50 ${
-                          isSelected
-                            ? "shadow-xs border-2 border-orange-500 bg-orange-50/80 ring-1 ring-orange-400/20"
-                            : "border border-gray-200 bg-white hover:border-orange-200 hover:bg-orange-50/30"
-                        }`}
-                      >
-                        <div
-                          className={`mb-1 flex h-7 w-7 items-center justify-center rounded-full ${
-                            isSelected
-                              ? "bg-orange-500 text-white"
-                              : "bg-gray-100 text-gray-600"
-                          }`}
-                        >
-                          <VehicleIcon vehicle={id} />
-                        </div>
-                        <span className="text-xs font-bold text-gray-800">
-                          {t(`vehicles.${id}.name`)}
-                        </span>
-                        <span className="text-[10px] text-gray-500">
-                          {t(`vehicles.${id}.weightLimit`)}
-                        </span>
-                        <span className="text-[9px] text-gray-400">
-                          {VEHICLE_SIZE_LIMITS[id]}
-                        </span>
-
-                        {quote && (
-                          <span className="mt-1 font-ddin text-[13px] font-extrabold text-orange-600">
-                            NT$ {quote.priceBreakdown?.total || 0}
-                          </span>
-                        )}
-                        {isUnavailable(quotations, id) && (
-                          <span className="mt-1 text-[10px] text-gray-500">
-                            {t("quotation.vehicleUnavailable")}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* Capacity Guide for Selected Vehicle */}
-                {isVehicleType(selectedService) && (
-                  <div className="mt-2 flex items-center justify-between rounded-lg border border-orange-100/60 bg-orange-50/60 px-2.5 py-1.5 text-[11px] text-orange-800">
-                    <span className="font-medium">
-                      {t("quotation.capacityLimit", {
-                        vehicle: t(`vehicles.${selectedService}.name`),
-                        size: VEHICLE_SIZE_LIMITS[selectedService],
-                        weight: t(`vehicles.${selectedService}.weightLimit`),
+                            {quote && (
+                              <span className="mt-1 font-ddin text-[13px] font-extrabold text-orange-600">
+                                NT$ {quote.priceBreakdown?.total || 0}
+                              </span>
+                            )}
+                            {isUnavailable(quotations, id) && (
+                              <span className="mt-1 text-[10px] text-gray-500">
+                                {t("quotation.vehicleUnavailable")}
+                              </span>
+                            )}
+                          </button>
+                        );
                       })}
-                    </span>
+                    </div>
+
+                    {/* Capacity Guide for Selected Vehicle */}
+                    {isVehicleType(selectedService) && (
+                      <div className="mt-2 flex items-center justify-between rounded-lg border border-orange-100/60 bg-orange-50/60 px-2.5 py-1.5 text-[11px] text-orange-800">
+                        <span className="font-medium">
+                          {t("quotation.capacityLimit", {
+                            vehicle: t(`vehicles.${selectedService}.name`),
+                            size: VEHICLE_SIZE_LIMITS[selectedService],
+                            weight: t(
+                              `vehicles.${selectedService}.weightLimit`,
+                            ),
+                          })}
+                        </span>
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
 
-              {/* Action Button if quotation not yet fetched */}
-              {(!activeQuotation || errorMsg) && (
-                <button
-                  type="button"
-                  onClick={() => handleFetchQuotation()}
-                  disabled={loading || !otherStop.address.trim()}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-orange-500 py-2.5 font-ddin text-sm font-bold text-white shadow-sm shadow-orange-500/20 transition-all hover:bg-orange-600 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {loading ? (
-                    <>
-                      <RotateCw className="h-4 w-4 animate-spin" />
-                      {t("quotation.calculating")}
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles className="h-4 w-4" />
-                      {t("quotation.calcButton")}
-                    </>
-                  )}
-                </button>
-              )}
-
-              {errorMsg && (
-                <div className="flex items-center gap-2 rounded-lg bg-red-50 p-2.5 text-xs text-red-600">
-                  <AlertCircle className="h-4 w-4 shrink-0" />
-                  <span>{errorMsg}</span>
-                </div>
-              )}
-
-              {/* 3. Quotation Result Card (Shared Component) */}
-              {/* No exit animation: a dropped quote must not stay bookable while it fades */}
-              {activeQuotation && (
-                <motion.div
-                  initial={{ opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: "auto" }}
-                  transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-                  className="overflow-hidden"
-                >
-                  <QuotationSummaryCard
-                    quotation={activeQuotation}
-                    onExpireChange={handleExpireChange}
-                    // A vehicle may have failed only this time
-                    showSmallRecalculateButton={
-                      lalamoveAction !== "recalculate"
-                    }
-                    onRecalculate={() => handleFetchQuotation()}
-                    isRecalculating={loading}
-                    actionButton={
-                      lalamoveAction === "recalculate" ? (
-                        <button
-                          type="button"
-                          onClick={() => handleFetchQuotation()}
-                          disabled={loading}
-                          className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 py-3 font-ddin text-sm font-bold text-white shadow-md shadow-orange-500/20 transition-all hover:from-amber-600 hover:to-orange-600 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
-                        >
-                          <RotateCw
-                            className={`h-4 w-4 ${loading ? "animate-spin" : ""}`}
-                          />
-                          <span>
-                            {loading
-                              ? t("quotation.calculating")
-                              : t("quoteExpiredRecalculate")}
-                          </span>
-                        </button>
-                      ) : lalamoveAction === "weave_this" ? (
-                        <button
-                          type="button"
-                          onClick={handleWeaveThisClick}
-                          className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-primary py-3 font-ddin text-sm font-semibold tracking-wider text-white shadow-md shadow-primary/20 transition-all hover:bg-primary/90 active:scale-[0.99]"
-                        >
-                          <WeavingIcon className="!h-[19px] !w-[19px] text-white" />
-                          <span>{t("quotation.weaveThis")}</span>
-                        </button>
+                  {/* Action Button if quotation not yet fetched */}
+                  {(!activeQuotation || errorMsg) && (
+                    <button
+                      type="button"
+                      onClick={() => handleFetchQuotation()}
+                      disabled={loading || !otherStop.address.trim()}
+                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-orange-500 py-2.5 font-ddin text-sm font-bold text-white shadow-sm shadow-orange-500/20 transition-all hover:bg-orange-600 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {loading ? (
+                        <>
+                          <RotateCw className="h-4 w-4 animate-spin" />
+                          {t("quotation.calculating")}
+                        </>
                       ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (!weave) {
-                              setErrorMsg(t("order.weaveRequired"));
-                              return;
-                            }
-                            // A location found from now on comes too late
-                            otherStopEditRef.current++;
-                            setBooking(weave);
-                          }}
-                          className="flex w-full items-center justify-center gap-2 rounded-xl bg-orange-500 py-3 font-ddin text-sm font-bold text-white shadow-md shadow-orange-500/25 transition-all hover:bg-orange-600 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
-                        >
-                          <Truck className="h-4 w-4" />
-                          <span>
-                            {t("quotation.bookLalamove", {
-                              total: activeQuotation.priceBreakdown?.total || 0,
-                            })}
-                          </span>
-                          <ArrowRight className="h-4 w-4" />
-                        </button>
-                      )
-                    }
-                  />
-                </motion.div>
+                        <>
+                          <Sparkles className="h-4 w-4" />
+                          {t("quotation.calcButton")}
+                        </>
+                      )}
+                    </button>
+                  )}
+
+                  {errorMsg && (
+                    <div className="flex items-center gap-2 rounded-lg bg-red-50 p-2.5 text-xs text-red-600">
+                      <AlertCircle className="h-4 w-4 shrink-0" />
+                      <span>{errorMsg}</span>
+                    </div>
+                  )}
+
+                  {/* 3. Quotation Result Card (Shared Component) */}
+                  {/* No exit animation: a dropped quote must not stay bookable while it fades */}
+                  {activeQuotation && (
+                    <motion.div
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: "auto" }}
+                      transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+                      className="overflow-hidden"
+                    >
+                      <QuotationSummaryCard
+                        quotation={activeQuotation}
+                        onExpireChange={handleExpireChange}
+                        // A vehicle may have failed only this time
+                        showSmallRecalculateButton={
+                          lalamoveAction !== "recalculate"
+                        }
+                        onRecalculate={() => handleFetchQuotation()}
+                        isRecalculating={loading}
+                        actionButton={
+                          lalamoveAction === "recalculate" ? (
+                            <button
+                              type="button"
+                              onClick={() => handleFetchQuotation()}
+                              disabled={loading}
+                              className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 py-3 font-ddin text-sm font-bold text-white shadow-md shadow-orange-500/20 transition-all hover:from-amber-600 hover:to-orange-600 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              <RotateCw
+                                className={`h-4 w-4 ${loading ? "animate-spin" : ""}`}
+                              />
+                              <span>
+                                {loading
+                                  ? t("quotation.calculating")
+                                  : t("quoteExpiredRecalculate")}
+                              </span>
+                            </button>
+                          ) : lalamoveAction === "weave_this" ? (
+                            <button
+                              type="button"
+                              onClick={handleWeaveThisClick}
+                              className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-primary py-3 font-ddin text-sm font-semibold tracking-wider text-white shadow-md shadow-primary/20 transition-all hover:bg-primary/90 active:scale-[0.99]"
+                            >
+                              <WeavingIcon className="!h-[19px] !w-[19px] text-white" />
+                              <span>{t("quotation.weaveThis")}</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                // A location found from now on comes too late
+                                otherStopEditRef.current++;
+                                setBooking(weave);
+                              }}
+                              className="flex w-full items-center justify-center gap-2 rounded-xl bg-orange-500 py-3 font-ddin text-sm font-bold text-white shadow-md shadow-orange-500/25 transition-all hover:bg-orange-600 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              <Truck className="h-4 w-4" />
+                              <span>
+                                {t("quotation.bookLalamove", {
+                                  total:
+                                    activeQuotation.priceBreakdown?.total || 0,
+                                })}
+                              </span>
+                              <ArrowRight className="h-4 w-4" />
+                            </button>
+                          )
+                        }
+                      />
+                    </motion.div>
+                  )}
+                </>
               )}
             </div>
           </motion.div>

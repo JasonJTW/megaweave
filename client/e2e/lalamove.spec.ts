@@ -335,10 +335,9 @@ test.describe("Lalamove delivery quote", () => {
       receivers = ["Receiver Bob", "Receiver Cat"];
       await openPanel(page);
       const choice = page.getByLabel(order.weave);
-      await pickPlace(destination(page), A);
-      await pressCalculate(page);
       await expect(page.getByText(order.weaveRequired)).toBeVisible();
-      expect(quoted).toEqual([]);
+      await expect(destination(page)).toHaveCount(0);
+      await expect(calculate(page)).toHaveCount(0);
 
       // Nothing entered for one Weave is left for another
       await choice.selectOption("1");
@@ -380,9 +379,8 @@ test.describe("Lalamove delivery quote", () => {
         ),
       );
 
-      await pickPlace(destination(page), A);
-      await pressCalculate(page);
       await expect(page.getByText(order.weaveRequired)).toBeVisible();
+      await expect(destination(page)).toHaveCount(0);
     });
 
     test("the Weave that the page was opened for is not swapped for another one", async ({
@@ -452,9 +450,18 @@ test.describe("Lalamove delivery quote", () => {
         expect(page.getByLabel(order.weave)).toHaveValue("", { timeout: 500 }),
       );
 
-      await book(page).press("Enter");
       await expect(page.getByText(order.weaveRequired)).toBeVisible();
-      await expect(dialog(page)).toBeHidden();
+      await expect(book(page)).toHaveCount(0);
+
+      // Nor does the closed panel offer the old quote
+      await page
+        .getByRole("button", { name: panel.collapse, exact: true })
+        .click();
+      await expect(page.getByText("NT$ 120")).toHaveCount(0);
+
+      await page.getByRole("button", { name: panel.expand }).click();
+      await page.getByLabel(order.weave).selectOption("2");
+      await expect(destination(page)).toHaveValue("");
     });
 
     for (const [name, after] of [

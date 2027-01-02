@@ -55,7 +55,13 @@ export function getSafeReturnTo(
   }
 
   try {
-    const parsed = new URL(returnTo, "http://localhost");
+    const base = "http://localhost";
+    const parsed = new URL(returnTo, base);
+    // Parsing drops dot segments and tabs, so "/.//evil.com" only turns into
+    // "//evil.com" here. It also turns backslashes into slashes.
+    if (parsed.origin !== base || parsed.pathname.startsWith("//")) {
+      return fallback;
+    }
     // Do not redirect back to guest-only authentication pages
     const normalizedDest = normalizePathname(
       splitLocalePrefix(parsed.pathname).pathname,

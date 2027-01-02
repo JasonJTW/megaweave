@@ -27,19 +27,22 @@ export interface UseWeave {
 }
 
 /**
- * 一筆 Weave 的即時狀態。`initial` 是清單已經帶來的資料（/api/me），有就不在掛載時重抓；
- * 之後的改變由 SocketContext 收到 weave_status_updated 時 invalidateWeave，或自己的 perform 觸發
+ * 一筆 Weave 的即時狀態。`initial` 是清單已經帶來的資料（/api/me），有就不在掛載時重抓，
+ * 除非 SWR 快取裡已有可能過期的舊資料；之後的改變由 SocketContext 收到 weave_status_updated 時 invalidateWeave，或自己的 perform 觸發
  */
 export function useWeave(
   weaveId: number | string | undefined,
   initial?: Weave,
 ): UseWeave {
-  const { mutate } = useSWRConfig();
+  const { cache, mutate } = useSWRConfig();
+  //* 快取的 Weave 優先於 `initial`，但可能過期：invalidateWeave 只重抓畫面上有的 key
+  const isCached =
+    !!weaveId && cache.get(weaveKey(weaveId))?.data !== undefined;
   const { data } = useSWR<{ weave: Weave }>(
     weaveId ? weaveKey(weaveId) : null,
     {
       fallbackData: initial ? { weave: initial } : undefined,
-      revalidateOnMount: !initial,
+      revalidateOnMount: !initial || isCached,
     },
   );
   const weave = data?.weave;

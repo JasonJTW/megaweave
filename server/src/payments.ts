@@ -39,6 +39,16 @@ const CheckoutSchema = z.object({
   channel: z.enum(["web", "app"]).default("web"),
 });
 
+//* 使用者自己填的欄位
+const TYPED_FIELDS = new Set([
+  "pickupRemarks",
+  "dropoffRemarks",
+  "senderName",
+  "senderPhone",
+  "recipientName",
+  "recipientPhone",
+]);
+
 export interface PaymentRouterOptions {
   paymentService?: PaymentService;
   authMiddleware?: RequestHandler;
@@ -68,13 +78,17 @@ export function createPaymentRouter(options?: PaymentRouterOptions): Router {
       ): Promise<void> => {
         const parsed = CheckoutSchema.safeParse(req.body);
         if (!parsed.success) {
-          //* ID 由 client 產生，錯了是 client 的 bug，不是使用者填錯（AGENTS.md, API Error Codes）
-          const badId = parsed.error.issues.some(({ path }) =>
-            ["postId", "weaveId", "quotationId"].includes(String(path[0])),
+          //* 其餘欄位由 client 產生，錯了是 client 的 bug，不是使用者填錯（AGENTS.md, API Error Codes）
+          const isClientBug = parsed.error.issues.some(
+            ({ path }) => !TYPED_FIELDS.has(String(path[0])),
           );
           return next(
-            badId
-              ? new HttpError(400, "INVALID_REQUEST", "Invalid checkout IDs")
+            isClientBug
+              ? new HttpError(
+                  400,
+                  "INVALID_REQUEST",
+                  "Invalid checkout request",
+                )
               : parsed.error,
           );
         }

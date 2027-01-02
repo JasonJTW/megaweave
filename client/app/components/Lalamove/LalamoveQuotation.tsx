@@ -57,7 +57,7 @@ export interface LalamoveQuotationProps {
   weave?: Weave;
 }
 
-/** Picks the Weave; every pick gets a new panel, so nothing of another Weave can reach it. */
+/** Picks the Weave, and keeps what was entered before a pick from reaching it. */
 export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
   post,
   weave: weaveProp,
@@ -70,8 +70,12 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
   );
 
   // The user's approved Weaves for this post: only their two sides can book
-  const { data: weavesData } = useSWR<{ weaves: Weave[] }>(
+  const { data: weavesData, error: weavesError } = useSWR<{ weaves: Weave[] }>(
     user && !weaveProp ? `/api/weaves?postId=${post.id}&status=approved` : null,
+  );
+  // The form waits for the answer, which may pick a Weave and so start the form anew
+  const isLoadingWeaves = Boolean(
+    user && !weaveProp && !weavesData && !weavesError,
   );
   const weaves = weaveProp
     ? [weaveProp]
@@ -79,16 +83,23 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
   // The Weave this delivery is for: its two sides will see the addresses and phone numbers.
   // A single one is taken when the list first has any, and only while it is the only one; after
   // that the user chooses (null: still to choose), whatever happens to the list.
+  // Every pick gets a new form, the automatic one too: what was entered before may be meant for
+  // someone else.
   const [picked, setPicked] = useState<{
     id: number;
     byUser: boolean;
   } | null>();
+  const [picks, setPicks] = useState(0);
+  const pick = (id: number, byUser: boolean) => {
+    setPicked({ id, byUser });
+    setPicks(picks + 1);
+  };
   if (picked === undefined && weaves.length > 0) {
-    setPicked(weaves.length === 1 ? { id: weaves[0].id, byUser: false } : null);
+    if (weaves.length === 1) pick(weaves[0].id, false);
+    else setPicked(null);
   } else if (picked && !picked.byUser && weaves.length > 1) {
     setPicked(null);
   }
-  const [picks, setPicks] = useState(0);
 
   return (
     <QuotationPanel
@@ -96,10 +107,8 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
       post={post}
       weaves={weaves}
       weave={weaves.find(({ id }) => id === picked?.id)}
-      onPickWeave={(id) => {
-        setPicked({ id, byUser: true });
-        setPicks(picks + 1);
-      }}
+      onPickWeave={(id) => pick(id, true)}
+      isLoadingWeaves={isLoadingWeaves}
       isExpanded={isExpanded}
       setIsExpanded={setIsExpanded}
     />
@@ -112,6 +121,7 @@ interface QuotationPanelProps {
   /** The one the delivery is for; undefined while there is none or the user has to choose. */
   weave: Weave | undefined;
   onPickWeave: (id: number) => void;
+  isLoadingWeaves: boolean;
   isExpanded: boolean;
   setIsExpanded: (isExpanded: boolean) => void;
 }
@@ -121,6 +131,7 @@ const QuotationPanel: React.FC<QuotationPanelProps> = ({
   weaves,
   weave,
   onPickWeave,
+  isLoadingWeaves,
   isExpanded,
   setIsExpanded,
 }) => {
@@ -566,7 +577,7 @@ const QuotationPanel: React.FC<QuotationPanelProps> = ({
 
       {/* Expanded Content */}
       <AnimatePresence initial={false}>
-        {isExpanded && (
+        {isExpanded && !isLoadingWeaves && (
           <motion.div
             key="lalamove-expanded-content"
             initial={{ opacity: 0, height: 0 }}

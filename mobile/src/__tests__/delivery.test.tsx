@@ -408,6 +408,39 @@ describe("the quote", () => {
     expect(sent(CHECKOUT)[0].weaveId).toBe(3);
   });
 
+  it("keeps nothing that was entered before there was a Weave", async () => {
+    let weaves: object[] = [];
+    routes[WEAVES] = () => ({ weaves });
+    await open("/quote/post-1");
+    await pickDestination();
+    await pressText("Get Instant Quote");
+    await screen.findByText("weave this");
+
+    weaves = [weave];
+    await act(() => reloadWeaves());
+
+    await waitFor(() =>
+      expect(screen.queryByLabelText(/Delivery Destination: 106/)).toBeNull(),
+    );
+    expect(screen.queryByText(/Pay Securely/)).toBeNull();
+  });
+
+  it("asks for no address until it knows the Weaves", async () => {
+    let arrive = () => {};
+    routes[WEAVES] = () =>
+      new Promise((resolve) => {
+        arrive = () => resolve({ weaves: [weave] });
+      });
+    await open("/quote/post-1");
+    await waitFor(() => expect(sent(WEAVES)).toHaveLength(1));
+    expect(screen.queryByLabelText(/^Delivery Destination: /)).toBeNull();
+
+    await act(async () => arrive());
+    expect(
+      await screen.findByLabelText(/^Delivery Destination: /),
+    ).toBeOnTheScreen();
+  });
+
   it("opens no payment for someone who went back while it was checking out", async () => {
     const answer = routes[CHECKOUT](undefined);
     let arrive = () => {};

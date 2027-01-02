@@ -86,28 +86,41 @@ const EMPTY_STOP: Stop = {
   note: "",
 };
 
-/** Picks the Weave; every pick gets a new form, so nothing of another Weave can reach it. */
+/** Picks the Weave, and keeps what was entered before a pick from reaching it. */
 function WeaveQuote({ post }: { post: Post }) {
-  const { data: weaves } = useSWR<{ weaves: Weave[] }>(
+  const { data: weaves, error } = useSWR<{ weaves: Weave[] }>(
     `/api/weaves?postId=${post.id}&status=approved`,
   );
   const approved = weaves?.weaves ?? [];
   // The Weave this delivery is for: its two sides will see the addresses and phone numbers.
   // A single one is taken when the list first has any, and only while it is the only one; after
   // that the user chooses (null: still to choose), whatever happens to the list.
+  // Every pick gets a new form, the automatic one too: what was entered before may be meant for
+  // someone else.
   const [picked, setPicked] = useState<{
     id: number;
     byUser: boolean;
   } | null>();
+  const [picks, setPicks] = useState(0);
+  const pick = (id: number, byUser: boolean) => {
+    setPicked({ id, byUser });
+    setPicks(picks + 1);
+  };
   if (picked === undefined && approved.length > 0) {
-    setPicked(
-      approved.length === 1 ? { id: approved[0].id, byUser: false } : null,
-    );
+    if (approved.length === 1) pick(approved[0].id, false);
+    else setPicked(null);
   } else if (picked && !picked.byUser && approved.length > 1) {
     setPicked(null);
   }
-  const [picks, setPicks] = useState(0);
 
+  // The form waits for the answer, which may pick a Weave and so start the form anew.
+  if (!weaves && !error) {
+    return (
+      <View style={styles.status}>
+        <ActivityIndicator color={Brand.primary} />
+      </View>
+    );
+  }
   return (
     <QuoteForm
       key={picks}
@@ -115,9 +128,7 @@ function WeaveQuote({ post }: { post: Post }) {
       weaves={weaves && approved}
       weave={approved.find(({ id }) => id === picked?.id)}
       onPickWeave={(id) => {
-        if (id === picked?.id) return;
-        setPicked({ id, byUser: true });
-        setPicks(picks + 1);
+        if (id !== picked?.id) pick(id, true);
       }}
     />
   );
@@ -130,7 +141,7 @@ function QuoteForm({
   onPickWeave,
 }: {
   post: Post;
-  /** The user's approved Weaves for the post; undefined while they load. */
+  /** The user's approved Weaves for the post; undefined when they could not be loaded. */
   weaves: Weave[] | undefined;
   /** The one the delivery is for; undefined while there is none or the user has to choose. */
   weave: Weave | undefined;

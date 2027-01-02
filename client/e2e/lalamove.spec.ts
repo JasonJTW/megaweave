@@ -306,6 +306,18 @@ test.describe("Lalamove delivery quote", () => {
         await page.evaluate(() => window.dispatchEvent(new Event("online")));
         await done();
       }).toPass({ timeout: 15_000 });
+    /** Makes the page ask for the Weaves again, and waits until it has the answer. */
+    const getWeavesAgain = async (page: Page) => {
+      const answer = page.waitForResponse("**/api/weaves?postId=*");
+      await reloadWeaves(page, async () => {
+        await Promise.race([
+          answer,
+          new Promise((_, reject) => setTimeout(reject, 500)),
+        ]);
+      });
+      await (await answer).finished();
+    };
+
     const payFor = (page: Page) =>
       dialog(page)
         .getByRole("button", {
@@ -369,6 +381,49 @@ test.describe("Lalamove delivery quote", () => {
       await expect(page.getByText(order.weaveRequired)).toBeVisible();
     });
 
+    test("nothing entered before there was a Weave is left for it", async ({
+      page,
+    }) => {
+      receivers = [];
+      await openPanel(page);
+      await pickPlace(destination(page), A);
+      await pressCalculate(page);
+      await expect(
+        page.getByRole("button", { name: panel.weaveThis }),
+      ).toBeVisible();
+
+      receivers = ["Receiver Cat"];
+      await getWeavesAgain(page);
+      await expect(destination(page)).toHaveValue("");
+      await expect(book(page)).toBeHidden();
+
+      await quoteA(page);
+      await book(page).press("Enter");
+      await payFor(page);
+      await expect
+        .poll(() => checkouts)
+        .toMatchObject([{ weaveId: 1, recipientName: "Receiver Cat" }]);
+    });
+
+    test("no address is asked for until the Weaves are known", async ({
+      page,
+    }) => {
+      let answer: (() => void) | undefined;
+      await page.route("**/api/weaves?postId=*", async (route) => {
+        await new Promise<void>((resolve) => (answer = resolve));
+        await route.fallback();
+      });
+      await openPanel(page);
+      await expect.poll(() => answer).toBeDefined();
+      await expect(
+        page.getByRole("button", { name: panel.collapse, exact: true }),
+      ).toBeVisible();
+      await expect(destination(page)).toHaveCount(0);
+
+      answer!();
+      await expect(destination(page)).toBeVisible();
+    });
+
     test("a Weave taken because it was the only one is asked for when there are more", async ({
       page,
     }) => {
@@ -383,18 +438,6 @@ test.describe("Lalamove delivery quote", () => {
       await expect(page.getByText(order.weaveRequired)).toBeVisible();
       await expect(dialog(page)).toBeHidden();
     });
-
-    /** Makes the page ask for the Weaves again, and waits until it has the answer. */
-    const getWeavesAgain = async (page: Page) => {
-      const answer = page.waitForResponse("**/api/weaves?postId=*");
-      await reloadWeaves(page, async () => {
-        await Promise.race([
-          answer,
-          new Promise((_, reject) => setTimeout(reject, 500)),
-        ]);
-      });
-      await (await answer).finished();
-    };
 
     for (const [name, after] of [
       ["another one is approved", ["Receiver Bob", "Receiver Cat"]],

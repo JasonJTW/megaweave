@@ -358,13 +358,19 @@ describe("with approved Weaves of two receivers on the post", () => {
     await expectNothingRecorded();
   });
 
-  it("refuses an ID that is none as a client error", async () => {
+  it.each([
+    ["weaveId", "1", "INVALID_REQUEST"],
+    ["channel", "fax", "INVALID_REQUEST"],
+    ["simulatePaid", "yes", "INVALID_REQUEST"],
+    ["senderName", "", "VALIDATION_FAILED"],
+    ["dropoffRemarks", "x".repeat(256), "VALIDATION_FAILED"],
+  ])("refuses a bad %s (%j) with %s", async (field, value, code) => {
     await quoteFor(giver);
 
-    const res = await checkout(giver, { weaveId: "1" });
+    const res = await checkout(giver, { [field]: value });
 
     expect(res.status).toBe(400);
-    expect(res.body.code).toBe("INVALID_REQUEST");
+    expect(res.body.code).toBe(code);
   });
 
   it("refuses a Weave of another post", async () => {

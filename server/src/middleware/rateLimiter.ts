@@ -195,6 +195,9 @@ export interface RateLimiterOptions {
   keyGenerator?: (req: Request) => string;
 }
 
+/** Key for a limit per account instead of per IP; the limiter must come after requireAuth */
+export const byAccount = (req: Request): string => `user:${req.user!.userId}`;
+
 /**
  * Creates a rate limiting middleware with standard 429 response, Retry-After headers,
  * distributed Redis store, and configurable development/test environment bypass.

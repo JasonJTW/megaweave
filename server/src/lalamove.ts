@@ -5,6 +5,7 @@ import { Server } from "socket.io";
 import dbPool from "./utils/db";
 import { RowDataPacket } from "mysql2/promise";
 import { requireAuth, AuthenticatedRequest } from "./middleware/auth";
+import { byAccount, createRateLimiter } from "./middleware/rateLimiter";
 import {
   requestLalamoveQuotation,
   cancelLalamoveOrder,
@@ -85,6 +86,15 @@ const QuotationRequestSchema = z.object({
   scheduleAt: z.undefined().optional(),
 });
 
+//* 一個請求最多報 8 種車型；不限的話一個帳號就能用完平台的 Lalamove 額度，擋住別人結帳
+const quotationLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  limit: 10,
+  prefix: "rl:lalamove-quotation:",
+  errorMessage: "Too many quotation requests, please try again in a minute.",
+  keyGenerator: byAccount,
+});
+
 /**
  * GET /api/lalamove/service-types
  * Returns official available vehicle types and special requests in Taiwan (Source of Truth)
@@ -128,6 +138,7 @@ router.get(
 router.post(
   "/quotation",
   requireAuth,
+  quotationLimiter,
   asyncHandler(
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       const parsed = QuotationRequestSchema.safeParse(req.body);

@@ -400,32 +400,6 @@ const UserPage = () => {
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
-  const updateUserSession = async (updates: Partial<User>) => {
-    if (!updates || Object.keys(updates).length === 0) return;
-    // console.log("Sending updates:", updates);
-    // console.log("Body:", JSON.stringify({ updates: updates }));
-    try {
-      let updatedUser: User;
-      try {
-        ({ updatedUser } = await api<{ updatedUser: User }>(
-          "/api/currentUser/update",
-          { method: "POST", body: { updates } },
-        ));
-      } catch (error) {
-        toast.error(apiErrorMessage(error, t("sessionUpdateFailed")));
-        return;
-      }
-      // alert(`User session updated: ${JSON.stringify(updatedUser)}`);
-      await mutate(
-        (data: { user: User | null } | undefined) =>
-          data ? { ...data, user: updatedUser } : { user: updatedUser },
-        false,
-      );
-    } catch (error) {
-      console.error("Error updating user session:", error);
-    }
-  };
-
   const uploadAvatar = async () => {
     if (!selectedAvatarFile) return;
 
@@ -499,12 +473,6 @@ const UserPage = () => {
       setPreviewSrc(null);
       setSelectedAvatarFile(null);
       if (fileInputRef.current) fileInputRef.current.value = "";
-
-      //* Update user session in redis
-      await updateUserSession({
-        avatar_url: result.avatarUrl,
-        avatar_key: result.avatarKey,
-      });
 
       //* If user is contributor/admin, refetch team members to update avatar
       if (isContributor) {

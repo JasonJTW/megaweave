@@ -11,8 +11,10 @@ import dbPool from "./utils/db";
 import { getCacheRedisClient } from "./utils/redis";
 import { setSocketIO } from "./utils/socket";
 import type { FakeSessionRedis } from "./testUtils/fakeSessionRedis";
-import { revokeSessionsForUser } from "./session";
+import { revokeSessionsForUser, updateSessionsForUser } from "./session";
+import type { UserSession } from "./schema";
 import { verifyPassword } from "./passwordHasher";
+import { rowLockAwaited } from "./testUtils/db/locks";
 import { closeDatabase, resetDb } from "./testUtils/db/reset";
 
 jest.mock("./queue/queues", () => ({
@@ -118,19 +120,6 @@ const pushDevice = {
   },
 };
 
-/** Until a request waits for an account's lock; fails when none does. */
-async function lockIsAwaited() {
-  for (let attempt = 0; attempt < 300; attempt += 1) {
-    const [waiting] = await dbPool.query<RowDataPacket[]>(
-      `SELECT id FROM information_schema.processlist
-       WHERE info LIKE '%FOR UPDATE%' AND id <> CONNECTION_ID()`,
-    );
-    if (waiting.length > 0) return;
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-  throw new Error("No request waited for the account's lock");
-}
-
 const signUp = () =>
   openSession("/api/signup", {
     username: "squatter",
@@ -145,6 +134,16 @@ const signInWithGoogle = () =>
   openSession("/api/signin/google", { credential: "google-id-token" });
 const whoAmI = async (session: Record<string, string>) =>
   (await request(app).get("/api/currentUser").set(session)).status;
+/** Writes fields no route lets a user set, to test the checks that don't trust the session. */
+const overwriteSession = async (
+  session: Record<string, string>,
+  updates: Partial<UserSession>,
+) => {
+  const user = async () =>
+    (await request(app).get("/api/currentUser").set(session)).body.user;
+  await updateSessionsForUser((await user()).userId, updates);
+  expect(await user()).toMatchObject(updates);
+};
 const setPassword = async (
   session: Record<string, string>,
   password: string,
@@ -219,7 +218,7 @@ it("registers no Push Device for a session that ended meanwhile", async () => {
       .set(squatter)
       .send(pushDevice)
       .then((res) => res.status);
-    await lockIsAwaited();
+    await rowLockAwaited();
     await revokeSessionsForUser(Number(id));
     await takeover.commit();
 
@@ -319,14 +318,9 @@ describe("setting a password is refused", () => {
     expect(res.body.code).toBe("PROVIDER_SIGNIN_REQUIRED");
   });
 
-  //* POST /api/currentUser/update takes any session field but the role and user id (#257)
   it("in a password session that calls itself a provider's", async () => {
     const session = await signUp();
-    const update = await request(app)
-      .post("/api/currentUser/update")
-      .set(session)
-      .send({ updates: { provider: "google", providerSignInAt: START } });
-    expect(update.status).toBe(200);
+    await overwriteSession(session, { provider: "google" });
 
     const res = await setPassword(session, NEW_PASSWORD);
 
@@ -353,12 +347,8 @@ describe("setting a password is refused", () => {
     });
     const { body } = await request(app).get("/api/currentUser").set(other);
     const owner = await signInWithGoogle();
-    // A session may claim another public id (#257); the account decides
-    const update = await request(app)
-      .post("/api/currentUser/update")
-      .set(owner)
-      .send({ updates: { public_id: body.user.public_id } });
-    expect(update.status).toBe(200);
+    // Even if the session claimed the other public id, the account decides
+    await overwriteSession(owner, { public_id: body.user.public_id });
 
     for (const public_id of [body.user.public_id, undefined]) {
       const res = await request(app)

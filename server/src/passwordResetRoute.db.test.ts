@@ -9,6 +9,7 @@ import { setSocketIO } from "./utils/socket";
 import type { FakeSessionRedis } from "./testUtils/fakeSessionRedis";
 import { enqueueSendEmail } from "./queue/queues";
 import { createEmailToken } from "./services/emailOwnership";
+import { rowLockAwaited } from "./testUtils/db/locks";
 import { closeDatabase, resetDb } from "./testUtils/db/reset";
 
 jest.mock("./queue/queues", () => ({ enqueueSendEmail: jest.fn() }));
@@ -110,19 +111,6 @@ async function account() {
 const linkFor = async (
   purpose: "reset-password" | "verify-email" = "reset-password",
 ) => createEmailToken((await account()).id, purpose);
-
-/** Until this many requests wait for an account's lock; fails when they don't. */
-async function waitingForAccount(count: number) {
-  for (let attempt = 0; attempt < 300; attempt += 1) {
-    const [waiting] = await dbPool.query<RowDataPacket[]>(
-      `SELECT id FROM information_schema.processlist
-       WHERE info LIKE '%FOR UPDATE%' AND id <> CONNECTION_ID()`,
-    );
-    if (waiting.length >= count) return;
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-  throw new Error("The requests did not wait for the account's lock");
-}
 
 it("sends a link to an account, and answers the same without one", async () => {
   await signUp();
@@ -229,7 +217,7 @@ describe("the link", () => {
       outcome(token, "password-b"),
     ]);
     try {
-      await waitingForAccount(2);
+      await rowLockAwaited(2);
     } finally {
       await holder.rollback();
       holder.release();

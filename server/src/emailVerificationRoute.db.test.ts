@@ -7,6 +7,7 @@ import dbPool from "./utils/db";
 import { getCacheRedisClient } from "./utils/redis";
 import type { FakeSessionRedis } from "./testUtils/fakeSessionRedis";
 import { enqueueSendEmail } from "./queue/queues";
+import { updateSessionsForUser } from "./session";
 import { createEmailToken } from "./services/emailOwnership";
 import { orgService } from "./services/orgService";
 import { createPost, createUser } from "./testUtils/db/fixtures";
@@ -168,11 +169,10 @@ it.each(["put", "post"] as const)(
 
 it("asks the database, whatever the session says", async () => {
   const session = await signUp();
-  const update = await request(app)
-    .post("/api/currentUser/update")
-    .set(session)
-    .send({ updates: { email_status: "verified" } });
-  expect(update.status).toBe(200);
+  await updateSessionsForUser((await account()).id, {
+    email_status: "verified",
+  });
+  expect(await status(session)).toBe("verified");
 
   const res = await request(app).post("/api/posts").set(session).send({});
 

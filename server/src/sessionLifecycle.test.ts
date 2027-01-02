@@ -13,7 +13,6 @@ import {
   getUserFromHandshake,
   removeUserSession,
   updateSessionsForUser,
-  updateUserSession,
 } from "./session";
 import { optionalAuth, requireAuth } from "./middleware/auth";
 import { errorMiddleware } from "./utils/errorHandler";
@@ -151,7 +150,9 @@ function makeApp() {
     requireAuth,
     asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
       try {
-        await updateUserSession(req, { username: "alice-renamed" });
+        await updateSessionsForUser(req.user!.userId, {
+          username: "alice-renamed",
+        });
         return res.sendStatus(204);
       } catch (error) {
         return next(error);

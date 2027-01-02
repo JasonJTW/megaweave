@@ -738,7 +738,6 @@
     "bioUpdateFailed": "無法更新自我介紹",
     "contactEmailUpdateFailed": "無法更新聯絡信箱",
     "contactPhoneUpdateFailed": "無法更新聯絡電話",
-    "sessionUpdateFailed": "無法更新登入狀態",
     "notSignedIn": "您尚未登入",
     "unexpectedError": "發生未預期的錯誤"
   },

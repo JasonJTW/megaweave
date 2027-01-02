@@ -3,7 +3,6 @@ import { Request, Response, RequestHandler } from "express";
 import { requireAuth, requireRole } from "./middleware/auth";
 import postsRouter from "./posts";
 import userprofileRouter from "./userprofile";
-import currentUserRouter from "./currentUser";
 import adminRouter from "./admin";
 import dbPool from "./utils/db";
 import { postService } from "./services/postService";
@@ -398,60 +397,6 @@ describe("RBAC and Resource Ownership Verification Test Suite", () => {
       expect(res.json).toHaveBeenCalledWith({
         code: "FORBIDDEN",
         errorMessage: "Forbidden: You cannot modify another user's profile",
-      });
-    });
-  });
-
-  describe("6. Session Privilege Escalation Protection (currentUser.ts)", () => {
-    it("POST /currentUser/update rejects user attempting to escalate role to admin with 403", async () => {
-      const handlers = getRouteHandlers(currentUserRouter, "/update", "post");
-      const handler = handlers[handlers.length - 1];
-
-      const req = {
-        user: { userId: 10, role: "user", username: "regularUser" },
-        body: {
-          updates: {
-            role: "admin", // 🚨 Attempting privilege escalation
-          },
-        },
-      } as unknown as Request;
-
-      const res = {
-        status: jest.fn().mockReturnThis(),
-        json: jest.fn(),
-      } as unknown as Response;
-
-      await invokeHandler(handler, req, res);
-      expect(res.status).toHaveBeenCalledWith(403);
-      expect(res.json).toHaveBeenCalledWith({
-        code: "FORBIDDEN",
-        errorMessage: "Forbidden: Cannot change user role",
-      });
-    });
-
-    it("POST /currentUser/update rejects user attempting to change userId with 403", async () => {
-      const handlers = getRouteHandlers(currentUserRouter, "/update", "post");
-      const handler = handlers[handlers.length - 1];
-
-      const req = {
-        user: { userId: 10, role: "user", username: "regularUser" },
-        body: {
-          updates: {
-            userId: 1, // 🚨 Attempting to hijack user ID 1
-          },
-        },
-      } as unknown as Request;
-
-      const res = {
-        status: jest.fn().mockReturnThis(),
-        json: jest.fn(),
-      } as unknown as Response;
-
-      await invokeHandler(handler, req, res);
-      expect(res.status).toHaveBeenCalledWith(403);
-      expect(res.json).toHaveBeenCalledWith({
-        code: "FORBIDDEN",
-        errorMessage: "Forbidden: Cannot change user ID",
       });
     });
   });

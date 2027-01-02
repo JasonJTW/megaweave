@@ -49,7 +49,14 @@ import type { Weave } from "@/lib/weave";
  * Quotes a delivery for a post's item. Anyone may ask for the fare; the two sides of an
  * approved Weave can book it.
  */
-export function DeliveryQuote({ postId }: { postId: string }) {
+export function DeliveryQuote({
+  postId,
+  weaveId,
+}: {
+  postId: string;
+  /** The Weave it was opened for; without it, the only approved one is taken. */
+  weaveId?: number;
+}) {
   const t = useTranslations("Lalamove");
   const tPost = useTranslations("PostDetail");
   const { post, error, refresh } = usePost(postId, { cached: true });
@@ -61,7 +68,7 @@ export function DeliveryQuote({ postId }: { postId: string }) {
         </Text>
       </PageHeader>
       {post && post.org_id == null ? (
-        <WeaveQuote post={post} />
+        <WeaveQuote post={post} weaveId={weaveId} />
       ) : (
         <View style={styles.status}>
           {post ? (
@@ -87,7 +94,7 @@ const EMPTY_STOP: Stop = {
 };
 
 /** Picks the Weave, and keeps what was entered before a pick from reaching it. */
-function WeaveQuote({ post }: { post: Post }) {
+function WeaveQuote({ post, weaveId }: { post: Post; weaveId?: number }) {
   const { data: weaves, error } = useSWR<{ weaves: Weave[] }>(
     `/api/weaves?postId=${post.id}&status=approved`,
   );
@@ -97,10 +104,14 @@ function WeaveQuote({ post }: { post: Post }) {
   // that the user chooses (null: still to choose), whatever happens to the list.
   // Every pick gets a new form, the automatic one too: what was entered before may be meant for
   // someone else.
-  const [picked, setPicked] = useState<{
-    id: number;
-    byUser: boolean;
-  } | null>();
+  const [picked, setPicked] = useState<
+    | {
+        id: number;
+        byUser: boolean;
+      }
+    | null
+    | undefined
+  >(weaveId ? { id: weaveId, byUser: true } : undefined);
   const [picks, setPicks] = useState(0);
   const pick = (id: number, byUser: boolean) => {
     setPicked({ id, byUser });

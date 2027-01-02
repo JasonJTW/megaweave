@@ -86,10 +86,18 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
   // that the user chooses (null: still to choose), whatever happens to the list.
   // Every pick gets a new form, the automatic one too: what was entered before may be meant for
   // someone else.
-  const [picked, setPicked] = useState<{
-    id: number;
-    byUser: boolean;
-  } | null>();
+  const [picked, setPicked] = useState<
+    | {
+        id: number;
+        byUser: boolean;
+      }
+    | null
+    | undefined
+  >(() => {
+    // The app's chat card opens this page for its own Weave
+    const id = Number(searchParams.get("weaveId"));
+    return !weaveProp && id ? { id, byUser: true } : undefined;
+  });
   const [picks, setPicks] = useState(0);
   const pick = (id: number, byUser: boolean) => {
     setPicked({ id, byUser });

@@ -117,7 +117,11 @@ export function WeaveCard({
         />
       </OtherParty>
       {postId && canBookDelivery(weave) && (
-        <DeliveryLink postId={postId} style={styles.delivery} />
+        <DeliveryLink
+          postId={postId}
+          weaveId={weave?.id}
+          style={styles.delivery}
+        />
       )}
     </View>
   );

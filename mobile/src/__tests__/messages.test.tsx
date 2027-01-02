@@ -752,14 +752,15 @@ describe("Weave card", () => {
   });
 
   it.each([
-    ["Get Quote", "quote page"],
-    ["View Post Detail →", "post page"],
-  ])("leads from %s to the %s", async (link, page) => {
+    ["Get Quote", "quote page", { id: "post-1", weaveId: "42" }],
+    ["View Post Detail →", "post page", { id: "post-1" }],
+  ])("leads from %s to the %s", async (link, page, params) => {
     jest.mocked(SecureStore.getItem).mockReturnValue("en");
     routes[WEAVE] = () => ({ weave: approved });
-    await open("/messages/5");
+    const app = await open("/messages/5");
     await fireEvent.press(await screen.findByText(link));
     expect(screen.getByText(page)).toBeOnTheScreen();
+    expect(app.getSearchParams()).toEqual(params);
   });
 
   it("loads older messages until it finds the highlighted Weave", async () => {

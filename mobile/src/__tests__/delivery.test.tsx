@@ -413,6 +413,31 @@ describe("the quote", () => {
     expect(sent(CHECKOUT)[0].weaveId).toBe(3);
   });
 
+  it("never swaps the Weave it was opened for with another one", async () => {
+    routes[WEAVES] = () => ({
+      weaves: [
+        {
+          ...weave,
+          id: 4,
+          receiver_id: 8,
+          receiver_name: "bob",
+          created_at: "2026-12-30T04:00:00.000Z",
+        },
+      ],
+    });
+    await open("/quote/post-1?weaveId=3");
+
+    expect(
+      await screen.findByRole("radio", { name: /ann → bob/ }),
+    ).not.toBeChecked();
+    await pickDestination();
+    await pressText("Get Instant Quote");
+    expect(
+      await screen.findByText("Choose which Weave this delivery is for"),
+    ).toBeOnTheScreen();
+    expect(sent(QUOTATION)).toHaveLength(0);
+  });
+
   it("keeps nothing that was entered before there was a Weave", async () => {
     let weaves: object[] = [];
     routes[WEAVES] = () => ({ weaves });

@@ -168,10 +168,10 @@ test.describe("Lalamove delivery quote", () => {
       await openPanel(page);
     });
 
-    async function openPanel(page: Page) {
+    async function openPanel(page: Page, query = "") {
       // The post page loads again once it knows the user, which closes the panel
       const loadedForUser = page.waitForResponse("**/api/posts/*/like");
-      await page.goto(`/item/${publicId}`);
+      await page.goto(`/item/${publicId}${query}`);
       await loadedForUser;
       await page
         .getByRole("button", { name: panel.expand })
@@ -383,6 +383,18 @@ test.describe("Lalamove delivery quote", () => {
       await pickPlace(destination(page), A);
       await pressCalculate(page);
       await expect(page.getByText(order.weaveRequired)).toBeVisible();
+    });
+
+    test("the Weave that the page was opened for is not swapped for another one", async ({
+      page,
+    }) => {
+      receivers = ["", "Receiver Cat"];
+      await openPanel(page, "?weaveId=1");
+      await expect(page.getByLabel(order.weave)).toHaveValue("");
+
+      receivers = ["Receiver Bob", "Receiver Cat"];
+      await openPanel(page, "?weaveId=2");
+      await expect(page.getByLabel(order.weave)).toHaveValue("2");
     });
 
     test("nothing entered before there was a Weave is left for it", async ({

@@ -49,7 +49,11 @@ export function resolveAppLink(
     }
     // expand=1 unfolds the delivery quote on the website's post page.
     if (page.startsWith("/item/") && params.has("expand")) {
-      return { target: "page", path: page.replace("/item/", "/quote/") };
+      const weaveId = Number(params.get("weaveId"));
+      return {
+        target: "page",
+        path: `${page.replace("/item/", "/quote/")}${weaveId ? `?weaveId=${weaveId}` : ""}`,
+      };
     }
     const comment = hash?.match(/^#comment-(\d+)$/)?.[1];
     return {

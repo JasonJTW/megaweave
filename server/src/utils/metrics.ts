@@ -25,6 +25,14 @@ const jobSeconds = new client.Histogram({
   buckets: [0.01, 0.05, 0.1, 0.5, 1, 5, 10, 30, 60],
 });
 
+//* A time, not a count: counts start at 0 with every deploy, and an hourly schedule may complete
+//* once between two of them. The homelab's alert rules name each schedule and how often it runs
+const scheduleCompleted = new client.Gauge({
+  name: "schedule_last_completed_timestamp_seconds",
+  help: "When a scheduled job last completed; absent until it does in this process",
+  labelNames: ["schedule"],
+});
+
 new client.Gauge({
   name: "db_pool_connections",
   help: "Database connections of this process; `waiting` are requests that wait for one",
@@ -77,6 +85,11 @@ export function measureJobs(worker: Worker): void {
       );
   };
   worker.on("completed", record("completed"));
+  worker.on("completed", (job: Job) => {
+    //* The id of its job scheduler; a job that was added by hand or at startup has none
+    if (job.repeatJobKey)
+      scheduleCompleted.set({ schedule: job.repeatJobKey }, Date.now() / 1000);
+  });
   worker.on("failed", record("failed"));
 }
 

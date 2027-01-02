@@ -130,6 +130,26 @@ it("measures how long jobs ran, by queue and result", async () => {
   );
 });
 
+it("tells when each schedule last completed", async () => {
+  const worker = Object.assign(new EventEmitter(), { name: "hot-score" });
+  measureJobs(worker as unknown as Worker);
+  const startedAt = Date.now() / 1000;
+  worker.emit("completed", { repeatJobKey: "cron-hot-score" });
+  worker.emit("completed", { name: "added-by-hand" });
+  worker.emit("failed", { repeatJobKey: "cron-broken" });
+
+  const { body } = await (await scrape())();
+  const series = [
+    ...body.matchAll(
+      /^schedule_last_completed_timestamp_seconds\{(.*)\} (.*)$/gm,
+    ),
+  ];
+  expect(series.map(([, labels]) => labels)).toEqual([
+    'schedule="cron-hot-score"',
+  ]);
+  expect(Number(series[0][2])).toBeGreaterThanOrEqual(startedAt);
+});
+
 it("serves the queue counts and nothing but /metrics", async () => {
   const get = await scrape([
     {

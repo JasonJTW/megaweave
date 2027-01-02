@@ -652,6 +652,12 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
                   <QuotationSummaryCard
                     quotation={activeQuotation}
                     onExpireChange={handleExpireChange}
+                    // A vehicle may have failed only this time
+                    showSmallRecalculateButton={
+                      lalamoveAction !== "recalculate"
+                    }
+                    onRecalculate={() => handleFetchQuotation()}
+                    isRecalculating={loading}
                     actionButton={
                       lalamoveAction === "recalculate" ? (
                         <button

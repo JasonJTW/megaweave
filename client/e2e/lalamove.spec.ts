@@ -66,6 +66,8 @@ test.describe("Lalamove delivery quote", () => {
     };
 
     type Stop = { address: string; coordinates: { lat: string; lng: string } };
+    /** The vehicles that Lalamove quotes. */
+    let answered: string[];
     let quoted: string[];
     let quotedRoute: string[];
     let checkouts: {
@@ -86,16 +88,14 @@ test.describe("Lalamove delivery quote", () => {
       await route.fulfill({
         json: {
           success: true,
-          quotations: [
-            {
-              quotationId: id,
-              serviceType: "MOTORCYCLE",
-              expiresAt: new Date(Date.now() + 300_000).toISOString(),
-              priceBreakdown: { total: "120", currency: "TWD" },
-              distance: { value: "5000", unit: "m" },
-              stops,
-            },
-          ],
+          quotations: answered.map((serviceType, i) => ({
+            quotationId: i ? `${id}-${serviceType}` : id,
+            serviceType,
+            expiresAt: new Date(Date.now() + 300_000).toISOString(),
+            priceBreakdown: { total: "120", currency: "TWD" },
+            distance: { value: "5000", unit: "m" },
+            stops,
+          })),
         },
       });
     }
@@ -127,6 +127,7 @@ test.describe("Lalamove delivery quote", () => {
     }
 
     test.beforeEach(async ({ page }) => {
+      answered = ["MOTORCYCLE"];
       quoted = [];
       checkouts = [];
       release = undefined;
@@ -288,6 +289,22 @@ test.describe("Lalamove delivery quote", () => {
       await expect(page.getByLabel(panel.pickupAddress)).toHaveValue(
         B.formatted_address,
       );
+    });
+
+    test("a vehicle that failed once can be quoted again", async ({ page }) => {
+      const van = page.getByRole("button", {
+        name: zhTW.Lalamove.vehicles.VAN.name,
+      });
+      await quoteA(page);
+      await expect(van).toBeDisabled();
+
+      answered = ["MOTORCYCLE", "VAN"];
+      await page
+        .getByRole("button", { name: zhTW.Lalamove.recalculate, exact: true })
+        .press("Enter");
+
+      await expect(van).toBeEnabled();
+      await expect(book(page)).toBeVisible();
     });
 
     test("another destination drops the quote", async ({ page }) => {

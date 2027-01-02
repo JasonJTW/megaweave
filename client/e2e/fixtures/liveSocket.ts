@@ -8,7 +8,7 @@ export interface LiveSocket {
   goOnline(): void;
   /** Everything the page sent, over HTTP polling or the WebSocket, in order. */
   sent: string[];
-  /** Every WebSocket frame that reached the page, in order. */
+  /** WebSocket frames that reached the page, in order; nothing from HTTP polling, so wait for isUp. */
   received: string[];
   /** Whether the connection has moved from HTTP polling to a WebSocket. */
   isUp(): boolean;

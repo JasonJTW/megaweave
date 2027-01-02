@@ -89,7 +89,7 @@ function profileCard(page: Page, title: string) {
     .last();
 }
 
-test.describe("personal Weave lifecycle in the chat", () => {
+test.describe("personal Weave lifecycle", () => {
   // Shares the auth rate limiter (10/min per IP) with the other specs: run once
   test.skip(
     ({ browserName, isMobile }) => browserName !== "chromium" || isMobile,

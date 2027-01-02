@@ -28,6 +28,7 @@ import {
   VEHICLE_TYPES,
   VEHICLE_SIZE_LIMITS,
   isVehicleType,
+  type VehicleType,
   buildDriverRemarks,
 } from "@/utils/lalamove";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
@@ -37,6 +38,7 @@ import { api } from "@/lib/api";
 import {
   hasQuoteExpired,
   isPicked,
+  isUnavailable,
   pickQuote,
   requestQuotes,
   type QuotationItem,
@@ -191,7 +193,16 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
         onQuotationsUpdate?.(quotes, activeQuote, pickup, dropoff);
       }
 
-      toast.success(t("order.allQuotesUpdated"));
+      if (activeQuote && isUnavailable(quotes, activeType)) {
+        toast.error(
+          t("quotation.vehicleReplaced", {
+            vehicle: t(`vehicles.${activeType as VehicleType}.name`),
+            other: t(`vehicles.${activeQuote.serviceType as VehicleType}.name`),
+          }),
+        );
+      } else {
+        toast.success(t("order.allQuotesUpdated"));
+      }
     } catch (err: unknown) {
       if (!isCurrent()) return;
       const msg = apiErrorMessage(err, t("order.recalculateFailed"));
@@ -715,7 +726,7 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
                     <button
                       key={id}
                       type="button"
-                      disabled={isRecalculating}
+                      disabled={isRecalculating || !quoteForVehicle}
                       onClick={() => handleSwitchVehicle(id)}
                       className={`flex flex-col items-center justify-center rounded-xl border p-2.5 text-center transition-all ${
                         isSelected
@@ -742,9 +753,13 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
                           useCase: t(`vehicles.${id}.useCase`),
                         })}
                       </span>
-                      {quoteForVehicle && (
+                      {quoteForVehicle ? (
                         <span className="mt-1 font-ddin text-[11px] font-extrabold text-orange-600">
                           NT$ {quoteForVehicle.priceBreakdown?.total || 0}
+                        </span>
+                      ) : (
+                        <span className="mt-1 text-[10px] text-gray-500">
+                          {t("quotation.vehicleUnavailable")}
                         </span>
                       )}
                     </button>

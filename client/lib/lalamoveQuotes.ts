@@ -34,7 +34,7 @@ export interface QuotationItem {
   }>;
 }
 
-/** Quotes by service type. Where one of the two trucks was quoted, both are here. */
+/** Quotes by vehicle; one that Lalamove does not offer on the route is missing. */
 export type Quotes = Partial<Record<string, QuotationItem>>;
 
 /** One end of a delivery. `address` may still hold floor details. */
@@ -59,18 +59,20 @@ const toStop = ({ lat, lng, address }: QuoteStop) => ({
   address: sanitizeTwAddress(address),
 });
 
-// FIXME: [Lalamove TW API Regional Limitation] Taipei only quotes TRUCK330 and central/south
-// Taiwan only TRUCK175, so the two trucks fill in for each other at the same price until
-// Lalamove support clarifies whether 1.75T and 3.49T can be told apart.
+// Taipei calls the 1.75 t truck TRUCK330, the other cities TRUCK175: one vehicle to the user.
 function toQuotes(quotations: QuotationItem[]): Quotes {
   const quotes: Quotes = {};
-  for (const quotation of quotations) quotes[quotation.serviceType] = quotation;
-
-  const { TRUCK175: small, TRUCK330: big } = quotes;
-  if (big && !small) quotes.TRUCK175 = { ...big, serviceType: "TRUCK175" };
-  if (small && !big) quotes.TRUCK330 = { ...small, serviceType: "TRUCK330" };
+  for (const quotation of quotations) {
+    const serviceType =
+      quotation.serviceType === "TRUCK330" ? "TRUCK175" : quotation.serviceType;
+    quotes[serviceType] = { ...quotation, serviceType };
+  }
   return quotes;
 }
+
+/** Whether a vehicle can't be booked on this route: the others were quoted, it was not. */
+export const isUnavailable = (quotes: Quotes, serviceType: string): boolean =>
+  !quotes[serviceType] && Object.keys(quotes).length > 0;
 
 /**
  * The quotes of every vehicle for one route; each is a paid Lalamove request.

@@ -16,7 +16,7 @@ export const VEHICLE_TYPES = [
   "SUV",
   "VAN",
   "TRUCK175",
-  "TRUCK330",
+  "TRUCK349",
 ] as const;
 
 export type VehicleType = (typeof VEHICLE_TYPES)[number];
@@ -26,7 +26,7 @@ export const VEHICLE_SIZE_LIMITS: Record<VehicleType, string> = {
   SUV: "100×100×100 cm",
   VAN: "150×100×100 cm",
   TRUCK175: "200×120×120 cm",
-  TRUCK330: "300×150×150 cm",
+  TRUCK349: "300×150×150 cm",
 };
 
 export function isVehicleType(value: string): value is VehicleType {

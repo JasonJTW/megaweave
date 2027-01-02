@@ -204,7 +204,7 @@
         "weightLimit": "Max 500kg",
         "useCase": "small households, apartment moves"
       },
-      "TRUCK330": {
+      "TRUCK349": {
         "name": "3.49T Truck",
         "weightLimit": "Max 1,000kg",
         "useCase": "home moves, large office items"
@@ -229,6 +229,8 @@
       "placeholderDestination": "Enter delivery address (e.g. No. 7, Sec. 5, Xinyi Rd...)",
       "selectVehicle": "Select Vehicle Type",
       "capacityLimit": "📦 {vehicle} Max Capacity: {size} ({weight})",
+      "vehicleUnavailable": "Unavailable",
+      "vehicleReplaced": "{vehicle} is unavailable right now, so {other} is selected",
       "calcButton": "Get Instant Quote",
       "calculating": "Calculating fare...",
       "inputAddressError": "Please enter a destination address",
@@ -907,7 +909,7 @@
     "vehicles": {
       "MOTORCYCLE_LARGELALABAG": "Motorcycle (large thermal bag)",
       "MOTORCYCLE_INTERCITY": "Intercity motorcycle",
-      "TRUCK500": "5-ton truck"
+      "TRUCK330": "1.75T Truck"
     },
     "stages": {
       "assigning": {

@@ -1,11 +1,10 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import express from "express";
 import type { RowDataPacket } from "mysql2/promise";
 import mirrorRouter from "./mirror";
 import dbPool from "./utils/db";
 import { errorMiddleware } from "./utils/errorHandler";
+import { migrationUpdateSql } from "./testUtils/db/migration";
 import { closeDatabase, resetDb } from "./testUtils/db/reset";
 import { createPost, createUser, type TestUser } from "./testUtils/db/fixtures";
 import { request } from "./testUtils/testApi";
@@ -443,19 +442,9 @@ describe("POST /image-uploads", () => {
 });
 
 describe("source link cleanup (migration 20261212084047)", () => {
-  const migration = readFileSync(
-    path.resolve(
-      __dirname,
-      "../db/migrations/20261212084047_mirrored_posts_remove_link_line.sql",
-    ),
-    "utf8",
+  const cleanup = migrationUpdateSql(
+    "20261212084047_mirrored_posts_remove_link_line.sql",
   );
-  const cleanup = migration
-    .slice(
-      migration.indexOf("UPDATE `posts`"),
-      migration.indexOf("-- migrate:down"),
-    )
-    .trim();
   const urlOf = (sourceId: string) =>
     `https://www.facebook.com/groups/1596603907320118/posts/${sourceId}/`;
   const withLink = (text: string, url: string) => `${text}\n\n原文：${url}`;

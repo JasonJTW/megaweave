@@ -2,13 +2,12 @@
  * DeliveryOrder module 對真的 MySQL：轉移的守衛（狀態機、比較並設定、事件時間）、稽核紀錄、
  * 付款連動、退款、推播，以及誰能看一張外送單（ADR 0001）。只 mock 退款佇列（Redis）、綠界與通知
  */
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import type { Job } from "bullmq";
 import type { Server } from "socket.io";
 import dbPool from "../../utils/db";
+import { migrationUpdateSql } from "../../testUtils/db/migration";
 import { closeDatabase, resetDb } from "../../testUtils/db/reset";
 import {
   createPost,
@@ -611,19 +610,9 @@ describe("who may see an order (ADR 0001)", () => {
 });
 
 describe("weave_id backfill (migration 20261123055113)", () => {
-  const migration = readFileSync(
-    path.resolve(
-      __dirname,
-      "../../../db/migrations/20261123055113_delivery_orders_weave_id.sql",
-    ),
-    "utf8",
+  const backfill = migrationUpdateSql(
+    "20261123055113_delivery_orders_weave_id.sql",
   );
-  const backfill = migration
-    .slice(
-      migration.indexOf("UPDATE `delivery_orders`"),
-      migration.indexOf("-- migrate:down"),
-    )
-    .trim();
 
   it("links an old order only when exactly one Approved or Completed Weave has the orderer as a party", async () => {
     const giver = await createUser("giver");

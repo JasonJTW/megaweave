@@ -8,16 +8,16 @@
 //
 // Refuses (exit 1, nothing written) when dbmate already reports an applied migration, when a
 // file is not a dbmate migration, or when scripts/check-prod-schema.mjs finds that the
-// target's schema differs from server/db/schema.sql. Only then does it let dbmate apply an
-// empty migration under each file's name, which creates the table and records each version.
+// target's schema differs from server/db/schema.sql. Only then does it let dbmate apply one
+// stand-in migration, which creates the table and records every version in one transaction.
 // The user needs SELECT/SHOW VIEW/TRIGGER (for the check) plus CREATE and INSERT on the
 // database (for the table). Connection env as scripts/check-prod-schema.mjs.
 
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { DBMATE_IMAGE, checkMigrationFiles, run, writeBaselineStubs } from "./check-db-migrations.mjs";
+import { DBMATE_IMAGE, checkMigrationFiles, run } from "./check-db-migrations.mjs";
 import { checkProdSchema, clientContainer, targetFromEnv } from "./check-prod-schema.mjs";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -46,11 +46,19 @@ export function appliedCount(statusOutput) {
   return match ? Number(match[1]) : null;
 }
 
-/** Records `names` as applied without running them. Returns the dbmate result. */
+/**
+ * Records `names` as applied without running them, all or none: after an interrupted baseline
+ * the next run would execute the unrecorded files on a schema that already has them. dbmate runs
+ * a migration and records its version in one transaction, so a stand-in for the first file
+ * records the others. Returns the dbmate result.
+ */
 export function recordBaseline(target, names) {
   const dir = mkdtempSync(join(tmpdir(), "dbmate-baseline-"));
   try {
-    writeBaselineStubs(dir, names);
+    const [first, ...others] = names;
+    const versions = others.map((name) => `('${/^\d+/.exec(name)[0]}')`).join(", ");
+    const insert = versions && `INSERT INTO schema_migrations (version) VALUES ${versions};\n`;
+    writeFileSync(join(dir, first), `-- migrate:up\n${insert}-- migrate:down\n`);
     return dbmateCommand(target, ["migrate", "--strict"], dir);
   } finally {
     rmSync(dir, { recursive: true, force: true });

@@ -2,13 +2,13 @@
 // dev database. Needs Docker, so it runs only with DB_SCRIPTS_IT=1 (CI: db-migrations.yml):
 //
 //   DB_SCRIPTS_IT=1 node --test scripts/dev-db-migrate.test.mjs
-import { after, before, describe, it } from "node:test";
+import { after, before, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { appliedCount, dbmateCommand } from "./baseline-db.mjs";
+import { appliedCount, dbmateCommand, recordBaseline } from "./baseline-db.mjs";
 import { DEV_DB, migrateDevDb } from "./dev-db-migrate.mjs";
 
 const ROOT = new URL("..", import.meta.url).pathname;
@@ -67,9 +67,17 @@ describe("migrateDevDb", { skip }, () => {
   });
 
   after(() => {
-    if (container) docker(["rm", "-f", container]);
+    if (container) docker(["rm", "-f", "-v", container]);
     if (migrations) rmSync(migrations, { recursive: true, force: true });
   });
+
+  // Each test starts from a database without a history
+  beforeEach(() => sql("DROP TABLE IF EXISTS schema_migrations"));
+  const baselined = () => {
+    const { ok, message } = migrate();
+    assert.match(message, /recorded every migration as applied/);
+    assert.equal(ok, true);
+  };
 
   it("leaves a database without schema_migrations unchanged when its schema differs, and names the reset", () => {
     sql("CREATE TABLE patched_by_hand (id int PRIMARY KEY)");
@@ -95,7 +103,18 @@ describe("migrateDevDb", { skip }, () => {
     assert.deepEqual(recorded(), versions);
   });
 
-  it("applies exactly the missing migration and keeps existing rows", () => {
+  it("records no version when the baseline fails halfway, so the next run does it again", () => {
+    const names = readdirSync(migrations).sort();
+    assert.ok(names.length > 1);
+    // The repeated version fails on the primary key
+    assert.notEqual(recordBaseline(target, [...names, names.at(-1)]).status, 0);
+    assert.equal(count("schema_migrations"), 0);
+    baselined();
+    assert.equal(recorded().length, names.length);
+  });
+
+  it("applies exactly the missing migration and keeps existing rows, whichever checkout runs it", () => {
+    baselined();
     sql("CREATE TABLE dev_rows (id int PRIMARY KEY); INSERT INTO dev_rows VALUES (1), (2)");
     const before = recorded();
     write("29990102000000_add_dev_rows_label.sql", "ALTER TABLE dev_rows ADD COLUMN label varchar(10) NOT NULL DEFAULT 'x';");
@@ -104,29 +123,31 @@ describe("migrateDevDb", { skip }, () => {
     assert.match(message, /29990102000000_add_dev_rows_label\.sql/);
     assert.deepEqual(recorded(), [...before, "29990102000000"]);
     assert.equal(count("dev_rows WHERE label = 'x'"), 2);
-  });
 
-  it("accepts a checkout older than the database", () => {
+    // A checkout older than the database
     remove("29990102000000_add_dev_rows_label.sql");
-    const before = recorded();
-    const { ok, message } = migrate();
-    assert.equal(ok, true, message);
-    assert.deepEqual(recorded(), before);
-  });
+    const older = migrate();
+    assert.equal(older.ok, true, older.message);
+    assert.deepEqual(recorded(), [...before, "29990102000000"]);
 
-  it("applies a migration older than one another worktree's branch already applied", () => {
+    // A migration older than the one another worktree's branch already applied
     write("29990101000000_add_dev_tags.sql", "CREATE TABLE dev_tags (id int PRIMARY KEY);");
-    const { ok, message } = migrate();
-    assert.equal(ok, true, message);
+    const outOfOrder = migrate();
+    assert.equal(outOfOrder.ok, true, outOfOrder.message);
     assert.ok(tableExists("dev_tags"));
+
+    remove("29990101000000_add_dev_tags.sql");
+    sql("DROP TABLE dev_rows, dev_tags");
   });
 
   it("fails with MySQL's error when a migration fails, without recording it", () => {
+    baselined();
     write("29990103000000_broken.sql", "INSERT INTO no_such_table VALUES (1);");
     const { ok, message } = migrate();
     assert.equal(ok, false);
     assert.match(message, /no_such_table/);
     assert.match(message, /make dev-db-reset/);
     assert.ok(!recorded().includes("29990103000000"));
+    remove("29990103000000_broken.sql");
   });
 });

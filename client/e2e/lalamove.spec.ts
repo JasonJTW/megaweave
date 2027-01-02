@@ -1,5 +1,8 @@
 import { randomUUID } from "crypto";
+import type { Page, Route } from "@playwright/test";
+import zhTW from "../messages/zh-TW.json";
 import { API_URL, test, expect } from "./fixtures/auth";
+import { pickPlace, stubGooglePlaces } from "./fixtures/googlePlaces";
 
 test.describe("Lalamove delivery quote", () => {
   let publicId: string;
@@ -46,5 +49,334 @@ test.describe("Lalamove delivery quote", () => {
       { timeout: 20_000 },
     );
     await expect(page.getByRole("button", { name: "Get Quote" })).toBeVisible();
+  });
+
+  test.describe("a quote belongs to the addresses it was made for", () => {
+    const { quotation: panel, order, summary } = zhTW.Lalamove;
+    const A = {
+      formatted_address: "台北市中正區A路1號",
+      lat: 25.04,
+      lng: 121.51,
+    };
+    const B = {
+      formatted_address: "台北市大安區B路2號",
+      lat: 25.02,
+      lng: 121.54,
+    };
+
+    type Stop = { address: string; coordinates: { lat: string; lng: string } };
+    let quoted: string[];
+    let checkouts: { quotationId: string }[];
+    /** Holds the answers back until called. */
+    let release: (() => void) | undefined;
+
+    async function answerQuote(route: Route) {
+      const { stops } = route.request().postDataJSON() as { stops: Stop[] };
+      const id = `Q${quoted.push(stops[1].address)}`;
+      if (release) {
+        await new Promise<void>((resolve) => (release = resolve));
+      }
+      await route.fulfill({
+        json: {
+          success: true,
+          quotations: [
+            {
+              quotationId: id,
+              serviceType: "MOTORCYCLE",
+              expiresAt: new Date(Date.now() + 300_000).toISOString(),
+              priceBreakdown: { total: "120", currency: "TWD" },
+              distance: { value: "5000", unit: "m" },
+              stops,
+            },
+          ],
+        },
+      });
+    }
+
+    const destination = (page: Page) =>
+      page.getByPlaceholder(panel.placeholderDestination);
+    // Pressed with Enter: the panel is still growing, so a click can start on one element and
+    // end on another
+    const calculate = (page: Page) =>
+      page.getByRole("button", { name: panel.calcButton });
+    const book = (page: Page) =>
+      page.getByRole("button", {
+        name: panel.bookLalamove.replace("{total}", "120"),
+      });
+    const dialog = (page: Page) => page.getByRole("dialog");
+
+    async function pressCalculate(page: Page) {
+      // `press` does not wait for a disabled button
+      await expect(calculate(page)).toBeEnabled();
+      await calculate(page).press("Enter");
+    }
+
+    async function editDropoff(page: Page) {
+      await dialog(page)
+        .getByRole("button", { name: order.editAddress })
+        .last()
+        .click();
+      return dialog(page).getByPlaceholder(order.dropoffAddressPlaceholder);
+    }
+
+    test.beforeEach(async ({ page }) => {
+      quoted = [];
+      checkouts = [];
+      release = undefined;
+      await stubGooglePlaces(page);
+      await page.route("**/api/lalamove/quotation", answerQuote);
+      await page.route("**/api/weaves?postId=*", async (route) => {
+        const postId = Number(
+          new URL(route.request().url()).searchParams.get("postId"),
+        );
+        await route.fulfill({
+          json: { weaves: [{ status: "approved", post_id: postId }] },
+        });
+      });
+      await page.route("**/api/payments/checkout", async (route) => {
+        checkouts.push(route.request().postDataJSON());
+        await route.fulfill({
+          status: 400,
+          json: { code: "INVALID_REQUEST", errorMessage: "stop here" },
+        });
+      });
+      // The post page loads again once it knows the user, which closes the panel
+      const loadedForUser = page.waitForResponse("**/api/posts/*/like");
+      await page.goto(`/item/${publicId}`);
+      await loadedForUser;
+      await page
+        .getByRole("button", { name: panel.expand })
+        .click({ timeout: 20_000 });
+    });
+
+    async function quoteA(page: Page) {
+      await pickPlace(destination(page), A);
+      await pressCalculate(page);
+      await expect(book(page)).toBeVisible();
+    }
+
+    test("selects the vehicle that was quoted when the picked one was not", async ({
+      page,
+    }) => {
+      const { vehicles } = zhTW.Lalamove;
+      const capacityOf = (vehicle: "VAN" | "MOTORCYCLE") =>
+        page.getByText(
+          panel.capacityLimit
+            .split("{size}")[0]
+            .replace("{vehicle}", vehicles[vehicle].name),
+        );
+      await page
+        .getByRole("button", { name: vehicles.VAN.name })
+        .press("Enter");
+      await expect(capacityOf("VAN")).toBeVisible();
+
+      await quoteA(page);
+
+      await expect(capacityOf("MOTORCYCLE")).toBeVisible();
+      await expect(capacityOf("VAN")).toBeHidden();
+    });
+
+    test("the vehicle can't change while its quote is on the way, and a failed one leaves no other quote", async ({
+      page,
+    }) => {
+      const van = page.getByRole("button", {
+        name: zhTW.Lalamove.vehicles.VAN.name,
+      });
+      await quoteA(page);
+      let fail = () => {};
+      await page.route("**/api/lalamove/quotation", async (route) => {
+        await new Promise<void>((resolve) => (fail = resolve));
+        await route.fulfill({
+          status: 502,
+          json: { code: "DELIVERY_PROVIDER_ERROR", errorMessage: "down" },
+        });
+      });
+
+      const asked = page.waitForRequest("**/api/lalamove/quotation");
+      await van.press("Enter");
+      await asked;
+      await expect(van).toBeDisabled();
+      await expect(book(page)).toBeHidden();
+
+      fail();
+      await expect(van).toBeEnabled();
+      await expect(book(page)).toBeHidden();
+      await expect(calculate(page)).toBeVisible();
+    });
+
+    test("another destination drops the quote", async ({ page }) => {
+      await quoteA(page);
+
+      await pickPlace(destination(page), B);
+
+      await expect(book(page)).toBeHidden();
+      await expect(calculate(page)).toBeVisible();
+    });
+
+    test("booking a quote as it is dropped does not block the next one", async ({
+      page,
+    }) => {
+      await quoteA(page);
+      const staleBook = await book(page).elementHandle();
+
+      await pickPlace(destination(page), B);
+      await expect(calculate(page)).toBeVisible();
+      await staleBook!.evaluate((button: HTMLElement) => button.click());
+
+      await pressCalculate(page);
+      await expect(book(page)).toBeVisible();
+      await expect(dialog(page)).toBeHidden();
+      await book(page).press("Enter");
+      await expect(dialog(page).getByText(B.formatted_address)).toHaveCount(2);
+      await dialog(page)
+        .getByRole("button", {
+          name: order.paySecurely.replace("{total}", "120"),
+        })
+        .click();
+      await expect
+        .poll(() => checkouts.map(({ quotationId }) => quotationId))
+        .toEqual(["Q2"]);
+    });
+
+    test("a late answer for the previous destination is not shown", async ({
+      page,
+    }) => {
+      release = () => {};
+      await pickPlace(destination(page), A);
+      await pressCalculate(page);
+      await expect.poll(() => quoted).toHaveLength(1);
+
+      await pickPlace(destination(page), B);
+      const answered = page.waitForResponse("**/api/lalamove/quotation");
+      release();
+      await (await answered).finished();
+
+      await expect(calculate(page)).toBeEnabled();
+      await expect(book(page)).toBeHidden();
+    });
+
+    for (const [name, pickFirst] of [
+      ["typed after picking", true],
+      ["only typed", false],
+    ] as const) {
+      test(`an address that was ${name} is not quoted`, async ({ page }) => {
+        if (pickFirst) await pickPlace(destination(page), A);
+
+        await destination(page).fill("台北市某處3號");
+        await pressCalculate(page);
+
+        await expect(page.getByText(panel.pickPlaceError)).toBeVisible();
+        expect(quoted).toEqual([]);
+      });
+    }
+
+    test("suggestions work once Google's script arrives after the panel opened", async ({
+      page,
+    }) => {
+      await page
+        .getByRole("button", { name: panel.collapse, exact: true })
+        .click();
+      await expect(destination(page)).toHaveCount(0);
+      await page.evaluate(() => {
+        const late = window as unknown as Record<string, unknown>;
+        late.lateGoogle = late.google;
+        delete late.google;
+      });
+      await page.getByRole("button", { name: panel.expand }).click();
+      await pickPlace(destination(page), A);
+      await expect(destination(page)).toHaveValue("");
+
+      await page.evaluate(() => {
+        const late = window as unknown as Record<string, unknown>;
+        late.google = late.lateGoogle;
+      });
+
+      await expect(async () => {
+        await pickPlace(destination(page), A);
+        await expect(destination(page)).toHaveValue(A.formatted_address, {
+          timeout: 200,
+        });
+      }).toPass();
+    });
+
+    test("a location found late does not replace a newer destination", async ({
+      page,
+    }) => {
+      await page.evaluate(() => {
+        Object.defineProperty(navigator, "geolocation", {
+          configurable: true,
+          value: {
+            getCurrentPosition: (found: PositionCallback) =>
+              Object.assign(window, { found }),
+          },
+        });
+      });
+      await page
+        .getByRole("button", { name: panel.useCurrentLocation })
+        .click();
+      await pickPlace(destination(page), B);
+
+      await page.evaluate(() =>
+        (window as unknown as { found: PositionCallback }).found({
+          coords: { latitude: 25.1, longitude: 121.6 },
+        } as GeolocationPosition),
+      );
+
+      await expect(
+        page.getByRole("button", { name: panel.useCurrentLocation }),
+      ).toBeEnabled();
+      await expect(destination(page)).toHaveValue(B.formatted_address);
+    });
+
+    test("cancelling an address edit brings the quoted address back", async ({
+      page,
+    }) => {
+      await quoteA(page);
+      await book(page).press("Enter");
+
+      await pickPlace(await editDropoff(page), B);
+      await dialog(page)
+        .getByRole("button", { name: order.cancelEdit })
+        .click();
+
+      await expect(dialog(page).getByText(A.formatted_address)).toHaveCount(2);
+      await expect(dialog(page).getByText(B.formatted_address)).toHaveCount(0);
+      await dialog(page)
+        .getByRole("button", {
+          name: order.paySecurely.replace("{total}", "120"),
+        })
+        .click();
+      await expect
+        .poll(() => checkouts.map(({ quotationId }) => quotationId))
+        .toEqual(["Q1"]);
+    });
+
+    test("recalculating in the order form keeps address and quote together", async ({
+      page,
+    }) => {
+      await quoteA(page);
+      await book(page).press("Enter");
+
+      const dropoff = await editDropoff(page);
+      const save = dialog(page).getByRole("button", {
+        name: order.saveAndRecalculate,
+      });
+      await dropoff.fill("台北市某處3號");
+      await save.click();
+      await expect(dialog(page).getByText(panel.pickPlaceError)).toBeVisible();
+      await pickPlace(dropoff, B);
+      await expect(dropoff).toHaveValue(B.formatted_address);
+      await save.click();
+      await expect(dialog(page).getByText(summary.dropoff)).toBeVisible();
+      await expect(dialog(page).getByText(B.formatted_address)).toHaveCount(2);
+      await dialog(page)
+        .getByRole("button", { name: order.cancel, exact: true })
+        .click();
+
+      await expect(destination(page)).toHaveValue(B.formatted_address);
+      await book(page).press("Enter");
+      await expect(dialog(page).getByText(B.formatted_address)).toHaveCount(2);
+      expect(quoted).toEqual([A.formatted_address, B.formatted_address]);
+    });
   });
 });

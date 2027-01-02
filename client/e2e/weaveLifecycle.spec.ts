@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test";
 import { signUp, type Account } from "./fixtures/accounts";
 import { test, expect } from "./fixtures/base";
 import { API_URL } from "./fixtures/auth";
+import { pickPlace, stubGooglePlaces } from "./fixtures/googlePlaces";
 import zhTW from "../messages/zh-TW.json";
 
 // A personal Weave through the WeavingCard in the chat (GLOSSARY.md「Weave 狀態」):
@@ -11,7 +12,11 @@ import zhTW from "../messages/zh-TW.json";
 const card = zhTW.WeaveCard;
 
 /** The author shares a post; the initiator requests it. Returns the weave and its conversation. */
-async function requestedWeave(author: Account, initiator: Account) {
+async function requestedWeave(
+  author: Account,
+  initiator: Account,
+  { withLocation = true } = {},
+) {
   const unique = randomUUID().slice(0, 8);
   const post = await author.api.post(`${API_URL}/api/posts`, {
     data: {
@@ -21,13 +26,15 @@ async function requestedWeave(author: Account, initiator: Account) {
       categoryId: 1,
       conditionLevel: 2,
       expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
-      // Parallel workers inserting the same place_id race on the locations table
-      place_id: `e2e-weave-${unique}`,
-      location_name: "Taipei 101",
-      full_address: "台北市信義區信義路五段7號",
-      city: "台北市",
-      lat: 25.0339,
-      lng: 121.5645,
+      ...(withLocation && {
+        // Parallel workers inserting the same place_id race on the locations table
+        place_id: `e2e-weave-${unique}`,
+        location_name: "Taipei 101",
+        full_address: "台北市信義區信義路五段7號",
+        city: "台北市",
+        lat: 25.0339,
+        lng: 121.5645,
+      }),
     },
   });
   expect(post.ok(), await post.text()).toBeTruthy();
@@ -160,5 +167,74 @@ test.describe("personal Weave lifecycle in the chat", () => {
       .click();
     await expect(page.getByText(card.toast.cancelled)).toBeVisible();
     await expect(approvedCard.getByText(card.status.cancelled)).toBeVisible();
+  });
+
+  test("a delivery for a post without a location is quoted from a picked pickup", async ({
+    page,
+  }) => {
+    const { quotation: panel } = zhTW.Lalamove;
+    const { weaveId, conversationId } = await requestedWeave(
+      author,
+      initiator,
+      {
+        withLocation: false,
+      },
+    );
+    const approve = await author.api.patch(
+      `${API_URL}/api/weaves/${weaveId}/status`,
+      { data: { status: "approved" } },
+    );
+    expect(approve.ok(), await approve.text()).toBeTruthy();
+
+    let stops: { address: string }[] = [];
+    await stubGooglePlaces(page);
+    await page.route("**/api/lalamove/quotation", async (route) => {
+      ({ stops } = route.request().postDataJSON());
+      await route.fulfill({
+        json: {
+          success: true,
+          quotations: [
+            {
+              quotationId: "Q1",
+              serviceType: "MOTORCYCLE",
+              expiresAt: new Date(Date.now() + 300_000).toISOString(),
+              priceBreakdown: { total: "120", currency: "TWD" },
+              distance: { value: "5000", unit: "m" },
+              stops,
+            },
+          ],
+        },
+      });
+    });
+    await openChatAs(page, initiator, conversationId);
+    await page
+      .getByRole("button", { name: panel.expand })
+      .click({ timeout: 15_000 });
+
+    // Pressed with Enter: the panel is still growing, so a click can miss
+    const calculate = page.getByRole("button", { name: panel.calcButton });
+    await pickPlace(page.getByPlaceholder(panel.placeholderDestination), {
+      formatted_address: "台北市大安區B路2號",
+    });
+    await expect(calculate).toBeEnabled();
+    await calculate.press("Enter");
+    await expect(page.getByText(panel.pickPlaceError)).toBeVisible();
+
+    await pickPlace(page.getByLabel(panel.pickupOrigin), {
+      formatted_address: "台北市中正區A路1號",
+    });
+    await expect(page.getByText(panel.pickPlaceError)).toBeHidden();
+    await expect(calculate).toBeEnabled();
+    await calculate.press("Enter");
+
+    await expect(
+      page.getByRole("button", {
+        name: panel.bookLalamove.replace("{total}", "120"),
+      }),
+    ).toBeVisible();
+    expect(stops.map(({ address }) => address)).toEqual([
+      "台北市中正區A路1號",
+      "台北市大安區B路2號",
+    ]);
   });
 });

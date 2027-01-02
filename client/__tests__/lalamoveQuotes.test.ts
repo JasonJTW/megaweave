@@ -61,19 +61,19 @@ describe("requestQuotes", () => {
     });
   });
 
-  it("reads the decimal strings the API returns for a post, as the server does", async () => {
+  it("reads the decimal strings the API returns for a post", async () => {
     await requestQuotes(
       { lat: "25.03390000", lng: "121.56450000", address: "A" },
-      // What `post.lat + 0.02` makes of such a string.
-      { lat: "25.033900000.02", lng: "121.564500000.02", address: "B" },
+      { lat: 24.9924, lng: 121.5203, address: "B" },
     );
 
     const { stops } = requests[0].body as {
       stops: { coordinates: unknown }[];
     };
-    const coordinates = { lat: "25.033900", lng: "121.564500" };
-    assert.deepEqual(stops[0].coordinates, coordinates);
-    assert.deepEqual(stops[1].coordinates, coordinates);
+    assert.deepEqual(stops[0].coordinates, {
+      lat: "25.033900",
+      lng: "121.564500",
+    });
   });
 
   it("fills in TRUCK175 from TRUCK330 where only the larger truck is quoted", async () => {

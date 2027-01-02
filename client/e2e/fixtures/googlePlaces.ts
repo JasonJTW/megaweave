@@ -25,13 +25,23 @@ export async function stubGooglePlaces(page: Page): Promise<void> {
   await page.addInitScript(
     ({ place, lat, lng, pick }) => {
       class Autocomplete {
+        private picked = { ...place, lat, lng };
         constructor(private input: HTMLInputElement) {}
         addListener(_event: string, listener: () => void) {
-          this.input.addEventListener(pick, listener);
+          this.input.addEventListener(pick, (event) => {
+            this.picked = {
+              ...place,
+              lat,
+              lng,
+              ...(event as CustomEvent).detail,
+            };
+            listener();
+          });
         }
         getPlace() {
+          const { lat, lng, ...picked } = this.picked;
           return {
-            ...place,
+            ...picked,
             geometry: { location: { lat: () => lat, lng: () => lng } },
           };
         }
@@ -49,7 +59,14 @@ export async function stubGooglePlaces(page: Page): Promise<void> {
   );
 }
 
-/** Picks the stubbed suggestion in a location field. */
-export async function pickPlace(input: Locator): Promise<void> {
-  await input.dispatchEvent(PICK);
+/** Picks the stubbed suggestion in a location field, or another place given as `place`. */
+export async function pickPlace(
+  input: Locator,
+  place: { formatted_address?: string; lat?: number; lng?: number } = {},
+): Promise<void> {
+  await input.evaluate(
+    (element, { pick, place }) =>
+      element.dispatchEvent(new CustomEvent(pick, { detail: place })),
+    { pick: PICK, place },
+  );
 }

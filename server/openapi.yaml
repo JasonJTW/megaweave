@@ -2276,7 +2276,7 @@ paths:
       tags: [lalamove]
       operationId: requestLalamoveQuotation
       summary: Delivery quotations for one or more service types
-      description: Calls the paid Lalamove API once per service type, so a session is required. `serviceTypes` wins over `serviceType` (default `MOTORCYCLE`). An unsupported, duplicated or empty service type list is refused with `INVALID_REQUEST`.
+      description: Calls the paid Lalamove API once per service type, so a session is required. `serviceTypes` wins over `serviceType` (default `MOTORCYCLE`). An unsupported, duplicated or empty service type list, or a stop without an address and valid coordinates, is refused with `INVALID_REQUEST`.
       security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       requestBody:
         required: true
@@ -2297,23 +2297,28 @@ paths:
                 stops:
                   type: array
                   minItems: 2
-                  description: Pickup first, then drop-off; both need an address
+                  maxItems: 2
+                  description: Pickup first, then drop-off. Checkout books the stops of the issued quotation, which are these when Lalamove returns none.
                   items:
                     type: object
-                    required: [address]
+                    required: [address, coordinates]
                     properties:
-                      address: { type: string }
+                      address: { type: string, minLength: 1 }
                       coordinates:
                         type: object
+                        required: [lat, lng]
+                        description: Decimal degrees, as a number or a numeric string
                         properties:
-                          lat: { type: string }
-                          lng: { type: string }
+                          lat: { type: [string, number] }
+                          lng: { type: [string, number] }
                     additionalProperties: true
                 language: { type: string, default: zh_TW }
-                scheduleAt: { type: string, format: date-time }
+                scheduleAt:
+                  not: {}
+                  description: Scheduled deliveries are not supported; a request with this field is refused.
       responses:
         "200":
-          description: One quotation per service type; `primary` is the first
+          description: One quotation per service type, without those that Lalamove failed to quote or checkout could not book; `primary` is the first
           content:
             application/json:
               schema:
@@ -2581,7 +2586,7 @@ paths:
       tags: [payments]
       operationId: createCheckout
       summary: Create a delivery payment and the ECPay auto-submit form
-      description: "`pickup` and `dropoff` take an address object, never the id of a stored location; anything else is `INVALID_REQUEST`."
+      description: The price, expiry, vehicle and route come from the quotation as the server issued it to this user. An expired one is refused with `QUOTATION_EXPIRED`. One that was never issued to them, or that is no longer stored (kept for up to 24 hours after it was issued), is refused with `INVALID_REQUEST`.
       security: [{ sessionCookie: [] }, { sessionBearer: [] }]
       requestBody:
         required: true
@@ -2592,12 +2597,7 @@ paths:
               required:
                 [
                   postId,
-                  serviceType,
                   quotationId,
-                  feeTotal,
-                  expiresAt,
-                  pickup,
-                  dropoff,
                   senderName,
                   senderPhone,
                   recipientName,
@@ -2605,14 +2605,13 @@ paths:
                 ]
               properties:
                 postId: { type: integer, minimum: 1 }
-                serviceType: { type: string, minLength: 1 }
-                quotationId: { type: string, minLength: 1 }
-                feeTotal: { type: integer, minimum: 1, description: TWD }
-                expiresAt:
-                  { type: string, description: Quotation expiry (date string) }
-                pickup: { $ref: "#/components/schemas/CheckoutLocation" }
+                quotationId:
+                  {
+                    type: string,
+                    minLength: 1,
+                    description: From `POST /api/lalamove/quotation`,
+                  }
                 pickupRemarks: { type: string, maxLength: 255 }
-                dropoff: { $ref: "#/components/schemas/CheckoutLocation" }
                 dropoffRemarks: { type: string, maxLength: 255 }
                 senderName: { type: string, minLength: 1, maxLength: 100 }
                 senderPhone: { type: string, minLength: 1, maxLength: 50 }
@@ -4729,13 +4728,6 @@ components:
               phone: { type: [string, "null"] }
         updatedAt: { type: string, format: date-time }
         _source: { type: string, const: db }
-    CheckoutLocation:
-      type: object
-      required: [fullAddress, lat, lng]
-      properties:
-        fullAddress: { type: string, minLength: 1 }
-        lat: { type: number }
-        lng: { type: number }
     PublisherDisplay:
       type: string
       enum: [org, org_unit, anonymous]

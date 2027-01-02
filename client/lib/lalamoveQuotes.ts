@@ -44,11 +44,15 @@ export interface QuoteStop {
   address: string;
 }
 
-// parseFloat, not Number: a post's coordinates are decimal strings at runtime, so
-// LalamoveQuotation's made-up destination (`post.lat + 0.02`) arrives as
-// "25.033900000.02", and the server reads the leading number of that.
-const coordinate = (value: number | string) =>
-  parseFloat(String(value)).toFixed(6);
+/** An end as the user is filling it in: it has coordinates once a place was picked. */
+export type StopInput = Pick<QuoteStop, "address"> &
+  Partial<Pick<QuoteStop, "lat" | "lng">>;
+
+export const isPicked = (stop: StopInput): stop is QuoteStop =>
+  stop.lat != null && stop.lng != null;
+
+// A post's coordinates are decimal strings at runtime.
+const coordinate = (value: number | string) => Number(value).toFixed(6);
 
 const toStop = ({ lat, lng, address }: QuoteStop) => ({
   coordinates: { lat: coordinate(lat), lng: coordinate(lng) },

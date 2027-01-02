@@ -239,22 +239,38 @@ describe("the quote", () => {
       expect(app.getPathname()).toBe("/delivery/payment-result"),
     );
     expect(sent(CHECKOUT)).toEqual([
-      expect.objectContaining({
+      // Fare, vehicle and route are the server's, from the quotation.
+      {
         channel: "app",
         postId: 10,
-        serviceType: "TRUCK175",
         quotationId: "Q-TRUCK330",
-        feeTotal: 322,
+        senderName: "ann",
+        recipientName: "me",
         senderPhone: "+886912345678",
         recipientPhone: "+886987654321",
         dropoffRemarks: "樓層門牌：5樓，請先電聯",
-        pickup: expect.objectContaining({ placeId: "place-a", lat: 25.03 }),
-        dropoff: expect.objectContaining({ placeId: "place-b", lat: 25.02 }),
-      }),
+      },
     ]);
     expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith(
       `http://api.test${PAY_PATH}`,
     );
+  });
+
+  it("shows the route the quotation is for, which is what is paid", async () => {
+    routes[QUOTATION] = () => ({
+      quotations: [
+        {
+          ...quotation("MOTORCYCLE", "98"),
+          stops: [{ address: "Quoted pickup" }, { address: "Quoted drop-off" }],
+        },
+      ],
+    });
+    await open("/quote/post-1");
+    await pickDestination();
+    await pressText("Get Instant Quote");
+
+    expect(await screen.findByText(/Quoted pickup/)).toBeOnTheScreen();
+    expect(screen.getByText(/Quoted drop-off/)).toBeOnTheScreen();
   });
 
   it("drops the fares when an address changes", async () => {

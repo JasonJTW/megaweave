@@ -146,8 +146,11 @@ test.describe("Org Admin makes an item public", () => {
         const guestPage = await guest.newPage();
         await guestPage.goto("/");
         const card = guestPage.getByText(ITEM_TITLE).first();
-        await card.scrollIntoViewIfNeeded({ timeout: 15_000 });
-        await expect(card).toBeVisible();
+        // The feed loads 12 posts at a time, and other specs' posts can rank above this one
+        await expect(async () => {
+          await guestPage.mouse.wheel(0, 5_000);
+          await expect(card).toBeVisible({ timeout: 1_000 });
+        }).toPass({ timeout: 15_000 });
         // The card's poster (avatar) is the org
         await expect(guestPage.getByTitle(ORG_NAME).first()).toBeVisible();
         await expect(guestPage.getByTitle(CONTACT_NAME)).toHaveCount(0);

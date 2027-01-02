@@ -16,6 +16,7 @@ import {
   GetQuotationParams,
   getLalamoveMarketInfo,
 } from "./services/lalamove";
+import { issueQuotes, StopSchema } from "./services/issuedQuotes";
 import {
   canTransition,
   lalamoveFailureReason,
@@ -67,7 +68,7 @@ export const ALL_SUPPORTED_SERVICE_TYPES = [
 const ServiceTypeSchema = z.enum(ALL_SUPPORTED_SERVICE_TYPES);
 
 //* 每個 service type 都是一次付費的 Lalamove 呼叫：只收支援的車型，不重複，最多每種一次
-const QuotationServiceTypesSchema = z.object({
+const QuotationRequestSchema = z.object({
   serviceType: ServiceTypeSchema.optional(),
   serviceTypes: z
     .array(ServiceTypeSchema)
@@ -77,6 +78,11 @@ const QuotationServiceTypesSchema = z.object({
       message: "serviceTypes must be unique",
     })
     .optional(),
+  //* 取件在前、送達在後；結帳會照這裡的起訖點建單，所以座標一定要有
+  stops: z.array(StopSchema).length(2),
+  language: z.string().optional(),
+  //* 不支援預約：忽略它會讓要預約的人買到立即派車
+  scheduleAt: z.undefined().optional(),
 });
 
 /**
@@ -124,67 +130,60 @@ router.post(
   requireAuth,
   asyncHandler(
     async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-      try {
-        const { stops, language, scheduleAt } = req.body;
-
-        const parsedTypes = QuotationServiceTypesSchema.safeParse(req.body);
-        if (!parsedTypes.success) {
-          return next(
-            new HttpError(400, "INVALID_REQUEST", "Invalid service types"),
-          );
-        }
-        const { serviceType, serviceTypes } = parsedTypes.data;
-
-        if (!stops || !Array.isArray(stops) || stops.length < 2) {
-          return next(
-            new HttpError(
-              400,
-              "INVALID_REQUEST",
-              "Stops are required and must have at least 2 locations (pickup and drop-off)",
-            ),
-          );
-        }
-
-        const [origin, destination] = stops;
-        if (!origin?.address || !destination?.address) {
-          return next(
-            new HttpError(
-              400,
-              "INVALID_REQUEST",
-              "Both pickup and drop-off must provide an address",
-            ),
-          );
-        }
-
-        // Determine target service types
-        const typesToFetch: string[] = serviceTypes ?? [
-          serviceType ?? "MOTORCYCLE",
-        ];
-
-        const quotations = await Promise.all(
-          typesToFetch.map(async (st: string) => {
-            const params: GetQuotationParams = {
-              serviceType: st,
-              stops,
-              language: language || "zh_TW",
-              scheduleAt,
-            };
-            const result = await requestLalamoveQuotation(params);
-            return {
-              ...result,
-              serviceName: st,
-            };
-          }),
+      const parsed = QuotationRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return next(
+          new HttpError(400, "INVALID_REQUEST", "Invalid quotation request"),
         );
-
-        res.json({
-          success: true,
-          quotations,
-          primary: quotations[0],
-        });
-      } catch (error: unknown) {
-        return next(deliveryProviderError("get quotation", error));
       }
+      const { serviceType, serviceTypes, stops, language } = parsed.data;
+
+      // Determine target service types
+      const typesToFetch: string[] = serviceTypes ?? [
+        serviceType ?? "MOTORCYCLE",
+      ];
+
+      //* 一種車型報不了價，不影響其他車型
+      const answers = await Promise.allSettled(
+        typesToFetch.map(async (st: string) => {
+          const params: GetQuotationParams = {
+            serviceType: st,
+            stops,
+            language: language || "zh_TW",
+          };
+          const result = await requestLalamoveQuotation(params);
+          return {
+            ...result,
+            serviceName: st,
+          };
+        }),
+      );
+      const quoted = answers.flatMap((answer, i) => {
+        if (answer.status === "fulfilled") return [answer.value];
+        console.warn(
+          `[Lalamove Quote] No ${typesToFetch[i]} quotation:`,
+          answer.reason,
+        );
+        return [];
+      });
+      //* 結帳只認這裡記下的報價，記不下來的（例如金額不是整數）也不給使用者看
+      const quotations = await issueQuotes(
+        (req as AuthenticatedRequest).user!.userId,
+        quoted,
+      );
+      if (quotations.length === 0) {
+        throw deliveryProviderError(
+          "get quotation",
+          answers.find((answer) => answer.status === "rejected")?.reason ??
+            new Error("No quotation can be booked"),
+        );
+      }
+
+      res.json({
+        success: true,
+        quotations,
+        primary: quotations[0],
+      });
     },
   ),
 );

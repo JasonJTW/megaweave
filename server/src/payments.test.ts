@@ -65,12 +65,7 @@ describe("Payment Routes (Seam 4: HTTP Endpoints & Webhook)", () => {
         user: { userId: 42 },
         body: {
           postId: 99,
-          serviceType: "MOTORCYCLE",
           quotationId: "QUOTE_12345",
-          feeTotal: 150,
-          expiresAt: "2099-03-01T12:00:00Z",
-          pickup: { fullAddress: "Pickup", lat: 25.03, lng: 121.56 },
-          dropoff: { fullAddress: "Dropoff", lat: 25.01, lng: 121.46 },
           senderName: "Alice",
           senderPhone: "+886912345678",
           recipientName: "Bob",
@@ -92,9 +87,6 @@ describe("Payment Routes (Seam 4: HTTP Endpoints & Webhook)", () => {
           userId: 42,
           postId: 99,
           quotationId: "QUOTE_12345",
-          feeTotal: 150,
-          pickup: { address: "Pickup", lat: 25.03, lng: 121.56 },
-          dropoff: { address: "Dropoff", lat: 25.01, lng: 121.46 },
         }),
       );
       expect(res.json).toHaveBeenCalledWith(
@@ -186,6 +178,7 @@ describe("simulated payments in production", () => {
   const nodeEnv = process.env.NODE_ENV;
   const dbPool = { query: jest.fn(), getConnection: jest.fn() };
   const createLalamoveOrder = jest.fn();
+  const findIssuedQuote = jest.fn();
 
   /** Posts through the route to a real PaymentService and ECPay provider */
   async function post(path: string, body: Record<string, unknown>) {
@@ -194,6 +187,7 @@ describe("simulated payments in production", () => {
         dbPool: dbPool as unknown as Pool,
         provider: new ECPayAioProvider(config),
         lalamoveService: { createLalamoveOrder },
+        findIssuedQuote,
         enqueueDeliveryRefund: jest.fn(),
         scheduleDispatchCheck: jest.fn(),
         notifyDeliveryUser: jest.fn(),
@@ -223,12 +217,7 @@ describe("simulated payments in production", () => {
   it("rejects a checkout with simulatePaid before creating a payment", async () => {
     const res = await post("/checkout", {
       postId: 99,
-      serviceType: "MOTORCYCLE",
       quotationId: "QUOTE_12345",
-      feeTotal: 150,
-      expiresAt: "2099-03-01T12:00:00Z",
-      pickup: { fullAddress: "Pickup", lat: 25.03, lng: 121.56 },
-      dropoff: { fullAddress: "Dropoff", lat: 25.01, lng: 121.46 },
       senderName: "Alice",
       senderPhone: "+886912345678",
       recipientName: "Bob",

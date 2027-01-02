@@ -6,6 +6,7 @@ import type { Express } from "express";
 import { request } from "./testUtils/testApi";
 import { authenticateRequest } from "./session";
 import { requestLalamoveQuotation } from "./services/lalamove";
+import { issueQuotes } from "./services/issuedQuotes";
 import { ALL_SUPPORTED_SERVICE_TYPES } from "./lalamove";
 
 jest.mock("./session", () => ({
@@ -16,6 +17,11 @@ jest.mock("./session", () => ({
 jest.mock("./services/lalamove", () => ({
   ...jest.requireActual("./services/lalamove"),
   requestLalamoveQuotation: jest.fn(),
+}));
+
+jest.mock("./services/issuedQuotes", () => ({
+  ...jest.requireActual("./services/issuedQuotes"),
+  issueQuotes: jest.fn(),
 }));
 
 const STOPS = [
@@ -42,6 +48,10 @@ describe("POST /api/lalamove/quotation", () => {
   beforeEach(() => {
     jest.mocked(authenticateRequest).mockReset().mockResolvedValue(null);
     jest.mocked(requestLalamoveQuotation).mockReset();
+    jest
+      .mocked(issueQuotes)
+      .mockReset()
+      .mockImplementation(async (_userId, quotations) => quotations);
   });
 
   it("rejects a request without a session with 401 UNAUTHENTICATED and never calls Lalamove", async () => {
@@ -81,6 +91,85 @@ describe("POST /api/lalamove/quotation", () => {
       serviceName: "MOTORCYCLE",
     });
     expect(requestLalamoveQuotation).toHaveBeenCalledTimes(1);
+    //* 結帳只認發給這位使用者的報價
+    expect(issueQuotes).toHaveBeenCalledWith(7, [
+      expect.objectContaining({ quotationId: "Q1" }),
+    ]);
+  });
+
+  it.each([
+    [
+      "Lalamove refuses to quote",
+      requestLalamoveQuotation,
+      502,
+      "DELIVERY_PROVIDER_ERROR",
+    ],
+    ["the quote can't be saved", issueQuotes, 500, "INTERNAL_ERROR"],
+  ])("gives out no quote when %s", async (_name, step, status, code) => {
+    signIn();
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    jest.mocked(requestLalamoveQuotation).mockResolvedValue({
+      quotationId: "Q1",
+    } as Awaited<ReturnType<typeof requestLalamoveQuotation>>);
+    (step as jest.Mock).mockRejectedValue(new Error("down"));
+
+    const res = await request(app)
+      .post("/api/lalamove/quotation")
+      .set("Cookie", "session=abc")
+      .send({ serviceTypes: ["MOTORCYCLE"], stops: STOPS });
+
+    expect(res.status).toBe(status);
+    expect(res.body).toMatchObject({ code });
+    expect(res.body).not.toHaveProperty("quotations");
+  });
+
+  it("leaves out a quotation that checkout would refuse", async () => {
+    signIn();
+    jest
+      .mocked(requestLalamoveQuotation)
+      .mockImplementation(
+        async ({ serviceType }) =>
+          ({ quotationId: `Q-${serviceType}` }) as Awaited<
+            ReturnType<typeof requestLalamoveQuotation>
+          >,
+      );
+    jest
+      .mocked(issueQuotes)
+      .mockImplementation(async (_userId, quotations) => quotations.slice(1));
+
+    const res = await request(app)
+      .post("/api/lalamove/quotation")
+      .set("Cookie", "session=abc")
+      .send({ serviceTypes: ["MOTORCYCLE", "VAN"], stops: STOPS });
+
+    expect(res.status).toBe(200);
+    expect(res.body.quotations).toEqual([
+      expect.objectContaining({ quotationId: "Q-VAN" }),
+    ]);
+    expect(res.body.primary.quotationId).toBe("Q-VAN");
+  });
+
+  it("quotes the other vehicles when Lalamove fails to quote one", async () => {
+    signIn();
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+    jest
+      .mocked(requestLalamoveQuotation)
+      .mockImplementation(async ({ serviceType }) => {
+        if (serviceType === "MOTORCYCLE") throw new Error("no expiry");
+        return { quotationId: `Q-${serviceType}` } as Awaited<
+          ReturnType<typeof requestLalamoveQuotation>
+        >;
+      });
+
+    const res = await request(app)
+      .post("/api/lalamove/quotation")
+      .set("Cookie", "session=abc")
+      .send({ serviceTypes: ["MOTORCYCLE", "VAN"], stops: STOPS });
+
+    expect(res.status).toBe(200);
+    expect(res.body.quotations).toEqual([
+      expect.objectContaining({ quotationId: "Q-VAN", serviceName: "VAN" }),
+    ]);
   });
 
   it("quotes every supported service type in one request", async () => {
@@ -139,4 +228,60 @@ describe("POST /api/lalamove/quotation", () => {
     expect(res.body.code).toBe("INVALID_REQUEST");
     expect(requestLalamoveQuotation).not.toHaveBeenCalled();
   });
+
+  it("rejects a scheduled delivery instead of quoting an immediate one", async () => {
+    signIn();
+
+    const res = await request(app)
+      .post("/api/lalamove/quotation")
+      .set("Cookie", "session=abc")
+      .send({
+        serviceTypes: ["MOTORCYCLE"],
+        stops: STOPS,
+        scheduleAt: "2099-01-01T10:00:00+08:00",
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("INVALID_REQUEST");
+    expect(requestLalamoveQuotation).not.toHaveBeenCalled();
+  });
+
+  //* 報價的起訖點就是訂單的起訖點：缺座標時不能用預設座標代替
+  it.each([
+    ["no stops", undefined],
+    ["one stop", [STOPS[0]]],
+    ["more than two stops", [...STOPS, STOPS[0]]],
+    ["a stop without an address", [STOPS[0], { ...STOPS[1], address: " " }]],
+    ["a stop without coordinates", [STOPS[0], { address: "A" }]],
+    ["empty coordinates", [STOPS[0], { address: "A", coordinates: {} }]],
+    [
+      "a blank coordinate",
+      [STOPS[0], { address: "A", coordinates: { lat: "", lng: "121.5" } }],
+    ],
+    [
+      "a coordinate that is no number",
+      [
+        STOPS[0],
+        { address: "A", coordinates: { lat: "25.0.1", lng: "121.5" } },
+      ],
+    ],
+    [
+      "a coordinate off the globe",
+      [STOPS[0], { address: "A", coordinates: { lat: "95", lng: "121.5" } }],
+    ],
+  ])(
+    "rejects %s as 400 INVALID_REQUEST and never calls Lalamove",
+    async (_label, stops) => {
+      signIn();
+
+      const res = await request(app)
+        .post("/api/lalamove/quotation")
+        .set("Cookie", "session=abc")
+        .send({ serviceTypes: ["MOTORCYCLE"], stops });
+
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe("INVALID_REQUEST");
+      expect(requestLalamoveQuotation).not.toHaveBeenCalled();
+    },
+  );
 });

@@ -28,7 +28,6 @@ export interface GetQuotationParams {
   serviceType: string; // e.g. "MOTORCYCLE", "VAN", "SUV", "TRUCK330"
   stops: StopLocation[];
   language?: string;
-  scheduleAt?: string;
 }
 
 export interface QuotationResult {
@@ -47,7 +46,8 @@ export interface QuotationResult {
     unit: string;
   };
   durationMins?: number;
-  stops?: Array<{
+  /** The quoted route, pickup first */
+  stops: Array<{
     id?: string;
     coordinates: Coordinates;
     address: string;
@@ -351,14 +351,10 @@ export async function requestLalamoveQuotation(
     address: stop.address,
   }));
 
-  let payloadBuilder = QuotationPayloadBuilder.quotationPayload()
+  const payloadBuilder = QuotationPayloadBuilder.quotationPayload()
     .withLanguage(params.language || "zh_TW")
     .withServiceType(params.serviceType)
     .withStops(formattedStops);
-
-  if (params.scheduleAt) {
-    payloadBuilder = payloadBuilder.withScheduleAt(new Date(params.scheduleAt));
-  }
 
   const payload = payloadBuilder.build();
   console.log(
@@ -379,15 +375,10 @@ export async function requestLalamoveQuotation(
       console.log(
         "[Lalamove Service] TRUCK175 not available in this region, falling back to TRUCK330",
       );
-      let fallbackBuilder = QuotationPayloadBuilder.quotationPayload()
+      const fallbackBuilder = QuotationPayloadBuilder.quotationPayload()
         .withLanguage(params.language || "zh_TW")
         .withServiceType("TRUCK330")
         .withStops(formattedStops);
-      if (params.scheduleAt) {
-        fallbackBuilder = fallbackBuilder.withScheduleAt(
-          new Date(params.scheduleAt),
-        );
-      }
       rawResponse = await client.Quotation.create(
         LALAMOVE_MARKET,
         fallbackBuilder.build(),
@@ -401,15 +392,10 @@ export async function requestLalamoveQuotation(
       console.log(
         "[Lalamove Service] TRUCK330 not available in this region, falling back to TRUCK175",
       );
-      let fallbackBuilder = QuotationPayloadBuilder.quotationPayload()
+      const fallbackBuilder = QuotationPayloadBuilder.quotationPayload()
         .withLanguage(params.language || "zh_TW")
         .withServiceType("TRUCK175")
         .withStops(formattedStops);
-      if (params.scheduleAt) {
-        fallbackBuilder = fallbackBuilder.withScheduleAt(
-          new Date(params.scheduleAt),
-        );
-      }
       rawResponse = await client.Quotation.create(
         LALAMOVE_MARKET,
         fallbackBuilder.build(),
@@ -425,15 +411,23 @@ export async function requestLalamoveQuotation(
     `[Lalamove Service] ${resolvedServiceType} quotation ${response.quotationId || response.id}: total ${response.priceBreakdown?.total}, expires ${response.expiresAt}`,
   );
 
+  const quotationId = response.quotationId || response.id;
+  const { expiresAt } = response;
+  //* 不自己編號碼或期限：使用者會付款買一張 Lalamove 無法派車的報價
+  if (!quotationId || !expiresAt || Number.isNaN(Date.parse(expiresAt))) {
+    throw new Error("Lalamove answered a quotation without an ID or an expiry");
+  }
+
+  const quotedStops: NonNullable<LalamoveRawQuotationResponse["stops"]> =
+    response.stops ?? formattedStops;
   const distanceMeters = Number(response?.distance?.value || 0);
   const distanceKm = distanceMeters / 1000;
   const durationMins = Math.max(10, Math.round(distanceKm * 4 + 8));
 
   return {
-    quotationId: response.quotationId || response.id || `quote_${Date.now()}`,
+    quotationId,
     serviceType: resolvedServiceType,
-    expiresAt:
-      response.expiresAt || new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+    expiresAt,
     priceBreakdown: {
       total: response.priceBreakdown?.total || response.totalFee || "0",
       currency: response.priceBreakdown?.currency || "TWD",
@@ -446,7 +440,7 @@ export async function requestLalamoveQuotation(
       unit: response.distance?.unit || "m",
     },
     durationMins,
-    stops: response.stops?.map((s) => ({
+    stops: quotedStops.map((s) => ({
       id: s.id,
       coordinates: {
         lat: s.coordinates.lat,

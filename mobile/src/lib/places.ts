@@ -11,7 +11,7 @@ export const canSearchPlaces = Boolean(KEY);
 
 export type PlaceSuggestion = { id: string; title: string; detail: string };
 
-/** An address with coordinates, as POST /api/payments/checkout takes it. */
+/** An address with coordinates, as a delivery quote takes it. */
 export type Place = {
   placeId?: string;
   name?: string;

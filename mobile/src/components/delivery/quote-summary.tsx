@@ -26,6 +26,7 @@ export function useIsExpired(quote: Quote | undefined): boolean {
 export function QuoteSummary({ quote }: { quote: Quote }) {
   const t = useTranslations("Lalamove");
   const { total, base, extraMileage, surcharge } = quote.priceBreakdown;
+  const [pickup, dropoff] = quote.stops ?? [];
   const meters = Number(quote.distance?.value || 0);
   return (
     <Panel>
@@ -47,6 +48,18 @@ export function QuoteSummary({ quote }: { quote: Quote }) {
           )}
         </View>
       </View>
+      {pickup && dropoff && (
+        <View>
+          <Text style={styles.label}>
+            {t("summary.pickup")}
+            {pickup.address}
+          </Text>
+          <Text style={styles.label}>
+            {t("summary.dropoff")}
+            {dropoff.address}
+          </Text>
+        </View>
+      )}
       {base && <FareRow label={t("summary.baseFare")} value={`NT$ ${base}`} />}
       {Number(extraMileage) > 0 && (
         <FareRow

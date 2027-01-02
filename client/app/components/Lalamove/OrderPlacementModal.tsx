@@ -21,11 +21,6 @@ import QuotationSummaryCard from "./QuotationSummaryCard";
 import SandboxNotice from "./SandboxNotice";
 import VehicleIcon from "./VehicleIcon";
 import { useUser } from "@/app/contexts/UserContext";
-import {
-  parseGooglePlace,
-  GOOGLE_AUTOCOMPLETE_FIELDS,
-  ParsedGooglePlace,
-} from "@/utils/locationUtils";
 import { useTranslations } from "next-intl";
 import {
   DEFAULT_RECIPIENT_NAME,
@@ -34,17 +29,19 @@ import {
   VEHICLE_SIZE_LIMITS,
   isVehicleType,
   buildDriverRemarks,
-  sanitizeTwAddress,
 } from "@/utils/lalamove";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
+import { usePlaceAutocomplete } from "@/hooks/usePlaceAutocomplete";
 import { ApiError } from "@/lib/apiError";
 import { api } from "@/lib/api";
 import {
   hasQuoteExpired,
+  isPicked,
   pickQuote,
   requestQuotes,
   type QuotationItem,
   type Quotes,
+  type StopInput,
 } from "@/lib/lalamoveQuotes";
 
 interface OrderPlacementModalProps {
@@ -55,55 +52,18 @@ interface OrderPlacementModalProps {
   onQuotationsUpdate?: (
     quotes: Quotes,
     activeQuote: QuotationItem,
-    newOriginAddress?: string,
-    newDestAddress?: string,
+    pickup: StopInput,
+    dropoff: StopInput,
   ) => void;
   post: Post;
-  originAddress: string;
-  destinationAddress: string;
-  originPlaceId?: string;
-  destinationPlaceId?: string;
-  destinationCoords?: { lat: number; lng: number };
-  initialDestinationDetails?: ParsedGooglePlace;
+  /** The stops `quotation` was made for. */
+  pickup: StopInput;
+  dropoff: StopInput;
   currentUser?: {
     username?: string;
     email?: string;
   } | null;
 }
-
-/**
- * 透過 Google Geocoder 將使用者輸入的地址字串解析為經緯度 (lat, lng) 與結構化地址
- */
-const geocodeAddress = async (
-  address: string,
-): Promise<{
-  coords: { lat: number; lng: number };
-  parsed: ParsedGooglePlace;
-} | null> => {
-  if (typeof window === "undefined" || !window.google?.maps?.Geocoder) {
-    return null;
-  }
-  return new Promise((resolve) => {
-    const geocoder = new window.google.maps.Geocoder();
-    geocoder.geocode(
-      { address, componentRestrictions: { country: "tw" } },
-      (results, status) => {
-        if (status === "OK" && results?.[0]?.geometry?.location) {
-          const loc = results[0].geometry.location;
-          const parsed = parseGooglePlace(
-            results[0] as unknown as google.maps.places.PlaceResult,
-          );
-          resolve({
-            coords: { lat: loc.lat(), lng: loc.lng() },
-            parsed,
-          });
-        } else {
-          resolve(null);
-        }
-      },
-    );
-  });
-};
 
 export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
   isOpen,
@@ -112,12 +72,8 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
   allQuotations,
   onQuotationsUpdate,
   post,
-  originAddress: initialOriginAddress,
-  destinationAddress: initialDestinationAddress,
-  originPlaceId: initialOriginPlaceId,
-  destinationPlaceId: initialDestinationPlaceId,
-  destinationCoords: initialDestinationCoords,
-  initialDestinationDetails,
+  pickup: initialPickup,
+  dropoff: initialDropoff,
   currentUser,
 }) => {
   const router = useRouter();
@@ -130,44 +86,12 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
   const [isQuoteExpired, setIsQuoteExpired] = useState(false);
 
   // 地址狀態
-  const [originAddr, setOriginAddr] = useState(initialOriginAddress);
-  const [destAddr, setDestAddr] = useState(initialDestinationAddress);
-  const [originDetails, setOriginDetails] = useState<ParsedGooglePlace | null>(
-    null,
-  );
-  const [destDetails, setDestDetails] = useState<ParsedGooglePlace | null>(
-    initialDestinationDetails || null,
-  );
-  // 取件地點的 Google place_id（初始來自 props 或 post，使用者若重新選取會更新）
-  const [originPlaceId, setOriginPlaceId] = useState<string | undefined>(
-    initialOriginPlaceId || post.place_id || undefined,
-  );
-  // 送達地點的 Google place_id（由外部 autocomplete 或 GPS 取得，或在 modal 內選取時更新）
-  const [destPlaceId, setDestPlaceId] = useState<string | undefined>(
-    initialDestinationPlaceId,
-  );
-  const [originCoords, setOriginCoords] = useState<{
-    lat: number;
-    lng: number;
-  }>({
-    lat: Number(
-      initialQuotation?.stops?.[0]?.coordinates?.lat ?? post.lat ?? 25.0831,
-    ),
-    lng: Number(
-      initialQuotation?.stops?.[0]?.coordinates?.lng ?? post.lng ?? 121.5452,
-    ),
-  });
-  const [destCoords, setDestCoords] = useState<{ lat: number; lng: number }>({
-    lat: Number(
-      initialDestinationCoords?.lat ??
-        initialQuotation?.stops?.[1]?.coordinates?.lat ??
-        24.9924,
-    ),
-    lng: Number(
-      initialDestinationCoords?.lng ??
-        initialQuotation?.stops?.[1]?.coordinates?.lng ??
-        121.5203,
-    ),
+  const [pickup, setPickup] = useState(initialPickup);
+  const [dropoff, setDropoff] = useState(initialDropoff);
+  // 目前報價的起訖點：取消修改時還原
+  const [quotedStops, setQuotedStops] = useState({
+    pickup: initialPickup,
+    dropoff: initialDropoff,
   });
   const [isEditingAddresses, setIsEditingAddresses] = useState(false);
   const [isRecalculating, setIsRecalculating] = useState(false);
@@ -190,183 +114,71 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
 
-  const originInputRef = useRef<HTMLInputElement | null>(null);
-  const destInputRef = useRef<HTMLInputElement | null>(null);
-
   const handleExpireChange = useCallback((expired: boolean) => {
     setIsQuoteExpired(expired);
   }, []);
 
   // 當彈窗開啟瞬間初始化表單資料（避免在彈窗內部重算時被重新覆蓋）
   const prevIsOpenRef = useRef(isOpen);
+  const recalculationRef = useRef(0);
   useEffect(() => {
     const wasJustOpened = !prevIsOpenRef.current && isOpen;
+    if (prevIsOpenRef.current !== isOpen) {
+      // 關閉後才回來的報價作廢：外層的地址可能已經改了
+      recalculationRef.current++;
+      setIsRecalculating(false);
+    }
     prevIsOpenRef.current = isOpen;
 
     if (wasJustOpened) {
       setCurrentQuotation(initialQuotation);
       setQuotesMap(allQuotations);
-      setOriginAddr(initialOriginAddress);
-      setDestAddr(initialDestinationAddress);
-      setOriginPlaceId(initialOriginPlaceId || post.place_id || undefined);
-      setDestPlaceId(initialDestinationPlaceId);
-      setDestDetails(initialDestinationDetails || null);
-      setOriginDetails(null);
-      setOriginCoords({
-        lat: Number(
-          initialQuotation?.stops?.[0]?.coordinates?.lat ?? post.lat ?? 25.0831,
-        ),
-        lng: Number(
-          initialQuotation?.stops?.[0]?.coordinates?.lng ??
-            post.lng ??
-            121.5452,
-        ),
-      });
-      setDestCoords({
-        lat: Number(
-          initialDestinationCoords?.lat ??
-            initialQuotation?.stops?.[1]?.coordinates?.lat ??
-            24.9924,
-        ),
-        lng: Number(
-          initialDestinationCoords?.lng ??
-            initialQuotation?.stops?.[1]?.coordinates?.lng ??
-            121.5203,
-        ),
-      });
+      setPickup(initialPickup);
+      setDropoff(initialDropoff);
+      setQuotedStops({ pickup: initialPickup, dropoff: initialDropoff });
       setIsQuoteExpired(false);
       setIsEditingAddresses(false);
       setErrorMessage("");
     }
-  }, [
-    isOpen,
-    initialQuotation,
-    allQuotations,
-    initialOriginAddress,
-    initialDestinationAddress,
-    initialOriginPlaceId,
-    initialDestinationPlaceId,
-    initialDestinationCoords,
-    initialDestinationDetails,
-    post.lat,
-    post.lng,
-    post.place_id,
-  ]);
+  }, [isOpen, initialQuotation, allQuotations, initialPickup, initialDropoff]);
 
-  // Google Places Autocomplete 綁定
-  useEffect(() => {
-    if (!isOpen || !isEditingAddresses || typeof window === "undefined") return;
-    if (!window.google?.maps?.places) return;
+  const originInputRef = usePlaceAutocomplete(setPickup);
+  const destInputRef = usePlaceAutocomplete(setDropoff);
 
-    let autoOrigin: google.maps.places.Autocomplete | null = null;
-    let autoDest: google.maps.places.Autocomplete | null = null;
+  const stopEditing = () => {
+    setPickup(quotedStops.pickup);
+    setDropoff(quotedStops.dropoff);
+    setIsEditingAddresses(false);
+    setErrorMessage("");
+  };
 
-    if (originInputRef.current) {
-      autoOrigin = new window.google.maps.places.Autocomplete(
-        originInputRef.current,
-        {
-          componentRestrictions: { country: "tw" },
-          fields: GOOGLE_AUTOCOMPLETE_FIELDS,
-        },
-      );
-      autoOrigin.addListener("place_changed", () => {
-        const place = autoOrigin?.getPlace();
-        const parsed = parseGooglePlace(place);
-        setOriginDetails(parsed);
-        if (parsed.full_address) {
-          setOriginAddr(parsed.full_address);
-        }
-        if (parsed.place_id) {
-          setOriginPlaceId(parsed.place_id);
-        }
-        if (parsed.lat !== undefined && parsed.lng !== undefined) {
-          setOriginCoords({
-            lat: parsed.lat,
-            lng: parsed.lng,
-          });
-        }
-      });
-    }
-
-    if (destInputRef.current) {
-      autoDest = new window.google.maps.places.Autocomplete(
-        destInputRef.current,
-        {
-          componentRestrictions: { country: "tw" },
-          fields: GOOGLE_AUTOCOMPLETE_FIELDS,
-        },
-      );
-      autoDest.addListener("place_changed", () => {
-        const place = autoDest?.getPlace();
-        const parsed = parseGooglePlace(place);
-        setDestDetails(parsed);
-        if (parsed.full_address) {
-          setDestAddr(parsed.full_address);
-        }
-        if (parsed.place_id) {
-          setDestPlaceId(parsed.place_id);
-        }
-        if (parsed.lat !== undefined && parsed.lng !== undefined) {
-          setDestCoords({
-            lat: parsed.lat,
-            lng: parsed.lng,
-          });
-        }
-      });
-    }
-
-    return () => {
-      if (window.google?.maps?.event) {
-        if (autoOrigin)
-          window.google.maps.event.clearInstanceListeners(autoOrigin);
-        if (autoDest) window.google.maps.event.clearInstanceListeners(autoDest);
-      }
-    };
-  }, [isOpen, isEditingAddresses]);
+  // 起訖點以報價為準：訂單會照報價的地址成立
+  const [quotedPickup, quotedDropoff] = [
+    quotedStops.pickup,
+    quotedStops.dropoff,
+  ].map(({ address }, i) => currentQuotation?.stops?.[i]?.address ?? address);
 
   // 批量重新試算所有車型運費（並更新 quotesMap 與 currentQuotation）
   const handleBatchRecalculate = async (targetServiceType?: string) => {
-    if (!originAddr.trim() || !destAddr.trim()) {
+    if (!pickup.address.trim() || !dropoff.address.trim()) {
       setErrorMessage(t("order.addressesRequired"));
       return;
     }
+    if (!isPicked(pickup) || !isPicked(dropoff)) {
+      setErrorMessage(t("quotation.pickPlaceError"));
+      return;
+    }
 
+    const recalculation = ++recalculationRef.current;
+    const isCurrent = () => recalculation === recalculationRef.current;
     try {
       setIsRecalculating(true);
       setErrorMessage("");
 
-      // 檢查使用者是否手動修改了地址字串，若是則透過 Geocoder 解析最新的經緯度
-      let finalOriginLat = originCoords.lat;
-      let finalOriginLng = originCoords.lng;
-      const geocodedOrigin = await geocodeAddress(originAddr);
-      if (geocodedOrigin) {
-        finalOriginLat = geocodedOrigin.coords.lat;
-        finalOriginLng = geocodedOrigin.coords.lng;
-        setOriginCoords(geocodedOrigin.coords);
-        setOriginDetails(geocodedOrigin.parsed);
-        if (geocodedOrigin.parsed.place_id) {
-          setOriginPlaceId(geocodedOrigin.parsed.place_id);
-        }
-      }
-
-      let finalDestLat = destCoords.lat;
-      let finalDestLng = destCoords.lng;
-      const geocodedDest = await geocodeAddress(destAddr);
-      if (geocodedDest) {
-        finalDestLat = geocodedDest.coords.lat;
-        finalDestLng = geocodedDest.coords.lng;
-        setDestCoords(geocodedDest.coords);
-        setDestDetails(geocodedDest.parsed);
-        if (geocodedDest.parsed.place_id) {
-          setDestPlaceId(geocodedDest.parsed.place_id);
-        }
-      }
-
-      const quotes = await requestQuotes(
-        { lat: finalOriginLat, lng: finalOriginLng, address: originAddr },
-        { lat: finalDestLat, lng: finalDestLng, address: destAddr },
-      );
+      const quotes = await requestQuotes(pickup, dropoff);
+      if (!isCurrent()) return;
       setQuotesMap(quotes);
+      setQuotedStops({ pickup, dropoff });
       setIsQuoteExpired(false);
       setIsEditingAddresses(false);
 
@@ -376,16 +188,17 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
 
       if (activeQuote) {
         setCurrentQuotation(activeQuote);
-        onQuotationsUpdate?.(quotes, activeQuote);
+        onQuotationsUpdate?.(quotes, activeQuote, pickup, dropoff);
       }
 
       toast.success(t("order.allQuotesUpdated"));
     } catch (err: unknown) {
+      if (!isCurrent()) return;
       const msg = apiErrorMessage(err, t("order.recalculateFailed"));
       setErrorMessage(msg);
       toast.error(msg);
     } finally {
-      setIsRecalculating(false);
+      if (isCurrent()) setIsRecalculating(false);
     }
   };
 
@@ -397,7 +210,12 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
     if (!isQuoteExpired && existing) {
       // 0ms 無縫切換
       setCurrentQuotation(existing);
-      onQuotationsUpdate?.(quotesMap, existing);
+      onQuotationsUpdate?.(
+        quotesMap,
+        existing,
+        quotedStops.pickup,
+        quotedStops.dropoff,
+      );
       // const vehicleObj = VEHICLE_OPTIONS.find(
       //   (v) => v.id === targetServiceType,
       // );
@@ -470,41 +288,9 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
       // 呼叫金流結帳 API
       const checkoutPayload = {
         postId: post.id,
-        serviceType: currentQuotation.serviceType,
+        // 價格、期限、車型與起訖點由 server 依報價決定
         quotationId: currentQuotation.quotationId,
-        feeTotal: Number(currentQuotation.priceBreakdown.total),
-        expiresAt: currentQuotation.expiresAt,
-        // 取件地點：附帶 place_id 與結構化地址
-        pickup: {
-          fullAddress: sanitizeTwAddress(originAddr),
-          lat: originCoords.lat,
-          lng: originCoords.lng,
-          placeId:
-            originPlaceId ||
-            originDetails?.place_id ||
-            post.place_id ||
-            undefined,
-          name: originDetails?.name || post.location_name || undefined,
-          province: originDetails?.province || post.province || undefined,
-          city: originDetails?.city || post.city || undefined,
-          route: originDetails?.route || post.route || undefined,
-          zipCode: originDetails?.zip_code || post.zip_code || undefined,
-          url: originDetails?.url || post.location_url || undefined,
-        },
         pickupRemarks: buildDriverRemarks(senderFloorUnit, senderRemarks),
-        // 送達地點：附帶 place_id 與結構化地址（由 Google Places Autocomplete 取得）
-        dropoff: {
-          fullAddress: sanitizeTwAddress(destAddr),
-          lat: destCoords.lat,
-          lng: destCoords.lng,
-          placeId: destPlaceId || destDetails?.place_id || undefined,
-          name: destDetails?.name || undefined,
-          province: destDetails?.province || undefined,
-          city: destDetails?.city || undefined,
-          route: destDetails?.route || undefined,
-          zipCode: destDetails?.zip_code || undefined,
-          url: destDetails?.url || undefined,
-        },
         dropoffRemarks: buildDriverRemarks(
           recipientFloorUnit,
           recipientRemarks,
@@ -669,8 +455,9 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
                   <input
                     ref={originInputRef}
                     type="text"
-                    value={originAddr}
-                    onChange={(e) => setOriginAddr(e.target.value)}
+                    value={pickup.address}
+                    onChange={(e) => setPickup({ address: e.target.value })}
+                    disabled={isRecalculating}
                     placeholder={t("order.pickupAddressPlaceholder")}
                     className="w-full rounded-xl border border-gray-200 bg-white p-2 text-xs focus:border-orange-500 focus:outline-none"
                   />
@@ -680,7 +467,7 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
                   <span className="font-semibold text-gray-700">
                     {t("order.pickupAddress")}
                   </span>
-                  {originAddr}
+                  {quotedPickup}
                 </p>
               )}
 
@@ -787,8 +574,9 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
                   <input
                     ref={destInputRef}
                     type="text"
-                    value={destAddr}
-                    onChange={(e) => setDestAddr(e.target.value)}
+                    value={dropoff.address}
+                    onChange={(e) => setDropoff({ address: e.target.value })}
+                    disabled={isRecalculating}
                     placeholder={t("order.dropoffAddressPlaceholder")}
                     className="w-full rounded-xl border border-gray-200 bg-white p-2 text-xs focus:border-orange-500 focus:outline-none"
                   />
@@ -798,7 +586,7 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
                   <span className="font-semibold text-gray-700">
                     {t("order.dropoffAddress")}
                   </span>
-                  {destAddr}
+                  {quotedDropoff}
                 </p>
               )}
 
@@ -877,7 +665,8 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
               <div className="flex items-center justify-end gap-2 rounded-2xl bg-orange-50 p-3">
                 <button
                   type="button"
-                  onClick={() => setIsEditingAddresses(false)}
+                  onClick={stopEditing}
+                  disabled={isRecalculating}
                   className="rounded-xl border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-600 hover:bg-gray-50"
                 >
                   {t("order.cancelEdit")}
@@ -974,8 +763,8 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
                   : currentQuotation.serviceName || currentQuotation.serviceType
               }
               postTitle={post.title}
-              originAddress={originAddr}
-              destinationAddress={destAddr}
+              originAddress={quotedPickup}
+              destinationAddress={quotedDropoff}
               onExpireChange={handleExpireChange}
               onRecalculate={() => handleBatchRecalculate()}
               isRecalculating={isRecalculating}

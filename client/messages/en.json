@@ -232,6 +232,7 @@
       "calcButton": "Get Instant Quote",
       "calculating": "Calculating fare...",
       "inputAddressError": "Please enter a destination address",
+      "pickPlaceError": "Pick a place from the suggestions to get a quote",
       "quoteFailed": "Failed to get quote, please check address and retry",
       "quoteUpdated": "Fare quote updated",
       "gpsFallback": "GPS Location ({lat}, {lng})",

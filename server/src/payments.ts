@@ -20,35 +20,12 @@ import {
 import { requireAuth, AuthenticatedRequest } from "./middleware/auth";
 import dbPool from "./utils/db";
 import { RowDataPacket } from "mysql2/promise";
-
 import { HttpError } from "./utils/httpError";
 
-const LocationSchema = z
-  .object({
-    fullAddress: z.string().min(1),
-    lat: z.number(),
-    lng: z.number(),
-  })
-  .transform(({ fullAddress, lat, lng }) => ({
-    address: fullAddress,
-    lat,
-    lng,
-  }));
-
-// 地點只收地址物件，不收 locations 表的 id：下單會把地址複製進外送單，
-// 收 id 等於讓人從 1 開始逐一讀出別人的地址（#255）。
-// 地址物件由 client 從地點搜尋結果組成，格式錯是 client bug → INVALID_REQUEST
-const CheckoutStopsSchema = z.object({
-  pickup: LocationSchema,
-  dropoff: LocationSchema,
-});
-
+//* 價格、期限、車型與起訖點都不在這裡：一律取自 server 發出的報價（services/issuedQuotes.ts）
 const CheckoutSchema = z.object({
   postId: z.number().int().positive(),
-  serviceType: z.string().min(1, "serviceType is required"),
   quotationId: z.string().min(1, "quotationId is required"),
-  feeTotal: z.number().int().positive("feeTotal must be a positive integer"),
-  expiresAt: z.string().or(z.date()),
   pickupRemarks: z.string().max(255).optional(),
   dropoffRemarks: z.string().max(255).optional(),
   senderName: z.string().min(1).max(100),
@@ -87,12 +64,6 @@ export function createPaymentRouter(options?: PaymentRouterOptions): Router {
         res: Response,
         next: NextFunction,
       ): Promise<void> => {
-        const stops = CheckoutStopsSchema.safeParse(req.body);
-        if (!stops.success) {
-          return next(
-            new HttpError(400, "INVALID_REQUEST", "Invalid pickup or dropoff"),
-          );
-        }
         const parsed = CheckoutSchema.safeParse(req.body);
         if (!parsed.success) {
           return next(parsed.error);
@@ -108,13 +79,8 @@ export function createPaymentRouter(options?: PaymentRouterOptions): Router {
         const session = await paymentService.createCheckoutOrder({
           userId,
           postId: parsed.data.postId,
-          serviceType: parsed.data.serviceType,
           quotationId: parsed.data.quotationId,
-          feeTotal: parsed.data.feeTotal,
-          expiresAt: new Date(parsed.data.expiresAt),
-          pickup: stops.data.pickup,
           pickupRemarks: parsed.data.pickupRemarks,
-          dropoff: stops.data.dropoff,
           dropoffRemarks: parsed.data.dropoffRemarks,
           senderName: parsed.data.senderName,
           senderPhone: parsed.data.senderPhone,

@@ -16,6 +16,7 @@ const provider: jest.Mocked<IPaymentProvider> = {
 const service = new PaymentService({
   dbPool,
   provider,
+  findIssuedQuote: jest.fn(),
   enqueueDeliveryRefund: jest.fn(),
   scheduleDispatchCheck: jest.fn(),
   notifyDeliveryUser: jest.fn(),
@@ -203,6 +204,7 @@ describe("with the ECPay provider", () => {
       hashIV: "test-hash-iv",
       host: "https://payment-stage.ecpay.com.tw",
     }),
+    findIssuedQuote: jest.fn(),
     enqueueDeliveryRefund: jest.fn(),
     scheduleDispatchCheck: jest.fn(),
     notifyDeliveryUser: jest.fn(),

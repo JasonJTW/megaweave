@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "@/i18n/navigation";
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, { useState, useRef, useCallback } from "react";
 import useSWR from "swr";
 import { Post } from "@/app/types/schema";
 import {
@@ -36,19 +36,18 @@ import {
   isVehicleType,
   sanitizeTwAddress,
 } from "@/utils/lalamove";
-import {
-  parseGooglePlace,
-  GOOGLE_AUTOCOMPLETE_FIELDS,
-  ParsedGooglePlace,
-} from "@/utils/locationUtils";
+import { parseGooglePlace } from "@/utils/locationUtils";
 import { signinUrlForCurrentPage } from "@/lib/returnTo";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
+import { usePlaceAutocomplete } from "@/hooks/usePlaceAutocomplete";
 import { api } from "@/lib/api";
 import {
+  isPicked,
   pickQuote,
   requestQuotes,
   type QuotationItem,
   type Quotes,
+  type StopInput,
 } from "@/lib/lalamoveQuotes";
 import { openMirroredSource } from "@/lib/weave";
 
@@ -68,17 +67,7 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
   const searchParams = useSearchParams();
 
   // Destination input
-  const destinationInputRef = useRef<HTMLInputElement | null>(null);
-  const [destinationAddress, setDestinationAddress] = useState("");
-  const [destinationPlaceId, setDestinationPlaceId] = useState<
-    string | undefined
-  >(undefined);
-  const [destinationCoords, setDestinationCoords] = useState<{
-    lat: number;
-    lng: number;
-  } | null>(null);
-  const [destinationDetails, setDestinationDetails] =
-    useState<ParsedGooglePlace | null>(null);
+  const [destination, setDestination] = useState<StopInput>({ address: "" });
 
   // Selected Service
   const [selectedService, setSelectedService] = useState<string>("MOTORCYCLE");
@@ -99,6 +88,30 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
   const { user } = useUser();
   const dispatch = useAppDispatch();
   const [isOrderModalOpen, setIsOrderModalOpen] = useState(false);
+  // The newest quote request; an answer to an older one is for other addresses
+  const quoteRequestRef = useRef(0);
+
+  // The newest destination; a location found for an older one comes too late
+  const destinationEditRef = useRef(0);
+
+  // A quote is only for the addresses it was made for, so changing one drops it
+  const dropQuotes = () => {
+    quoteRequestRef.current++;
+    setQuotations({});
+    setActiveQuotation(null);
+    setIsQuoteExpired(false);
+    setLoading(false);
+    setErrorMsg(null);
+  };
+  const changeDestination = (next: StopInput) => {
+    destinationEditRef.current++;
+    setDestination(next);
+    dropQuotes();
+  };
+  const changePickup = (next: StopInput) => {
+    setCustomOrigin(next);
+    dropQuotes();
+  };
 
   // Weaves query to check if there is a approved weave for this post
   const { data: weavesData } = useSWR<{ weaves: WeaveItemCheck[] }>(
@@ -157,11 +170,8 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
   };
 
   // Origin info from post (allows overriding from modal)
-  const [customOriginAddress, setCustomOriginAddress] = useState<string | null>(
-    null,
-  );
-  const originAddress =
-    customOriginAddress ||
+  const [customOrigin, setCustomOrigin] = useState<StopInput | null>(null);
+  const postAddress =
     post.full_address ||
     post.location_name ||
     post.city ||
@@ -169,106 +179,61 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
       ? `${post.province} ${post.city || ""}`
       : t("quotation.fallbackOrigin"));
 
-  const originLat = post.lat || 25.033;
-  const originLng = post.lng || 121.5654;
+  const postOrigin: StopInput = {
+    address: postAddress,
+    lat: post.lat,
+    lng: post.lng,
+  };
+  const origin = customOrigin ?? postOrigin;
 
-  // Initialize Google Places Autocomplete for destination
-  useEffect(() => {
-    if (!destinationInputRef.current) return;
-    if (typeof window === "undefined" || !window.google?.maps?.places) return;
+  // A post without a place on the map: the user picks where it leaves from
+  const needsPickup = !isPicked(postOrigin);
 
-    try {
-      const autocomplete = new window.google.maps.places.Autocomplete(
-        destinationInputRef.current,
-        {
-          componentRestrictions: { country: "tw" },
-          fields: GOOGLE_AUTOCOMPLETE_FIELDS,
-        },
-      );
-
-      const listener = autocomplete.addListener("place_changed", () => {
-        const place = autocomplete.getPlace();
-        const parsed = parseGooglePlace(place);
-        setDestinationDetails(parsed);
-
-        if (parsed.full_address) {
-          setDestinationAddress(parsed.full_address);
-          setErrorMsg(null);
-        }
-
-        if (parsed.place_id) {
-          setDestinationPlaceId(parsed.place_id);
-        }
-
-        if (parsed.lat !== undefined && parsed.lng !== undefined) {
-          setDestinationCoords({
-            lat: parsed.lat,
-            lng: parsed.lng,
-          });
-        }
-      });
-
-      return () => {
-        if (listener && window.google?.maps?.event) {
-          window.google.maps.event.removeListener(listener);
-        }
-      };
-    } catch (e) {
-      console.warn("Failed to initialize Google Places autocomplete:", e);
-    }
-  }, [isExpanded]);
+  const destinationInputRef = usePlaceAutocomplete(changeDestination);
+  const pickupInputRef = usePlaceAutocomplete(changePickup);
 
   // Request quotation function
-  const handleFetchQuotation = useCallback(
-    async (targetServiceToSelect?: string) => {
-      if (!destinationAddress.trim()) {
-        setErrorMsg(t("quotation.inputAddressError"));
-        return;
+  const handleFetchQuotation = async (targetServiceToSelect?: string) => {
+    if (!destination.address.trim()) {
+      setErrorMsg(t("quotation.inputAddressError"));
+      return;
+    }
+    if (!isPicked(origin) || !isPicked(destination)) {
+      setErrorMsg(t("quotation.pickPlaceError"));
+      return;
+    }
+
+    const request = ++quoteRequestRef.current;
+    const isCurrent = () => request === quoteRequestRef.current;
+    setLoading(true);
+    setErrorMsg(null);
+    setIsQuoteExpired(false);
+
+    try {
+      const quotes = await requestQuotes(origin, destination);
+      if (!isCurrent()) return;
+      setQuotations(quotes);
+
+      const current = pickQuote(
+        quotes,
+        targetServiceToSelect || selectedService,
+      );
+      if (current) {
+        setActiveQuotation(current);
+        // The picked vehicle may not have been quoted
+        setSelectedService(current.serviceType);
+        toast.success(t("quotation.quoteUpdated"));
       }
-
-      setLoading(true);
-      setErrorMsg(null);
-      setIsQuoteExpired(false);
-
-      try {
-        const quotes = await requestQuotes(
-          { lat: originLat, lng: originLng, address: originAddress },
-          {
-            lat: destinationCoords?.lat || originLat + 0.02,
-            lng: destinationCoords?.lng || originLng + 0.02,
-            address: destinationAddress,
-          },
-        );
-        setQuotations(quotes);
-
-        const current = pickQuote(
-          quotes,
-          targetServiceToSelect || selectedService,
-        );
-        if (current) {
-          setActiveQuotation(current);
-          toast.success(t("quotation.quoteUpdated"));
-        }
-      } catch (err: unknown) {
-        console.error("Fetch quotation error:", err);
-        const message = apiErrorMessage(err, t("quotation.quoteFailed"));
-        setErrorMsg(message);
-        toast.error(message);
-      } finally {
-        setLoading(false);
-      }
-    },
-    [
-      destinationAddress,
-      destinationCoords,
-      originAddress,
-      originLat,
-      originLng,
-      selectedService,
-      t,
-      apiErrorMessage,
-    ],
-  );
+    } catch (err: unknown) {
+      if (!isCurrent()) return;
+      console.error("Fetch quotation error:", err);
+      const message = apiErrorMessage(err, t("quotation.quoteFailed"));
+      setErrorMsg(message);
+      toast.error(message);
+    } finally {
+      if (isCurrent()) setLoading(false);
+    }
+  };
 
   // Expired callback from QuoteCountdown
   const handleExpireChange = useCallback((expired: boolean) => {
@@ -282,7 +247,9 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
 
     if (existing) {
       setActiveQuotation(existing);
-    } else if (destinationAddress) {
+    } else if (destination.address) {
+      // The quote on screen is for another vehicle
+      setActiveQuotation(null);
       // 點擊任何車型按鈕皆批量請求所有車型報價，確保所有按鈕同時顯示金額
       handleFetchQuotation(serviceId);
     }
@@ -296,10 +263,15 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
     }
 
     setIsLocating(true);
+    const edit = destinationEditRef.current;
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         const { latitude, longitude } = pos.coords;
-        setDestinationCoords({ lat: latitude, lng: longitude });
+        const arriveAt = (address: string) => {
+          // The user has entered another destination meanwhile
+          if (edit !== destinationEditRef.current) return;
+          changeDestination({ address, lat: latitude, lng: longitude });
+        };
 
         const fallbackLabel = t("quotation.gpsFallback", {
           lat: latitude.toFixed(4),
@@ -318,33 +290,25 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
                   const parsed = parseGooglePlace(
                     results[0] as unknown as google.maps.places.PlaceResult,
                   );
-                  setDestinationDetails(parsed);
-                  setDestinationAddress(
+                  arriveAt(
                     sanitizeTwAddress(
                       parsed.full_address || results[0].formatted_address,
                     ),
                   );
-                  if (results[0].place_id) {
-                    setDestinationPlaceId(results[0].place_id);
-                  }
                 } else {
-                  setDestinationDetails(null);
                   // Geocoding API disabled or no results — use coordinates directly
-                  setDestinationAddress(fallbackLabel);
+                  arriveAt(fallbackLabel);
                 }
-                setErrorMsg(null);
               },
             );
           } catch {
             // Geocoding API not available or threw synchronously
             setIsLocating(false);
-            setDestinationAddress(fallbackLabel);
-            setErrorMsg(null);
+            arriveAt(fallbackLabel);
           }
         } else {
           setIsLocating(false);
-          setDestinationAddress(fallbackLabel);
-          setErrorMsg(null);
+          arriveAt(fallbackLabel);
         }
       },
       (err) => {
@@ -484,12 +448,26 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
                     <span className="text-[11px] font-semibold text-emerald-700">
                       {t("quotation.pickupOrigin")}
                     </span>
-                    <p
-                      className="truncate text-xs font-medium text-gray-800"
-                      title={originAddress}
-                    >
-                      {originAddress}
-                    </p>
+                    {needsPickup ? (
+                      <input
+                        ref={pickupInputRef}
+                        type="text"
+                        aria-label={t("quotation.pickupOrigin")}
+                        value={customOrigin?.address ?? ""}
+                        onChange={(e) =>
+                          changePickup({ address: e.target.value })
+                        }
+                        placeholder={t("order.pickupAddressPlaceholder")}
+                        className="mt-1 w-full rounded-lg border border-gray-200 bg-gray-50/50 px-3 py-2 text-xs text-gray-800 placeholder-gray-400 transition-all focus:border-orange-500 focus:bg-white focus:outline-none focus:ring-1 focus:ring-orange-500"
+                      />
+                    ) : (
+                      <p
+                        className="truncate text-xs font-medium text-gray-800"
+                        title={origin.address}
+                      >
+                        {origin.address}
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -522,11 +500,10 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
                       <input
                         ref={destinationInputRef}
                         type="text"
-                        value={destinationAddress}
-                        onChange={(e) => {
-                          setDestinationAddress(e.target.value);
-                          setErrorMsg(null);
-                        }}
+                        value={destination.address}
+                        onChange={(e) =>
+                          changeDestination({ address: e.target.value })
+                        }
                         placeholder={t("quotation.placeholderDestination")}
                         className="w-full rounded-lg border border-gray-200 bg-gray-50/50 px-3 py-2 text-xs text-gray-800 placeholder-gray-400 transition-all focus:border-orange-500 focus:bg-white focus:outline-none focus:ring-1 focus:ring-orange-500"
                       />
@@ -549,8 +526,10 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
                       <button
                         key={id}
                         type="button"
+                        // The answer on its way selects a vehicle too
+                        disabled={loading}
                         onClick={() => handleSelectService(id)}
-                        className={`relative flex flex-col items-center justify-center rounded-xl p-2.5 text-center transition-all ${
+                        className={`relative flex flex-col items-center justify-center rounded-xl p-2.5 text-center transition-all disabled:opacity-50 ${
                           isSelected
                             ? "shadow-xs border-2 border-orange-500 bg-orange-50/80 ring-1 ring-orange-400/20"
                             : "border border-gray-200 bg-white hover:border-orange-200 hover:bg-orange-50/30"
@@ -604,7 +583,7 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
                 <button
                   type="button"
                   onClick={() => handleFetchQuotation()}
-                  disabled={loading || !destinationAddress.trim()}
+                  disabled={loading || !destination.address.trim()}
                   className="flex w-full items-center justify-center gap-2 rounded-xl bg-orange-500 py-2.5 font-ddin text-sm font-bold text-white shadow-sm shadow-orange-500/20 transition-all hover:bg-orange-600 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {loading ? (
@@ -629,68 +608,62 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
               )}
 
               {/* 3. Quotation Result Card (Shared Component) */}
-              <AnimatePresence initial={false}>
-                {activeQuotation && (
-                  <motion.div
-                    key="lalamove-expanded-content"
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: "auto" }}
-                    exit={{ opacity: 0, height: 0 }}
-                    transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-                    className="overflow-hidden"
-                  >
-                    <QuotationSummaryCard
-                      quotation={activeQuotation}
-                      originAddress={originAddress}
-                      destinationAddress={destinationAddress}
-                      onExpireChange={handleExpireChange}
-                      actionButton={
-                        lalamoveAction === "recalculate" ? (
-                          <button
-                            type="button"
-                            onClick={() => handleFetchQuotation()}
-                            disabled={loading}
-                            className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 py-3 font-ddin text-sm font-bold text-white shadow-md shadow-orange-500/20 transition-all hover:from-amber-600 hover:to-orange-600 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
-                          >
-                            <RotateCw
-                              className={`h-4 w-4 ${loading ? "animate-spin" : ""}`}
-                            />
-                            <span>
-                              {loading
-                                ? t("quotation.calculating")
-                                : t("quoteExpiredRecalculate")}
-                            </span>
-                          </button>
-                        ) : lalamoveAction === "weave_this" ? (
-                          <button
-                            type="button"
-                            onClick={handleWeaveThisClick}
-                            className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-primary py-3 font-ddin text-sm font-semibold tracking-wider text-white shadow-md shadow-primary/20 transition-all hover:bg-primary/90 active:scale-[0.99]"
-                          >
-                            <WeavingIcon className="!h-[19px] !w-[19px] text-white" />
-                            <span>{t("quotation.weaveThis")}</span>
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setIsOrderModalOpen(true)}
-                            className="flex w-full items-center justify-center gap-2 rounded-xl bg-orange-500 py-3 font-ddin text-sm font-bold text-white shadow-md shadow-orange-500/25 transition-all hover:bg-orange-600 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
-                          >
-                            <Truck className="h-4 w-4" />
-                            <span>
-                              {t("quotation.bookLalamove", {
-                                total:
-                                  activeQuotation.priceBreakdown?.total || 0,
-                              })}
-                            </span>
-                            <ArrowRight className="h-4 w-4" />
-                          </button>
-                        )
-                      }
-                    />
-                  </motion.div>
-                )}
-              </AnimatePresence>
+              {/* No exit animation: a dropped quote must not stay bookable while it fades */}
+              {activeQuotation && (
+                <motion.div
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: "auto" }}
+                  transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+                  className="overflow-hidden"
+                >
+                  <QuotationSummaryCard
+                    quotation={activeQuotation}
+                    onExpireChange={handleExpireChange}
+                    actionButton={
+                      lalamoveAction === "recalculate" ? (
+                        <button
+                          type="button"
+                          onClick={() => handleFetchQuotation()}
+                          disabled={loading}
+                          className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 py-3 font-ddin text-sm font-bold text-white shadow-md shadow-orange-500/20 transition-all hover:from-amber-600 hover:to-orange-600 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <RotateCw
+                            className={`h-4 w-4 ${loading ? "animate-spin" : ""}`}
+                          />
+                          <span>
+                            {loading
+                              ? t("quotation.calculating")
+                              : t("quoteExpiredRecalculate")}
+                          </span>
+                        </button>
+                      ) : lalamoveAction === "weave_this" ? (
+                        <button
+                          type="button"
+                          onClick={handleWeaveThisClick}
+                          className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-primary py-3 font-ddin text-sm font-semibold tracking-wider text-white shadow-md shadow-primary/20 transition-all hover:bg-primary/90 active:scale-[0.99]"
+                        >
+                          <WeavingIcon className="!h-[19px] !w-[19px] text-white" />
+                          <span>{t("quotation.weaveThis")}</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setIsOrderModalOpen(true)}
+                          className="flex w-full items-center justify-center gap-2 rounded-xl bg-orange-500 py-3 font-ddin text-sm font-bold text-white shadow-md shadow-orange-500/25 transition-all hover:bg-orange-600 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <Truck className="h-4 w-4" />
+                          <span>
+                            {t("quotation.bookLalamove", {
+                              total: activeQuotation.priceBreakdown?.total || 0,
+                            })}
+                          </span>
+                          <ArrowRight className="h-4 w-4" />
+                        </button>
+                      )
+                    }
+                  />
+                </motion.div>
+              )}
             </div>
           </motion.div>
         )}
@@ -702,21 +675,16 @@ export const LalamoveQuotation: React.FC<LalamoveQuotationProps> = ({
         onClose={() => setIsOrderModalOpen(false)}
         quotation={activeQuotation}
         allQuotations={quotations}
-        onQuotationsUpdate={(quotes, active, newOrigin, newDest) => {
+        onQuotationsUpdate={(quotes, active, pickup, dropoff) => {
+          changePickup(pickup);
+          changeDestination(dropoff);
           setQuotations(quotes);
-          if (active) {
-            setActiveQuotation(active);
-            setSelectedService(active.serviceType);
-          }
-          if (newOrigin) setCustomOriginAddress(newOrigin);
-          if (newDest) setDestinationAddress(newDest);
+          setActiveQuotation(active);
+          setSelectedService(active.serviceType);
         }}
         post={post}
-        originAddress={originAddress}
-        destinationAddress={destinationAddress}
-        destinationPlaceId={destinationPlaceId}
-        destinationCoords={destinationCoords || undefined}
-        initialDestinationDetails={destinationDetails || undefined}
+        pickup={origin}
+        dropoff={destination}
         currentUser={user}
       />
     </div>

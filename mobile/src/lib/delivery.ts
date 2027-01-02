@@ -50,6 +50,8 @@ export type Quote = {
   priceBreakdown: Fare;
   distance?: { value: string };
   durationMins?: number;
+  /** The quoted route, pickup first: where the order goes. */
+  stops?: { address: string }[];
 };
 export type Quotes = Partial<Record<Vehicle, Quote>>;
 
@@ -137,37 +139,26 @@ function remarks({ floor, note }: Stop): string | undefined {
   return parts.filter(Boolean).join("，") || undefined;
 }
 
-type ReadyStop = Stop & { place: Place };
-
 /**
- * Creates the order. `paymentPath` is the page, on the API's host, where it is paid; the
- * order goes to Lalamove once ECPay reports the payment. Rejects with ApiError.
+ * Creates the order for the quoted route, vehicle and fare. `paymentPath` is the page, on
+ * the API's host, where it is paid; the order goes to Lalamove once ECPay reports the
+ * payment. Rejects with ApiError.
  */
 export async function checkout(order: {
   postId: number;
-  vehicle: Vehicle;
   quote: Quote;
-  pickup: ReadyStop;
-  dropoff: ReadyStop;
+  pickup: Stop;
+  dropoff: Stop;
 }): Promise<{ tradeNo: string; paymentPath: string }> {
   const { quote, pickup, dropoff } = order;
-  const address = (place: Place) => ({
-    ...place,
-    fullAddress: sanitizeAddress(place.fullAddress),
-  });
   const { session, paymentPagePath } = await apiPost<{
     session: { formData: { MerchantTradeNo: string } };
     paymentPagePath?: string;
   }>("/api/payments/checkout", {
     channel: "app",
     postId: order.postId,
-    serviceType: order.vehicle,
     quotationId: quote.quotationId,
-    feeTotal: Number(quote.priceBreakdown.total),
-    expiresAt: quote.expiresAt,
-    pickup: address(pickup.place),
     pickupRemarks: remarks(pickup),
-    dropoff: address(dropoff.place),
     dropoffRemarks: remarks(dropoff),
     senderName: pickup.name.trim(),
     senderPhone: toPhone(pickup.phone),

@@ -440,6 +440,7 @@ describe("a payment that arrives after the order expired", () => {
     const service = new PaymentService({
       dbPool,
       provider,
+      findIssuedQuote: jest.fn(),
       enqueueDeliveryRefund,
       scheduleDispatchCheck: jest.fn().mockResolvedValue(undefined),
       notifyDeliveryUser: jest.fn().mockResolvedValue(undefined),

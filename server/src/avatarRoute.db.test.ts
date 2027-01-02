@@ -115,6 +115,20 @@ it("removes a deleted avatar from every session of the user", async () => {
   }
 });
 
+it("deletes a removed picture even when the sessions can't be updated", async () => {
+  jest.spyOn(console, "error").mockImplementation(() => {});
+  const session = await signUp();
+  await upload(session, "new");
+  redis.beforeNextWrite(async () => {
+    throw new Error("Redis connection lost");
+  });
+
+  const res = await request(app).delete("/api/avatar").set(session);
+
+  expect(res.status).toBe(500);
+  expect(defaultImageStorage.delete).toHaveBeenCalledWith(["avatars/new.webp"]);
+});
+
 it("keeps the later of two avatars uploaded at once", async () => {
   const session = await signUp();
   let second: Promise<void> | undefined;

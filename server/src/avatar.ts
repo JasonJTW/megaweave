@@ -16,7 +16,7 @@ const S3_BUCKET_AVATAR_FOLDER =
 
 /**
  * Copies the saved avatar into the user's sessions, on every device. Call it after the change
- * is committed: the sessions must never show an avatar that was rolled back.
+ * is committed, and last: it may fail, and a retry no longer knows which old image to delete.
  */
 async function syncSessionAvatar(connection: PoolConnection, userId: number) {
   await connection.beginTransaction();
@@ -74,7 +74,6 @@ router.post(
           avatarKey,
         );
         await connection.commit();
-        await syncSessionAvatar(connection, userId);
 
         //! async delete old avatar (file-and-forget)
         const oldAvatarKey = result.oldAvatarKey;
@@ -87,6 +86,7 @@ router.post(
               console.error("Failed to delete old avatar (async):", e),
             );
         }
+        await syncSessionAvatar(connection, userId);
         return res.status(200).json({
           message: "Avatar uploaded successfully.",
           avatarUrl: result.avatarUrl,
@@ -141,7 +141,6 @@ router.delete(
         );
 
         await connection.commit();
-        await syncSessionAvatar(connection, userId);
         //! async delete avatar from S3 (fire-and-forget)
         // todo:
         if (oldAvatarKey) {
@@ -153,6 +152,7 @@ router.delete(
             );
         }
 
+        await syncSessionAvatar(connection, userId);
         return res.status(200).json({
           message: "Avatar removed successfully.",
         });

@@ -65,7 +65,7 @@ export async function findEmailStatus(
 
 /**
  * Throws EMAIL_NOT_VERIFIED for an account that may not act towards others yet. Asks the
- * database: a session is a copy, and its user can change it (#257).
+ * database: a session is only a copy, and may be older.
  */
 export async function assertMayInteract(userId: number): Promise<void> {
   if ((await findEmailStatus(userId)) === "restricted") {

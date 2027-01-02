@@ -7,14 +7,13 @@ import { pickPlace, stubGooglePlaces } from "./fixtures/googlePlaces";
 test.describe("Lalamove delivery quote", () => {
   let publicId: string;
 
-  test.beforeEach(async ({ page }) => {
+  async function createPost(page: Page, type: "share" | "wish" = "share") {
     const unique = randomUUID().slice(0, 8);
-    // A post with coordinates is the only thing that shows the quote panel
     const res = await page.request.post(`${API_URL}/api/posts`, {
       data: {
         title: `E2E Lalamove ${unique}`,
         content: "Created by Playwright",
-        type: "share",
+        type,
         categoryId: 1,
         conditionLevel: 2,
         expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
@@ -29,7 +28,9 @@ test.describe("Lalamove delivery quote", () => {
     });
     expect(res.ok(), await res.text()).toBeTruthy();
     ({ public_id: publicId } = (await res.json()).post);
-  });
+  }
+
+  test.beforeEach(({ page }) => createPost(page));
 
   test("shows the quote panel in Chinese on the unprefixed post page", async ({
     page,
@@ -66,13 +67,19 @@ test.describe("Lalamove delivery quote", () => {
 
     type Stop = { address: string; coordinates: { lat: string; lng: string } };
     let quoted: string[];
-    let checkouts: { quotationId: string }[];
+    let quotedRoute: string[];
+    let checkouts: {
+      quotationId: string;
+      senderName: string;
+      recipientName: string;
+    }[];
     /** Holds the answers back until called. */
     let release: (() => void) | undefined;
 
     async function answerQuote(route: Route) {
       const { stops } = route.request().postDataJSON() as { stops: Stop[] };
       const id = `Q${quoted.push(stops[1].address)}`;
+      quotedRoute = stops.map(({ address }) => address);
       if (release) {
         await new Promise<void>((resolve) => (release = resolve));
       }
@@ -130,7 +137,16 @@ test.describe("Lalamove delivery quote", () => {
           new URL(route.request().url()).searchParams.get("postId"),
         );
         await route.fulfill({
-          json: { weaves: [{ status: "approved", post_id: postId }] },
+          json: {
+            weaves: [
+              {
+                status: "approved",
+                post_id: postId,
+                giver_name: "Giver Ann",
+                receiver_name: "Receiver Bob",
+              },
+            ],
+          },
         });
       });
       await page.route("**/api/payments/checkout", async (route) => {
@@ -140,6 +156,10 @@ test.describe("Lalamove delivery quote", () => {
           json: { code: "INVALID_REQUEST", errorMessage: "stop here" },
         });
       });
+      await openPanel(page);
+    });
+
+    async function openPanel(page: Page) {
       // The post page loads again once it knows the user, which closes the panel
       const loadedForUser = page.waitForResponse("**/api/posts/*/like");
       await page.goto(`/item/${publicId}`);
@@ -147,7 +167,7 @@ test.describe("Lalamove delivery quote", () => {
       await page
         .getByRole("button", { name: panel.expand })
         .click({ timeout: 20_000 });
-    });
+    }
 
     async function quoteA(page: Page) {
       await pickPlace(destination(page), A);
@@ -220,6 +240,54 @@ test.describe("Lalamove delivery quote", () => {
       await expect(van).toBeEnabled();
       await expect(book(page)).toBeHidden();
       await expect(calculate(page)).toBeVisible();
+    });
+
+    test("a Wish is delivered to the post's address, from the Giver to the Receiver", async ({
+      page,
+    }) => {
+      const postAddress = "台北市信義區信義路五段7號";
+      await createPost(page, "wish");
+      await openPanel(page);
+
+      await pickPlace(page.getByLabel(panel.pickupAddress), A);
+      await pressCalculate(page);
+      await book(page).press("Enter");
+
+      expect(quotedRoute).toEqual([A.formatted_address, postAddress]);
+      await expect(dialog(page).getByText(postAddress)).toHaveCount(2);
+
+      // A change in the order form lands on the same ends in the panel
+      await dialog(page)
+        .getByRole("button", { name: order.editAddress })
+        .first()
+        .click();
+      const pickup = dialog(page).getByPlaceholder(
+        order.pickupAddressPlaceholder,
+      );
+      await pickPlace(pickup, B);
+      await expect(pickup).toHaveValue(B.formatted_address);
+      await dialog(page)
+        .getByRole("button", { name: order.saveAndRecalculate })
+        .click();
+      await expect(dialog(page).getByText(B.formatted_address)).toHaveCount(2);
+      expect(quotedRoute).toEqual([B.formatted_address, postAddress]);
+
+      await dialog(page)
+        .getByRole("button", {
+          name: order.paySecurely.replace("{total}", "120"),
+        })
+        .click();
+      await expect
+        .poll(() => checkouts)
+        .toMatchObject([
+          { senderName: "Giver Ann", recipientName: "Receiver Bob" },
+        ]);
+      await dialog(page)
+        .getByRole("button", { name: order.cancel, exact: true })
+        .click();
+      await expect(page.getByLabel(panel.pickupAddress)).toHaveValue(
+        B.formatted_address,
+      );
     });
 
     test("another destination drops the quote", async ({ page }) => {
@@ -344,6 +412,38 @@ test.describe("Lalamove delivery quote", () => {
         page.getByRole("button", { name: panel.useCurrentLocation }),
       ).toBeEnabled();
       await expect(destination(page)).toHaveValue(B.formatted_address);
+    });
+
+    test("a location found while booking does not replace the booked destination", async ({
+      page,
+    }) => {
+      await page.evaluate(() => {
+        Object.defineProperty(navigator, "geolocation", {
+          configurable: true,
+          value: {
+            getCurrentPosition: (found: PositionCallback) =>
+              Object.assign(window, { found }),
+          },
+        });
+      });
+      await quoteA(page);
+      await page
+        .getByRole("button", { name: panel.useCurrentLocation })
+        .click();
+      await book(page).press("Enter");
+      await expect(dialog(page)).toBeVisible();
+
+      await page.evaluate(() =>
+        (window as unknown as { found: PositionCallback }).found({
+          coords: { latitude: 25.1, longitude: 121.6 },
+        } as GeolocationPosition),
+      );
+      await dialog(page)
+        .getByRole("button", { name: order.cancel, exact: true })
+        .click();
+
+      await expect(destination(page)).toHaveValue(A.formatted_address);
+      await expect(book(page)).toBeVisible();
     });
 
     test("cancelling an address edit brings the quoted address back", async ({

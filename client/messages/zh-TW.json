@@ -222,6 +222,7 @@
       "approxDistance": "約 {km} km",
       "change": "變更",
       "pickupOrigin": "取件起點 (此商品所在地)",
+      "pickupAddress": "取件地點",
       "fallbackOrigin": "商品所在地點",
       "dropoffDestination": "送達地點 (目的地)",
       "useCurrentLocation": "使用目前位置",

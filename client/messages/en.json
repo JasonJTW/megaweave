@@ -222,6 +222,7 @@
       "approxDistance": "approx. {km} km",
       "change": "Change",
       "pickupOrigin": "Pickup Location (Item Address)",
+      "pickupAddress": "Pickup Address",
       "fallbackOrigin": "Item Location",
       "dropoffDestination": "Delivery Destination",
       "useCurrentLocation": "Use Current Location",

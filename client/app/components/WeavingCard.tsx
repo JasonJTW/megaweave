@@ -507,7 +507,7 @@ const WeavingCard = ({
         <LalamoveQuotation
           key={quotationPost.id}
           post={quotationPost}
-          hasPendingWeave
+          weave={activeWeave}
         />
       )}
     </>

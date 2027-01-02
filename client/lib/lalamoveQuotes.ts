@@ -1,5 +1,7 @@
 import { api } from "@/lib/api";
 import { ApiError } from "@/lib/apiError";
+import type { Post } from "@/app/types/schema";
+import type { Weave } from "@/lib/weave";
 import {
   LALAMOVE_LANGUAGE,
   sanitizeTwAddress,
@@ -50,6 +52,35 @@ export type StopInput = Pick<QuoteStop, "address"> &
 
 export const isPicked = (stop: StopInput): stop is QuoteStop =>
   stop.lat != null && stop.lng != null;
+
+/**
+ * Which way a delivery for the post goes: the item leaves from a Share's address and arrives
+ * at a Wish's (ADR 0001). Given (pickup, drop-off) it answers (the post's end, the other end)
+ * too.
+ */
+export const inPostOrder = <T>(
+  post: Pick<Post, "type">,
+  [first, second]: readonly [T, T],
+): [T, T] => (post.type === "wish" ? [second, first] : [first, second]);
+
+/**
+ * The stops and contacts of a delivery: the Giver sends and the Receiver receives, whoever
+ * books. Without a Weave nobody can book yet, so the names are still unknown.
+ */
+export function deliveryEnds(
+  post: Pick<Post, "type">,
+  weave: Pick<Weave, "giver_name" | "receiver_name"> | undefined,
+  postStop: StopInput,
+  otherStop: StopInput,
+) {
+  const [pickup, dropoff] = inPostOrder(post, [postStop, otherStop]);
+  return {
+    pickup,
+    dropoff,
+    senderName: weave?.giver_name,
+    recipientName: weave?.receiver_name,
+  };
+}
 
 // A post's coordinates are decimal strings at runtime.
 const coordinate = (value: number | string) => Number(value).toFixed(6);

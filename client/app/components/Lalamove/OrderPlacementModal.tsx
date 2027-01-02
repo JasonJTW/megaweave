@@ -61,6 +61,9 @@ interface OrderPlacementModalProps {
   /** The stops `quotation` was made for. */
   pickup: StopInput;
   dropoff: StopInput;
+  /** The Weave's Giver and Receiver, filled in until the user types another name. */
+  senderName?: string;
+  recipientName?: string;
   currentUser?: {
     username?: string;
     email?: string;
@@ -76,6 +79,8 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
   post,
   pickup: initialPickup,
   dropoff: initialDropoff,
+  senderName: giverName = DEFAULT_SENDER_NAME,
+  recipientName: receiverName = DEFAULT_RECIPIENT_NAME,
   currentUser,
 }) => {
   const router = useRouter();
@@ -99,16 +104,14 @@ export const OrderPlacementModal: React.FC<OrderPlacementModalProps> = ({
   const [isRecalculating, setIsRecalculating] = useState(false);
 
   // 聯絡人狀態
-  const [senderName, setSenderName] = useState(
-    post.username || DEFAULT_SENDER_NAME,
-  );
+  const [typedSender, setSenderName] = useState<string>();
+  const senderName = typedSender ?? giverName;
   const [senderPhone, setSenderPhone] = useState("+886912345678");
   const [senderFloorUnit, setSenderFloorUnit] = useState("");
   const [senderRemarks, setSenderRemarks] = useState("");
 
-  const [recipientName, setRecipientName] = useState(
-    currentUser?.username || DEFAULT_RECIPIENT_NAME,
-  );
+  const [typedRecipient, setRecipientName] = useState<string>();
+  const recipientName = typedRecipient ?? receiverName;
   const [recipientPhone, setRecipientPhone] = useState("+886987654321");
   const [recipientFloorUnit, setRecipientFloorUnit] = useState("");
   const [recipientRemarks, setRecipientRemarks] = useState("");

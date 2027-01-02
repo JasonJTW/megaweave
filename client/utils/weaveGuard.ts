@@ -7,20 +7,12 @@ export interface WeaveItemCheck {
   status?: WeaveStatus;
 }
 
-/**
- * Checks whether the given list of weaves contains at least one weave
- * for the specified post ID with a status of 'approved'.
- */
-export function hasPendingWeaveForPost(
-  weaves: WeaveItemCheck[] | null | undefined,
+/** The approved Weave for the post, if the list has one. */
+export const findPendingWeave = <T extends WeaveItemCheck>(
+  weaves: T[] | null | undefined,
   postId: number,
-): boolean {
-  if (!Array.isArray(weaves) || weaves.length === 0) {
-    return false;
-  }
-
-  return weaves.some((w) => w.post_id === postId && w.status === "approved");
-}
+): T | undefined =>
+  weaves?.find((w) => w.post_id === postId && w.status === "approved");
 
 export type LalamoveAction = "recalculate" | "book" | "weave_this";
 

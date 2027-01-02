@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test";
 import { signUp, type Account } from "./fixtures/accounts";
 import { test, expect } from "./fixtures/base";
 import { API_URL } from "./fixtures/auth";
+import { controlLiveSocket } from "./fixtures/liveSocket";
 import { pickPlace, stubGooglePlaces } from "./fixtures/googlePlaces";
 import zhTW from "../messages/zh-TW.json";
 
@@ -18,9 +19,10 @@ async function requestedWeave(
   { withLocation = true, address = "台北市信義區信義路五段7號" } = {},
 ) {
   const unique = randomUUID().slice(0, 8);
+  const title = `E2E Weave ${unique}`;
   const post = await author.api.post(`${API_URL}/api/posts`, {
     data: {
-      title: `E2E Weave ${unique}`,
+      title,
       content: "Created by Playwright",
       type: "share",
       categoryId: 1,
@@ -54,13 +56,18 @@ async function requestedWeave(
   const { conversation_id: conversationId } = (await detail.json()).weave as {
     conversation_id: number;
   };
-  return { weaveId, conversationId, postId, publicId };
+  return { weaveId, conversationId, postId, publicId, title };
 }
 
-/** Opens the chat as `party` (copies their session cookie into the browser). */
-async function openChatAs(page: Page, party: Account, conversationId: number) {
+/** Signs the browser in as `party` (copies their session cookie). */
+async function signInAs(page: Page, party: Account) {
   await page.context().clearCookies();
   await page.context().addCookies((await party.api.storageState()).cookies);
+}
+
+/** Opens the chat as `party`. */
+async function openChatAs(page: Page, party: Account, conversationId: number) {
+  await signInAs(page, party);
   await page.goto(`/messages/${conversationId}`, { timeout: 30_000 });
 }
 
@@ -68,7 +75,21 @@ function weaveCard(page: Page, weaveId: number) {
   return page.locator(`#weave-card-${weaveId}`);
 }
 
-test.describe("personal Weave lifecycle in the chat", () => {
+/** The initiator's card on /user while it has buttons: the innermost box with both. */
+function profileCard(page: Page, title: string) {
+  const { withdraw, cancel } = card.actions;
+  return page
+    .locator("div")
+    .filter({ has: page.getByText(title, { exact: true }) })
+    .filter({
+      has: page.getByRole("button", {
+        name: new RegExp(`^(${withdraw}|${cancel})$`),
+      }),
+    })
+    .last();
+}
+
+test.describe("personal Weave lifecycle", () => {
   // Shares the auth rate limiter (10/min per IP) with the other specs: run once
   test.skip(
     ({ browserName, isMobile }) => browserName !== "chromium" || isMobile,
@@ -170,6 +191,79 @@ test.describe("personal Weave lifecycle in the chat", () => {
       .click();
     await expect(page.getByText(card.toast.cancelled)).toBeVisible();
     await expect(approvedCard.getByText(card.status.cancelled)).toBeVisible();
+  });
+
+  test("the profile's card shows a change made after the chat was closed", async ({
+    page,
+  }) => {
+    const { weaveId, conversationId, title } = await requestedWeave(
+      author,
+      initiator,
+    );
+    const socket = await controlLiveSocket(page);
+    await openChatAs(page, initiator, conversationId);
+    await expect(
+      weaveCard(page, weaveId).getByText(card.status.requestSent),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect.poll(socket.isUp).toBe(true);
+
+    // Links keep the page, and with it the cached Weave; a page.goto would drop it
+    await page
+      .getByRole("navigation")
+      .locator('a[href="/messages"]')
+      .filter({ visible: true })
+      .click();
+    await expect(weaveCard(page, weaveId)).toHaveCount(0);
+
+    const approve = await author.api.patch(
+      `${API_URL}/api/weaves/${weaveId}/status`,
+      { data: { status: "approved" } },
+    );
+    expect(approve.ok(), await approve.text()).toBeTruthy();
+    // The event has to arrive while no card shows the Weave
+    await expect
+      .poll(() =>
+        socket.received.some(
+          (frame) =>
+            frame.includes("weave_status_updated") &&
+            frame.includes(`"weaveId":${weaveId},`),
+        ),
+      )
+      .toBe(true);
+
+    await page.getByRole("button", { name: zhTW.Navbar.accountMenu }).click();
+    await page
+      .getByRole("dialog", { name: zhTW.Navbar.accountMenu })
+      .getByRole("link", { name: zhTW.Navbar.profile })
+      .click();
+    const listed = profileCard(page, title);
+    await expect(
+      listed.getByText(card.status.weaving, { exact: true }),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(
+      listed.getByRole("button", { name: card.actions.cancel }),
+    ).toBeVisible();
+    await expect(
+      listed.getByRole("button", { name: card.actions.withdraw }),
+    ).toHaveCount(0);
+  });
+
+  test("the profile's card makes no request for a Weave the list brought", async ({
+    page,
+  }) => {
+    const { weaveId, title } = await requestedWeave(author, initiator);
+    const requests: string[] = [];
+    page.on("request", (request) => {
+      const { pathname } = new URL(request.url());
+      if (pathname === `/api/weaves/${weaveId}`) requests.push(pathname);
+    });
+    await signInAs(page, initiator);
+    await page.goto("/user", { timeout: 30_000 });
+    await expect(
+      profileCard(page, title).getByText(card.status.requestSent),
+    ).toBeVisible({ timeout: 15_000 });
+    await page.waitForTimeout(500); // A request on mount would go out by now
+    expect(requests).toEqual([]);
   });
 
   test("a delivery for a post without a location is quoted from a picked pickup", async ({
@@ -285,10 +379,7 @@ test.describe("personal Weave lifecycle in the chat", () => {
       });
     });
 
-    await page.context().clearCookies();
-    await page
-      .context()
-      .addCookies((await initiator.api.storageState()).cookies);
+    await signInAs(page, initiator);
     await page.goto(`/item/${openedFrom.publicId}`, { timeout: 30_000 });
     await page
       .getByRole("button", { name: zhTW.Comments.messageAboutItem })
